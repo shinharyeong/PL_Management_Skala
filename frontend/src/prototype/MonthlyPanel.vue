@@ -18,6 +18,8 @@ import { valuesFor, seoulPeriod, seoulDeadline } from './domain.js'
 import { formatMoney } from '../lib/decimal-display.js'
 import './monthly.css'
 import LiveReviewDetail from './LiveReviewDetail.vue'
+import AiGapStrip from '../insight-demo/components/AiGapStrip.vue'   // AI 소명 인사이트 데모
+import { useMonthlyMarks } from '../insight-demo/source/use-insight.js'
 import LiveGapTable from './LiveGapTable.vue'
 import { sum, subtract, percent, compare } from './exact-money.js'
 import {monthlyOrganizationStatus} from './monthly-progress.js'
@@ -93,11 +95,14 @@ const groups = computed(() => [...new Set(rows.value.map(i => i.group))].map(nam
 const majorRowCount = computed(() => groups.value.reduce((count, group) => count + group.childRowCount + 1, 1))
 const cart = computed(() => store.carts[store.activeOrg] || [])
 const detailItems = computed(() => detailSource.value === 'recent' && store.recentCellTarget?.organizationId === store.activeOrg ? [store.recentCellTarget.item, ...cart.value.filter(item => String(item.id) !== String(store.recentCellTarget.id))] : cart.value)
+const ai = useMonthlyMarks(() => (store.currentOrg ? { ...store.currentOrg, requestId: store.monthlyRequest?.request?.id } : null))   // AI 표시(칩·카드·질문 초안·안내 줄)
 const detail = computed(() => detailItems.value.find(i => (i.key || i.id) === activeCell.value) || detailItems.value[0])
 const sameCartContext = computed(() => new Set(cart.value.map(i => JSON.stringify(i.conditions))).size <= 1)
 const detailConditions = computed(() => detail.value?.conditions || applied.value || draft.value)
 const requestCount = computed(() => cart.value.filter(canSelectForReview).length)
 const dateLabel = value => value ? new Intl.DateTimeFormat('ko-KR', { timeZone:'Asia/Seoul', month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false }).format(new Date(/Z$|[+-]\d\d:\d\d$/.test(value)?value:seoulDeadline(value))) : '미설정'
+const defaultRequestMessage = '차이 원인과 영향 기간, 거래별 산출 근거를 확인해 주세요.'
+watch(dockOpen, open => { const draft = open ? ai.draftFor(cart.value) : ''; if (draft && requestMessage.value === defaultRequestMessage) requestMessage.value = draft })
 watch(() => props.page, page => { if (page !== 'monthly') feedback.value = ''; conditionError.value = ''; if (page !== 'cell') dockOpen.value = false })
 watch(() => store.activeOrg, org => { expandedOrg.value = null; dockOpen.value = false; requestError.value = ''; requestDue.value = ''; requestMessage.value = '차이 원인과 영향 기간, 거래별 산출 근거를 확인해 주세요.' })
 watch(rows, visible => { selection.value = selection.value.filter(id => visible.some(item => item.id === id)) })
@@ -111,6 +116,13 @@ function money(v) { return formatMoney(v, unit.value) }
 function signed(v, displayUnit = unit.value) { return `${v > 0 ? '+' : ''}${formatMoney(String(v), displayUnit)}` }
 function rate(base,current) {const r=percent(base,current);return r===null?'산정 불가':r+'%'}
 function total(items){const values=items.map(i=>valuesFor(i,applied.value?.type||draft.value.type));return {base:sum(values.map(v=>v.base)),current:sum(values.map(v=>v.current))}}
+/** AI 칩 카드의 "자세히 보기": 이미 검토 목록에 있으면 바로 열고, 아니면 그 항목만 골라 "선택 항목 검토하기"와 같은 흐름으로 Gap 상세를 연다. */
+function openAiDetail(row) {
+  if (store.busy) return
+  if (cart.value.some(item => item.id === row.id)) return openDetail(row)
+  if (!canSelectForReview(row)) { feedback.value = `"${row.name}"은(는) 지금 '${row.status}' 상태라 여기서 상세를 열 수 없어요. 검토 필요·검토 완료 항목에서 열어 주세요.`; return }
+  selection.value = [row.id]; addSelected()
+}
 function toggle(id) { selection.value = selection.value.includes(id) ? selection.value.filter(x => x !== id) : [...selection.value,id] }
 function selectVisible(checked,visibleIds) { selection.value = checked ? rows.value.filter(i=>canSelectForReview(i)&&(!visibleIds||visibleIds.includes(i.id))).map(i=>i.id) : [] }
 async function addSelected() {
@@ -250,7 +262,7 @@ function downloadMonthlySubmission(org) { return store.run(() => store.downloadS
       <div class="result-toolbar"><div class="org-context"><small class="muted"><span data-copy-key="monthlyText.text044">{{ copy.monthlyText.text044 }}</span></small><strong>{{ currentOrg.name }}</strong></div><label class="unit-field"><small class="muted"><span data-copy-key="monthlyText.text045">{{ copy.monthlyText.text045 }}</span></small><select v-model="unit" aria-label="금액 표시 단위"><option value="THOUSAND">천원</option><option value="HUNDRED_MILLION">억원</option></select></label><label class="search-field"><span class="sr-only"><span data-copy-key="monthlyText.text046">{{ copy.monthlyText.text046 }}</span></span><input v-model="search" type="search" placeholder="항목명 검색" aria-label="항목명 검색" /></label><label class="sort-field"><small class="muted"><span data-copy-key="monthlyText.text047">{{ copy.monthlyText.text047 }}</span></small><select v-model="sort" aria-label="결과 정렬"><option value="차액 내림차순">계획 대비 차액 내림차순</option><option value="차액 오름차순">계획 대비 차액 오름차순</option><option value="차이율 내림차순">계획 대비 차이율 내림차순</option><option value="차이율 오름차순">계획 대비 차이율 오름차순</option></select></label></div>
       <div v-if="!applied" class="empty-state calculator-empty"><h3><span data-copy-key="monthlyText.text048">{{ copy.monthlyText.text048 }}</span></h3></div>
       <div v-else-if="!rows.length" class="empty-state"><h3><span data-copy-key="monthlyText.text049">{{ copy.monthlyText.text049 }}</span></h3><p><span data-copy-key="monthlyText.text050">{{ copy.monthlyText.text050 }}</span></p></div>
-      <LiveGapTable v-else v-model:column-widths="columnWidths" grouped-statuses :rows="rows" :selected="selection" :unit="unit" :type="applied.type" :editable="store.currentSubmission?.status==='PENDING'" :openable-ids="cart.map(item => item.id)" @select="toggle" @all="selectVisible" @detail="openDetail" />
+      <LiveGapTable v-else v-model:column-widths="columnWidths" grouped-statuses :rows="rows" :selected="selection" :unit="unit" :type="applied.type" :editable="store.currentSubmission?.status==='PENDING'" :openable-ids="cart.map(item => item.id)" @select="toggle" @all="selectVisible" @detail="openDetail" :mark-of="ai.markOf" @ai-detail="openAiDetail" />
       <div v-if="applied" class="calculator-actions-space" :style="{height:(actionBarHeight+24)+'px'}" aria-hidden="true" /><div v-if="applied" ref="actionBarElement" class="selection-bar calculator-actions-dock" :style="actionBarStyle" role="region" aria-label="선택 항목 처리"><strong>{{ selection.length }}<span data-copy-key="monthlyText.text051">{{ copy.monthlyText.text051 }}</span></strong><div class="actions"><button class="btn text" :disabled="!selection.length" @click="selection = []"><span data-copy-key="monthly.clearSelection">{{ copy.monthly.clearSelection }}</span></button><button class="btn" :disabled="!selection.length || store.busy" @click="excludeSelected"><span data-copy-key="monthly.exclude">{{ copy.monthly.exclude }}</span></button><button class="btn primary" :disabled="!selection.length || store.busy" @click="addSelected"><span data-copy-key="monthly.reviewSelected">{{ copy.monthly.reviewSelected }}</span></button></div></div>
 
     </template>
@@ -260,6 +272,7 @@ function downloadMonthlySubmission(org) { return store.run(() => store.downloadS
 
       <div v-if="!detail" class="empty-state"><span data-copy-key="monthlyText.text069">{{ copy.monthlyText.text069 }}</span></div>
       <div v-else class="cell-layout"><aside class="answer-list"><h2><span data-copy-key="monthly.reviewItems">{{ copy.monthly.reviewItems }}</span></h2><button v-for="item in detailItems" :key="item.id" class="answer-card" :class="{active:activeCell===item.id}" @click="activeCell=item.id"><strong>{{ item.name }}</strong><small>{{ item.group }} / {{ item.category }}</small></button></aside><LiveReviewDetail :id="detail.id" /></div>
+      <AiGapStrip v-if="detail && ai.markOf(detail)?.gapNote" :note="ai.markOf(detail).gapNote" />
       <div v-if="requestCount" class="selection-bar"><p><span data-copy-key="monthlyText.text070">{{ copy.monthlyText.text070 }}</span> {{ requestCount }}<span data-copy-key="monthlyText.text071">{{ copy.monthlyText.text071 }}</span></p><button class="btn primary" @click="dockOpen = !dockOpen"><span data-copy-key="monthly.requestExplanation">{{ copy.monthly.requestExplanation }}</span></button></div>
     </template>
     <aside v-if="dockOpen" class="message-dock" role="region" aria-labelledby="request-dock-title"><header class="row-between"><div><h2 id="request-dock-title">{{ currentOrg.name }} <span data-copy-key="monthlyText.text073">{{ copy.monthlyText.text073 }}</span></h2><small class="muted"><span data-copy-key="monthlyText.text061">{{ copy.monthlyText.text061 }}</span> {{ requestCount }}개</small></div><button class="btn text" aria-label="요청 작성 닫기" @click="dockOpen = false"><span data-copy-key="monthly.close">{{ copy.monthly.close }}</span></button></header><label class="field"><span data-copy-key="monthly.replyDeadline">{{ copy.monthly.replyDeadline }}</span><input v-model="requestDue" type="datetime-local" required /></label><label class="field"><span data-copy-key="monthly.requestMessage">{{ copy.monthly.requestMessage }}</span><textarea v-model="requestMessage" rows="3" required /></label><p v-if="requestError" class="error" role="alert">{{ requestError }}</p><div class="row-between"><small class="muted"><span data-copy-key="monthlyText.text075">{{ copy.monthlyText.text075 }}</span></small><button class="btn primary" :disabled="store.busy" @click="sendRequest">{{ requestCount }}<span data-copy-key="monthlyText.text076">{{ copy.monthlyText.text076 }}</span></button></div></aside>

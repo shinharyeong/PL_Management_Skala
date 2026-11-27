@@ -16,6 +16,8 @@ const MonthlyPanel = defineAsyncComponent(() => import('./MonthlyPanel.vue'))
 const OrgPanel = defineAsyncComponent(() => import('./LiveOrgPanel.vue'))
 const ManagementPanels = defineAsyncComponent(() => import('./LiveManagementPanels.vue'))
 const ReportPanel = defineAsyncComponent(() => import('./LiveReportPanel.vue'))
+const InsightPage = defineAsyncComponent(() => import('../insight-demo/components/InsightPage.vue'))   // AI 소명 인사이트 데모
+import { useInsightSummary } from '../insight-demo/source/use-insight.js'
 /** 목표 의사결정 화면을 해당 메뉴 진입 시 불러온다.
  * Args: 없음. Returns: Vue 컴포넌트 모듈 Promise.
  * Raises: 모듈 로드 오류. Side Effects: 화면 코드 지연 로드.
@@ -76,11 +78,12 @@ async function localSignIn(account) {
 let timer
 onMounted(() => { timer = window.setInterval(() => { now.value = Date.now() }, 1000) })
 onUnmounted(() => window.clearInterval(timer))
-const plannerMenus = [{ id: 'notifications', label: '알림 모아보기' }, { id: 'home', label: '전사 손익 현황' }, { id: 'decision-agent', label: '목표 의사결정 Agent' }, { id: 'monthly', label: '월간 시트 관리' }, { id: 'annual', label: '연간 계획 관리' }, { id: 'organizations', label: '조직별 현황' }, { id: 'reports', label: '보고서 생성' }]
+const plannerMenus = [{ id: 'notifications', label: '알림 모아보기' }, { id: 'home', label: '전사 손익 현황' }, { id: 'insights', label: '전사 인사이트' }, { id: 'decision-agent', label: '목표 의사결정 Agent' }, { id: 'monthly', label: '월간 시트 관리' }, { id: 'annual', label: '연간 계획 관리' }, { id: 'organizations', label: '조직별 현황' }, { id: 'reports', label: '보고서 생성' }]
 const orgMenus = [{ id: 'org-requests', label: '요청함', icon: 'inbox' }, { id: 'org-improvements', label: '개선 검토·실행 과제' }, { id: 'org-history', label: '제출 이력 관리', icon: 'history' }]
+const insightSummary = useInsightSummary()
 const menus = computed(() => store.actor?.role === 'org' ? orgMenus : plannerMenus)
 const menuModel = computed(() => menus.value.flatMap(menu => [
-  { ...menu, label: copy.pages[menu.id] || menu.label, count: menu.id === 'notifications' ? store.unread : null },
+  { ...menu, label: copy.pages[menu.id] || menu.label, count: menu.id === 'notifications' ? store.unread : menu.id === 'insights' ? insightSummary.value?.signalCount : null },
   ...(menu.id === 'monthly' ? store.workspaces.map(work => ({ id: 'workspace', org: work.org, label: work.name, count: work.count })) : []),
 ]))
 
@@ -215,7 +218,7 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
           <a :href="`#/${menu.id}`" class="nav-link" :class="{ active: menuSelected(menu.id) }" :aria-current="menuSelected(menu.id) ? 'page' : undefined">
             <img v-if="menu.icon" :src="`/assets/${menu.icon}${menuSelected(menu.id) ? '-active' : ''}.svg`" alt="" />
             <NavIcon v-else :name="menu.id" />
-            <span><span :data-copy-key="'pages.'+menu.id">{{ copy.pages[menu.id] || menu.label }}</span></span><span v-if="menu.id === 'notifications' && store.unread" class="nav-count">{{ store.unread }}</span>
+            <span><span :data-copy-key="'pages.'+menu.id">{{ copy.pages[menu.id] || menu.label }}</span></span><span v-if="menu.id === 'notifications' && store.unread" class="nav-count">{{ store.unread }}</span><span v-else-if="menu.id === 'insights' && insightSummary" class="nav-count">{{ insightSummary.signalCount }}</span>
           </a>
           <div v-if="menu.id === 'monthly' && store.workspaces.length" class="workspace-nav">
             <button v-for="work in store.workspaces" :key="work.org" class="nav-link" :class="{ active: ['workspace','cell'].includes(page) && store.activeOrg === work.org }" @click="openWorkspace(work.org)"><span>{{ work.name }}</span><span class="nav-count">{{ work.count }}</span></button>
@@ -232,6 +235,7 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
       <MonthlyPanel v-else-if="monthlyPages.includes(page)" :page="page" @navigate="navigate" />
       <OrgImprovementPanel v-else-if="page === 'org-improvements'" />
       <OrgPanel v-else-if="page.startsWith('org-')" :page="page" @navigate="navigate" />
+      <InsightPage v-else-if="page==='insights'" @navigate="navigate" />
       <ReportPanel v-else-if="page==='reports'" /><ManagementPanels v-else :page="page" @navigate="navigate" />
     </main>
     </div>

@@ -1,0 +1,128 @@
+"""전사 소명 인사이트의 AI 계산(상태 없음). 저장·권한·숫자 계산은 backend 가 한다. 설계: docs/development/insight-pipeline.md
+
+모든 결과는 코드가 다시 검증한다(원문 인용, 공통 원인, 추측 표현). 검증을 통과하지 못하면 확신하지 않은 값(unsure/null)이나 코드가 만든 기본 문장으로 대신한다.
+"""
+from __future__ import annotations
+
+import os
+import re
+
+from ..config import get_settings
+from ..services import llm, openai_client
+from . import judge
+
+MAX_EMBED_TEXTS = 100
+MAX_ITEMS = 20
+PROMISES = ("NEXT_MONTH", "NORMALIZE", "ONE_OFF", "OFFSET", "NONE")
+DIRECTIONS = ("증가", "감소", "불명")
+_SPECULATION = re.compile(r"가능성|것 같|추측|아마|보입니다|듯합니다|때문일")
+_MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+
+
+class Unavailable(RuntimeError):
+    """OpenAI 키가 없거나 호출을 쓸 수 없는 경우."""
+
+
+def embedding_model() -> str:
+    return os.getenv("AI_EMBEDDING_MODEL", "text-embedding-3-small")
+
+
+def embed(texts: list[str]) -> dict:
+    """문장을 임베딩 벡터로 바꾼다. 유사도는 '후보 순서'에만 쓰고 같은 원인 판단에는 쓰지 않는다."""
+    settings = get_settings()
+    if not settings.openai_api_key:
+        raise Unavailable("OpenAI 키가 없어 임베딩을 만들 수 없습니다.")
+    clean = [str(t or "").strip()[:1000] or " " for t in texts[:MAX_EMBED_TEXTS]]
+    resp = openai_client.make_client(settings).embeddings.create(model=embedding_model(), input=clean)
+    return {"model": embedding_model(), "vectors": [list(item.embedding) for item in resp.data]}
+
+
+_EXTRACT_SYSTEM = (
+    "소명 문장에서 사실만 뽑는다. 원인 추측·판단은 하지 않고 문장에 적힌 내용만 쓴다. JSON 하나로 답한다: "
+    '{"facts":[{"id":입력 id,"metric":"문장에 나온 지표·항목 이름 또는 null","direction":"증가|감소|불명",'
+    '"promise":{"type":"NEXT_MONTH|NORMALIZE|ONE_OFF|OFFSET|NONE","targetMonth":"YYYY-MM 또는 null"},"quote":"문장에서 그대로 인용한 구절"}]}. '
+    "promise: NEXT_MONTH=다음 달 반영·이연 약속, NORMALIZE=정상화·해소 약속, ONE_OFF=일회성·일시적이라는 주장, OFFSET=연간 총액 동일 등 상쇄 약속, NONE=해당 없음. "
+    "targetMonth 는 문장에 월이 명시돼 있고 기준 월(baseMonth)로 정할 수 있을 때만 채우고, 아니면 null."
+)
+
+
+def extract(items: list[dict]) -> dict:
+    """소명 글에서 지표·방향·약속·인용을 뽑는다. 인용이 원문에 없으면 그 값은 버리고, 알 수 없는 값은 안전한 기본값으로 둔다."""
+    settings = get_settings()
+    if not settings.openai_api_key:
+        raise Unavailable("OpenAI 키가 없어 소명을 읽을 수 없습니다.")
+    items = items[:MAX_ITEMS]
+    by_id = {str(i["id"]): i for i in items}
+    payload = [{"id": str(i["id"]), "text": str(i.get("text") or ""), "baseMonth": i.get("month")} for i in items]
+    reply = llm.ask_json(settings, _EXTRACT_SYSTEM, __import__("json").dumps(payload, ensure_ascii=False), max_tokens=1500)
+    out = []
+    for fact in (reply.data or {}).get("facts", []):
+        source = by_id.get(str(fact.get("id")))
+        if source is None:
+            continue
+        text = str(source.get("text") or "")
+        quote = str(fact.get("quote") or "")
+        promise = fact.get("promise") or {}
+        ptype = promise.get("type") if promise.get("type") in PROMISES else "NONE"
+        target = promise.get("targetMonth") if isinstance(promise.get("targetMonth"), str) and _MONTH.match(promise["targetMonth"]) else None
+        out.append({"id": fact.get("id"), "metric": fact.get("metric") if isinstance(fact.get("metric"), str) else None,
+                    "direction": fact.get("direction") if fact.get("direction") in DIRECTIONS else "불명",
+                    "promise": {"type": ptype, "targetMonth": target if ptype != "NONE" else None},
+                    "quote": quote if quote and quote in text else None})
+    return {"facts": out}
+
+
+_COMPARE_SYSTEM = (
+    "두 소명 문장이 '같은 원인'인지 판단한다. 원인 추측은 하지 않고 문장에 적힌 내용만 쓴다. 지표(무엇이)와 방향(증가/감소)과 시점도 함께 비교한다. "
+    '주제만 같고 지표·방향이 다르면 different 또는 unsure 다. JSON 하나로 답한다: {"result":"same|different|unsure","commonCause":"같다면 두 문장이 공통으로 말하는 원인 구절, 아니면 빈 문자열",'
+    '"quoteA":"A 에서 그대로 인용","quoteB":"B 에서 그대로 인용","reason":"한 문장","missingInfo":"판단에 부족한 정보 또는 빈 문자열"}'
+)
+
+
+def compare(pairs: list[dict]) -> dict:
+    """소명 쌍마다 같은 원인인지 판정하고 judge.validate_compare 로 검증한다. 검증 실패는 unsure 로 낮춘다."""
+    settings = get_settings()
+    if not settings.openai_api_key:
+        raise Unavailable("OpenAI 키가 없어 소명을 비교할 수 없습니다.")
+    results = []
+    for pair in pairs[:MAX_ITEMS]:
+        a, b = pair["a"], pair["b"]
+        user = __import__("json").dumps({"A": str(a.get("text") or ""), "B": str(b.get("text") or "")}, ensure_ascii=False)
+        reply = llm.ask_json(settings, _COMPARE_SYSTEM, user, max_tokens=500)
+        checked = judge.validate_compare(reply.data if isinstance(reply.data, dict) else {}, str(a.get("text") or ""), str(b.get("text") or ""))
+        results.append({"aId": a.get("id"), "bId": b.get("id"), "result": checked["result"], "commonCause": checked.get("commonCause") or "",
+                        "quoteA": checked.get("quoteA") or "", "quoteB": checked.get("quoteB") or "", "missingInfo": checked.get("missingInfo") or "",
+                        "verified": checked["verified"], "issues": checked["issues"]})
+    return {"results": results}
+
+
+_EXPLAIN_SYSTEM = (
+    "전사 소명 신호의 설명을 쓴다. 입력의 facts(숫자는 이미 코드가 계산한 값)와 evidences 에 적힌 내용만 쓴다. 원인 추측·판단·평가 문장은 쓰지 않는다('가능성', '~것 같다' 금지). "
+    "무엇이 몇 개월 반복됐는지, 어느 조직이 어떤 말을 썼는지를 근거 인용 중심으로 2~3문장으로 쓴다. 숫자를 새로 만들지 않는다. "
+    'JSON 하나로 답한다: {"explanation":"설명 문장","questionDraft":"소명 요청에 넣을 질문 초안(확인을 묻는 말만, 판단 금지)","citedIds":[쓴 근거 id]}'
+)
+
+
+def _fallback(facts: dict, evidences: list[dict]) -> dict:
+    """AI 문장이 검증에 실패했을 때 코드가 사실만으로 만드는 기본 문장."""
+    orgs = ", ".join(dict.fromkeys(str(e.get("org") or "") for e in evidences if e.get("org"))) or "해당 조직"
+    months = facts.get("monthsCount")
+    head = f"{orgs}의 소명에서 같은 말이 확인됩니다." + (f" {months}개월에 걸쳐 확인됐습니다." if months else "")
+    quote = next((str(e.get("quote") or e.get("text") or "") for e in evidences if e.get("quote") or e.get("text")), "")
+    return {"explanation": head, "questionDraft": f"소명에 \"{quote}\"라고 적어 주셨습니다. 이번 달 상황을 알려 주세요." if quote else "", "citedIds": [e["id"] for e in evidences if "id" in e][:3], "source": "rule"}
+
+
+def explain(facts: dict, evidences: list[dict]) -> dict:
+    """신호 설명 문장·질문 초안. 인용 id 가 입력에 없거나 추측 표현이 있으면 코드가 만든 기본 문장으로 대신한다."""
+    settings = get_settings()
+    if not settings.openai_api_key:
+        raise Unavailable("OpenAI 키가 없어 설명을 쓸 수 없습니다.")
+    known = {str(e.get("id")) for e in evidences}
+    user = __import__("json").dumps({"facts": facts, "evidences": evidences[:12]}, ensure_ascii=False)
+    reply = llm.ask_json(settings, _EXPLAIN_SYSTEM, user, max_tokens=700)
+    data = reply.data if isinstance(reply.data, dict) else {}
+    text, draft = str(data.get("explanation") or "").strip(), str(data.get("questionDraft") or "").strip()
+    cited = [c for c in (data.get("citedIds") or []) if str(c) in known]
+    if not text or _SPECULATION.search(text + " " + draft) or not cited or len(cited) != len(data.get("citedIds") or []):
+        return _fallback(facts, evidences)
+    return {"explanation": text, "questionDraft": draft, "citedIds": cited, "source": "ai"}
