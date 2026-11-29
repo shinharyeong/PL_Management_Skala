@@ -111,3 +111,36 @@ r = 이후 달 차이 / 소명 달 차이. 이후 달 값은 실적이 있는 �
 - 소명 원문을 외부 임베딩/LLM API로 배치 전송해도 되는지(보안).
 - 칩 2종 vs 보고서 분류 4종 표시(제품).
 - 로컬 시연 데이터에서 REPEAT/SHARED/PROMISE 후보가 실제로 몇 건 잡히는지는 **아직 집계하지 않았다**.
+
+## 9. 소명 주장 추적 (구현, 2026-11-30)
+
+여러 달에 걸쳐 소명에서 말한 내용(이연·정상화)이 이후 확정 실적과 누계에 어떻게 나타나는지 추적한다. 1차는 **이연/정상화 주장** 한 종류.
+
+### 흐름
+```
+master 발행 ─(예약 작업이 새 master 감지, 서버 기동 이후분만)→ insight_analysis_run(QUEUED) ─커밋 뒤 스레드→ AI /v1/insight/track
+   수동 실행: POST /api/v1/insight/runs?masterId=… (같은 경로)          │ 읽기 전용 조회 계약(PgTrackStore) + AI 추출·임베딩·compare·explain
+                                                                      ↓
+backend 저장: insight_explanation_fact(소명 id별 추출·임베딩 캐시) · insight_signal(window_key='track', group_key=추적 ID) · insight_signal_evidence(ORIGIN/FOLLOWUP/RELATED)
+화면: 가장 최근 마감(master)의 완료된 실행만 읽는다. 0건 완료도 최신 결과다.
+```
+- 추출 대상: 그 마스터 구성(master_source)의 최신 수락 소명 중 시점 표현(다음 달·N월·이연·정상화·일시적·늦어져 등)이 있는 것만 AI 로 보낸다. 인용이 원문에 없거나 대상 월을 정할 수 없으면 주장으로 확정하지 않는다. 사람 분류는 참고(태그 강조)만.
+- 재사용: 원문 해시·가공 버전(track-extract/1)·임베딩 모델이 같으면 다시 부르지 않는다.
+- 후속 회신: 직전 마감 추적 건마다 같은 조직·항목 소명을 임베딩 코사인 Top-3 로 좁히고 compare 로 같은 건인지 확인한다(코사인만으로 확정하지 않음, 후보·유사도·판정은 track_json.followups 에 남김).
+- 수치: master_source → financial_line → financial_value 로 **버전 고정** 조회(그 월의 실행 시점 최신 seq). 계획은 request_target.confirmed_plan_submission_id. `report.gap` 행 유무를 0으로 보지 않는다. 상태: CONFIRMED · MISSING(확정 자료 없음) · UNCONFIRMED(추정 참고).
+- 상태: WAITING(대상 월 미확정) · NEEDS_REVIEW(자료 누락·기준 불명) · OPPOSITE_OBSERVED(반대 방향 관찰, 같은 건 확인 필요) · NOT_REFLECTED · PARTIAL · REFLECTED · NORMALIZED · NOT_NORMALIZED. Gap 기준(gap_threshold)은 판정이 아니라 '기준 미만' 표시와 누계 상쇄·정상화 확인에 쓴다.
+- 재실행: 같은 마스터를 다시 돌리면 그 마스터의 이전 결과를 새 결과로 바꾼다(중복 없음). v.02 가 나오면 그 월이 기간에 걸친 건을 다시 계산한다(수동/자동 실행).
+
+### 로컬 비파괴 실행
+```bash
+TOKEN=$(curl -s -X POST localhost:8080/api/v1/dev/sessions -H 'Content-Type: application/json' -d '{"email":"kim.plan@sk.com"}' | python3 -c 'import json,sys;print(json.load(sys.stdin)["token"])')
+curl -s -X POST "localhost:8080/api/v1/insight/runs?masterId=22" -H "Authorization: Bearer $TOKEN"   # 9월 마감
+curl -s -X POST "localhost:8080/api/v1/insight/runs?masterId=23" -H "Authorization: Bearer $TOKEN"   # 10월 마감(이어 확인)
+curl -s "localhost:8080/api/v1/insight/runs" -H "Authorization: Bearer $TOKEN"                       # 실행 상태
+```
+`scripts/demo-data/insight_generate.sql` 은 참고용 옛 규칙이며 이 화면의 데이터가 아니다.
+
+### 백엔드 팀 남은 일
+- 마스터 발행 시점에 직접 등록(지금은 30초 주기 감지). 운영 다중 인스턴스면 실행 잠금(SELECT … FOR UPDATE SKIP LOCKED) 필요.
+- 사람 분류가 바뀌면 해당 건 재검증 실행 연결(지금 태그는 조회 때 최신 분류를 읽고, 판정은 다음 실행에서 반영).
+- 같은 사유 반복·여러 조직 공통 사유를 같은 추적 구조로 확장, 백엔드 단위·통합 테스트.

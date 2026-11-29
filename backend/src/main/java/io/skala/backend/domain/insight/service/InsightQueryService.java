@@ -36,13 +36,26 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class InsightQueryService {
 
-    private static final String CURRENT_MASTER =
-            "(SELECT master_id FROM insight_signal WHERE superseded_by IS NULL ORDER BY master_id DESC LIMIT 1)";
+    /** 화면은 가장 최근 마감(master)의 완료된 분석 실행만 읽는다. 0건으로 끝난 실행도 최신 결과다(이전 마감 신호를 보이지 않음). */
+    static final String CURRENT_RUN =
+            "(SELECT id FROM insight_analysis_run WHERE status = 'DONE' ORDER BY master_id DESC, id DESC LIMIT 1)";
+    /** 확인이 끝난 상태(신호 개수에서 뺀다) */
+    static final String FINAL_STATUSES = "('REFLECTED','NORMALIZED')";
+    /** 기간 필터: 추적 건의 기간(first_month~last_month)이 [기준 월 - (N-1)개월, 기준 월]과 겹치면 보인다. 기준 월 = 실행한 마스터의 월. 필터는 AI 를 다시 부르지 않는다. */
+    private static final String PERIOD = " AND s.first_month <= w.asof AND s.last_month >= w.start ";
+    private static final String WINDOW_CTE = "WITH w AS (SELECT make_date(p.year, q.month, 1) AS asof, CASE WHEN ?::int IS NULL THEN make_date(p.year, 1, 1) "
+            + "ELSE (make_date(p.year, q.month, 1) - make_interval(months => ?::int - 1))::date END AS start FROM insight_analysis_run r "
+            + "JOIN master_version mv ON mv.id = r.master_id JOIN submission_request q ON q.id = mv.request_id JOIN annual_plan p ON p.id = q.annual_plan_id "
+            + "WHERE r.id = " + CURRENT_RUN + ") ";
+
+    private static Integer monthsOf(String key) {
+        return key.equals("year") ? null : Integer.valueOf(key.substring(0, key.length() - 1));
+    }
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
 
-    /** 기간 키: Nm(최근 N개월, 2~12) · year(올해 전체). 기본은 6m. 신호는 기간별로 따로 저장돼 있다. */
+    /** 기간 키: Nm(최근 N개월, 2~12. 화면의 '최근 1년'은 12m) · year(올해 전체). 기본은 6m. */
     static String window(String period) {
         String key = period == null ? "6m" : period;
         if (key.equals("year") || key.matches("([2-9]|1[0-2])m")) return key;
@@ -51,9 +64,10 @@ public class InsightQueryService {
 
     public Summary summary(AuthenticatedUser user, String period) {
         user.requireRole(UserRole.PLANNER);
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT master_id, count(*) AS n, to_char(max(last_month), 'YYYY-MM') AS m FROM insight_signal "
-                        + "WHERE superseded_by IS NULL AND window_key = ? AND master_id = " + CURRENT_MASTER + " GROUP BY master_id", window(period));
+        Integer n = monthsOf(window(period));
+        List<Map<String, Object>> rows = jdbc.queryForList(WINDOW_CTE + "SELECT r.master_id, to_char(w.asof, 'YYYY-MM') AS m, "
+                + "(SELECT count(*) FROM insight_signal s WHERE s.run_id = r.id AND s.window_key = 'track' AND s.status NOT IN " + FINAL_STATUSES + PERIOD + ") AS n "
+                + "FROM insight_analysis_run r CROSS JOIN w WHERE r.id = " + CURRENT_RUN, n, n);
         if (rows.isEmpty()) {
             return new Summary(0, null, null);
         }
@@ -76,7 +90,8 @@ public class InsightQueryService {
                 + "       (SELECT g.diff_won::numeric(20,0)::text FROM report.gap g WHERE g.org_code = e.org_code AND g.item = e.item AND g.year = e.year "
                 + "          AND g.month = e.month AND g.scenario = 'ACTUAL' ORDER BY (g.basis = 'PREVIOUS') DESC, g.gap_id DESC LIMIT 1) AS gap_won, "
                 + "       EXISTS (SELECT 1 FROM insight_signal_evidence ev JOIN insight_signal s ON s.id = ev.signal_id "
-                + "               WHERE ev.explanation_id = ec.review_explanation_id AND s.superseded_by IS NULL AND s.window_key = ?) AS has_signal, "
+                + "               WHERE ev.explanation_id = ec.review_explanation_id AND s.window_key = 'track' AND s.run_id = " + CURRENT_RUN
+                + "                 AND s.status NOT IN " + FINAL_STATUSES + " AND ?::text IS NOT NULL) AS has_signal, "
                 + "       (EXISTS (SELECT 1 FROM report.explanation z WHERE z.org_code = e.org_code AND z.scenario = 'ACTUAL' "
                 + "                AND make_date(z.year, z.month, 1) > make_date(e.year, e.month, 1)) "
                 + "        OR EXISTS (SELECT 1 FROM report.gap g2 WHERE g2.org_code = e.org_code AND g2.item = e.item AND g2.scenario = 'ESTIMATE' "
@@ -100,12 +115,13 @@ public class InsightQueryService {
         return new ArrayList<>(unique.values());
     }
 
+    /** 가장 최근 완료 실행의 추적 건. 확인이 필요한 상태를 먼저, 그다음 영향액이 큰 순서. masterId 를 주면 그 마스터의 최근 완료 실행. */
     public List<SignalCard> signals(AuthenticatedUser user, Long masterId, String period) {
         user.requireRole(UserRole.PLANNER);
-        String where = (masterId == null ? "master_id = " + CURRENT_MASTER : "master_id = ?") + " AND window_key = ?";
-        Object[] args = masterId == null ? new Object[] {window(period)} : new Object[] {masterId, window(period)};
-        return jdbc.queryForList("SELECT * FROM insight_signal WHERE superseded_by IS NULL AND " + where
-                        + " ORDER BY (status = 'NEEDS_CHECK') DESC, impact_won DESC NULLS LAST, months_count DESC, id", args)
+        Integer n = monthsOf(window(period));
+        String run = masterId == null ? CURRENT_RUN : "(SELECT id FROM insight_analysis_run WHERE status = 'DONE' AND master_id = " + masterId.longValue() + " ORDER BY id DESC LIMIT 1)";
+        return jdbc.queryForList(WINDOW_CTE.replace(CURRENT_RUN, run) + "SELECT s.* FROM insight_signal s CROSS JOIN w WHERE s.window_key = 'track' AND s.run_id = " + run + PERIOD
+                        + "ORDER BY (s.status IN " + FINAL_STATUSES + "), (s.status = 'WAITING'), abs(s.impact_won) DESC NULLS LAST, s.id", n, n)
                 .stream().map(this::card).toList();
     }
 
@@ -117,11 +133,14 @@ public class InsightQueryService {
         }
         Map<String, Object> row = rows.get(0);
         List<Evidence> evidences = jdbc.queryForList(
-                "SELECT e.organization_id, o.name, e.review_item_id, e.explanation_id, to_char(e.month, 'YYYY-MM') AS m, e.quote "
-                        + "FROM insight_signal_evidence e JOIN organization o ON o.id = e.organization_id "
-                        + "WHERE e.signal_id = ? ORDER BY e.month, o.name", id).stream()
+                "SELECT e.organization_id, o.name, e.review_item_id, e.explanation_id, to_char(e.month, 'YYYY-MM') AS m, coalesce(e.quote, left(re.answer, 300)) AS quote, "
+                        + "e.role, e.similarity, c.name AS category FROM insight_signal_evidence e JOIN organization o ON o.id = e.organization_id "
+                        + "JOIN review_explanation re ON re.id = e.explanation_id "
+                        + "LEFT JOIN explanation_classification ec ON ec.review_explanation_id = e.explanation_id LEFT JOIN explanation_category c ON c.id = ec.category_id "
+                        + "WHERE e.signal_id = ? ORDER BY (e.role = 'ORIGIN') DESC, e.month, o.name", id).stream()
                 .map(r -> new Evidence(((Number) r.get("organization_id")).longValue(), ((Number) r.get("review_item_id")).longValue(),
-                        ((Number) r.get("explanation_id")).longValue(), (String) r.get("name"), (String) r.get("m"), (String) r.get("quote")))
+                        ((Number) r.get("explanation_id")).longValue(), (String) r.get("name"), (String) r.get("m"), (String) r.get("quote"),
+                        (String) r.get("role"), r.get("similarity") == null ? null : ((Number) r.get("similarity")).doubleValue(), (String) r.get("category")))
                 .toList();
         Map<Long, OrgRef> orgs = new LinkedHashMap<>();
         for (Evidence e : evidences) {
@@ -129,7 +148,8 @@ public class InsightQueryService {
         }
         return new SignalDetail(card(row), new ArrayList<>(orgs.values()), (String) row.get("item_path"),
                 String.valueOf(row.get("first_month")).substring(0, 7), String.valueOf(row.get("last_month")).substring(0, 7),
-                json(row.get("trend_json")), (String) row.get("ai_explanation"), json(row.get("org_rows_json")), evidences);
+                json(row.get("trend_json")), (String) row.get("ai_explanation"), json(row.get("org_rows_json")), evidences,
+                json(row.get("track_json")), row.get("run_id") == null ? null : ((Number) row.get("run_id")).longValue(), (String) row.get("explanation_model"));
     }
 
     /** 조직·요청의 월간 시트 행에 붙일 AI 표시. 행은 reviewItemId 로 찾는다(이름 매칭 금지). */
@@ -137,11 +157,12 @@ public class InsightQueryService {
         user.requireRole(UserRole.PLANNER);
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT e.review_item_id, s.id AS signal_id, s.signal_type, s.months_count, e.quote, e.question_draft, e.gap_note, "
+                        + "(SELECT c.name FROM explanation_classification ec JOIN explanation_category c ON c.id = ec.category_id WHERE ec.review_explanation_id = e.explanation_id) AS category, "
                         + "(SELECT count(DISTINCT e2.signal_id) FROM insight_signal_evidence e2 JOIN insight_signal s2 ON s2.id = e2.signal_id "
-                        + "  WHERE s2.superseded_by IS NULL AND s2.window_key = s.window_key AND s2.master_id = s.master_id AND e2.organization_id = e.organization_id) AS org_signals "
+                        + "  WHERE s2.run_id = s.run_id AND s2.window_key = 'track' AND e2.organization_id = e.organization_id) AS org_signals "
                         + "FROM insight_signal_evidence e JOIN insight_signal s ON s.id = e.signal_id AND s.superseded_by IS NULL "
                         + "JOIN review_item ri ON ri.id = e.review_item_id JOIN submission sub ON sub.id = ri.submission_id "
-                        + "WHERE e.organization_id = ? AND s.window_key = 'year' AND s.master_id = " + CURRENT_MASTER + " AND (?::bigint IS NULL OR sub.request_id = ?) "
+                        + "WHERE e.organization_id = ? AND s.window_key = 'track' AND s.run_id = " + CURRENT_RUN + " AND (?::bigint IS NULL OR sub.request_id = ?) "
                         + "ORDER BY e.review_item_id, s.id", organizationId, requestId, requestId);
         Map<Long, List<Map<String, Object>>> byItem = new LinkedHashMap<>();
         for (Map<String, Object> r : rows) {
@@ -155,32 +176,28 @@ public class InsightQueryService {
             String draft = list.stream().map(r -> (String) r.get("question_draft")).filter(q -> q != null && !q.isBlank()).findFirst().orElse("");
             String note = list.stream().map(r -> (String) r.get("gap_note")).filter(q -> q != null && !q.isBlank()).findFirst().orElse(null);
             int orgSignals = ((Number) first.get("org_signals")).intValue();
-            marks.add(new Mark(itemId, chip((String) first.get("signal_type"), ((Number) first.get("months_count")).intValue()),
+            marks.add(new Mark(itemId, chip((String) first.get("category")),
                     new Card("지난 소명과 비교했어요", quotes, "소명 요청을 보내면 이 내용이 질문 초안으로 자동으로 들어가요.", new SignalLink(signalId, (int) list.stream().map(r -> ((Number) r.get("signal_id")).longValue()).distinct().count())),
                     draft, note == null ? null : new GapNote(note, orgSignals, signalId)));
         });
         return marks;
     }
 
-    private static Chip chip(String type, int months) {
-        return switch (type) {
-            case "REPEAT_REASON" -> new Chip("REPEAT", "사유 " + months + "개월 반복");
-            case "PROMISE_CHECK" -> new Chip("PROMISE", "약속 확인 필요");
-            case "RECURRING_CHECK" -> new Chip("PROMISE", "월정액 지속 확인");
-            case "DEFERRAL_CHECK" -> new Chip("PROMISE", "이연 반영 확인");
-            case "TEMPORARY_CHECK" -> new Chip("PROMISE", "일시적 효과 확인");
-            default -> new Chip("SHARED", "공통 사유");
-        };
+    /** 월간 행의 AI 칩: 사람이 실제로 분류한 이연 효과·일시적 효과만. 그 밖(미분류 포함)은 칩 없이 카드·Gap 안내만 쓴다. */
+    private static Chip chip(String category) {
+        if ("이연 효과".equals(category)) return new Chip("DEFERRAL", "이연 효과");
+        if ("일시적 효과".equals(category)) return new Chip("TEMPORARY", "일시적 효과");
+        return null;
     }
 
     private SignalCard card(Map<String, Object> row) {
         long id = ((Number) row.get("id")).longValue();
-        // 사람이 보고서에서 분류한 사유 유형만 태그로 쓴다. 기타(catch-all)와 상위 합계 유형은 뺀다.
+        // 근거 소명에 사람이 붙인 분류(4종, 사람이 고른 '기타' 포함)만 강조한다. 미분류는 '기타'로 만들지 않는다. 상위 합계 유형은 뺀다.
         List<String> tags = jdbc.queryForList(
                 "SELECT DISTINCT c.name FROM insight_signal_evidence e "
                         + "JOIN explanation_classification ec ON ec.review_explanation_id = e.explanation_id "
                         + "JOIN explanation_category c ON c.id = ec.category_id "
-                        + "WHERE e.signal_id = ? AND c.catch_all = false AND NOT EXISTS "
+                        + "WHERE e.signal_id = ? AND NOT EXISTS "
                         + "(SELECT 1 FROM explanation_category ch WHERE ch.table_version = c.table_version AND ch.parent_code = c.code) ORDER BY c.name",
                 String.class, id);
         Object impact = row.get("impact_won");

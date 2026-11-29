@@ -23,11 +23,14 @@ public final class InsightResponses {
     public record OrgRef(long organizationId, String name) {
     }
 
-    public record Evidence(long organizationId, long reviewItemId, long explanationId, String orgName, String month, String quote) {
+    /** role: ORIGIN(원래 소명) · FOLLOWUP(후속 회신). similarity 는 후보 검색 코사인(참고값). category 는 사람이 붙인 분류(없으면 null). */
+    public record Evidence(long organizationId, long reviewItemId, long explanationId, String orgName, String month, String quote,
+                           String role, Double similarity, String category) {
     }
 
     public record SignalDetail(SignalCard card, List<OrgRef> relatedOrgs, String itemPath, String periodFrom, String periodTo,
-                               JsonNode trend, String aiExplanation, JsonNode orgRows, List<Evidence> evidences) {
+                               JsonNode trend, String aiExplanation, JsonNode orgRows, List<Evidence> evidences,
+                               JsonNode track, Long runId, String explanationSource) {
     }
 
     public record Chip(String kind, String label) {

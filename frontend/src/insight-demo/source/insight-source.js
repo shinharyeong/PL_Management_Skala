@@ -14,7 +14,7 @@ async function get(path) {
 
 // 칩은 보고서 4단계에서 사람이 분류한 4종(월정액 추정 Gap · 이연 효과 · 일시적 효과 · 기타 과추정 등)만 그린다.
 const chipsOf = tags => (tags || []).filter(name => REASON_BY_NAME[name]).map(name => ({ type: REASON_BY_NAME[name], label: name }))
-const cardOf = signal => ({ id: String(signal.id), signalType: signal.signalType, title: signal.title, chips: chipsOf(signal.tags), orgSummary: signal.orgSummary || '', impact: signal.impact })
+const cardOf = signal => ({ id: String(signal.id), signalType: signal.signalType, status: signal.status, title: signal.title, chips: chipsOf(signal.tags), orgSummary: signal.orgSummary || '', impact: signal.impact })
 
 /** @type {import('./types.js').InsightSource} */
 export const apiSource = {
@@ -34,7 +34,9 @@ export const apiSource = {
       companyImpact: { label: d.card.impact?.kind === 'DEFERRED' ? '이연된 금액' : '기준 대비 월', amountWon: d.card.impact?.amountWon ?? '0' },
       trend: d.trend || { caption: '', months: [], rows: [] }, aiExplanation: d.aiExplanation || '',
       orgRows: (d.orgRows || []).map(r => ({ ...r, orgId: String(r.organizationId ?? r.orgId) })),
-      evidences: d.evidences.map(e => ({ orgName: e.orgName, month: e.month, text: e.quote || '' })),
+      evidences: d.evidences.map(e => ({ orgName: e.orgName, month: e.month, text: e.quote || '', role: e.role, similarity: e.similarity,
+        category: e.category, explanationId: e.explanationId })),
+      track: d.track || null, runId: d.runId, explanationSource: d.explanationSource || 'rule',
     }
   },
 }

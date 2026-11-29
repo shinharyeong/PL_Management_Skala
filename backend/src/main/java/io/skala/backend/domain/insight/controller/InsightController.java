@@ -6,6 +6,9 @@ import io.skala.backend.domain.insight.dto.InsightResponses.SignalCard;
 import io.skala.backend.domain.insight.dto.InsightResponses.SignalDetail;
 import io.skala.backend.domain.insight.dto.InsightResponses.Summary;
 import io.skala.backend.domain.insight.service.InsightQueryService;
+import io.skala.backend.domain.insight.service.InsightRunService;
+import java.util.Map;
+import org.springframework.web.bind.annotation.PostMapping;
 import io.skala.backend.global.security.CurrentUser;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class InsightController {
 
     private final InsightQueryService insightQueryService;
+    private final InsightRunService insightRunService;
     private final CurrentUser currentUser;
 
     @GetMapping("/summary")
@@ -32,6 +36,22 @@ public class InsightController {
     @GetMapping("/signals")
     public List<SignalCard> signals(@RequestParam(required = false) Long masterId, @RequestParam(required = false) String period) {
         return insightQueryService.signals(currentUser.get(), masterId, period);
+    }
+
+    /** 분석 실행 등록(수동). 마스터 발행 때는 같은 경로가 자동으로 등록된다. 결과는 GET /runs/{id} 로 확인한다. */
+    @PostMapping("/runs")
+    public Map<String, Object> requestRun(@RequestParam long masterId) {
+        return insightRunService.request(currentUser.get(), masterId);
+    }
+
+    @GetMapping("/runs/{id}")
+    public Map<String, Object> run(@PathVariable long id) {
+        return insightRunService.run(currentUser.get(), id);
+    }
+
+    @GetMapping("/runs")
+    public List<Map<String, Object>> runs() {
+        return insightRunService.runs(currentUser.get());
     }
 
     /** 기간 안에 분류된 소명과 확인 상태(신호 · 소명대로 · 확인 대기 · 확인 안 함) */
