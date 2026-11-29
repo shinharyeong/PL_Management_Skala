@@ -213,7 +213,7 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
       <a class="brand topbar-brand" :href="store.actor.role === 'org' ? '#/org-requests' : '#/home'"><img class="brand-logo" src="/assets/celljango-logo.svg" alt="셀장고" width="236" height="100"></a>
       <nav class="top-nav" aria-label="주 메뉴">
         <a v-for="menu in menus" :key="menu.id" :href="`#/${menu.id}`" class="top-link" :class="{ active: menuSelected(menu.id) }" :aria-current="menuSelected(menu.id) ? 'page' : undefined">
-          <span><span :data-copy-key="'pages.'+menu.id">{{ copy.pages[menu.id] || menu.label }}</span></span><span v-if="menu.id === 'notifications' && store.unread" class="top-count">{{ store.unread }}</span><span v-else-if="menu.id === 'insights' && insightSummary" class="top-count">{{ insightSummary.signalCount }}</span>
+          <span><span :data-copy-key="'pages.'+menu.id">{{ copy.pages[menu.id] || menu.label }}</span></span><span v-if="menu.id === 'notifications' && store.unread" class="top-count">{{ store.unread }}</span><span v-else-if="menu.id === 'insights' && insightSummary?.signalCount" class="top-count">{{ insightSummary.signalCount }}</span>
         </a>
       </nav>
       <div class="topbar-user"><span class="user-avatar" aria-hidden="true">{{ store.actor.name.slice(0,1) }}</span><span class="topbar-user-text"><strong>{{ store.actor.name }}</strong><small>{{ store.actor.role === 'org' ? store.actor.department : '경영기획팀' }}</small></span><button class="text-button" @click="logoutDialog.showModal()"><span data-copy-key="login.logout">{{ copy.login.logout }}</span></button></div>

@@ -18,13 +18,14 @@ test('목록 카드 금액은 종류별 표기를 쓰고 모르는 종류는 금
   assert.equal(impactText(null), '')
 })
 
-test('03-2 칩은 이연·일시적 두 가지만 그리고 서버 목록 그대로 쓴다(없으면 칩 없음, 섞이면 2개)', () => {
+test('칩은 보고서 분류 4종만 그리고 서버 목록 그대로 쓴다(없으면 칩 없음)', () => {
   assert.equal(visibleReasonChips([]).length, 0)
   assert.equal(visibleReasonChips(undefined).length, 0)
   assert.deepEqual(visibleReasonChips([{ type: 'DEFERRAL', label: '이연 효과' }]).map(c => c.label), ['이연 효과'])
   assert.equal(visibleReasonChips([{ type: 'DEFERRAL', label: '이연 효과' }, { type: 'TEMPORARY', label: '일시적 효과' }]).length, 2)
-  assert.equal(visibleReasonChips([{ type: 'OTHER', label: '기타' }, { type: 'DEFERRAL' }]).length, 0)
-  assert.equal(reasonChipClass('DEFERRAL'), 'chip-deferral'); assert.equal(reasonChipClass('TEMPORARY'), 'chip-temporary'); assert.equal(reasonChipClass('X'), '')
+  assert.equal(visibleReasonChips([{ type: 'UNKNOWN', label: '기타' }, { type: 'DEFERRAL' }]).length, 0)
+  assert.equal(reasonChipClass('RECURRING'), 'chip-recurring'); assert.equal(reasonChipClass('DEFERRAL'), 'chip-deferral')
+  assert.equal(reasonChipClass('TEMPORARY'), 'chip-temporary'); assert.equal(reasonChipClass('OTHER'), 'chip-other'); assert.equal(reasonChipClass('X'), '')
 })
 
 test('월간 시트 칩은 모르는 종류도 기본 모양으로 그린다', () => {

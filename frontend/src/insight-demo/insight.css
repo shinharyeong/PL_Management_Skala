@@ -31,13 +31,30 @@
 .insight-seg{margin-left:auto;display:inline-flex;gap:2px;padding:4px;background:#ece9e2;border-radius:12px}
 .insight-seg button{border:0;background:transparent;padding:6px 14px;border-radius:9px;font-size:13px;color:var(--muted);cursor:pointer;white-space:nowrap}
 .insight-seg button.on{background:#fff;color:var(--text);font-weight:700;box-shadow:0 1px 2px rgba(20,30,50,.12)}
-.insight-page .page-heading{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}.insight-page .page-heading p{flex-basis:100%;order:3}
+.insight-page .page-heading{display:flex;flex-direction:column;align-items:center;gap:10px}.insight-page .page-heading p{margin:0}
+.insight-page .insight-seg{margin-left:0}
 
 .insight-custom{border:1px solid #ddd9cf;background:#fff;border-radius:10px;padding:6px 10px;font-size:13px;color:var(--muted);margin-left:2px}
 .insight-custom.on{color:var(--text);font-weight:700;border-color:var(--text)}
-.insight-kinds{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.insight-kinds li{background:#fff;border:1px solid #e6e2d8;border-radius:10px;padding:8px 10px;display:grid;gap:2px;font-size:12px;color:var(--muted)}
-.insight-kinds li b{color:var(--text);font-size:13px}.insight-kinds li b em{font-style:normal;color:var(--muted);font-weight:400}
-.insight-kinds li.off{opacity:.55;border-style:dashed}
-.insight-kind{font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;background:#eef0f6;color:#3c4a7a}
-@media (max-width:900px){.insight-kinds{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.insight-chip.big{padding:2px 12px;font-size:13px;line-height:22px}
+.chip-recurring{background:var(--review-bg);color:var(--review)}.chip-deferral{background:var(--recheck-bg);color:var(--recheck)}
+.chip-temporary{background:var(--approved-bg);color:var(--approved)}.chip-other{background:var(--canvas);color:var(--muted);border:1px solid var(--line)}
+
+/* 분류 4종 태그(보고서 4단계 분류함과 같은 이름). 누르면 아래 목록을 그 분류로 거른다. */
+.insight-tags{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.insight-tag{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:#fff;text-align:left;cursor:pointer;color:var(--text)}
+.insight-tag:hover{border-color:var(--accent)}.insight-tag.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);background:var(--selected)}
+.insight-tag-num{display:flex;align-items:baseline;gap:4px}.insight-tag-num b{font-size:22px;line-height:1}.insight-tag-num small{color:var(--muted);font-size:12px}
+.insight-tag-sep{color:var(--line);margin:0 4px}.insight-tag-rule{color:var(--muted);font-size:12px;line-height:1.45}
+.tag-other{background:var(--canvas)}.tag-other .insight-tag-num b{color:var(--muted)}
+
+.insight-empty{display:flex;flex-direction:column;gap:6px;padding:28px 24px;text-align:center;align-items:center}
+.insight-empty strong{font-size:16px}.insight-empty p{margin:0;color:var(--muted)}
+
+.insight-checks{display:flex;flex-direction:column;gap:12px}
+.insight-checks-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.insight-checks-head h2{margin:0;font-size:16px}
+.insight-answer{max-width:420px;color:var(--muted)}
+.insight-status{display:inline-block;padding:0 10px;border-radius:999px;font-size:12px;font-weight:700;line-height:22px;white-space:nowrap}
+.st-bad{background:var(--recheck-bg);color:var(--recheck)}.st-ok{background:var(--approved-bg);color:var(--approved)}
+.st-wait{background:var(--review-bg);color:var(--review)}.st-mute{background:var(--canvas);color:var(--muted)}
+@media (max-width:900px){.insight-tags{grid-template-columns:repeat(2,minmax(0,1fr))}}

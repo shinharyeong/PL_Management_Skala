@@ -1,5 +1,6 @@
 package io.skala.backend.domain.insight.controller;
 
+import io.skala.backend.domain.insight.dto.InsightResponses.Check;
 import io.skala.backend.domain.insight.dto.InsightResponses.Mark;
 import io.skala.backend.domain.insight.dto.InsightResponses.SignalCard;
 import io.skala.backend.domain.insight.dto.InsightResponses.SignalDetail;
@@ -31,6 +32,12 @@ public class InsightController {
     @GetMapping("/signals")
     public List<SignalCard> signals(@RequestParam(required = false) Long masterId, @RequestParam(required = false) String period) {
         return insightQueryService.signals(currentUser.get(), masterId, period);
+    }
+
+    /** 기간 안에 분류된 소명과 확인 상태(신호 · 소명대로 · 확인 대기 · 확인 안 함) */
+    @GetMapping("/checks")
+    public List<Check> checks(@RequestParam(required = false) String period) {
+        return insightQueryService.checks(currentUser.get(), period);
     }
 
     @GetMapping("/signals/{id}")

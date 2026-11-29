@@ -1,3 +1,5 @@
+import { REASON_BY_NAME } from '../format.js'
+
 /**
  * 화면이 쓰는 데이터는 모두 여기서 고른 source 를 거친다(계약은 types.js 의 InsightSource).
  * 실제 API(backend /api/v1/insight)만 쓴다.
@@ -10,9 +12,8 @@ async function get(path) {
   return usePrototypeStore().api(`${BASE}${path}`)
 }
 
-// 03-2 칩은 사람이 분류한 이연 효과·일시적 효과 두 가지만 그린다(그 밖의 태그는 칩 없음).
-const CHIP_TYPES = { '이연 효과': 'DEFERRAL', '일시적 효과': 'TEMPORARY' }
-const chipsOf = tags => (tags || []).filter(name => CHIP_TYPES[name]).map(name => ({ type: CHIP_TYPES[name], label: name }))
+// 칩은 보고서 4단계에서 사람이 분류한 4종(월정액 추정 Gap · 이연 효과 · 일시적 효과 · 기타 과추정 등)만 그린다.
+const chipsOf = tags => (tags || []).filter(name => REASON_BY_NAME[name]).map(name => ({ type: REASON_BY_NAME[name], label: name }))
 const cardOf = signal => ({ id: String(signal.id), signalType: signal.signalType, title: signal.title, chips: chipsOf(signal.tags), orgSummary: signal.orgSummary || '', impact: signal.impact })
 
 /** @type {import('./types.js').InsightSource} */
@@ -21,6 +22,9 @@ export const apiSource = {
   // 월간 행은 reviewItemId 로 붙는다(조직 ID·요청 ID 로 조회). org = {id, name, requestId?}
   monthlyMarks: async org => (await get(`/monthly-marks?organizationId=${encodeURIComponent(org.id)}${org.requestId ? `&requestId=${encodeURIComponent(org.requestId)}` : ''}`))
     .map(mark => ({ ...mark, itemKey: String(mark.reviewItemId) })),
+  // 기간 안에 분류된 소명과 확인 상태(SIGNAL · KEPT · WAITING · NO_BASE · SKIPPED). 실제 DB 값 그대로.
+  checks: async (period = '6m') => (await get(`/checks?period=${encodeURIComponent(period)}`))
+    .map(c => ({ ...c, id: String(c.explanationId), reason: REASON_BY_NAME[c.category] || '' })),
   signals: async (period = '6m') => (await get(`/signals?period=${encodeURIComponent(period)}`)).map(cardOf),
   signal: async id => {
     const d = await get(`/signals/${encodeURIComponent(id)}`)

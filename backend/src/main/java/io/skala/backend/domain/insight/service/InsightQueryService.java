@@ -3,6 +3,7 @@ package io.skala.backend.domain.insight.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.skala.backend.domain.insight.dto.InsightResponses.Card;
+import io.skala.backend.domain.insight.dto.InsightResponses.Check;
 import io.skala.backend.domain.insight.dto.InsightResponses.Chip;
 import io.skala.backend.domain.insight.dto.InsightResponses.Evidence;
 import io.skala.backend.domain.insight.dto.InsightResponses.GapNote;
@@ -58,6 +59,45 @@ public class InsightQueryService {
         }
         Map<String, Object> row = rows.get(0);
         return new Summary(((Number) row.get("n")).intValue(), ((Number) row.get("master_id")).longValue(), (String) row.get("m"));
+    }
+
+    /**
+     * 기간 안에 보고서 4단계에서 분류한 소명과 확인 상태. 기준 월은 실적 소명이 있는 가장 최근 월이고 기간은 소명 월로 고른다.
+     * 상태: 신호 근거에 들어간 소명은 SIGNAL, 기타(catch-all) 분류는 SKIPPED, 비교할 실적 Gap 금액이 없으면 NO_BASE, 소명 월 이후 실적·추정 자료가 없으면 WAITING, 나머지는 KEPT.
+     */
+    public List<Check> checks(AuthenticatedUser user, String period) {
+        user.requireRole(UserRole.PLANNER);
+        String key = window(period);
+        Integer months = key.equals("year") ? null : Integer.valueOf(key.substring(0, key.length() - 1));
+        String sql = "WITH a AS (SELECT max(make_date(year, month, 1)) AS asof FROM report.explanation WHERE scenario = 'ACTUAL'), "
+                + "w AS (SELECT asof, CASE WHEN ?::int IS NULL THEN date_trunc('year', asof)::date ELSE (asof - make_interval(months => ?::int - 1))::date END AS start FROM a) "
+                + "SELECT ec.review_explanation_id AS id, split_part(e.gap_id, '-', 2)::bigint AS review_item_id, k.name AS category, k.catch_all, "
+                + "       e.org_name, e.item, to_char(make_date(e.year, e.month, 1), 'YYYY-MM') AS month, e.answer, "
+                + "       (SELECT g.diff_won::numeric(20,0)::text FROM report.gap g WHERE g.org_code = e.org_code AND g.item = e.item AND g.year = e.year "
+                + "          AND g.month = e.month AND g.scenario = 'ACTUAL' ORDER BY (g.basis = 'PREVIOUS') DESC, g.gap_id DESC LIMIT 1) AS gap_won, "
+                + "       EXISTS (SELECT 1 FROM insight_signal_evidence ev JOIN insight_signal s ON s.id = ev.signal_id "
+                + "               WHERE ev.explanation_id = ec.review_explanation_id AND s.superseded_by IS NULL AND s.window_key = ?) AS has_signal, "
+                + "       (EXISTS (SELECT 1 FROM report.explanation z WHERE z.org_code = e.org_code AND z.scenario = 'ACTUAL' "
+                + "                AND make_date(z.year, z.month, 1) > make_date(e.year, e.month, 1)) "
+                + "        OR EXISTS (SELECT 1 FROM report.gap g2 WHERE g2.org_code = e.org_code AND g2.item = e.item AND g2.scenario = 'ESTIMATE' "
+                + "                AND g2.basis = 'PREVIOUS' AND make_date(g2.year, g2.month, 1) > make_date(e.year, e.month, 1))) AS has_later "
+                + "FROM explanation_classification ec "
+                + "JOIN explanation_category k ON k.id = ec.category_id "
+                + "JOIN report.explanation e ON e.explanation_id = 'EX-' || ec.review_explanation_id "
+                + "CROSS JOIN w WHERE make_date(e.year, e.month, 1) BETWEEN w.start AND w.asof "
+                + "ORDER BY make_date(e.year, e.month, 1) DESC, e.org_name, e.item";
+        Map<Long, Check> unique = new LinkedHashMap<>();
+        for (Map<String, Object> row : jdbc.queryForList(sql, months, months, key)) {
+            long id = ((Number) row.get("id")).longValue();
+            String status = Boolean.TRUE.equals(row.get("catch_all")) ? "SKIPPED"
+                    : Boolean.TRUE.equals(row.get("has_signal")) ? "SIGNAL"
+                    : row.get("gap_won") == null ? "NO_BASE"
+                    : Boolean.TRUE.equals(row.get("has_later")) ? "KEPT" : "WAITING";
+            unique.putIfAbsent(id, new Check(id, ((Number) row.get("review_item_id")).longValue(), (String) row.get("category"),
+                    (String) row.get("org_name"), (String) row.get("item"), (String) row.get("month"), (String) row.get("answer"),
+                    (String) row.get("gap_won"), status));
+        }
+        return new ArrayList<>(unique.values());
     }
 
     public List<SignalCard> signals(AuthenticatedUser user, Long masterId, String period) {

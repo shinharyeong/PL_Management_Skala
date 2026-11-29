@@ -43,6 +43,11 @@ public final class InsightResponses {
     }
 
     /** reviewItemId 로 표의 항목 행에 붙는다(이름 매칭 금지). */
+    /** 보고서 4단계에서 분류한 소명 한 건의 확인 상태. status: SIGNAL(소명과 다르게 흐름) · KEPT(소명대로) · WAITING(이후 달 자료 없음) · NO_BASE(비교할 Gap 금액 없음) · SKIPPED(기타, 확인 안 함) */
+    public record Check(long explanationId, long reviewItemId, String category, String orgName, String item, String month,
+                        String answer, String gapWon, String status) {
+    }
+
     public record Mark(long reviewItemId, Chip chip, Card card, String questionDraft, GapNote gapNote) {
     }
 }
