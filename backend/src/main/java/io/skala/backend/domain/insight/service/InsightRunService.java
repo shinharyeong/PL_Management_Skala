@@ -1,0 +1,280 @@
+package io.skala.backend.domain.insight.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.skala.backend.domain.user.value.UserRole;
+import io.skala.backend.global.exception.BusinessException;
+import io.skala.backend.global.exception.ErrorCode;
+import io.skala.backend.global.security.AuthenticatedUser;
+import java.sql.Array;
+import java.sql.Date;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * 전사 소명 인사이트 분석 실행(DB 작업 큐: insight_analysis_run). parsing_job 과 같은 방식으로 커밋 뒤 자체 스레드에서 돈다.
+ * 승인 요청은 LLM 을 기다리지 않는다. 마스터 발행은 예약 작업이 감지해 AUTO 실행을 등록하고, 같은 경로를 POST /api/v1/insight/runs 로 수동 실행할 수 있다.
+ * AI 서버(/v1/insight/track)가 읽기 전용 조회와 계산을 하고, 이 서비스가 결과·근거·소명 가공 캐시를 저장한다.
+ */
+@Slf4j
+@Service
+public class InsightRunService {
+
+    static final String EXTRACT_VERSION = "track-extract/1";
+    private static final Set<String> FINAL = Set.of("REFLECTED", "NORMALIZED");
+    private static final Map<String, String> LABEL = Map.of(
+            "WAITING", "대상 월 확정 전이라 확인 대기", "NEEDS_REVIEW", "확인 필요", "OPPOSITE_OBSERVED", "반대 방향 차이 관찰 · 같은 건인지 확인 필요",
+            "NOT_REFLECTED", "대상 월에 반영되지 않았어요", "PARTIAL", "일부만 반영됐어요", "REFLECTED", "반영 확인",
+            "NORMALIZED", "정상화 확인", "NOT_NORMALIZED", "정상화되지 않았어요");
+
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper mapper;
+    private final InsightAiClient ai;
+    private final TransactionTemplate tx;
+    private final boolean autoEnabled;
+    private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "insight-run");
+        t.setDaemon(true);
+        return t;
+    });
+    private final AtomicLong watermark = new AtomicLong(-1);
+
+    public InsightRunService(JdbcTemplate jdbc, ObjectMapper mapper, InsightAiClient ai, TransactionTemplate tx,
+                             @Value("${app.insight.auto-run.enabled:true}") boolean autoEnabled) {
+        this.jdbc = jdbc;
+        this.mapper = mapper;
+        this.ai = ai;
+        this.tx = tx;
+        this.autoEnabled = autoEnabled;
+    }
+
+    /** 수동 실행 등록(경영기획팀). 같은 마스터를 다시 돌리면 그 마스터의 이전 결과를 새 결과로 바꾼다(중복 없음). */
+    public Map<String, Object> request(AuthenticatedUser user, long masterId) {
+        user.requireRole(UserRole.PLANNER);
+        Integer exists = jdbc.queryForObject("SELECT count(*) FROM master_version WHERE id = ?", Integer.class, masterId);
+        if (exists == null || exists == 0) throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
+        long runId = enqueue(masterId, "MANUAL", user.id());
+        return run(user, runId);
+    }
+
+    public Map<String, Object> run(AuthenticatedUser user, long runId) {
+        user.requireRole(UserRole.PLANNER);
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT id, master_id, trigger_kind, status, input_sha256, explanation_count, candidate_count, "
+                + "track_count, error, created_at, started_at, finished_at FROM insight_analysis_run WHERE id = ?", runId);
+        if (rows.isEmpty()) throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
+        return rows.get(0);
+    }
+
+    public List<Map<String, Object>> runs(AuthenticatedUser user) {
+        user.requireRole(UserRole.PLANNER);
+        return jdbc.queryForList("SELECT id, master_id, trigger_kind, status, explanation_count, candidate_count, track_count, error, created_at, finished_at "
+                + "FROM insight_analysis_run ORDER BY id DESC LIMIT 20");
+    }
+
+    long enqueue(long masterId, String trigger, Long userId) {
+        Long id = jdbc.queryForObject("INSERT INTO insight_analysis_run (master_id, trigger_kind, status, requested_by) VALUES (?, ?, 'QUEUED', ?) RETURNING id",
+                Long.class, masterId, trigger, userId);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    executor.execute(() -> execute(id));
+                }
+            });
+        } else {
+            executor.execute(() -> execute(id));
+        }
+        return id;
+    }
+
+    /** 마스터 발행 감지: 서버가 뜬 뒤 새로 생긴 마스터만 AUTO 실행을 등록한다(과거 마스터 일괄 재분석은 수동 실행으로). 남은 QUEUED 도 다시 돌린다. */
+    @Scheduled(initialDelayString = "${app.insight.auto-run.initial-delay:PT20S}", fixedDelayString = "${app.insight.auto-run.interval:PT30S}")
+    public void poll() {
+        if (!autoEnabled) return;
+        try {
+            long latest = jdbc.queryForObject("SELECT coalesce(max(id), 0) FROM master_version", Long.class);
+            if (watermark.compareAndSet(-1, latest)) return;
+            for (Long masterId : jdbc.queryForList("SELECT id FROM master_version WHERE id > ? AND NOT EXISTS "
+                    + "(SELECT 1 FROM insight_analysis_run r WHERE r.master_id = master_version.id) ORDER BY id", Long.class, watermark.get())) {
+                enqueue(masterId, "AUTO", null);
+            }
+            watermark.set(Math.max(watermark.get(), latest));
+            jdbc.update("UPDATE insight_analysis_run SET status = 'FAILED', error = '제한 시간 초과', finished_at = now() "
+                    + "WHERE status = 'RUNNING' AND started_at < now() - interval '30 minutes'");
+            for (Long runId : jdbc.queryForList("SELECT id FROM insight_analysis_run WHERE status = 'QUEUED' AND created_at < now() - interval '2 minutes'", Long.class)) {
+                executor.execute(() -> execute(runId));
+            }
+        } catch (Exception e) {
+            log.warn("insight auto-run poll failed: {}", e.getClass().getSimpleName());
+        }
+    }
+
+    void execute(long runId) {
+        Long masterId = jdbc.query("UPDATE insight_analysis_run SET status = 'RUNNING', started_at = now() WHERE id = ? AND status = 'QUEUED' RETURNING master_id",
+                (rs, i) -> rs.getLong(1), runId).stream().findFirst().orElse(null);
+        if (masterId == null) return;
+        try {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("masterId", masterId);
+            body.put("cache", cache(masterId));
+            body.put("openTracks", openTracks(masterId));
+            JsonNode result = ai.track(body);
+            tx.executeWithoutResult(s -> save(runId, masterId, result));
+        } catch (Exception e) {
+            String msg = e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage()).replaceAll("sk-[\\w*-]+", "sk-***");
+            jdbc.update("UPDATE insight_analysis_run SET status = 'FAILED', error = ?, finished_at = now() WHERE id = ?",
+                    msg.length() > 900 ? msg.substring(0, 900) : msg, runId);
+            log.warn("insight run {} failed: {}", runId, e.getClass().getSimpleName());
+        }
+    }
+
+    /** 이 마스터 소명의 가공 캐시(원문 해시·가공 버전·임베딩). 원문은 담지 않는다. */
+    private Map<String, Object> cache(long masterId) {
+        Map<String, Object> out = new HashMap<>();
+        jdbc.query("SELECT f.explanation_id, f.text_sha256, f.pipeline_version, f.fact_json, f.embedding, f.embedding_model FROM insight_explanation_fact f "
+                + "JOIN review_explanation re ON re.id = f.explanation_id JOIN review_item ri ON ri.id = re.review_item_id "
+                + "JOIN master_source ms ON ms.submission_id = ri.submission_id WHERE ms.master_id = ?", rs -> {
+            Map<String, Object> c = new HashMap<>();
+            c.put("sha", rs.getString("text_sha256"));
+            c.put("version", rs.getString("pipeline_version"));
+            c.put("fact", json(rs.getString("fact_json")));
+            c.put("embedding", floats(rs.getArray("embedding")));
+            c.put("model", rs.getString("embedding_model"));
+            out.put(String.valueOf(rs.getLong("explanation_id")), c);
+        }, masterId);
+        return out;
+    }
+
+    /** 직전 마감(이 마스터보다 앞선 마스터의 가장 최근 완료 실행)의 추적 건 중 아직 끝나지 않은 건과, 이 마스터 월이 기간에 걸친 건. 원문은 소명 ID로 다시 읽는다. */
+    private List<JsonNode> openTracks(long masterId) {
+        String month = jdbc.queryForObject("SELECT to_char(make_date(p.year, r.month, 1), 'YYYY-MM') FROM master_version mv JOIN submission_request r ON r.id = mv.request_id "
+                + "JOIN annual_plan p ON p.id = r.annual_plan_id WHERE mv.id = ?", String.class, masterId);
+        Long prev = jdbc.query("SELECT id FROM insight_analysis_run WHERE status = 'DONE' AND master_id < ? ORDER BY master_id DESC, id DESC LIMIT 1",
+                (rs, i) -> rs.getLong(1), masterId).stream().findFirst().orElse(null);
+        if (prev == null) return List.of();
+        List<JsonNode> out = new ArrayList<>();
+        for (Map<String, Object> row : jdbc.queryForList("SELECT s.status, s.track_json, re.answer, f.embedding FROM insight_signal s "
+                + "JOIN review_explanation re ON re.id = (s.track_json->>'originExplanationId')::bigint "
+                + "LEFT JOIN insight_explanation_fact f ON f.explanation_id = re.id WHERE s.run_id = ? AND s.window_key = 'track'", prev)) {
+            ObjectNode t = (ObjectNode) json(String.valueOf(row.get("track_json")));
+            if (t == null) continue;
+            boolean inRange = t.path("firstMonth").asText("").compareTo(month) <= 0 && t.path("lastMonth").asText("").compareTo(month) >= 0;
+            if (FINAL.contains(String.valueOf(row.get("status"))) && !inRange) continue;
+            t.put("originText", String.valueOf(row.get("answer")));
+            try {
+                List<Float> v = floats((Array) row.get("embedding"));
+                if (v != null) t.set("originEmbedding", mapper.valueToTree(v));
+            } catch (Exception ignored) {
+                // 임베딩이 없으면 AI 가 다시 만든다
+            }
+            out.add(t);
+        }
+        return out;
+    }
+
+    private void save(long runId, long masterId, JsonNode result) {
+        JsonNode facts = result.path("facts");
+        facts.fieldNames().forEachRemaining(id -> {
+            JsonNode f = facts.get(id);
+            JsonNode emb = f.path("embedding");
+            jdbc.update("INSERT INTO insight_explanation_fact (explanation_id, text_sha256, normalized_text, embedding, embedding_model, fact_json, pipeline_version, processed_at) "
+                            + "VALUES (?, ?, ?, ?::real[], ?, ?::jsonb, ?, now()) ON CONFLICT (explanation_id) DO UPDATE SET text_sha256 = EXCLUDED.text_sha256, "
+                            + "normalized_text = EXCLUDED.normalized_text, embedding = coalesce(EXCLUDED.embedding, insight_explanation_fact.embedding), "
+                            + "embedding_model = coalesce(EXCLUDED.embedding_model, insight_explanation_fact.embedding_model), fact_json = coalesce(EXCLUDED.fact_json, insight_explanation_fact.fact_json), "
+                            + "pipeline_version = EXCLUDED.pipeline_version, processed_at = now()",
+                    Long.parseLong(id), f.path("sha").asText(), cut(f.path("fact").path("quote").asText(""), 400),
+                    emb.isArray() ? "{" + String.join(",", toStrings(emb)) + "}" : null,
+                    f.path("model").isMissingNode() || f.path("model").isNull() ? null : f.path("model").asText(),
+                    f.path("fact").isMissingNode() || f.path("fact").isNull() ? null : f.path("fact").toString(), f.path("version").asText(EXTRACT_VERSION));
+        });
+        // 같은 마스터를 다시 돌리면 그 마스터의 이전 추적 결과를 지우고 새로 쓴다(근거는 CASCADE).
+        jdbc.update("DELETE FROM insight_signal WHERE master_id = ? AND window_key = 'track'", masterId);
+        int count = 0;
+        for (JsonNode t : result.path("tracks")) {
+            ObjectNode track = (ObjectNode) t.deepCopy();
+            track.remove("originText");               // 원문은 소명 ID로 다시 읽는다(복제하지 않음)
+            JsonNode claim = t.path("claim");
+            String status = t.path("status").asText();
+            String reason = claim.path("reason").asText("").isBlank() ? t.path("item").asText() : claim.path("reason").asText();
+            ArrayNode months = mapper.createArrayNode(), values = mapper.createArrayNode();
+            t.path("months").forEach(m -> { months.add(m.path("month").asText()); values.add(m.path("diff")); });
+            ObjectNode trend = mapper.createObjectNode().put("caption", "월별 계획 대비 차이(확정 버전 기준)");
+            trend.set("months", months);
+            trend.set("rows", mapper.createArrayNode().add(mapper.createObjectNode().put("label", t.path("item").asText()).put("note", status).set("values", values)));
+            ArrayNode orgRows = mapper.createArrayNode().add(mapper.createObjectNode().put("organizationId", t.path("orgId").asLong())
+                    .put("orgName", t.path("orgName").asText()).put("reasonText", claim.path("quote").asText("")).put("deltaWon", t.path("impactWon").asText("")).put("revenueText", ""));
+            Long signalId = jdbc.queryForObject("INSERT INTO insight_signal (master_id, window_key, signal_type, group_key, status, title, org_summary, first_month, last_month, "
+                            + "months_count, impact_won, impact_kind, item_path, trend_json, org_rows_json, ai_explanation, explanation_model, run_id, track_json) "
+                            + "VALUES (?, 'track', 'CLAIM_TRACK', ?, ?, ?, ?, ?, ?, ?, ?, 'MONTHLY', ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?::jsonb) RETURNING id", Long.class,
+                    masterId, t.path("trackKey").asText(), status, cut("\"" + reason + "\" " + LABEL.getOrDefault(status, status), 200),
+                    cut(t.path("orgName").asText() + " · " + t.path("item").asText() + " · " + claim.path("baseMonth").asText() + " → " + claim.path("targetMonth").asText(), 200),
+                    Date.valueOf(LocalDate.parse(t.path("firstMonth").asText() + "-01")), Date.valueOf(LocalDate.parse(t.path("lastMonth").asText() + "-01")),
+                    t.path("months").size(), t.path("impactWon").isNull() || t.path("impactWon").isMissingNode() ? null : new java.math.BigDecimal(t.path("impactWon").asText()),
+                    t.path("itemPath").asText(null), trend.toString(), orgRows.toString(), t.path("explanation").asText(), t.path("explanationSource").asText("rule"),
+                    runId, track.toString());
+            Map<Long, JsonNode> follow = new HashMap<>();
+            t.path("followups").forEach(f -> follow.put(f.path("explanationId").asLong(), f));
+            long origin = t.path("originExplanationId").asLong();
+            for (JsonNode idNode : t.path("evidenceIds")) {
+                long eid = idNode.asLong();
+                JsonNode f = follow.get(eid);
+                boolean isOrigin = eid == origin;
+                jdbc.update("INSERT INTO insight_signal_evidence (signal_id, explanation_id, review_item_id, organization_id, month, quote, question_draft, gap_note, role, similarity) "
+                                + "SELECT ?, re.id, ri.id, s.organization_id, make_date(ri.year, ri.month, 1), ?, ?, ?, ?, ? FROM review_explanation re "
+                                + "JOIN review_item ri ON ri.id = re.review_item_id JOIN submission s ON s.id = ri.submission_id WHERE re.id = ? ON CONFLICT DO NOTHING",
+                        signalId, cut(isOrigin ? claim.path("quote").asText(null) : f == null ? null : f.path("quote").asText(null), 300),
+                        isOrigin ? cut(t.path("questionDraft").asText(null), 600) : null,
+                        isOrigin ? cut(t.path("statusReason").asText(null), 500) : null, isOrigin ? "ORIGIN" : f != null ? "FOLLOWUP" : "RELATED",
+                        f == null || f.path("similarity").isNull() ? null : (float) f.path("similarity").asDouble(), eid);
+            }
+            count++;
+        }
+        jdbc.update("UPDATE insight_analysis_run SET status = 'DONE', finished_at = now(), input_sha256 = ?, explanation_count = ?, candidate_count = ?, track_count = ? WHERE id = ?",
+                result.path("inputSha256").asText(null), result.path("explanations").asInt(), result.path("candidates").asInt(), count, runId);
+    }
+
+    private JsonNode json(String value) {
+        try {
+            return value == null || "null".equals(value) ? null : mapper.readTree(value);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static List<Float> floats(Array array) throws java.sql.SQLException {
+        if (array == null) return null;
+        Object raw = array.getArray();
+        List<Float> out = new ArrayList<>();
+        if (raw instanceof Float[] fs) for (Float f : fs) out.add(f);
+        else if (raw instanceof Object[] os) for (Object o : os) out.add(((Number) o).floatValue());
+        return out;
+    }
+
+    private static List<String> toStrings(JsonNode arr) {
+        List<String> out = new ArrayList<>();
+        arr.forEach(n -> out.add(n.asText()));
+        return out;
+    }
+
+    private static String cut(String s, int n) {
+        return s == null ? null : s.length() > n ? s.substring(0, n) : s;
+    }
+}
