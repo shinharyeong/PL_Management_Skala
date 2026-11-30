@@ -36,7 +36,7 @@ export function reasonIndex(history) {
  * 답안지 칸이 없는 이전 제출본은 원천 칸에 사유를 붙인다(kind: 'answer').
  * 항목 상세(details: reviewItemId → /review-items/{id})가 있으면 원천 칸마다 그 칸의 값을 쓰고, 사유는 최신 회신을 먼저 쓴다.
  * acceptedOnly가 true면 최신 소명이 수락된 항목만 담는다(검토 필요·회신 대기 항목은 뺀다).
- * Returns: Map('시트!셀' → { kind, sheet, cell, name, month, scenario, baseline, current, rate, answerState, reason, reasonState, answerCell, sources, total }).
+ * Returns: Map('시트!셀' → { kind, sheet, cell, reviewItemId, name, month, scenario, baseline, current, rate, answerState, reason, reasonState, answerCell, sources, total }).
  */
 export function buildChangeMap(review, history, details = new Map(), { acceptedOnly = false } = {}) {
   const reasons = reasonIndex(history)
@@ -50,7 +50,7 @@ export function buildChangeMap(review, history, details = new Map(), { acceptedO
         if (acceptedOnly && !isAccepted(detail, item)) continue
         const answer = detail?.explanations?.at(-1)?.answer
         const common = {
-          name: item.name, month: slot.month, scenario: slot.scenario, answerState: acceptedOnly ? 'ACCEPTED' : item.answerState || null,
+          reviewItemId: item.reviewItemId == null ? null : String(item.reviewItemId), name: item.name, month: slot.month, scenario: slot.scenario, answerState: acceptedOnly ? 'ACCEPTED' : item.answerState || null,
           reason: answer || found?.reason || '', reasonState: answer ? 'REPLY' : found?.state || null,
         }
         const itemValues = { baseline: item.baseline ?? item.previous ?? null, current: item.current ?? null, rate: item.rate ?? null }
@@ -241,4 +241,65 @@ export function rowLabel(get, r, firstCol) {
     if (text) return { text, depth: c }
   }
   return null
+}
+
+/** 소명 원문 표의 행: 변경 이력(change-history)에서 소명이 있는 항목을 서버가 준 순서 그대로 펼친다.
+ * 같은 항목의 1회차 소명과 재소명은 각각 한 행이다. 원문은 바꾸지 않는다.
+ * 행 키는 날짜 묶음 순번·상태·변경 일자와 묶음 안 번호(no)로 만든다.
+ * Args: history change-history 응답. Returns: [{ key, changedAt, state, no, name, month, scenario, explanation }].
+ */
+export function explanationRows(history) {
+  const out = []
+  ;(history?.dates || []).forEach((date, index) => {
+    for (const item of date?.items || []) {
+      if (typeof item?.explanation !== 'string' || !item.explanation.trim()) continue
+      out.push({ key: `${index}|${date.state}|${date.changedAt}|${item.no}`, changedAt: date.changedAt, state: date.state,
+        no: item.no, name: item.name, month: item.month, scenario: item.scenario, explanation: item.explanation })
+    }
+  })
+  return out
+}
+
+/** 변경 항목 표시: '제휴상품 · 11월 실적'. */
+export function explanationLabel(row) {
+  return `${row.name} · ${row.month}월 ${SCENARIOS[row.scenario] || row.scenario || ''}`.trim()
+}
+
+const seoulDay = value => {
+  const date = new Date(value)
+  return value && Number.isFinite(date.getTime())
+    ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date) : null
+}
+
+/** 누른 칸(답안지 칸)에 연결된 소명 원문 행의 키. 하나로 특정될 때만 돌려주고, 아니면 null(강조하지 않는다).
+ * 이력에는 reviewItemId가 없으므로 같은 항목명·월·구분 후보 중에서 원문이 칸의 최신 소명과 똑같은 행만 남긴다.
+ * 항목 상세(detail)가 있으면 그 최신 소명의 회차(1회차 ↔ EXPLAINED, 재소명 ↔ 답한 날짜(KST)의 RE_EXPLAINED 묶음)도 맞아야 한다.
+ * Args: rows explanationRows 결과, change 칸 변경 정보(kind 'answer'), detail 그 항목 상세(없으면 null).
+ */
+export function explanationRowFor(rows, change, detail = null) {
+  if (!change || change.kind === 'source') return null
+  const latest = [...(detail?.explanations || [])].reverse().find(e => typeof e?.answer === 'string' && e.answer.trim())
+  const text = latest ? latest.answer : change.reason
+  if (!text) return null
+  const hits = rows.filter(row => row.name === change.name && row.month === change.month && row.scenario === change.scenario
+    && row.explanation === text
+    && (!latest || (latest.round === 1 ? row.state === 'EXPLAINED'
+      : row.state === 'RE_EXPLAINED' && seoulDay(row.changedAt) !== null && seoulDay(row.changedAt) === seoulDay(latest.answeredAt))))
+  return hits.length === 1 ? hits[0].key : null
+}
+
+/** 원문 표를 엑셀에 붙여넣을 글자로: 탭으로 3열, 줄로 행을 나눈다. 원문의 탭·줄바꿈은 빈칸 하나로 바꿔 다음 열·행으로 밀리지 않게 하고,
+ * 큰따옴표가 있으면 칸 전체를 따옴표로 감싼다(엑셀 붙여넣기 규칙).
+ * Args: rows [[칸 글자]] (첫 줄은 제목행). Returns: { text, html }.
+ */
+export function explanationClipboard(rows) {
+  const flat = value => String(value ?? '').replace(/[\t\r\n]+/g, ' ')
+  const tsvCell = value => { const v = flat(value); return v.includes('"') ? `"${v.replace(/"/g, '""')}"` : v }
+  const esc = value => flat(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  // 엑셀이 날짜·수식으로 바꾸지 않도록 모든 칸을 글자 형식(@)으로 둔다.
+  const td = (value, tag) => `<${tag} style="mso-number-format:'\\@'">${esc(value)}</${tag}>`
+  return {
+    text: rows.map(row => row.map(tsvCell).join('\t')).join('\r\n'),
+    html: `<table>${rows.map((row, i) => `<tr>${row.map(v => td(v, i ? 'td' : 'th')).join('')}</tr>`).join('')}</table>`,
+  }
 }
