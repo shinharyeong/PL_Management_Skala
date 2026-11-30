@@ -12,6 +12,8 @@ import io.skala.backend.domain.financial.entity.ReportItem;
 import io.skala.backend.domain.financial.repository.AccountItemRepository;
 import io.skala.backend.domain.financial.repository.FinancialLineRepository;
 import io.skala.backend.domain.financial.repository.FinancialValueRepository;
+import io.skala.backend.domain.financial.repository.ReportAnswerCellRepository;
+import io.skala.backend.domain.financial.repository.ReportAnswerCellRepository.AnswerCell;
 import io.skala.backend.domain.financial.repository.ReportItemRepository;
 import io.skala.backend.domain.financial.value.AccountSourceType;
 import io.skala.backend.domain.financial.value.ReportItemKind;
@@ -53,6 +55,7 @@ public class FinancialIngestionService {
     private final AccountItemRepository accountItemRepository;
     private final FinancialLineRepository financialLineRepository;
     private final FinancialValueRepository financialValueRepository;
+    private final ReportAnswerCellRepository reportAnswerCellRepository;
 
     /**
      * @param submission   적재 대상 DRAFT 제출본
@@ -70,6 +73,7 @@ public class FinancialIngestionService {
         // 재파싱이면 이전 적재분을 지우고 새로 넣는다.
         financialValueRepository.deleteAllBySubmissionId(submission.getId());
         financialLineRepository.deleteAllBySubmissionId(submission.getId());
+        reportAnswerCellRepository.deleteAllBySubmissionId(submission.getId());
 
         Map<String, ReportItem> reportItems = resolveReportItems(data.reportItems());
         Map<AccountKey, AccountItem> accounts = resolveAccounts(data.lines());
@@ -129,6 +133,7 @@ public class FinancialIngestionService {
                     "요청 연도(" + requestYear + "년) 금액 열이 없습니다. 요청한 연도의 양식인지 확인해 주세요."));
         }
         financialValueRepository.saveAll(values);
+        reportAnswerCellRepository.insertAll(submission.getId(), answerCells(data, reportItems, requestYear));
         return new IngestionResult(lineCount, values.size(), diagnostics);
     }
 
@@ -297,6 +302,28 @@ public class FinancialIngestionService {
         } catch (NumberFormatException e) {
             return null;
         }
+    }
+
+    /**
+     * 답안지 항목·기간별 칸 위치를 고른다. 연결된 보고 항목·요청 연도 이하·월·구분·주소가 모두 있는 것만 쓰고,
+     * 같은 항목·기간이 두 번 나오면 처음 것을 쓴다. 위치는 화면 표시용이라 진단을 만들지 않는다.
+     */
+    private static List<AnswerCell> answerCells(ParserSubmissionData data, Map<String, ReportItem> reportItems, int requestYear) {
+        Map<String, AnswerCell> out = new LinkedHashMap<>();
+        for (ParserSubmissionData.ControlValue v : data.controlValues()) {
+            ReportItem item = v.reportItemKey() == null ? null : reportItems.get(ReportItemCodes.shorten(v.reportItemKey()));
+            Scenario scenario = scenarioOf(v.scenario());
+            if (item == null || scenario == null || v.year() == null || v.year() < MIN_YEAR || v.year() > requestYear
+                    || v.month() == null || v.month() < 1 || v.month() > 12
+                    || v.sourceSheet() == null || v.sourceSheet().isBlank() || v.sourceSheet().length() > 255
+                    || v.sourceCell() == null || !v.sourceCell().matches("\\$?[A-Za-z]{1,3}\\$?[1-9][0-9]{0,6}")) {
+                continue;
+            }
+            String cell = v.sourceCell().replace("$", "").toUpperCase(java.util.Locale.ROOT);
+            out.putIfAbsent(item.getId() + "|" + v.year() + "|" + v.month() + "|" + scenario,
+                    new AnswerCell(item.getId(), v.year(), v.month(), scenario, v.sourceSheet(), cell));
+        }
+        return List.copyOf(out.values());
     }
 
     private static ReportItemKind kindOf(String kind) {

@@ -158,7 +158,8 @@ export const usePrototypeStore = defineStore('connected-frontend', {
       if(this.activeReviewId===id)await this.openDetail(id)
       await this.loadGap(org,type,{background:this.activeOrg!==org})
     },
-    async downloadSubmission(id,name){saveFile(await this.api(`/api/v1/submissions/${id}/file`,{blob:true}),name||'제출본.xlsx')},
+    // 서버는 올라온 원본(xlsx/xlsb) 바이트를 그대로 준다. 파일명이 없을 때도 원본 형식(xlsb면 .xlsb)으로 저장한다.
+    async downloadSubmission(id,name){const blob=await this.api(`/api/v1/submissions/${id}/file`,{blob:true});saveFile(blob,name||('제출본'+(/binary/i.test(blob?.type||'')?'.xlsb':'.xlsx')))},
     async loadNotifications(){this.notificationPage=await this.api('/api/v1/notifications?limit=100');this.notifications=this.notificationPage.groups.flatMap(g=>g.items.map(n=>({...n,day:g.date,org:n.organization?.name,code:n.organization?.code,author:n.actor?.name,time:n.occurredAt})));this.unreadCount=this.notificationPage.summary.unreadCount},
     async markAllRead(){await this.api('/api/v1/notifications/read',{method:'POST',body:{all:true}});await this.loadNotifications()},
     async loadAnnual(year=seoulPeriod().year){
@@ -180,7 +181,11 @@ export const usePrototypeStore = defineStore('connected-frontend', {
       await this.refreshBadge()
     },
     async decideSubmission(s,decision,comment,rejectedReviewItemIds=[],options={}){
-      if(!options.confirmed)await confirmBusinessAction({title:decision==='APPROVE'?'제출본을 승인할까요?':'재제출을 요청할까요?',confirmLabel:decision==='APPROVE'?'제출본 승인':'재제출 요청',message:decision==='APPROVE'?'이 제출본을 승인합니다. 모든 대상 조직의 승인이 완료되면 서버 기준에 따라 master가 생성됩니다.':'조직 담당자에게 파일 재제출을 요청합니다.',details:[{label:'조직',value:s.organization?.name||this.organizations.find(o=>o.latestSubmission?.id===s.id)?.name||'—'},{label:'버전',value:s.label||'—'},...(comment?[{label:'코멘트',value:comment}]:[])]})
+      // 승인하면 그 순간 Gap 검토 '승인됨'(소명 수락) 항목만 반영된다. Gap 기준에 따라 바뀌지 않는 승인됨 개수를 서버에서 받아 보여 준다.
+      let approvedItems=null
+      if(decision==='APPROVE'&&!options.confirmed){try{const detail=await this.api(`/api/v1/submissions/${s.id}`);approvedItems=String(detail.kind||'').startsWith('ANNUAL')?null:detail.approvedItemCount??null}catch{approvedItems=null}}
+      const approveMessage=approvedItems===null?'이 제출본을 승인합니다.':`지금 승인됨 ${approvedItems}개 항목만 아카이브에 반영됩니다. 승인 후에 수락한 소명은 반영되지 않습니다.`
+      if(!options.confirmed)await confirmBusinessAction({title:decision==='APPROVE'?'제출본을 승인할까요?':'재제출을 요청할까요?',confirmLabel:decision==='APPROVE'?'제출본 승인':'재제출 요청',message:decision==='APPROVE'?approveMessage+' 모든 대상 조직의 승인이 완료되면 월별 취합본이 만들어집니다.':'조직 담당자에게 파일 재제출을 요청합니다.',details:[{label:'조직',value:s.organization?.name||this.organizations.find(o=>o.latestSubmission?.id===s.id)?.name||'—'},{label:'버전',value:s.label||'—'},...(comment?[{label:'코멘트',value:comment}]:[])]})
       const result=await this.api(`/api/v1/submissions/${s.id}/decisions`,{method:'POST',body:{decision,comment:comment||null,rejectedReviewItemIds,expectedStateToken:s.stateToken}});try{await this.markSubmissionNotificationsRead(s.id)}catch{this.notify('제출본 처리는 완료됐지만 알림 읽음 갱신에 실패했습니다. 알림 화면에서 다시 확인해 주세요.','error')};return result},
     async loadInbox(){
       const current=latestRequest(this,'inbox'),[inbox,history]=await Promise.all([this.api('/api/v1/inbox'),this.pages('/api/v1/submissions')])

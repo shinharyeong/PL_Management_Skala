@@ -16,6 +16,7 @@ import io.skala.backend.domain.review.repository.GapThresholdRepository;
 import io.skala.backend.domain.review.value.GapBasis;
 import io.skala.backend.domain.review.value.GapComparisonType;
 import io.skala.backend.domain.review.dto.OrgReviewListResponse;
+import io.skala.backend.domain.financial.repository.ReportAnswerCellRepository;
 import io.skala.backend.domain.review.dto.ReviewItemDetailResponse;
 import io.skala.backend.domain.review.entity.ReviewAttachment;
 import io.skala.backend.domain.review.entity.ReviewExplanation;
@@ -69,6 +70,7 @@ public class ReviewItemQueryService {
     private final GapComparisonRepository gapComparisonRepository;
     private final GapThresholdRepository gapThresholdRepository;
     private final GapCalculator gapCalculator;
+    private final ReportAnswerCellRepository reportAnswerCellRepository;
 
     @Transactional(readOnly = true)
     public OrgReviewListResponse listForOrg(Long submissionId, AuthenticatedUser user) {
@@ -80,6 +82,7 @@ public class ReviewItemQueryService {
                 .collect(Collectors.toMap(e -> e.getReviewItem().getId(), Function.identity(),
                         (a, b) -> a.getRound() >= b.getRound() ? a : b));
 
+        Map<ReportAnswerCellRepository.Key, String> answerCells = reportAnswerCellRepository.findAddressesBySubmissionId(submissionId);
         Map<ReportItemKind, TreeMap<Integer, List<OrgReviewListResponse.Item>>> grouped = new LinkedHashMap<>();
         grouped.put(ReportItemKind.REVENUE, new TreeMap<>());
         grouped.put(ReportItemKind.COST, new TreeMap<>());
@@ -101,7 +104,10 @@ public class ReviewItemQueryService {
                     Amounts.money(item.getCurrentAmount()),
                     Amounts.rate(item.getCurrentAmount(), view.baselineOf(key)),
                     explanation == null ? "NOT_REQUIRED" : answerState(explanation),
-                    ReviewItemTokens.of(item, explanation, submission));
+                    ReviewItemTokens.of(item, explanation, submission),
+                    answerCells.get(new ReportAnswerCellRepository.Key(item.getReportItem().getId(), item.getYear(),
+                            item.getMonth(), item.getScenario())),
+                    item.getReflectedAt() != null);
             grouped.computeIfAbsent(item.getReportItem().getKind(), k -> new TreeMap<>())
                     .computeIfAbsent(slot(item), k -> new ArrayList<>()).add(row);
         }

@@ -1031,6 +1031,15 @@ components:
           - INHERITED
         stateToken:
           $ref: '#/components/schemas/StateToken'
+        answerCell:
+          type:
+          - string
+          - 'null'
+          description: 소명이 붙는 답안지 칸('시트!셀'). sourceCell은 그 근거 원천 칸이다. 답안지 칸 위치가 저장되지 않은 이전 제출본은 null
+          example: 답안지!AF14
+        reflected:
+          type: boolean
+          description: 제출본 승인 때 '승인됨'(현재 회차 소명 수락 또는 소명 없이 항목 승인)이던 항목이면 true. 승인 전이거나 검토 필요·회신 대기였던 항목은 false. 아카이브 엑셀 보기는 true인 항목만 표시한다
     Explanation:
       type: object
       properties:
@@ -2620,7 +2629,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: '`INVALID_SUBMISSION_STATE` PENDING이 아님, `EXPLANATIONS_NOT_ACCEPTED` 수락되지 않은 필수 소명 + 명령 공통 409'
+          description: '`INVALID_SUBMISSION_STATE` PENDING이 아님 + 명령 공통 409. 소명이 남아 있어도 승인되며, 승인 순간 승인됨(소명 수락·항목 승인)인 항목만 review_item.reflected_at에 기록한다'
           content:
             application/problem+json:
               schema:
@@ -3872,6 +3881,9 @@ paths:
                       type: array
                       items:
                         $ref: '#/components/schemas/Explanation'
+                    approvedItemCount:
+                      type: integer
+                      description: Gap 검토 '승인됨'(현재 회차 소명 수락·항목 승인) 항목 수. 검토 대기면 지금 승인 시 반영될 수, 승인됐으면 반영으로 기록된 수, 그 밖에는 0. Gap 기준과 무관하며 승인 확인창에 쓴다
                     rejectedItems:
                       type: array
                       items:

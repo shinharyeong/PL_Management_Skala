@@ -155,7 +155,7 @@ async function decideMonthly(org,decision){
     reviewComments.value[org.id]=''
     await store.loadMonthly()
     if(props.page==='monthly'&&expandedOrg.value===org.id)await store.reply(org.id)
-    store.notify(decision==='REJECT'?'파일 재제출을 요청했습니다.':result?.masterPublished?'제출본을 승인하고 월간 master를 생성했습니다.':'제출본을 승인했습니다.')
+    store.notify(decision==='REJECT'?'파일 재제출을 요청했습니다.':result?.masterPublished?'제출본을 승인하고 월별 취합본을 만들었습니다.':'제출본을 승인했습니다.')
   })
 }
 async function sendMonthly() {

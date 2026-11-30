@@ -16,6 +16,7 @@ import io.skala.backend.domain.file.service.FileStorage;
 import io.skala.backend.domain.file.value.FilePurpose;
 import io.skala.backend.domain.financial.dto.parser.ParserSubmissionData;
 import io.skala.backend.domain.financial.dto.parser.ParserSubmissionData.Account;
+import io.skala.backend.domain.financial.dto.parser.ParserSubmissionData.ControlValue;
 import io.skala.backend.domain.financial.dto.parser.ParserSubmissionData.Line;
 import io.skala.backend.domain.financial.dto.parser.ParserSubmissionData.Owner;
 import io.skala.backend.domain.financial.dto.parser.ParserSubmissionData.ReportItem;
@@ -105,7 +106,15 @@ class ExplanationSubmitIntegrationTest extends PostgresIntegrationTest {
         // 11월: 10월 실적 그대로(이어받음), 11월 추정 변경, 임차료 신규
         long novSubmission = draft(nov, "nov", data(List.of(
                 line(10, SALES_KEY, "REVENUE", value(10, "ACTUAL", "1000", "N10"), value(11, "ACTUAL", "1300", "O10"), value(12, "ESTIMATE", "100", "P10")),
-                line(5, RENT_KEY, "COST", value(11, "ACTUAL", "50", "O5")))));
+                line(5, RENT_KEY, "COST", value(11, "ACTUAL", "50", "O5"))), List.of(
+                // 답안지 칸 위치: 유효한 2개만 저장되고, 모르는 항목·요청 연도 이후·잘못된 주소는 버린다
+                new ControlValue(SALES_KEY, 2026, 11, "ACTUAL", "답안지", "$M$12"),
+                new ControlValue(RENT_KEY, 2026, 11, "ACTUAL", "답안지", "M30"),
+                new ControlValue("[\"REVENUE\",[\"매출\",\"없는항목\"]]", 2026, 11, "ACTUAL", "답안지", "M99"),
+                new ControlValue(SALES_KEY, 2027, 1, "PLAN", "답안지", "N12"),
+                new ControlValue(SALES_KEY, 2026, 12, "ESTIMATE", "답안지", "잘못된칸"))));
+        assertThat(jdbc.queryForObject("select count(*) from report_answer_cell where submission_id = ?",
+                Integer.class, novSubmission)).isEqualTo(2);
         validate(novSubmission)
                 .andExpect(jsonPath("$.baseline.kind").value("PREV_MONTH_APPROVED"))
                 .andExpect(jsonPath("$.progress.required").value(2));
@@ -122,6 +131,9 @@ class ExplanationSubmitIntegrationTest extends PostgresIntegrationTest {
         assertThat(salesEstimate.get("rate").asText()).isEqualTo("18.2");
         assertThat(salesEstimate.get("answerState").asText()).isEqualTo("EMPTY");
         assertThat(salesEstimate.get("sourceCell").asText()).isEqualTo("매출!O10");
+        assertThat(salesEstimate.get("answerCell").asText()).isEqualTo("답안지!M12");
+        assertThat(find(list, "11", "ACTUAL", "임차료").get("answerCell").asText()).isEqualTo("답안지!M30");
+        assertThat(find(list, "12", "ESTIMATE", "제품매출").get("answerCell").isNull()).isTrue();
         JsonNode inherited = find(list, "12", "ESTIMATE", "제품매출");
         assertThat(inherited.get("answerState").asText()).isEqualTo("INHERITED");
         JsonNode rent = find(list, "11", "ACTUAL", "임차료");
@@ -251,11 +263,15 @@ class ExplanationSubmitIntegrationTest extends PostgresIntegrationTest {
     }
 
     private java.util.function.Function<String, ParserSubmissionData> data(List<Line> lines) {
+        return data(lines, List.of());
+    }
+
+    private java.util.function.Function<String, ParserSubmissionData> data(List<Line> lines, List<ControlValue> answerCells) {
         return sha -> new ParserSubmissionData("financial-submission/1.0", sha, new Owner(orgCode, orgName, "RESOLVED"),
                 new ArrayList<>(List.of(
                         new ReportItem(SALES_KEY, "REVENUE", "제품매출", List.of("매출", "제품매출"), "RESOLVED"),
                         new ReportItem(RENT_KEY, "COST", "임차료", List.of("판관비", "임차료"), "RESOLVED"))),
-                lines, List.of());
+                lines, List.of(), answerCells);
     }
 
     private static Line line(int row, String reportKey, String domain, Value... values) {
