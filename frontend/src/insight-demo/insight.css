@@ -62,7 +62,7 @@
 /* 소명 주장 추적 */
 .insight-tagrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .insight-chip.dim{opacity:.35;filter:grayscale(.4)}
-.insight-claim{display:grid;grid-template-columns:120px 1fr;gap:4px 12px;margin:0}.insight-claim dt{color:var(--muted);font-size:13px}.insight-claim dd{margin:0}
+.insight-claim{display:flex;flex-direction:column;gap:6px;margin:0}.insight-claim div{display:grid;grid-template-columns:120px minmax(0,1fr);gap:12px;align-items:baseline}.insight-claim dt{color:var(--muted);font-size:13px}.insight-claim dd{margin:0}
 .insight-role{display:inline-block;margin-right:6px;padding:0 8px;border-radius:6px;background:var(--canvas);font-size:12px;font-weight:700}
 .insight-target td{background:var(--selected)}
 .insight-cands{font-size:13px;color:var(--muted)}

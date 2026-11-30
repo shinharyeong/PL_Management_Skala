@@ -62,6 +62,17 @@ watch(period, load)
 watch(pendingSignalId, id => { if (id && signals.value?.some(s => s.id === id)) { pendingSignalId.value = null; openSignal(id) } })
 const track = computed(() => detail.value?.track || null)
 const versionText = v => `${v.month} 확정 v.${String(v.seq).padStart(2, '0')}`
+/** 근거 소명: 역할·월·원문이 같은 소명(다른 마감에서 같은 내용을 다시 적은 경우)은 한 줄로 묶고 소명 ID 를 함께 보여 준다. */
+const evidenceRows = computed(() => {
+  const out = new Map()
+  for (const e of detail.value?.evidences || []) {
+    const key = `${e.role}|${e.orgName}|${e.month}|${e.text}`
+    const row = out.get(key)
+    if (row) { if (!row.ids.includes(e.explanationId)) row.ids.push(e.explanationId); row.similarity = row.similarity ?? e.similarity; row.category = row.category || e.category }
+    else out.set(key, { ...e, ids: [e.explanationId] })
+  }
+  return [...out.values()]
+})
 </script>
 
 <template>
@@ -134,11 +145,12 @@ const versionText = v => `${v.month} 확정 v.${String(v.seq).padStart(2, '0')}`
             <div><dt>원문 인용</dt><dd>“{{ track.claim.quote }}” <small class="muted">(소명 {{ track.originExplanationId }} · 원문에서 확인)</small></dd></div>
             <div><dt>사용한 확정 버전</dt><dd>{{ track.versions.map(versionText).join(' · ') || '없음' }}</dd></div>
           </dl>
-          <ul class="insight-evid"><li v-for="(e, i) in detail.evidences" :key="i">
+          <ul class="insight-evid"><li v-for="(e, i) in evidenceRows" :key="i">
             <span class="insight-role">{{ e.role === 'ORIGIN' ? '원래 소명' : e.role === 'FOLLOWUP' ? '후속 회신' : '같은 주장(다른 달)' }}</span>
             <b>{{ e.orgName }} · {{ e.month }}</b> “{{ e.text }}”
             <span v-if="e.category" class="insight-chip" :class="reasonChipClass({ '월정액 추정 Gap': 'RECURRING', '이연 효과': 'DEFERRAL', '일시적 효과': 'TEMPORARY', '기타 과추정 등': 'OTHER' }[e.category])">{{ e.category }}</span>
-            <small v-if="e.similarity != null" class="muted">유사도 {{ e.similarity.toFixed(2) }}</small>
+            <small class="muted">소명 {{ e.ids.join(' · ') }}<template v-if="e.ids.length > 1"> (같은 내용 {{ e.ids.length }}건)</template></small>
+            <small v-if="e.similarity != null" class="muted"> · 유사도 {{ e.similarity.toFixed(2) }}</small>
           </li></ul>
           <details v-if="track?.followups?.length" class="insight-cands"><summary>후속 회신 후보 {{ track.followups.length }}건(검색 결과)</summary>
             <ul><li v-for="f in track.followups" :key="f.explanationId">소명 {{ f.explanationId }} · {{ f.month }} · 유사도 {{ f.similarity ?? '—' }} · AI 판정 {{ f.result }}{{ f.verified ? '' : '(검증 실패)' }}</li></ul></details>
