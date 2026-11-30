@@ -922,6 +922,8 @@ HTML 이스케이프와 기준 변경·조회 중 이전 숫자/출처/brief 숨
 | `seed_reports.validate_pdf_definition/ensure_pdf_template` | 실제 SUCCEEDED 작업 → 지원 블록·중복 ID·크기·실제 채우기 검사 → `sourcePdfJobId`로 네 번째 틀 등록. 원본 정의는 별도 해시 파일 보존, 저장 id/name 외 전체 정의 및 `needs_review` 일치. 현재 fill 미지원 `list`는 자동 변환 없이 중단 |
 | `ReportExportService.block/cell/containsWon/wonHeader` | 실제 `won`을 쓰는 블록 → XLSX의 금액 제목·카드 이름·명시 머리행과 metric_table/breakdown/explist 첫 행의 축약 통화 단위를 원으로 맞춤. 본문 소명·비율·won 없는 SQL 표의 단위는 유지하고 원본 JSON은 변경하지 않음 |
 | `ReportFilledExportTest.alignsOnlyMonetaryHeadersWithExportedWonValues` | 메모리 조회 결과 → 신규·관찰 재사용 XLSX의 실제 원 금액/머리글 대사. 소수 정밀도, 소명 6억원 원문, 비율·SQL 미확인 단위 보존 확인. DB·파일 출력 없음 |
+| `test_report_views._migration_scripts/_setup/_seed` | 실제 migration 소스·테스트 보고서 스키마 → 원래 버전 순서와 모든 후속 SQL의 격리 이름공간 유지. 확정 마스터 fixture는 `plan_submission_id`를 연간 승인본으로 명시하며 현재 요청 계획과 분리. 원본 SQL/checksum 수정 없음, `_setup/_seed` 실제 DB 실행은 승인된 테스트 환경에 한정 |
+| `ReportMigrationFixtureTests` 및 `test_views_follow_the_home_rules_on_the_real_backend_schema` | 메모리 대역의 migration 순서·스키마 치환·고정 계획 출처 검사와 CI PostgreSQL의 실제 뷰 대사. 현재 요청 계획을 비워도 확정 계획 금액이 유지되는지 확인. 로컬 3개 unittest는 소스 읽기·메모리만 사용하며 DB 통합 결과와 구분 |
 | `data_select._classify` | PDF 열 머리·숫자 여부·실적 열 존재 → 명시적 대비/比는 비교 차이, 단독 계획은 기존 원값/차이 규칙. 대비율은 금액으로 계산하지 않고 unknown. DB·모델 호출 없음 |
 | `ReportComparisonHeaderTests.pdf_block/fill` 및 테스트 메서드 | 실제 PDF와 같은 table 봉투 → 공개 `contract.data`·실제 Decimal 계산 → 계획/실적/차이 852/862/+10억원 구별 및 결측 보존. 순수 분류·DB 대역만 사용하며 원본 정의 변경 없음 |
 | `seed_agent.expected_financials/analysis_payload` | 순수 시나리오 모델 → 10개 조직·12개월 원 단위 매출/비용/이익 및 +50억원 목표. 동일 model에서 계산하며 천원을 1000배, 파일·DB·모델 호출 없음 |
@@ -936,6 +938,8 @@ HTML 이스케이프와 기준 변경·조회 중 이전 숫자/출처/brief 숨
 | `InsightRunService.request/execute/openTracks/save` | master·run → 기준 이전 group별 최신 전체 track JSON 승계 → AI 분석 → 새 signal/evidence·이전 superseded 연결. 같은 master 재실행도 보존, 완료 건도 수정월이 기간에 속하면 재검증 |
 | `DefaultMasterPublisher.publishIfComplete/sameSources/contentSha256` | 조직별 승인본·현재 계획 ID → 새 master와 고정 plan_submission_id. 계획 변경도 구성 변경으로 판단, hash 계산 버전 `master-sources/2.0`, 이전 source 수정 없음 |
 | `PnlSnapshotLoader.load/sources` | 지정/최신 master 또는 잠정 요청 → 실적·계획 출처. 확정은 master_source 계획만, 잠정은 request_target 계획. null 고정 계획을 현재 계획으로 대체하지 않음 |
+| `HomePnlIntegrationTest.homePnlUsesMasterConfirmedPlanAndPreviousEstimate` | 계획 ID를 명시한 master fixture → HOME 월/연 손익·전월 추정·조직 기여도 대사. 확정 후 현재 요청 계획 FK를 해제해도 고정 계획 대비 값이 유지되는지 확인. TEST_DB_URL의 테스트 DB fixture 추가·변경과 MockMvc 호출 |
+| `ReportViewsIntegrationTest.reportViewsMatchHomeAndKeepReportRules` | 같은 확정 계획 fixture → report 뷰와 HOME의 실적·계획 값 대사. 현재 요청 계획 FK 변경 뒤에도 PLAN 매출·영업이익과 HOME 차이가 유지되는지 확인. TEST_DB_URL의 테스트 DB fixture 추가·변경과 MockMvc 호출 |
 | `tracking.validate_claim/judge_numbers/progress_balance/update_target` | 원문 주장·고정 월별 값·검증된 same 회신 → 상태·항목 전체 계획 차이 참고값·예정월 변경 이력. 최초 originClaim 유지, PLAN 외 비교·누락은 미검증, 거래별 정산 잔액 인증 없음 |
 | `tracking.month_rows` | 분석 마스터 연월·월 목록 → 기준월 이내의 고정 확정 실적과 계획, 이후 월은 같은 마스터 추정만 참고. ID가 작은 미래 월도 확정 조회 제외, 추정은 누계·반영 판정 제외 |
 | `normalize_metadata.expected_submissions/snapshot/fingerprint` | 최종 manifest·동결 XLSX·DB 조회 → 정확한 신규 61개 승인 원천과 급여 행, 변경 금지 원천·금액·비대상 지문. 기존 58건 대상 포함·범위/해시 이탈 거부 |

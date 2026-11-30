@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import os
 import re
+import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
 import psycopg
 import pytest
@@ -21,7 +23,32 @@ pytestmark = pytest.mark.skipif(not V1.exists(), reason="백엔드 마이그레�
 SHA = "a" * 64
 
 
-def _setup(rpt: str):
+def _migration_scripts(rpt: str) -> list[tuple[str, str]]:
+    """원본 순서대로 읽은 후속 migration의 보고서 이름공간을 테스트 전용으로 바꾼다.
+
+    Args: rpt 테스트용 보고서 스키마 이름.
+    Returns: 파일명·격리 SQL 목록. 원본 파일과 실행 순서는 유지한다.
+    Raises: ValueError: 안전하지 않은 스키마 이름. OSError: migration 읽기 실패.
+    Side Effects: 소스 SQL 읽기만 수행하며 DB·파일 쓰기는 없다.
+    """
+    if re.fullmatch(r'[a-z_][a-z0-9_]*', rpt) is None:
+        raise ValueError('INVALID_TEST_REPORT_SCHEMA')
+    result = []
+    for path in sorted(MIGRATIONS.glob('V2*.sql')):
+        script = path.read_text(encoding='utf-8').replace(
+            'CREATE SCHEMA IF NOT EXISTS report;', f'CREATE SCHEMA IF NOT EXISTS "{rpt}";')
+        result.append((path.name, re.sub(r'\breport\.', f'"{rpt}".', script)))
+    return result
+
+
+def _setup(rpt: str) -> psycopg.Connection:
+    """승인된 테스트 DB에 격리 스키마와 실제 순서의 migration을 준비한다.
+
+    Args: rpt 테스트 보고서 스키마 이름.
+    Returns: 테스트 원천 스키마의 autocommit 연결.
+    Raises: pytest skip: DB 주소 없음. psycopg.Error: 테스트 DDL 실패.
+    Side Effects: 테스트 환경에서만 스키마·테이블·뷰 생성. 운영 migration 파일은 수정하지 않는다.
+    """
     url = os.environ.get("AI_DATABASE_URL")
     if not url:
         pytest.skip("PostgreSQL 이 없어 건너뜀")
@@ -31,15 +58,19 @@ def _setup(rpt: str):
     ddl = V1.read_text(encoding="utf-8")
     ddl = re.sub(r'ALTER TABLE "[a-z_]+" ADD CONSTRAINT "[a-z_0-9]+" FOREIGN KEY.*?;', "", ddl, flags=re.S)      # 시나리오를 단순하게 넣기 위해 외래키만 뺀다(열·검사 제약은 그대로)
     con.execute(ddl)
-    for later in sorted(MIGRATIONS.glob("V2*.sql")):                     # V1 뒤 마이그레이션(컬럼 추가 등). 뷰는 아래에서 스키마 이름을 바꿔 올린다
-        if later != VIEWS:
-            con.execute(later.read_text(encoding="utf-8"))
-    views = VIEWS.read_text(encoding="utf-8").replace("CREATE SCHEMA IF NOT EXISTS report;", f'CREATE SCHEMA IF NOT EXISTS "{rpt}";')
-    con.execute(re.sub(r"\breport\.", f'"{rpt}".', views))
+    # 후속 migration이 기존 보고서 뷰를 재정의하므로 최초 뷰도 원래 버전 순서에 적용한다.
+    for _, script in _migration_scripts(rpt):
+        con.execute(script)
     return con
 
 
-def _seed(c):
+def _seed(c: psycopg.Connection) -> None:
+    """소규모 합성 원천을 넣고 확정 마스터의 계획 제출본을 발행 시점 값으로 고정한다.
+
+    Args: c 승인된 테스트 DB 연결 또는 메모리 대역.
+    Returns: 없음. Raises: psycopg.Error: 테스트 원천 저장 실패.
+    Side Effects: 테스트 스키마에만 합성 자료 INSERT·UPDATE. 운영 DB는 사용하지 않는다.
+    """
     ex = c.execute
     ex("INSERT INTO organization(id, code, name) VALUES (1,'A1','사업부1'), (2,'A2','사업부2'), (3,'A3','쉬는조직')")
     ex("UPDATE organization SET active=false WHERE id=3")
@@ -53,7 +84,7 @@ def _seed(c):
            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,1,now(),%s,now())", (sid, rid, org, 2 if sid == 63 else 1, st, f"file{sid}.xlsx", f"obj{sid}", SHA, aseq))
     for mid, seq in ((1, 1), (2, 2)):
         ex("INSERT INTO master_version(id, request_id, seq, trigger_submission_id, content_sha256, calculation_version, created_by, created_at) VALUES (%s,5,%s,51,%s,'v1',1,now())", (mid, seq, SHA))
-    ex("INSERT INTO master_source(master_id, organization_id, submission_id) VALUES (1,1,51),(1,2,52),(2,1,51),(2,2,52)")
+    ex("INSERT INTO master_source(master_id, organization_id, submission_id, plan_submission_id) VALUES (1,1,51,100),(1,2,52,101),(2,1,51,100),(2,2,52,101)")
     for rid in (5, 6):
         ex("INSERT INTO request_target(request_id, organization_id, confirmed_plan_submission_id) VALUES (%s,1,100),(%s,2,101)", (rid, rid))
     items = [(1, "매출", None, "REVENUE", False), (2, "제품매출", 1, "REVENUE", True), (3, "영업비용", None, "COST", False), (4, "마케팅비용", 3, "COST", False),
@@ -97,6 +128,47 @@ def _rpt():
     return replace(s, chat_schema=os.environ["AI_DB_SCHEMA"] + "_rpt")
 
 
+class ReportMigrationFixtureTests(unittest.TestCase):
+    """실제 DB 없이 migration 순서·이름공간과 새 확정 계획 fixture를 확인한다."""
+
+    def test_all_report_migrations_use_isolated_schema_in_original_order(self) -> None:
+        """최초 뷰와 후속 계획 snapshot 뷰가 같은 격리 스키마에 순서대로 적용된다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError: 순서·격리 이탈.
+        Side Effects: 소스 SQL 읽기만 수행한다.
+        """
+        scripts = _migration_scripts('t_memory_rpt')
+        names = [name for name, _ in scripts]
+        self.assertEqual(names, sorted(path.name for path in MIGRATIONS.glob('V2*.sql')))
+        snapshot = 'V20261130_1300__master_plan_snapshot.sql'
+        self.assertLess(names.index(VIEWS.name), names.index(snapshot))
+        self.assertIn('CREATE SCHEMA IF NOT EXISTS "t_memory_rpt";', dict(scripts)[VIEWS.name])
+        self.assertIn('CREATE OR REPLACE VIEW "t_memory_rpt".report_source', dict(scripts)[snapshot])
+        self.assertTrue(all(re.search(r'\breport\.', script) is None for _, script in scripts))
+
+    def test_invalid_schema_is_rejected(self) -> None:
+        """테스트 스키마 식별자 외 SQL 문자를 받지 않는다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError: 식별자 검증 누락. Side Effects: 없음.
+        """
+        with self.assertRaisesRegex(ValueError, 'INVALID_TEST_REPORT_SCHEMA'):
+            _migration_scripts('report; DROP SCHEMA public')
+
+    def test_seed_supplies_fixed_master_plan_sources(self) -> None:
+        """migration 이후 만든 합성 마스터는 null 대신 실제 연간 계획 ID를 가진다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError: 계획 출처 누락.
+        Side Effects: 메모리 DB 대역만 호출한다.
+        """
+        connection = Mock()
+        _seed(connection)
+        master_inserts = [call.args[0] for call in connection.execute.call_args_list
+                          if call.args[0].startswith('INSERT INTO master_source(')]
+        self.assertEqual(len(master_inserts), 1)
+        self.assertIn('plan_submission_id', master_inserts[0])
+        self.assertIn('(1,1,51,100),(1,2,52,101),(2,1,51,100),(2,2,52,101)', master_inserts[0])
+
+
 def test_views_follow_the_home_rules_on_the_real_backend_schema():
     """변경된 조회·저장 경계의 회귀 동작을 검증한다.
 
@@ -121,6 +193,10 @@ def test_views_follow_the_home_rules_on_the_real_backend_schema():
     # 확정: 전년 값(999)·월간 시트의 PLAN(777)·합계(DERIVED 600)는 빠지고, 계획은 확정 연간 계획 제출본에서 온다
     assert q("SELECT org_code, scenario, revenue_won, cost_won, op_won FROM v_op WHERE version='master-2030-05' AND month=5 ORDER BY org_code, scenario") == [
         ("A1", "ACTUAL", 1000, 400, 600), ("A1", "PLAN", 900, 350, 550), ("A2", "ACTUAL", 2000, 1500, 500), ("A2", "PLAN", 1800, 1200, 600)]
+    # 현재 요청 계획이 없어져도 이미 발행된 마스터의 고정 계획은 유지한다.
+    c.execute('UPDATE request_target SET confirmed_plan_submission_id=NULL WHERE request_id=5')
+    assert q("SELECT org_code, revenue_won, cost_won FROM v_op WHERE version='master-2030-05' AND month=5 AND scenario='PLAN' ORDER BY org_code") == [
+        ('A1', 900, 350), ('A2', 1800, 1200)]
     assert q("SELECT SUM(amount_won) FROM fact WHERE version='master-2030-05' AND org_code='A1' AND scenario='ESTIMATE'") == [(1100,)]
     assert q("SELECT COUNT(*) FROM fact WHERE year <> 2030") == [(0,)] and q("SELECT COUNT(*) FROM fact WHERE kind NOT IN ('매출','영업비용')") == [(0,)]
     # 잠정: 조직별 최신 승인본(63)만, 승인 전(62)·오래된 승인본(61)은 제외. A2 는 승인본이 없어 아예 없다

@@ -76,6 +76,9 @@ class HomePnlIntegrationTest extends PostgresIntegrationTest {
         labor = item("인건비", costRoot, "COST", true, 6);
     }
 
+    /** 목적: 확정 당시 계획과 전월 추정으로 손익을 계산하고 요청의 현재 계획 변경에 영향받지 않는지 확인한다.
+     * Args: 없음. Returns: 없음. Raises: fixture SQL·MockMvc 검증 오류.
+     * Side Effects: TEST_DB_URL로 지정한 테스트 DB에 fixture를 추가·변경하고 MockMvc를 호출한다. */
     @Test
     void homePnlUsesMasterConfirmedPlanAndPreviousEstimate() throws Exception {
         long annual = request("ANNUAL_PLAN", null);
@@ -120,8 +123,8 @@ class HomePnlIntegrationTest extends PostgresIntegrationTest {
                 INSERT INTO master_version(request_id, seq, trigger_submission_id, content_sha256, calculation_version,
                     created_by, created_at)
                 VALUES (?, 1, ?, ?, 'test', ?, now()) RETURNING id""", Long.class, october, octB, "c".repeat(64), plannerId);
-        jdbc.update("INSERT INTO master_source(master_id, organization_id, submission_id) VALUES (?, ?, ?), (?, ?, ?)",
-                master, orgA, octA, master, orgB, octB);
+        jdbc.update("INSERT INTO master_source(master_id, organization_id, submission_id, plan_submission_id) VALUES (?, ?, ?, ?), (?, ?, ?, ?)",
+                master, orgA, octA, planA, master, orgB, octB, planB);
 
         mvc.perform(auth(get("/api/v1/home/pnl").param("year", y()).param("month", "10")
                         .param("masterId", String.valueOf(master)), planner))
@@ -157,6 +160,15 @@ class HomePnlIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(jsonPath("$.opMargin.actualRate").value("60.0"))
                 .andExpect(jsonPath("$.opMargin.planRate").value("64.3"))
                 .andExpect(jsonPath("$.opMargin.vsPlanPoint").value("-4.3"));
+
+        // 요청의 현재 계획 연결이 해제되어도 이미 확정된 master의 계획 비교는 그대로 유지한다.
+        jdbc.update("UPDATE request_target SET confirmed_plan_submission_id = NULL WHERE request_id = ?", october);
+        mvc.perform(auth(get("/api/v1/home/pnl").param("year", y()).param("month", "10")
+                        .param("masterId", String.valueOf(master)), planner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.kpis[0].vsPlanAmount").value("100"))
+                .andExpect(jsonPath("$.kpis[2].vsPlanAmount").value("0"))
+                .andExpect(jsonPath("$.opMargin.planRate").value("64.3"));
 
         // 전년 12월 승인 제출본의 실적만 사용한다. 추정은 비교에 포함하지 않는다.
         long currentPlanId = planId;

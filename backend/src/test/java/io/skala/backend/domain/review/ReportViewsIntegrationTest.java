@@ -76,6 +76,9 @@ class ReportViewsIntegrationTest extends PostgresIntegrationTest {
         labor = item("인건비", costRoot, "COST", true, 6);
     }
 
+    /** 목적: 보고서와 HOME이 같은 확정 계획을 사용하고 요청의 현재 계획이 바뀌어도 비교값을 보존하는지 확인한다.
+     * Args: 없음. Returns: 없음. Raises: fixture SQL·응답·금액 검증 오류.
+     * Side Effects: TEST_DB_URL로 지정한 테스트 DB에 fixture를 추가·변경하고 MockMvc를 호출한다. */
     @Test
     void reportViewsMatchHomeAndKeepReportRules() throws Exception {
         long annual = request("ANNUAL_PLAN", null);
@@ -103,8 +106,8 @@ class ReportViewsIntegrationTest extends PostgresIntegrationTest {
                 INSERT INTO master_version(request_id, seq, trigger_submission_id, content_sha256, calculation_version,
                     created_by, created_at)
                 VALUES (?, 1, ?, ?, 'test', ?, now()) RETURNING id""", Long.class, october, octB, "c".repeat(64), plannerId);
-        jdbc.update("INSERT INTO master_source(master_id, organization_id, submission_id) VALUES (?, ?, ?), (?, ?, ?)",
-                master, orgA, octA, master, orgB, octB);
+        jdbc.update("INSERT INTO master_source(master_id, organization_id, submission_id, plan_submission_id) VALUES (?, ?, ?, ?), (?, ?, ?, ?)",
+                master, orgA, octA, planA, master, orgB, octB, planB);
 
         // master가 생기면 잠정 version은 사라지고 확정 version 하나만 남는다
         assertThat(jdbc.queryForList("SELECT version FROM report.dim_version WHERE year = ? AND month = 10", String.class, year))
@@ -119,6 +122,13 @@ class ReportViewsIntegrationTest extends PostgresIntegrationTest {
         }
         assertThat(sum(confirmed, "revenue_won", "ACTUAL")).isEqualByComparingTo("1500");
         assertThat(sum(confirmed, "op_won", "PLAN")).isEqualByComparingTo("900");
+
+        // 현재 요청의 계획 연결을 바꿔도 report 뷰와 HOME은 확정 master의 계획 원천을 유지한다.
+        jdbc.update("UPDATE request_target SET confirmed_plan_submission_id = NULL WHERE request_id = ?", october);
+        assertThat(sum(confirmed, "revenue_won", "PLAN")).isEqualByComparingTo("1400");
+        assertThat(sum(confirmed, "op_won", "PLAN")).isEqualByComparingTo("900");
+        assertThat(homeKpi(master, 0, "vsPlanAmount")).isEqualByComparingTo("100");
+        assertThat(homeKpi(master, 2, "vsPlanAmount")).isEqualByComparingTo("0");
 
         // 요청 연도 값만(전년 열 제외), 항목 계층, 팀명·담당자(#58)
         assertThat(jdbc.queryForObject("SELECT count(*) FROM report.fact WHERE version = ? AND year <> ?", Integer.class,
