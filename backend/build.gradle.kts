@@ -31,6 +31,7 @@ dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-actuator")
 	implementation("org.springframework.boot:spring-boot-starter-mail")
 	implementation("org.flywaydb:flyway-core")
+	implementation("software.amazon.awssdk:s3:2.29.52")
 	// master 엑셀 다운로드(ARCH-05)
 	implementation("org.apache.poi:poi-ooxml:5.3.0")
 	// 보고서 틀(definition) 저장 검사: AI 모델에서 뽑은 JSON 스키마(resources/report/template-definition.schema.json)

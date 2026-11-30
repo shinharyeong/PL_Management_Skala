@@ -29,22 +29,32 @@ public class AnnualMasterController {
 
     private final AnnualMasterQueryService masterService;
     private final CurrentUser currentUser;
+    private final io.skala.backend.domain.master.service.MasterArtifactService artifacts;
 
     @GetMapping
     public AnnualMasterResponse.ListResponse list(@RequestParam(required = false) Integer year) {
         return masterService.list(currentUser.get(), year);
     }
 
+    @org.springframework.web.bind.annotation.PostMapping("/{masterId}/file")
+    public io.skala.backend.domain.master.service.MasterArtifactService.Artifact generate(@PathVariable Long masterId) throws IOException {
+        return artifacts.generate(currentUser.get(), masterId, true);
+    }
+
+    @GetMapping("/{masterId}/aggregate")
+    public java.util.List<io.skala.backend.domain.master.service.MasterArtifactService.Amount> aggregate(@PathVariable Long masterId) {
+        return artifacts.aggregate(currentUser.get(), masterId, true);
+    }
+
     @GetMapping("/{masterId}/file")
     public ResponseEntity<byte[]> download(@PathVariable Long masterId) throws IOException {
         AuthenticatedUser actor = currentUser.get();
         String filename = masterService.filename(actor, masterId);
-        ByteArrayOutputStream file = new ByteArrayOutputStream();
-        masterService.writeExcel(masterId, file);
+        byte[] file = artifacts.download(actor, masterId, true);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         ContentDisposition.attachment().filename(filename, StandardCharsets.UTF_8).build().toString())
                 .contentType(XLSX)
-                .body(file.toByteArray());
+                .body(file);
     }
 }

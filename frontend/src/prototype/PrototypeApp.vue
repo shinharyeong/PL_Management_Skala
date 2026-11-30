@@ -77,7 +77,15 @@ async function localSignIn(account) {
 let timer
 onMounted(() => { timer = window.setInterval(() => { now.value = Date.now() }, 1000) })
 onUnmounted(() => window.clearInterval(timer))
-const plannerMenus = [{ id: 'notifications', label: '알림 모아보기' }, { id: 'home', label: '전사 손익 현황' }, { id: 'insights', label: '전사 인사이트' }, { id: 'decision-agent', label: '목표 의사결정 Agent' }, { id: 'monthly', label: '월간 시트 관리' }, { id: 'annual', label: '연간 계획 관리' }, { id: 'organizations', label: '조직별 현황' }, { id: 'reports', label: '보고서 생성' }]
+const plannerMenus = [{ id: 'notifications', label: '알림 모아보기' }, { id: 'home', label: '전사 손익 현황' }, { id: 'monthly', label: '월간 시트 관리' }, { id: 'annual', label: '연간 계획 관리' }, { id: 'organizations', label: '아카이브' }]
+const aiMenu = ref(null), aiMenuOpen = ref(false)
+const aiPages = ['insights', 'reports', 'decision-agent']
+const aiMenuModel = computed(() => [
+  {label:'전사 인사이트',command:()=>navigate('insights')},
+  {label:'보고서 생성 에이전트',command:()=>navigate('reports')},
+  {label:'목표 의사결정 에이전트',command:()=>navigate('decision-agent')},
+])
+watch(page,()=>aiMenu.value?.hide())
 const orgMenus = [{ id: 'org-requests', label: '요청함', icon: 'inbox' }, { id: 'org-improvements', label: '개선 검토·실행 과제' }, { id: 'org-history', label: '제출 이력 관리', icon: 'history' }]
 const insightSummary = useInsightSummary()
 const menus = computed(() => store.actor?.role === 'org' ? orgMenus : plannerMenus)
@@ -215,6 +223,11 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
         <a v-for="menu in menus" :key="menu.id" :href="`#/${menu.id}`" class="top-link" :class="{ active: menuSelected(menu.id) }" :aria-current="menuSelected(menu.id) ? 'page' : undefined">
           <span><span :data-copy-key="'pages.'+menu.id">{{ copy.pages[menu.id] || menu.label }}</span></span><span v-if="menu.id === 'notifications' && store.unread" class="top-count">{{ store.unread }}</span><span v-else-if="menu.id === 'insights' && insightSummary?.signalCount" class="top-count">{{ insightSummary.signalCount }}</span>
         </a>
+        <button v-if="store.actor.role==='planner'" class="top-link top-ai-trigger" :class="{active:aiPages.includes(page)}" type="button" aria-haspopup="menu" aria-controls="top-ai-menu" :aria-expanded="aiMenuOpen" @click="aiMenu.toggle($event)">
+          <svg class="ai-sparkle" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m12 3 2.6 6.4L21 12l-6.4 2.6L12 21l-2.6-6.4L3 12l6.4-2.6L12 3Z" fill="currentColor"/><path d="m20 1 .8 2.2L23 4l-2.2.8L20 7l-.8-2.2L17 4l2.2-.8L20 1Z" fill="currentColor"/></svg>
+          <span>AI</span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true" :class="{'ai-chevron-open':aiMenuOpen}"><path d="m3 4.5 3 3 3-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <PMenu v-if="store.actor.role==='planner'" id="top-ai-menu" ref="aiMenu" class="top-ai-menu" :model="aiMenuModel" popup @show="aiMenuOpen=true" @hide="aiMenuOpen=false" />
       </nav>
       <div class="topbar-user"><span class="user-avatar" aria-hidden="true">{{ store.actor.name.slice(0,1) }}</span><span class="topbar-user-text"><strong>{{ store.actor.name }}</strong><small>{{ store.actor.role === 'org' ? store.actor.department : '경영기획팀' }}</small></span><button class="text-button" @click="logoutDialog.showModal()"><span data-copy-key="login.logout">{{ copy.login.logout }}</span></button></div>
     </header>
@@ -223,7 +236,7 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
       <button v-for="work in store.workspaces" :key="work.org" class="workspace-tab" :class="{ active: ['workspace','cell'].includes(page) && store.activeOrg === work.org }" @click="openWorkspace(work.org)"><span>{{ work.name }}</span><span class="top-count">{{ work.count }}</span></button>
     </div>
     <div class="workspace-shell">
-    <main id="main-content" class="main-content" :class="{ 'home-overview': page === 'home' }" tabindex="-1">
+    <main id="main-content" class="main-content" :class="{ 'home-overview': page === 'home', 'notifications-overview': page === 'notifications' }" tabindex="-1">
       <p v-if="store.error" class="notice error" role="alert">{{ store.error }}</p><p v-if="store.busy" class="muted" role="status"><span data-copy-key="shellText.text016">{{ copy.shellText.text016 }}</span></p>
       <HomePanel v-if="page === 'home'" @navigate="navigate" />
       <DecisionAgentPanel v-else-if="page === 'decision-agent'" />
@@ -239,5 +252,16 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
 </template>
 
 <style>
+.app-layout .workspace-shell .main-content:is(.notifications-overview,.home-overview){padding-bottom:0}
+
 .dev-entry-notice{padding:8px 20px;background:#fff2d4;color:#734b0a;font:13px/1.6 system-ui;display:flex;gap:16px;flex-wrap:wrap;align-items:center}.dev-entry-notice a{color:inherit;text-decoration:underline}
+.topbar .top-ai-trigger{gap:8px;padding:8px 15px;border:1px solid #cbb9ea;background:linear-gradient(115deg,#f1ebff,#eaefff);color:#65439e;font-family:inherit;font-size:14px;font-weight:700;line-height:1.2;box-shadow:0 2px 7px #7650a51a;cursor:pointer;transition:background .15s,box-shadow .15s}
+.topbar .top-ai-trigger:hover{background:linear-gradient(115deg,#e9ddff,#e0e9ff);color:#533184;box-shadow:0 3px 10px #7650a52b}
+.topbar .top-ai-trigger.active{background:#6946a2;color:#fff;border-color:#6946a2;box-shadow:0 2px 8px #6946a22b}
+.top-ai-trigger>svg:last-child{transition:transform .15s}.top-ai-trigger .ai-chevron-open{transform:rotate(180deg)}
+.top-ai-trigger:focus-visible{outline:2px solid #8d66c4;outline-offset:3px}
+.top-ai-menu.p-menu{min-width:230px;padding:6px;border:1px solid #dfd4ef;border-radius:12px;box-shadow:0 10px 32px #30204226;background:#fff}
+.top-ai-menu .p-menu-item-link{padding:11px 13px;font-size:13px;color:#49355e;gap:8px}
+.top-ai-menu .p-menu-item-content{border-radius:7px}
+.top-ai-menu .p-menu-item-content:hover,.top-ai-menu .p-menu-item.p-focus>.p-menu-item-content{background:#f3edfc;color:#5c3895}
 </style>

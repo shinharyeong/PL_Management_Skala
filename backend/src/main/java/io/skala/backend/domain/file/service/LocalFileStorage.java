@@ -28,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 저장 위치: app.storage.local-root(기본 ./local-storage) 아래 object_key 경로.
  */
 @Service
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name="app.storage.provider", havingValue="local", matchIfMissing=true)
 public class LocalFileStorage implements FileStorage {
 
     private final StoredObjectRepository repository;

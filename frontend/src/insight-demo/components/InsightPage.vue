@@ -1,4 +1,5 @@
 <script setup>
+import vTableViewport from '../../prototype/table-viewport.js'
 import { computed, onMounted, ref, watch } from 'vue'
 import { source } from '../source/insight-source.js'
 import { pendingSignalId } from '../source/use-insight.js'
@@ -65,7 +66,7 @@ const versionText = v => `${v.month} 확정 v.${String(v.seq).padStart(2, '0')}`
 </script>
 
 <template>
-  <section class="page-stack insight-page">
+  <section class="page-stack insight-page viewport-screen" v-table-viewport="48" tabindex="0" aria-label="전사 인사이트 콘텐츠">
     <header class="page-heading"><h1>전사 소명 인사이트 <span class="ai-mark big">AI 에이전트</span></h1>
       <p>소명에서 말한 내용이 이후 확정 실적과 누계에 어떻게 나타났는지 추적해요.</p>
       <div class="insight-seg" role="group" aria-label="기간 선택"><button v-for="p in PERIODS" :key="p.key" type="button" :class="{ on: period === p.key }" :aria-pressed="period === p.key" @click="period = p.key">{{ p.label }}</button>

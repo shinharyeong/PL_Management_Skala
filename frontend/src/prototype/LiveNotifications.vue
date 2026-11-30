@@ -1,5 +1,5 @@
 <script setup>
-import {ref,watch,onBeforeUnmount,onMounted} from 'vue'
+import {ref,watch,onBeforeUnmount,onMounted,computed} from 'vue'
 import {usePrototypeStore} from './live-store.js'
 import copy from './copy-text.js'
 import NotificationCard from './NotificationCard.vue'
@@ -8,11 +8,13 @@ const emit=defineEmits(['navigate']),store=usePrototypeStore()
 const type=ref('ALL'),page=ref(null),loading=ref(false),error=ref('')
 const readPage=ref(null),readLoading=ref(false),readError=ref(''),readOpen=ref(false),content=ref(null),dock=ref(null),dockStyle=ref({})
 const types={ALL:'전체',SUBMISSION:'조직 제출',REPLY:'소명 회신',OVERDUE:'기한 경과'}
+const firstGroup=computed(()=>page.value?.groups?.[0])
 const tones={ALL:'gray',SUBMISSION:'blue',REPLY:'purple',OVERDUE:'red'}
 let generation=0,readGeneration=0,refreshTimer,observer
 function alignDock(){
  if(!content.value)return
  const rect=content.value.getBoundingClientRect()
+ content.value.style.setProperty('--inbox-height',Math.max(160,window.innerHeight-rect.top-16)+'px')
  if(dock.value)content.value.style.setProperty('--read-dock-space',(dock.value.getBoundingClientRect().height+24)+'px')
  dockStyle.value={left:Math.max(8,rect.left)+'px',width:Math.max(0,Math.min(rect.width,window.innerWidth-Math.max(8,rect.left)-8))+'px'}
 }
@@ -64,18 +66,21 @@ async function openNotification(item){
 </script>
 <template>
  <div ref="content" class="notification-inbox">
- <header class="mg-heading"><div><p class="mg-breadcrumb"><span data-copy-key="notificationText.text001">{{ copy.notificationText.text001 }}</span> <span data-copy-key="pages.notifications">{{copy.pages.notifications}}</span></p><h1><span data-copy-key="pages.notifications">{{copy.pages.notifications}}</span></h1></div></header>
- <div class="mg-filter-row">
+ <header class="mg-heading"><div><h1><span data-copy-key="pages.notifications">{{copy.pages.notifications}}</span></h1></div></header>
+ <div class="notification-inbox-toolbar">
+  <div v-if="firstGroup" class="notification-date-heading"><h2>{{notificationDate(firstGroup.date)}}</h2><span>{{firstGroup.items.length}}건</span><span v-if="firstGroup.unreadCount" class="notification-date-unread">안 읽음 {{firstGroup.unreadCount}}</span></div>
   <div class="mg-tabs" role="group" aria-label="알림 유형"><button v-for="(label,key) in types" :key="key" class="btn" :class="[type===key?'primary':'','mg-type-'+tones[key]]" :aria-pressed="type===key" @click="type=key">{{label}} {{page?.typeCounts[key]??'—'}}</button></div>
 
  </div>
+ <div class="notification-card-list" tabindex="0" role="region" aria-label="안 읽은 알림 목록">
  <p v-if="error" class="notice error" role="alert">{{error}}</p><p v-if="loading" class="muted" role="status"><span data-copy-key="notificationText.text004">{{ copy.notificationText.text004 }}</span></p>
- <section v-for="group in page?.groups" :key="group.date" class="mg-notification-group">
-  <div class="notification-date-heading"><h2>{{notificationDate(group.date)}}</h2><span>{{group.items.length}}건</span><span v-if="group.unreadCount" class="notification-date-unread">안 읽음 {{group.unreadCount}}</span><span class="notification-date-line" aria-hidden="true"></span></div>
+ <section v-for="(group,index) in page?.groups" :key="group.date" class="mg-notification-group">
+  <div v-if="index>0" class="notification-date-heading"><h2>{{notificationDate(group.date)}}</h2><span>{{group.items.length}}건</span><span v-if="group.unreadCount" class="notification-date-unread">안 읽음 {{group.unreadCount}}</span><span class="notification-date-line" aria-hidden="true"></span></div>
   <NotificationCard v-for="item in group.items" :key="item.id" :item="item" :busy="store.busy" @open="openNotification" />
  </section>
  <p v-if="page&&!page.groups.length&&!loading" class="card mg-empty">안 읽은 알림이 없습니다.</p>
  <button v-if="page?.nextCursor" class="btn" :disabled="loading" @click="load(true)"><span data-copy-key="notificationText.text007">{{ copy.notificationText.text007 }}</span></button>
+ </div>
  <section ref="dock" class="notification-read-dock" :style="dockStyle" aria-label="읽은 알림">
   <button class="notification-read-toggle" type="button" :aria-expanded="readOpen" aria-controls="read-notification-list" @click="readOpen=!readOpen"><span>읽은 알림 <b>{{readPage?.typeCounts[type]??'—'}}</b></span><span class="notification-read-toggle-hint">{{readOpen?'접기':'펼치기'}} <span aria-hidden="true">{{readOpen?'⌄':'⌃'}}</span></span></button>
   <div v-if="readOpen" id="read-notification-list" class="notification-read-list" tabindex="0" aria-label="읽은 알림 목록 · 최신순">
@@ -91,3 +96,22 @@ async function openNotification(item){
  </section>
  </div>
 </template>
+
+<style scoped>
+.notification-inbox { height:var(--inbox-height,calc(100dvh - 160px)); min-height:0; box-sizing:border-box; overflow:hidden; }
+.notification-inbox > .mg-heading,.notification-inbox-toolbar { flex-shrink:0; }
+.notification-card-list { flex:1; min-height:0; overflow-y:auto; overscroll-behavior-y:contain; scrollbar-width:none; display:flex; flex-direction:column; gap:12px; padding-right:6px; }
+.notification-card-list::-webkit-scrollbar { display:none; }
+.notification-read-list { scrollbar-width:none; }
+.notification-read-list::-webkit-scrollbar { display:none; }
+.notification-card-list > * { flex-shrink:0; }
+.notification-card-list:focus-visible { outline:2px solid #a9b398; outline-offset:-2px; border-radius:8px; }
+
+.notification-inbox-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px 24px; flex-wrap:wrap; }
+.notification-inbox-toolbar .notification-date-heading { flex-shrink:0; margin:0; }
+.notification-inbox-toolbar .mg-tabs { margin-left:auto; justify-content:flex-end; }
+@media(max-width:760px) {
+ .notification-inbox-toolbar { gap:10px; }
+ .notification-inbox-toolbar .mg-tabs { flex:1 1 100%; }
+}
+</style>

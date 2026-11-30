@@ -50,6 +50,12 @@ management:
         http.server.requests: true
 
 app:
+  storage:
+    provider: ${STORAGE_PROVIDER:local}
+    s3:
+      bucket: ${S3_BUCKET:}
+      region: ${AWS_REGION:ap-northeast-2}
+      endpoint: ${S3_ENDPOINT:}
   # 제출 양식(연간·월간 공통). 엑셀은 저장소에 커밋하지 않으므로 배포 환경에 파일을 둔다.
   submission-template:
     location: ${SUBMISSION_TEMPLATE_LOCATION:file:./templates/submission-template.xlsx}
