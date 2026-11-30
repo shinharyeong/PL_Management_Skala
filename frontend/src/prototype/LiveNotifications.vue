@@ -1,4 +1,5 @@
 <script setup>
+import './task-card-grid.css'
 import {ref,watch,onBeforeUnmount,onMounted,computed} from 'vue'
 import {usePrototypeStore} from './live-store.js'
 import copy from './copy-text.js'
@@ -76,7 +77,7 @@ async function openNotification(item){
  <p v-if="error" class="notice error" role="alert">{{error}}</p><p v-if="loading" class="muted" role="status"><span data-copy-key="notificationText.text004">{{ copy.notificationText.text004 }}</span></p>
  <section v-for="(group,index) in page?.groups" :key="group.date" class="mg-notification-group">
   <div v-if="index>0" class="notification-date-heading"><h2>{{notificationDate(group.date)}}</h2><span>{{group.items.length}}건</span><span v-if="group.unreadCount" class="notification-date-unread">안 읽음 {{group.unreadCount}}</span><span class="notification-date-line" aria-hidden="true"></span></div>
-  <NotificationCard v-for="item in group.items" :key="item.id" :item="item" :busy="store.busy" @open="openNotification" />
+  <div class="task-card-grid task-unread-grid"><NotificationCard v-for="item in group.items" :key="item.id" :item="item" :busy="store.busy" @open="openNotification" /></div>
  </section>
  <p v-if="page&&!page.groups.length&&!loading" class="card mg-empty">안 읽은 알림이 없습니다.</p>
  <button v-if="page?.nextCursor" class="btn" :disabled="loading" @click="load(true)"><span data-copy-key="notificationText.text007">{{ copy.notificationText.text007 }}</span></button>
@@ -88,7 +89,7 @@ async function openNotification(item){
    <p v-if="readLoading" class="muted" role="status">불러오는 중입니다.</p>
    <section v-for="group in readPage?.groups" :key="group.date" class="mg-notification-group">
     <div class="notification-date-heading"><h2>{{notificationDate(group.date)}}</h2><span>{{group.items.length}}건</span><span class="notification-date-line" aria-hidden="true"></span></div>
-    <NotificationCard v-for="item in group.items" :key="item.id" :item="item" :busy="store.busy" @open="openNotification" />
+    <div class="task-card-grid task-read-grid"><NotificationCard v-for="item in group.items" :key="item.id" :item="item" :busy="store.busy" @open="openNotification" /></div>
    </section>
    <p v-if="readPage&&!readPage.groups.length&&!readLoading" class="mg-empty">읽은 알림이 없습니다.</p>
    <button v-if="readPage?.nextCursor" class="btn" :disabled="readLoading" @click="loadRead(true)">더 보기</button>

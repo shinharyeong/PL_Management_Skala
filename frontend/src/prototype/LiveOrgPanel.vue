@@ -1,4 +1,5 @@
 <script setup>
+import './task-card-grid.css'
 import copy from './copy-text.js'
 import {confirmBusinessAction} from './business-confirm.js'
 import {uploadGuidance} from './upload-guidance.js'
@@ -156,10 +157,12 @@ async function template(){await store.run(async()=>saveFile(await store.api('/ap
     <h1>{{ copy.pages['org-requests'] }}</h1>
     <section class="card org-card" aria-labelledby="org-open-title">
       <div class="org-section-heading"><h2 id="org-open-title"><span data-copy-key="organizationText.text002">{{ copy.organizationText.text002 }}</span></h2><span class="muted">{{store.orgRequests.length}}<span data-copy-key="organizationText.text003">{{ copy.organizationText.text003 }}</span></span></div>
+      <div class="task-card-grid task-request-grid">
       <article v-for="item in store.orgRequests" :key="item.id" class="org-request-card" :class="{'org-resubmit':item.isResubmit}">
         <div class="org-live-request-content"><span class="badge" :class="item.isResubmit?'recheck':item.kind==='EXPLANATION'?'progress':'submitted'">{{item.isResubmit?'재제출 필요':item.kind==='EXPLANATION'?'소명 요청':'제출 요청'}}</span><h3>{{item.title}}</h3><div v-if="item.reviewComment" class="org-rerequest-comment"><strong><span data-copy-key="organizationText.text004">{{ copy.organizationText.text004 }}</span></strong><p>{{item.reviewComment}}</p></div><p v-if="item.message" class="org-request-message">{{item.message}}</p><p class="muted"><span data-copy-key="organizationText.text005">{{ copy.organizationText.text005 }}</span> {{date(item.dueAt)}}</p></div>
         <button class="btn primary" :disabled="store.busy" @click="open(item)">{{item.draftSubmissionId?'작성 이어가기':item.isResubmit?'재제출 시작':item.kind==='EXPLANATION'?'소명 시작':'제출 시작'}}</button>
       </article>
+      </div>
       <p v-if="!store.orgRequests.length" class="muted org-empty"><span data-copy-key="organizationText.text006">{{ copy.organizationText.text006 }}</span></p>
     </section>
   </template>
