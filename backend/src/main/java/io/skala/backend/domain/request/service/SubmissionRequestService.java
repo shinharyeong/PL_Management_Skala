@@ -198,18 +198,18 @@ public class SubmissionRequestService {
         SubmissionRequestResponse request = summary(requestId);
         OffsetDateTime now = OffsetDateTime.now(clock);
         List<RawTarget> raw = jdbc.query("""
-                SELECT o.id, o.code, o.name, t.selected, t.dispatch_requested_at, t.dispatch_due_at, ls.id AS sub_id, ls.status AS sub_status, ls.seq AS sub_seq, %s AS workflow_status
+                SELECT o.id, o.code, o.name, t.selected, t.dispatch_requested_at, t.dispatch_due_at, ls.id AS sub_id, ls.status AS sub_status, ls.seq AS sub_seq, ls.submitted_at AS sub_submitted_at, %s AS workflow_status
                   FROM request_target t
                   JOIN organization o ON o.id = t.organization_id
                   LEFT JOIN LATERAL (
-                       SELECT s.id, s.status, s.seq FROM submission s
+                       SELECT s.id, s.status, s.seq, s.submitted_at FROM submission s
                         WHERE s.request_id = t.request_id AND s.organization_id = t.organization_id AND s.status <> 'DRAFT'
                         ORDER BY s.seq DESC LIMIT 1) ls ON true
                  WHERE t.request_id = ? AND NOT t.excluded
                  ORDER BY t.selected DESC, o.code""".formatted(WorkflowStatusSql.forTarget("t.request_id", "t.organization_id")),
                 (rs, i) -> new RawTarget(rs.getLong("id"), rs.getString("code"), rs.getString("name"), rs.getBoolean("selected"),
                         (Long) rs.getObject("sub_id"), rs.getString("sub_status"), (Integer) rs.getObject("sub_seq"),
-                        utc(rs.getObject("dispatch_requested_at", OffsetDateTime.class)), utc(rs.getObject("dispatch_due_at", OffsetDateTime.class)), rs.getString("workflow_status")),
+                        utc(rs.getObject("dispatch_requested_at", OffsetDateTime.class)), utc(rs.getObject("dispatch_due_at", OffsetDateTime.class)), rs.getString("workflow_status"), utc(rs.getObject("sub_submitted_at", OffsetDateTime.class))),
                 requestId);
         Map<Long, List<OrganizationResponse.Manager>> managers = organizationQueryService.managersOf(
                 raw.stream().map(RawTarget::orgId).toList());
@@ -217,7 +217,7 @@ public class SubmissionRequestService {
             RequestDetailResponse.LatestSubmission latest = t.submissionId() == null ? null
                     : new RequestDetailResponse.LatestSubmission(String.valueOf(t.submissionId()), t.submissionStatus(),
                     "REJECTED".equals(t.submissionStatus()) ? "RESUBMIT_REQUESTED" : t.submissionStatus(),
-                    label(request, t.seq()));
+                    label(request, t.seq()), t.submittedAt());
             // 최신 제출본이 반려(재제출 요청)면 아직 제출하지 않은 것으로 보고 기한 기준으로 표시한다.
             boolean submitted = latest != null && !"REJECTED".equals(t.submissionStatus());
             OffsetDateTime due = t.dispatchDueAt() != null ? t.dispatchDueAt() : request.dueAt();
@@ -267,6 +267,6 @@ public class SubmissionRequestService {
     }
 
     private record RawTarget(Long orgId, String code, String name, boolean selected, Long submissionId,
-                             String submissionStatus, Integer seq, OffsetDateTime dispatchRequestedAt, OffsetDateTime dispatchDueAt, String workflowStatus) {
+                             String submissionStatus, Integer seq, OffsetDateTime dispatchRequestedAt, OffsetDateTime dispatchDueAt, String workflowStatus, OffsetDateTime submittedAt) {
     }
 }

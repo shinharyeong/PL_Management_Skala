@@ -1,6 +1,12 @@
 <script setup>
 import copy from './copy-text.js'
-import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue'
+import { computed, ref, watch, nextTick, onBeforeUnmount, onMounted } from 'vue'
+const homeRoot=ref(null)
+let homeLayoutObserver
+function sizeHome(){if(homeRoot.value)homeRoot.value.style.setProperty('--home-height',Math.max(160,window.innerHeight-homeRoot.value.getBoundingClientRect().top-16)+'px')}
+onMounted(()=>{homeLayoutObserver=new ResizeObserver(sizeHome);homeLayoutObserver.observe(document.querySelector('.topbar'));window.addEventListener('resize',sizeHome);sizeHome()})
+onBeforeUnmount(()=>{homeLayoutObserver?.disconnect();window.removeEventListener('resize',sizeHome)})
+
 import { usePrototypeStore } from './live-store.js'
 import { seoulPeriod } from './domain.js'
 import {homeMoney} from './home-money.js'
@@ -147,7 +153,7 @@ const driverMax = computed(() => Math.max(1, ...driverGroups.value.flatMap(group
 </script>
 
 <template>
-  <div class="home-panel home-live">
+  <div ref="homeRoot" class="home-panel home-live">
     <header class="hp-header"><h1><span data-copy-key="pages.home">{{ copy.pages.home }}</span></h1>
 
     <p v-if="loading" class="muted hp-caption hp-data-notice" role="status"><span data-copy-key="homeText.text004">{{ copy.homeText.text004 }}</span></p>
@@ -155,6 +161,7 @@ const driverMax = computed(() => Math.max(1, ...driverGroups.value.flatMap(group
 
     </header>
 
+    <div class="hp-scroll-content" tabindex="0" role="region" aria-label="전사 손익 콘텐츠">
     <div class="hp-kpi-top">
     <div class="hp-period-bar">
       <div class="hp-period-switch" aria-label="손익 조회 기간">
@@ -248,5 +255,14 @@ const driverMax = computed(() => Math.max(1, ...driverGroups.value.flatMap(group
       </aside>
     </div>
 
+    </div>
   </div>
 </template>
+
+<style scoped>
+.home-panel.home-live { height:var(--home-height,calc(100dvh - 160px)); min-height:0; overflow:hidden; }
+.hp-header { flex-shrink:0; }
+.hp-scroll-content { flex:1; min-height:0; overflow-y:auto; overscroll-behavior-y:contain; display:flex; flex-direction:column; gap:12px; scrollbar-width:none; }
+.hp-scroll-content > * { flex-shrink:0; }
+.hp-scroll-content::-webkit-scrollbar { display:none; }
+</style>

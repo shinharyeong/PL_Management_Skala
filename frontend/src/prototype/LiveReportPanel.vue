@@ -1,4 +1,5 @@
 <script setup>
+import vTableViewport from './table-viewport.js'
 import {confirmBusinessAction} from './business-confirm.js'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { usePrototypeStore } from './live-store.js'
@@ -420,7 +421,7 @@ function goto(next) {
 
 
 <template>
-  <section class="rs">
+  <section class="rs viewport-screen" v-table-viewport="48" tabindex="0" aria-label="보고서 생성 콘텐츠">
     <header class="rs-top">
       <div class="rs-brand"><b>보고서 만들기</b><span>PDF나 저장한 틀로 시작해 확인한 데이터로 채웁니다</span></div>
       <nav class="rs-steps" aria-label="보고서 작성 단계">

@@ -1,4 +1,5 @@
 <script setup>
+import vTableViewport from './table-viewport.js'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import PButton from 'primevue/button'
@@ -475,7 +476,7 @@ onBeforeUnmount(disposePanel)
 </script>
 
 <template>
-  <div class="decision-agent" :class="{ 'readonly-agent': readOnly }">
+  <div class="decision-agent viewport-screen" v-table-viewport="48" tabindex="0" aria-label="목표 의사결정 콘텐츠" :class="{ 'readonly-agent': readOnly }">
     <header class="agent-heading">
       <div><p class="eyebrow">P&amp;L INTELLIGENCE</p><h1>목표를 실행 가능한 판단으로</h1><p class="subtle">확정 전망과 개선 근거를 연결해, 이번 회의에서 결정할 내용을 정리합니다.</p></div>
       <PTag :value="readOnly ? '조회 전용 · 목표 비교' : '독립 운영 · 검토와 실행'" severity="secondary" />

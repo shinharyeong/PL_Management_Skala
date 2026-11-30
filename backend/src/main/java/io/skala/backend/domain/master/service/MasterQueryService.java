@@ -35,23 +35,32 @@ public class MasterQueryService {
     /** 연도의 월간 요청마다 최신 master. year가 없으면 올해(KST). */
     @Transactional(readOnly = true)
     public MasterResponse.ListResponse list(AuthenticatedUser actor, Integer year) {
+        return list(actor, year, null);
+    }
+
+    /** 월 지정 시 해당 월의 모든 master를 최신 순으로 반환한다. 미지정 시 기존 월별 최신 목록 유지. */
+    @Transactional(readOnly = true)
+    public MasterResponse.ListResponse list(AuthenticatedUser actor, Integer year, Integer month) {
         actor.requireRole(UserRole.PLANNER);
         int target = year != null ? year : LocalDate.now(clock.withZone(KST)).getYear();
+        if (target < 2000 || target > 9999 || (month != null && (month < 1 || month > 12))) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        }
         List<MasterResponse> items = jdbc.query("""
                 SELECT r.month, m.id, m.seq, m.created_at
                   FROM submission_request r
                   JOIN annual_plan p ON p.id = r.annual_plan_id
                   LEFT JOIN LATERAL (SELECT mv.id, mv.seq, mv.created_at FROM master_version mv
-                                      WHERE mv.request_id = r.id ORDER BY mv.seq DESC LIMIT 1) m ON true
-                 WHERE p.year = ? AND r.type = 'MONTHLY_ACTUAL'
-                 ORDER BY r.month DESC""", (rs, i) -> {
-            int month = rs.getInt("month");
+                                      WHERE mv.request_id = r.id ORDER BY mv.seq DESC %s) m ON true
+                 WHERE p.year = ? AND r.type = 'MONTHLY_ACTUAL' %s
+                 ORDER BY r.month DESC, m.seq DESC, m.id DESC""".formatted(month == null ? "LIMIT 1" : "", month == null ? "" : "AND r.month = " + month), (rs, i) -> {
+            int resultMonth = rs.getInt("month");
             Long id = (Long) rs.getObject("id");
             if (id == null) {
-                return new MasterResponse(null, target, month, null, MasterLabels.monthly(month, 1), "WAITING", null);
+                return new MasterResponse(null, target, resultMonth, null, MasterLabels.monthly(resultMonth, 1), "WAITING", null);
             }
             int seq = rs.getInt("seq");
-            return new MasterResponse(String.valueOf(id), target, month, seq, MasterLabels.monthly(month, seq), "CONFIRMED",
+            return new MasterResponse(String.valueOf(id), target, resultMonth, seq, MasterLabels.monthly(resultMonth, seq), "CONFIRMED",
                     rs.getObject("created_at", OffsetDateTime.class).withOffsetSameInstant(ZoneOffset.UTC));
         }, target);
         return new MasterResponse.ListResponse(items);
@@ -71,7 +80,7 @@ public class MasterQueryService {
     }
 
     /**
-     * master 엑셀: '손익' 시트(조직 × 보고 항목 × 시나리오 × 연월 금액 합계)와 '출처' 시트(조직별 승인본).
+     * master 엑셀: 경영계획 양식을 참고한 답안지·매출·OpEx(천원), 손익 원문(원), 출처(조직별 승인본).
      * 금액은 원 단위 그대로, 값이 없는 칸은 만들지 않는다. 양식의 전년 실적 등 요청 연도가 아닌 참고값은 넣지 않는다.
      */
     @Transactional(readOnly = true)
@@ -125,6 +134,7 @@ public class MasterQueryService {
                 OffsetDateTime reviewedAt = rs.getObject("reviewed_at", OffsetDateTime.class);
                 r.createCell(6).setCellValue(reviewedAt == null ? "" : reviewedAt.atZoneSameInstant(KST).toLocalDateTime().toString());
             }, masterId);
+            MasterExcelTemplate.append(workbook, jdbc, masterId, false);
             workbook.write(out);
         }
     }

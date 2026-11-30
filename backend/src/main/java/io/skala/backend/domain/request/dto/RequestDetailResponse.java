@@ -19,6 +19,6 @@ public record RequestDetailResponse(SubmissionRequestResponse request, List<Targ
     }
 
     /** displayStatus: PENDING·APPROVED·RESUBMIT_REQUESTED */
-    public record LatestSubmission(String id, String status, String displayStatus, String label) {
+    public record LatestSubmission(String id, String status, String displayStatus, String label, OffsetDateTime submittedAt) {
     }
 }

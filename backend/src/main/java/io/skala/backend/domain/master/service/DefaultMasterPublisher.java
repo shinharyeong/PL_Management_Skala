@@ -31,6 +31,7 @@ public class DefaultMasterPublisher implements MasterPublisher {
     private final EntityManager entityManager;
     private final JdbcTemplate jdbc;
     private final Clock clock;
+    private final MasterArtifactService artifacts;
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
@@ -86,6 +87,12 @@ public class DefaultMasterPublisher implements MasterPublisher {
                 CALCULATION_VERSION, approved.reviewedBy(), OffsetDateTime.now(clock));
         jdbc.batchUpdate("INSERT INTO " + t.source + " (master_id, organization_id, submission_id) VALUES (?, ?, ?)",
                 sources.stream().map(s -> new Object[]{masterId, s.organizationId(), s.submissionId()}).toList());
+
+        try {
+            artifacts.generate(masterId, t == Tables.ANNUAL);
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("master 엑셀 저장에 실패했습니다.", e);
+        }
 
         if (t == Tables.ANNUAL) {
             jdbc.update("""
