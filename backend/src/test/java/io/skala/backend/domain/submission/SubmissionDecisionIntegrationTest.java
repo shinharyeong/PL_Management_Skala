@@ -114,10 +114,6 @@ class SubmissionDecisionIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(jsonPath("$.items[0].replyMessage").value("반영했습니다."));
         mvc.perform(get("/api/v1/submissions").with(planner)).andExpect(status().isBadRequest());
 
-        // 수락하지 않은 소명이 있으면 승인 불가
-        decide(nov, Map.of("decision", "APPROVE")).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("EXPLANATIONS_NOT_ACCEPTED"));
-
         // GAP-11: 메모 없는 재요청 422 → 재요청(2회차) → 조직 회신 → 수락
         Map<String, JsonNode> items = itemsByName(nov);
         String sales = items.get("제품매출").get("reviewItemId").asText();
@@ -155,6 +151,9 @@ class SubmissionDecisionIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(jsonPath("$.masterPublished.state").value("CONFIRMED"));
         decide(nov, Map.of("decision", "APPROVE"), beforeApproval).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("RESOURCE_CHANGED"));
+        // 두 항목 모두 소명이 수락된 채 승인됐으므로 둘 다 반영 기록이 남는다.
+        assertThat(jdbc.queryForObject("select count(*) from review_item where submission_id = ? and reflected_at is not null",
+                Integer.class, nov)).isEqualTo(2);
         // HIST-02 처리 이력: 제출 → 승인, 조직이 쓴 소명 2건
         mvc.perform(get("/api/v1/submissions/{id}", nov).with(manager))
                 .andExpect(jsonPath("$.history[0].event").value("SUBMITTED"))
@@ -166,6 +165,32 @@ class SubmissionDecisionIntegrationTest extends PostgresIntegrationTest {
                 .param("year", String.valueOf(planYear)).with(manager)).andExpect(status().isOk()));
         assertThat(approved.findValuesAsText("displayStatus")).containsOnly("APPROVED");
         assertThat(approved.get("items").get(0).get("id").asText()).isEqualTo(String.valueOf(nov));
+    }
+
+    @Test
+    void 승인되지_않은_소명이_있어도_제출본은_승인되고_승인됨_항목만_반영된다() throws Exception {
+        long nov = submittedNovember();
+        Map<String, JsonNode> items = itemsByName(nov);
+        String sales = items.get("제품매출").get("reviewItemId").asText();
+        String rent = items.get("임차료").get("reviewItemId").asText();
+        judge(sales, Map.of("verdict", "ACCEPT")).andExpect(status().isOk());
+        // 승인 확인창이 쓰는 개수: 지금 승인됨인 항목 수(Gap 기준과 무관)
+        mvc.perform(get("/api/v1/submissions/{id}", nov).with(planner))
+                .andExpect(jsonPath("$.approvedItemCount").value(1));
+
+        // 임차료는 회신 대기(판단 전)로 남아 있어도 승인할 수 있다.
+        decide(nov, Map.of("decision", "APPROVE")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.submission.status").value("APPROVED"));
+        assertThat(jdbc.queryForObject("select reflected_at is not null from review_item where id = ?",
+                Boolean.class, Long.parseLong(sales))).isTrue();
+        assertThat(jdbc.queryForObject("select reflected_at is not null from review_item where id = ?",
+                Boolean.class, Long.parseLong(rent))).isFalse();
+        // 조직 검토 목록에도 승인됨 항목만 reflected=true로 내려간다(아카이브 엑셀 보기 기준).
+        Map<String, JsonNode> after = itemsByName(nov);
+        assertThat(after.get("제품매출").get("reflected").asBoolean()).isTrue();
+        assertThat(after.get("임차료").get("reflected").asBoolean()).isFalse();
+        mvc.perform(get("/api/v1/submissions/{id}", nov).with(planner))
+                .andExpect(jsonPath("$.approvedItemCount").value(1));
     }
 
     @Test
@@ -188,7 +213,7 @@ class SubmissionDecisionIntegrationTest extends PostgresIntegrationTest {
         mvc.perform(get("/api/v1/submissions/{id}", nov).with(manager))
                 .andExpect(jsonPath("$.rejectedItems.length()").value(1))
                 .andExpect(jsonPath("$.rejectedItems[0].reviewItemId").value(rent))
-                .andExpect(jsonPath("$.rejectedItems[0].item").value("임차료 · 11월 추정"))
+                .andExpect(jsonPath("$.rejectedItems[0].item").value("임차료 · 11월 실적"))
                 .andExpect(jsonPath("$.rejectedItems[0].sourceCell").value("비용!O5"))
                 .andExpect(jsonPath("$.rejectedItems[0].reason").value("임차료 근거가 부족합니다."))
                 .andExpect(jsonPath("$.rejectedItems[0].previousExplanation.answer").value("변경 사유"));
@@ -283,8 +308,8 @@ class SubmissionDecisionIntegrationTest extends PostgresIntegrationTest {
     }
 
     private List<Line> novemberLines() {
-        return List.of(line(10, SALES_KEY, "REVENUE", value(11, "ESTIMATE", "1300", "O10")),
-                line(5, RENT_KEY, "COST", value(11, "ESTIMATE", "50", "O5")));
+        return List.of(line(10, SALES_KEY, "REVENUE", value(11, "ACTUAL", "1300", "O10")),
+                line(5, RENT_KEY, "COST", value(11, "ACTUAL", "50", "O5")));
     }
 
     private Map<String, JsonNode> itemsByName(long submissionId) throws Exception {

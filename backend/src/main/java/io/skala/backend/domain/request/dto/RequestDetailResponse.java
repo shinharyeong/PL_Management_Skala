@@ -13,11 +13,12 @@ public record RequestDetailResponse(SubmissionRequestResponse request, List<Targ
             OffsetDateTime requestedAt,
             OffsetDateTime dueAt,
             String displayStatus,
-            LatestSubmission latestSubmission
+            LatestSubmission latestSubmission,
+            String workflowStatus
     ) {
     }
 
     /** displayStatus: PENDING·APPROVED·RESUBMIT_REQUESTED */
-    public record LatestSubmission(String id, String status, String displayStatus, String label) {
+    public record LatestSubmission(String id, String status, String displayStatus, String label, OffsetDateTime submittedAt) {
     }
 }

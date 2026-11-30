@@ -16,6 +16,7 @@ import io.skala.backend.domain.review.repository.GapThresholdRepository;
 import io.skala.backend.domain.review.value.GapBasis;
 import io.skala.backend.domain.review.value.GapComparisonType;
 import io.skala.backend.domain.review.dto.OrgReviewListResponse;
+import io.skala.backend.domain.financial.repository.ReportAnswerCellRepository;
 import io.skala.backend.domain.review.dto.ReviewItemDetailResponse;
 import io.skala.backend.domain.review.entity.ReviewAttachment;
 import io.skala.backend.domain.review.entity.ReviewExplanation;
@@ -69,6 +70,7 @@ public class ReviewItemQueryService {
     private final GapComparisonRepository gapComparisonRepository;
     private final GapThresholdRepository gapThresholdRepository;
     private final GapCalculator gapCalculator;
+    private final ReportAnswerCellRepository reportAnswerCellRepository;
 
     @Transactional(readOnly = true)
     public OrgReviewListResponse listForOrg(Long submissionId, AuthenticatedUser user) {
@@ -80,6 +82,7 @@ public class ReviewItemQueryService {
                 .collect(Collectors.toMap(e -> e.getReviewItem().getId(), Function.identity(),
                         (a, b) -> a.getRound() >= b.getRound() ? a : b));
 
+        Map<ReportAnswerCellRepository.Key, String> answerCells = reportAnswerCellRepository.findAddressesBySubmissionId(submissionId);
         Map<ReportItemKind, TreeMap<Integer, List<OrgReviewListResponse.Item>>> grouped = new LinkedHashMap<>();
         grouped.put(ReportItemKind.REVENUE, new TreeMap<>());
         grouped.put(ReportItemKind.COST, new TreeMap<>());
@@ -101,7 +104,10 @@ public class ReviewItemQueryService {
                     Amounts.money(item.getCurrentAmount()),
                     Amounts.rate(item.getCurrentAmount(), view.baselineOf(key)),
                     explanation == null ? "NOT_REQUIRED" : answerState(explanation),
-                    ReviewItemTokens.of(item, explanation, submission));
+                    ReviewItemTokens.of(item, explanation, submission),
+                    answerCells.get(new ReportAnswerCellRepository.Key(item.getReportItem().getId(), item.getYear(),
+                            item.getMonth(), item.getScenario())),
+                    item.getReflectedAt() != null);
             grouped.computeIfAbsent(item.getReportItem().getKind(), k -> new TreeMap<>())
                     .computeIfAbsent(slot(item), k -> new ArrayList<>()).add(row);
         }
@@ -207,7 +213,32 @@ public class ReviewItemQueryService {
     private List<ReviewItemDetailResponse.Row> rows(View view, Key key) {
         Map<String, BigDecimal[]> cells = new TreeMap<>();
         collect(cells, view.currentCells(), key, 0);
-        collect(cells, view.baselineCells(), key, 1);
+        collect(cells, view.baselineCells(), view.baselineKey(key), 1);
+        if (!view.baselineKey(key).equals(key)) {
+            // Align the previous forecast/plan column with the current actual column of the same source line.
+            for (FinancialValue current : view.currentCells()) {
+                if (!current.getLine().getReportItem().getId().equals(key.reportItemId()) || current.getYear()!=key.year()
+                        || current.getMonth()!=key.month() || current.getScenario()!=key.scenario()) continue;
+                String address=current.getLine().getSourceSheet()+"!"+current.getSourceCell();
+                for (FinancialValue previous : view.baselineCells()) {
+                    if (previous.getLine().getReportItem().getId().equals(key.reportItemId()) && previous.getYear()==key.year()
+                        && previous.getMonth()==key.month() && previous.getScenario()==view.baselineKey(key).scenario()
+                        && previous.getLine().getSourceSheet().equals(current.getLine().getSourceSheet())
+                        && previous.getLine().getSourceRow().equals(current.getLine().getSourceRow())) {
+                        String old=previous.getLine().getSourceSheet()+"!"+previous.getSourceCell();
+                        if (!old.equals(address)) {
+                            BigDecimal[] oldValues=cells.get(old);
+                            if (oldValues!=null && oldValues[1]!=null) {
+                                BigDecimal[] target=cells.computeIfAbsent(address,c->new BigDecimal[3]);
+                                target[1]=target[1]==null?oldValues[1]:target[1].add(oldValues[1]);
+                                oldValues[1]=null;
+                            }
+                        }
+                    }
+                }
+            }
+            cells.entrySet().removeIf(entry -> java.util.Arrays.stream(entry.getValue()).allMatch(java.util.Objects::isNull));
+        }
         if (view.kind() == BaselineKind.REJECTED) {
             collect(cells, view.previousCells(), key, 2);
         }

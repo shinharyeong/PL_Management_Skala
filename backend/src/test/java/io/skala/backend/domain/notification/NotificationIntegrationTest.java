@@ -17,6 +17,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
+import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -73,6 +74,30 @@ class NotificationIntegrationTest extends PostgresIntegrationTest {
         annualRequest = insertRequest(plan, "ANNUAL_PLAN", null, annualDue, year + "-PLAN");
         monthlyRequest = insertRequest(plan, "MONTHLY_ACTUAL", 10, OffsetDateTime.now(ZoneOffset.UTC).plusDays(3), year + "-10");
         submissionId = insertSubmission(monthlyRequest);
+    }
+
+    @Test
+    void readAndUnreadListsHaveIndependentChronologicalPagination() throws Exception {
+        OffsetDateTime now=OffsetDateTime.now(ZoneOffset.UTC);
+        long older=insertNotification(plannerId,"REPLY","old:"+submissionId,monthlyRequest,null,"이전 회신",now.minusMinutes(3));
+        long newer=insertNotification(plannerId,"SUBMISSION","new:"+submissionId,monthlyRequest,submissionId,"최근 제출",now.minusMinutes(2));
+        insertNotification(plannerId,"REPLY","unread:"+submissionId,monthlyRequest,null,"안 읽은 회신",now);
+        markRead("{\"ids\":[\""+older+"\",\""+newer+"\"]}",UUID.randomUUID().toString()).andExpect(status().isOk());
+        JsonNode first=read(mvc.perform(auth(get("/api/v1/notifications").param("readOnly","true").param("limit","1"),planner)).andExpect(status().isOk()));
+        assertThat(first.at("/typeCounts/ALL").asInt()).isEqualTo(2);
+        assertThat(first.at("/groups/0/items/0/title").asText()).isEqualTo("최근 제출");
+        assertThat(first.at("/groups/0/items/0/read").asBoolean()).isTrue();
+        assertThat(first.at("/summary/unreadCount").asInt()).isEqualTo(1);
+        String cursor=first.get("nextCursor").asText();
+        mvc.perform(auth(get("/api/v1/notifications").param("readOnly","true").param("limit","1").param("cursor",cursor),planner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.groups[0].items[0].title").value("이전 회신"));
+        mvc.perform(auth(get("/api/v1/notifications").param("unreadOnly","true"),planner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.typeCounts.ALL").value(1))
+                .andExpect(jsonPath("$.groups[0].items[0].title").value("안 읽은 회신"));
+        mvc.perform(auth(get("/api/v1/notifications").param("unreadOnly","true").param("cursor",cursor),planner))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_CURSOR"));
+        mvc.perform(auth(get("/api/v1/notifications").param("readOnly","true").param("unreadOnly","true"),planner))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -158,6 +183,76 @@ class NotificationIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.unreadCount").value(0));
         mvc.perform(auth(get("/api/v1/me/badges"), planner)).andExpect(jsonPath("$.unreadNotifications").value(0));
+    }
+
+    @Test
+    void reviewedAnnualSubmissionsLeaveTheInboxAndBadgeButKeepTheirSubmissionHistory() throws Exception {
+        long annual = insertSubmission(annualRequest);
+        long annualNotification = insertNotification(plannerId, "SUBMISSION", "annual:" + annual,
+                annualRequest, annual, "연간 제출", OffsetDateTime.now(ZoneOffset.UTC));
+        insertNotification(plannerId, "SUBMISSION", "monthly:" + submissionId, monthlyRequest,
+                submissionId, "월간 제출", OffsetDateTime.now(ZoneOffset.UTC));
+        for (String state : List.of("PENDING", "REJECTED", "APPROVED")) {
+            jdbc.update("update submission set status=?,approved_seq=? where id=?", state,
+                    "APPROVED".equals(state) ? 1 : null, annual);
+            int expected = "PENDING".equals(state) ? 2 : 1;
+            mvc.perform(auth(get("/api/v1/notifications"), planner))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.typeCounts.ALL").value(expected))
+                    .andExpect(jsonPath("$.typeCounts.SUBMISSION").value(expected))
+                    .andExpect(jsonPath("$.summary.unreadCount").value(expected));
+            mvc.perform(auth(get("/api/v1/me/badges"), planner))
+                    .andExpect(jsonPath("$.unreadNotifications").value(expected));
+        }
+        insertNotification(plannerId, "REPLY", "monthly-reply:" + submissionId, monthlyRequest,
+                submissionId, "월간 소명 회신", OffsetDateTime.now(ZoneOffset.UTC));
+        insertNotification(plannerId, "OVERDUE", "monthly-overdue:" + submissionId, monthlyRequest,
+                null, "월간 기한 경과", OffsetDateTime.now(ZoneOffset.UTC));
+        jdbc.update("update submission set status='APPROVED',approved_seq=1 where id=?", submissionId);
+        mvc.perform(auth(get("/api/v1/notifications"), planner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.typeCounts.ALL").value(0))
+                .andExpect(jsonPath("$.summary.unreadCount").value(0));
+        mvc.perform(auth(get("/api/v1/me/badges"), planner))
+                .andExpect(jsonPath("$.unreadNotifications").value(0));
+        // 삭제나 읽음 상태 조작 없이 보이는 범위만 바꾼다. 원본 제출본·알림 이력은 유지한다.
+        assertThat(jdbc.queryForObject("select count(*) from submission where id=?", Integer.class, annual)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select read_at is null from notification where id=?", Boolean.class,
+                annualNotification)).isTrue();
+    }
+
+    @Test
+    void submissionAndExplanationWaitingAreDistinctAndSharedWithNotifications() throws Exception {
+        mvc.perform(auth(get("/api/v1/submission-requests/"+annualRequest),planner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.targets[0].workflowStatus").value("WAITING"));
+        insertNotification(plannerId,"SUBMISSION","workflow:"+submissionId,monthlyRequest,submissionId,"월간 시트 제출",OffsetDateTime.now(ZoneOffset.UTC));
+        assertMonthlyWorkflow("REVIEW_NEEDED");
+        long item=jdbc.queryForObject("INSERT INTO report_item(code,name,kind,is_leaf) VALUES (?,'매출','REVENUE',true) RETURNING id",Long.class,"WF"+UUID.randomUUID());
+        long review=jdbc.queryForObject("""
+                INSERT INTO review_item(submission_id,report_item_id,year,month,scenario,amount_present,current_amount,
+                    change_detected,gap_exceeded,source_fingerprint,context_fingerprint,current_round)
+                SELECT ?,?,p.year,10,'ACTUAL',true,100,true,true,?,?,1 FROM submission_request r
+                JOIN annual_plan p ON p.id=r.annual_plan_id WHERE r.id=? RETURNING id
+                """,Long.class,submissionId,item,"0".repeat(64),"0".repeat(64),monthlyRequest);
+        jdbc.update("INSERT INTO review_explanation(review_item_id,round,request_note,verdict) VALUES (?,1,'소명 요청','PENDING')",review);
+        assertMonthlyWorkflow("ANSWER_WAITING");
+        jdbc.update("UPDATE review_explanation SET answer='조직 답변' WHERE review_item_id=? AND round=1",review);
+        assertMonthlyWorkflow("REVIEW_NEEDED");
+        jdbc.update("UPDATE review_item SET current_round=2 WHERE id=?",review);
+        jdbc.update("INSERT INTO review_explanation(review_item_id,round,request_note,verdict) VALUES (?,2,'보완 요청','PENDING')",review);
+        assertMonthlyWorkflow("ANSWER_WAITING");
+        jdbc.update("UPDATE review_explanation SET answer='보완 답변',verdict='ACCEPTED' WHERE review_item_id=? AND round=2",review);
+        jdbc.update("UPDATE review_item SET workflow_state='APPROVED' WHERE id=?",review);
+        assertMonthlyWorkflow("REVIEW_NEEDED"); // 소명 수락과 제출본 승인은 별개.
+        jdbc.update("UPDATE submission SET status='APPROVED',approved_seq=1,reviewed_by=?,reviewed_at=now() WHERE id=?",plannerId,submissionId);
+        mvc.perform(auth(get("/api/v1/submission-requests/"+monthlyRequest),planner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.targets[0].workflowStatus").value("APPROVED"));
+    }
+
+    private void assertMonthlyWorkflow(String expected) throws Exception {
+        mvc.perform(auth(get("/api/v1/submission-requests/"+monthlyRequest),planner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.targets[0].workflowStatus").value(expected));
+        mvc.perform(auth(get("/api/v1/notifications"),planner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.groups[0].items[0].workflowStatus").value(expected));
     }
 
     private ResultActions markRead(String json, String key) throws Exception {

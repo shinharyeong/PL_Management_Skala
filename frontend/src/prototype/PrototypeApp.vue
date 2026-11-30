@@ -16,10 +16,25 @@ const MonthlyPanel = defineAsyncComponent(() => import('./MonthlyPanel.vue'))
 const OrgPanel = defineAsyncComponent(() => import('./LiveOrgPanel.vue'))
 const ManagementPanels = defineAsyncComponent(() => import('./LiveManagementPanels.vue'))
 const ReportPanel = defineAsyncComponent(() => import('./LiveReportPanel.vue'))
+const InsightPage = defineAsyncComponent(() => import('../insight-demo/components/InsightPage.vue'))   // AI 소명 인사이트 데모
+import { useInsightSummary } from '../insight-demo/source/use-insight.js'
+/** 목표 의사결정 화면을 해당 메뉴 진입 시 불러온다.
+ * Args: 없음. Returns: Vue 컴포넌트 모듈 Promise.
+ * Raises: 모듈 로드 오류. Side Effects: 화면 코드 지연 로드.
+ */
+function loadDecisionAgentPanel() { return import('./LiveDecisionAgentPanel.vue') }
+const DecisionAgentPanel = defineAsyncComponent(loadDecisionAgentPanel)
+/** 조직의 개선 검토·실행 화면을 진입 시 불러온다.
+ * Args: 없음. Returns: Vue 모듈 Promise. Raises: 모듈 로드 오류.
+ * Side Effects: 화면 코드 지연 로드.
+ */
+function loadOrgImprovementPanel() { return import('./OrgImprovementPanel.vue') }
+const OrgImprovementPanel = defineAsyncComponent(loadOrgImprovementPanel)
 import { clockText } from './auth-demo.js'
 import { pageTitles } from './router.js'
-import NavIcon from './NavIcon.vue'
 import FeedbackToast from './FeedbackToast.vue'
+import BusinessConfirm from './BusinessConfirm.vue'
+import {settleBusinessConfirmation} from './business-confirm.js'
 
 const CopyEditor = defineAsyncComponent(() => import('./CopyEditor.vue'))
 const store = usePrototypeStore()
@@ -62,11 +77,25 @@ async function localSignIn(account) {
 let timer
 onMounted(() => { timer = window.setInterval(() => { now.value = Date.now() }, 1000) })
 onUnmounted(() => window.clearInterval(timer))
-const plannerMenus = [{ id: 'notifications', label: '알림 모아보기' }, { id: 'home', label: '전사 손익 현황' }, { id: 'monthly', label: '월간 시트 관리' }, { id: 'annual', label: '연간 계획 관리' }, { id: 'organizations', label: '조직별 현황' }, { id: 'reports', label: '보고서 생성' }]
-const orgMenus = [{ id: 'org-requests', label: '요청함', icon: 'inbox' }, { id: 'org-history', label: '제출 이력 관리', icon: 'history' }]
+const plannerMenus = [{ id: 'notifications', label: '알림 모아보기' }, { id: 'home', label: '전사 손익 현황' }, { id: 'monthly', label: '월간 시트 관리' }, { id: 'annual', label: '연간 계획 관리' }, { id: 'organizations', label: '아카이브' }]
+const aiMenu = ref(null), aiMenuOpen = ref(false)
+const aiPages = ['insights', 'reports', 'decision-agent']
+const aiMenuModel = computed(() => [
+  {label:'전사 인사이트',command:()=>navigate('insights')},
+  {label:'보고서 생성 에이전트',command:()=>navigate('reports')},
+  {label:'목표 의사결정 에이전트',command:()=>navigate('decision-agent')},
+])
+watch(page,()=>aiMenu.value?.hide())
+const orgMenus = [{ id: 'org-requests', label: '요청함', icon: 'inbox' }, { id: 'org-improvements', label: '개선 검토·실행 과제' }, { id: 'org-history', label: '제출 이력 관리', icon: 'history' }]
+/** 전사 인사이트 화면에서만 인증된 기획자의 배지 데이터를 요청한다.
+ * Args: 없음. Returns: 활성 사용자 ID 또는 null. Raises: 없음.
+ * Side Effects: 없음; Agent 등 다른 화면의 진입으로 인사이트 API를 호출하지 않는다.
+ */
+function insightSummaryScope() { return page.value === 'insights' && store.actor?.role === 'planner' ? store.actor.id : null }
+const insightSummary = useInsightSummary(insightSummaryScope)
 const menus = computed(() => store.actor?.role === 'org' ? orgMenus : plannerMenus)
 const menuModel = computed(() => menus.value.flatMap(menu => [
-  { ...menu, label: copy.pages[menu.id] || menu.label, count: menu.id === 'notifications' ? store.unread : null },
+  { ...menu, label: copy.pages[menu.id] || menu.label, count: menu.id === 'notifications' ? store.unread : menu.id === 'insights' ? insightSummary.value?.signalCount : null },
   ...(menu.id === 'monthly' ? store.workspaces.map(work => ({ id: 'workspace', org: work.org, label: work.name, count: work.count })) : []),
 ]))
 
@@ -98,7 +127,7 @@ function menuSelected(id) { return id === 'monthly' ? monthlyPages.includes(page
  * Raises: 라우터 오류. Side Effects: 브라우저 경로 변경.
  */
 function navigate(id) { router.push({ name: id }) }
-async function openWorkspace(org){store.activeOrg=org;if(await store.run(()=>store.loadGap(org,store.monthlySession(org).applied?.type)))navigate('workspace')}
+async function openWorkspace(org){store.activeOrg=org;if(await store.run(()=>store.loadGap(org,store.monthlySession(org).applied?.type)))navigate('cell')}
 /** 건너뛰기 링크의 본문에 초점을 둔다.
  * Args: 없음. Returns: 없음.
  * Raises: 없음. Side Effects: DOM 초점 변경.
@@ -143,22 +172,28 @@ async function signIn(){if(await store.run(()=>store.login(authResponse.value.em
  */
 async function logout(){if(await store.run(()=>store.logout())){changeEmail();email.value='';logoutVisible.value=false;logoutDialog.value?.close();router.replace({name:'login'})}}
 watch(()=>store.actor,actor=>{if(!actor)router.replace({name:'login'})})
+let pageLoad=0
+onUnmounted(()=>pageLoad++)
 watch(page,async value=>{
+  const current=++pageLoad
   if(!store.actor)return
-  await store.run(async()=>{
+  try{
     await store.refreshBadge()
-    if(['monthly','monthly-request'].includes(value))await store.loadMonthly()
-  })
+    if(current===pageLoad&&['monthly','monthly-request'].includes(value))await store.loadMonthly()
+  }catch(error){if(current===pageLoad&&error.name!=='AbortError')store.error=error.message}
 }, { immediate: true })
+watch(() => route.fullPath, () => settleBusinessConfirmation(false))
+watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
 </script>
 
 <template>
   <CopyEditor v-if="developmentEntry" />
   <div v-if="developmentEntry" class="dev-entry-notice">개발용 화면 · 계정 선택 로그인 · 공통 문구 편집 <a href="/">일반 화면</a></div>
   <FeedbackToast />
-  <div class="prototype-banner"><span data-copy-key="shellText.text001">{{ copy.shellText.text001 }}</span> <span><span data-copy-key="shellText.text002">{{ copy.shellText.text002 }}</span></span></div>
+  <BusinessConfirm />
+  <div v-if="developmentEntry && !store.actor" class="prototype-banner"><span data-copy-key="shellText.text001">{{ copy.shellText.text001 }}</span> <span><span data-copy-key="shellText.text002">{{ copy.shellText.text002 }}</span></span></div>
   <div v-if="page === 'login'" class="auth-page">
-    <a class="brand auth-brand" href="#/login"><span data-copy-key="shellText.text001">{{ copy.shellText.text001 }}</span></a>
+    <a class="brand auth-brand" href="#/login"><img class="brand-logo" src="/assets/celljango-logo.svg" alt="셀장고" width="236" height="100"></a>
     <main class="auth-main">
       <section v-if="developmentEntry && authStep === 'email'" class="auth-form local-account-form"><h1><span data-copy-key="shellText.text003">{{ copy.shellText.text003 }}</span></h1><p class="muted"><span data-copy-key="shellText.text004">{{ copy.shellText.text004 }}</span></p><p class="muted">DB에 있는 계정을 선택하면 이메일 인증 없이 로그인합니다.</p><form v-if="devKeyRequired" class="dev-access-key" @submit.prevent="loadDevAccounts"><label for="dev-access-key">접근 키</label><input id="dev-access-key" v-model="devAccessKey" type="password" autocomplete="off" required><button class="btn primary" type="submit" :disabled="!devAccessKey.trim()">확인</button></form><p v-if="devAccountsError" class="error" role="alert">{{devAccountsError}}</p><p v-if="authError" class="error" role="alert">{{authError}}</p><div class="local-account-list"><button v-for="account in localAccounts" :key="account.email" class="local-account-button" :disabled="store.busy" @click="localSignIn(account)"><strong>{{account.name}}</strong><span>{{account.hint}}</span></button></div><p v-if="store.busy" class="muted" role="status"><span data-copy-key="shellText.text005">{{ copy.shellText.text005 }}</span></p><p v-if="store.error" class="error" role="alert">{{store.error}}</p></section>
       <form v-else class="auth-form" @submit.prevent="authStep === 'email' ? requestCode() : signIn()">
@@ -185,31 +220,35 @@ watch(page,async value=>{
     </main>
     <footer class="muted"><span data-copy-key="login.footer">{{ copy.login.footer }}</span></footer>
   </div>
-  <div v-else-if="store.actor" class="app-layout">
+  <div v-else-if="store.actor" class="app-layout top-layout" :class="{'development-workspace':developmentEntry}">
     <a class="skip-link" href="#main-content" @click.prevent="focusMain"><span data-copy-key="shellText.text015">{{ copy.shellText.text015 }}</span></a>
-    <aside class="sidebar">
-      <a class="brand" :href="store.actor.role === 'org' ? '#/org-requests' : '#/home'"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span data-copy-key="shellText.text001">{{ copy.shellText.text001 }}</span></a>
-      <p class="role-caption">{{ store.actor.role === 'org' ? '조직 담당자' : '경영기획팀' }}</p>
-      <nav aria-label="주 메뉴">
-        <template v-for="menu in menus" :key="menu.id">
-          <a :href="`#/${menu.id}`" class="nav-link" :class="{ active: menuSelected(menu.id) }" :aria-current="menuSelected(menu.id) ? 'page' : undefined">
-            <img v-if="menu.icon" :src="`/assets/${menu.icon}${menuSelected(menu.id) ? '-active' : ''}.svg`" alt="" />
-            <NavIcon v-else :name="menu.id" />
-            <span><span :data-copy-key="'pages.'+menu.id">{{ copy.pages[menu.id] || menu.label }}</span></span><span v-if="menu.id === 'notifications' && store.unread" class="nav-count">{{ store.unread }}</span>
-          </a>
-          <div v-if="menu.id === 'monthly' && store.workspaces.length" class="workspace-nav">
-            <button v-for="work in store.workspaces" :key="work.org" class="nav-link" :class="{ active: ['workspace','cell'].includes(page) && store.activeOrg === work.org }" @click="openWorkspace(work.org)"><span>{{ work.name }}</span><span class="nav-count">{{ work.count }}</span></button>
-          </div>
-        </template>
+    <header class="topbar">
+      <a class="brand topbar-brand" :href="store.actor.role === 'org' ? '#/org-requests' : '#/home'"><img class="brand-logo" src="/assets/celljango-logo.svg" alt="셀장고" width="236" height="100"></a>
+      <nav class="top-nav" aria-label="주 메뉴">
+        <a v-for="menu in menus" :key="menu.id" :href="`#/${menu.id}`" class="top-link" :class="{ active: menuSelected(menu.id) }" :aria-current="menuSelected(menu.id) ? 'page' : undefined">
+          <span><span :data-copy-key="'pages.'+menu.id">{{ copy.pages[menu.id] || menu.label }}</span></span><span v-if="menu.id === 'notifications' && store.unread" class="top-count">{{ store.unread }}</span><span v-else-if="menu.id === 'insights' && insightSummary?.signalCount" class="top-count">{{ insightSummary.signalCount }}</span>
+        </a>
+        <button v-if="store.actor.role==='planner'" class="top-link top-ai-trigger" :class="{active:aiPages.includes(page)}" type="button" aria-haspopup="menu" aria-controls="top-ai-menu" :aria-expanded="aiMenuOpen" @click="aiMenu.toggle($event)">
+          <svg class="ai-sparkle" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m12 3 2.6 6.4L21 12l-6.4 2.6L12 21l-2.6-6.4L3 12l6.4-2.6L12 3Z" fill="currentColor"/><path d="m20 1 .8 2.2L23 4l-2.2.8L20 7l-.8-2.2L17 4l2.2-.8L20 1Z" fill="currentColor"/></svg>
+          <span>AI</span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true" :class="{'ai-chevron-open':aiMenuOpen}"><path d="m3 4.5 3 3 3-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <PMenu v-if="store.actor.role==='planner'" id="top-ai-menu" ref="aiMenu" class="top-ai-menu" :model="aiMenuModel" popup @show="aiMenuOpen=true" @hide="aiMenuOpen=false" />
       </nav>
-      <div class="sidebar-user"><span class="user-avatar" aria-hidden="true">{{ store.actor.name.slice(0,1) }}</span><strong>{{ store.actor.name }}</strong><small>{{ store.actor.department }}</small><button class="text-button" @click="logoutDialog.showModal()"><span data-copy-key="login.logout">{{ copy.login.logout }}</span></button></div>
-    </aside>
+      <div class="topbar-user"><span class="user-avatar" aria-hidden="true">{{ store.actor.name.slice(0,1) }}</span><span class="topbar-user-text"><strong>{{ store.actor.name }}</strong><small>{{ store.actor.role === 'org' ? store.actor.department : '경영기획팀' }}</small></span><button class="text-button" @click="logoutDialog.showModal()"><span data-copy-key="login.logout">{{ copy.login.logout }}</span></button></div>
+    </header>
+    <div v-if="monthlyPages.includes(page) && store.workspaces.length" class="workspace-tabs" role="group" aria-label="검토 중인 조직">
+      <span class="workspace-tabs-label">검토 중인 조직</span>
+      <button v-for="work in store.workspaces" :key="work.org" class="workspace-tab" :class="{ active: ['workspace','cell'].includes(page) && store.activeOrg === work.org }" @click="openWorkspace(work.org)"><span>{{ work.name }}</span><span class="top-count">{{ work.count }}</span></button>
+    </div>
     <div class="workspace-shell">
-    <main id="main-content" class="main-content" tabindex="-1">
+    <main id="main-content" class="main-content" :class="{ 'home-overview': page === 'home', 'notifications-overview': page === 'notifications' }" tabindex="-1">
       <p v-if="store.error" class="notice error" role="alert">{{ store.error }}</p><p v-if="store.busy" class="muted" role="status"><span data-copy-key="shellText.text016">{{ copy.shellText.text016 }}</span></p>
       <HomePanel v-if="page === 'home'" @navigate="navigate" />
+      <DecisionAgentPanel v-else-if="page === 'decision-agent'" />
       <MonthlyPanel v-else-if="monthlyPages.includes(page)" :page="page" @navigate="navigate" />
+      <OrgImprovementPanel v-else-if="page === 'org-improvements'" />
       <OrgPanel v-else-if="page.startsWith('org-')" :page="page" @navigate="navigate" />
+      <InsightPage v-else-if="page==='insights'" @navigate="navigate" />
       <ReportPanel v-else-if="page==='reports'" /><ManagementPanels v-else :page="page" @navigate="navigate" />
     </main>
     </div>
@@ -218,5 +257,19 @@ watch(page,async value=>{
 </template>
 
 <style>
+.app-layout:not(.development-workspace){-webkit-user-select:none;user-select:none}
+.app-layout:not(.development-workspace) :is(input,textarea,[contenteditable]:not([contenteditable="false"])){-webkit-user-select:text;user-select:text}
+
+.app-layout .workspace-shell .main-content:is(.notifications-overview,.home-overview){padding-bottom:0}
+
 .dev-entry-notice{padding:8px 20px;background:#fff2d4;color:#734b0a;font:13px/1.6 system-ui;display:flex;gap:16px;flex-wrap:wrap;align-items:center}.dev-entry-notice a{color:inherit;text-decoration:underline}
+.topbar .top-ai-trigger{gap:8px;padding:8px 15px;border:1px solid #cbb9ea;background:linear-gradient(115deg,#f1ebff,#eaefff);color:#65439e;font-family:inherit;font-size:14px;font-weight:700;line-height:1.2;box-shadow:0 2px 7px #7650a51a;cursor:pointer;transition:background .15s,box-shadow .15s}
+.topbar .top-ai-trigger:hover{background:linear-gradient(115deg,#e9ddff,#e0e9ff);color:#533184;box-shadow:0 3px 10px #7650a52b}
+.topbar .top-ai-trigger.active{background:#6946a2;color:#fff;border-color:#6946a2;box-shadow:0 2px 8px #6946a22b}
+.top-ai-trigger>svg:last-child{transition:transform .15s}.top-ai-trigger .ai-chevron-open{transform:rotate(180deg)}
+.top-ai-trigger:focus-visible{outline:2px solid #8d66c4;outline-offset:3px}
+.top-ai-menu.p-menu{min-width:230px;padding:6px;border:1px solid #dfd4ef;border-radius:12px;box-shadow:0 10px 32px #30204226;background:#fff}
+.top-ai-menu .p-menu-item-link{padding:11px 13px;font-size:13px;color:#49355e;gap:8px}
+.top-ai-menu .p-menu-item-content{border-radius:7px}
+.top-ai-menu .p-menu-item-content:hover,.top-ai-menu .p-menu-item.p-focus>.p-menu-item-content{background:#f3edfc;color:#5c3895}
 </style>

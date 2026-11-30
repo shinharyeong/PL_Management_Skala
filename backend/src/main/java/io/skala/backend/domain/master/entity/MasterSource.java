@@ -24,4 +24,9 @@ public class MasterSource {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "submission_id", nullable = false)
     private Submission submission;
+
+    // null은 이 확정 시점에 계획 기준본이 없었다는 뜻이며 현재 요청 기준으로 대체하지 않는다.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "plan_submission_id")
+    private Submission planSubmission;
 }

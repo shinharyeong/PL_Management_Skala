@@ -29,22 +29,33 @@ public class MasterController {
 
     private final MasterQueryService masterService;
     private final CurrentUser currentUser;
+    private final io.skala.backend.domain.master.service.MasterArtifactService artifacts;
 
     @GetMapping
-    public MasterResponse.ListResponse list(@RequestParam(required = false) Integer year) {
-        return masterService.list(currentUser.get(), year);
+    public MasterResponse.ListResponse list(@RequestParam(required = false) Integer year,
+                                            @RequestParam(required = false) Integer month) {
+        return masterService.list(currentUser.get(), year, month);
+    }
+
+    @org.springframework.web.bind.annotation.PostMapping("/{masterId}/file")
+    public io.skala.backend.domain.master.service.MasterArtifactService.Artifact generate(@PathVariable Long masterId) throws IOException {
+        return artifacts.generate(currentUser.get(), masterId, false);
+    }
+
+    @GetMapping("/{masterId}/aggregate")
+    public java.util.List<io.skala.backend.domain.master.service.MasterArtifactService.Amount> aggregate(@PathVariable Long masterId) {
+        return artifacts.aggregate(currentUser.get(), masterId, false);
     }
 
     @GetMapping("/{masterId}/file")
     public ResponseEntity<byte[]> download(@PathVariable Long masterId) throws IOException {
         AuthenticatedUser actor = currentUser.get();
         String filename = masterService.filename(actor, masterId);
-        ByteArrayOutputStream file = new ByteArrayOutputStream();
-        masterService.writeExcel(masterId, file);
+        byte[] file = artifacts.download(actor, masterId, false);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         ContentDisposition.attachment().filename(filename, StandardCharsets.UTF_8).build().toString())
                 .contentType(XLSX)
-                .body(file.toByteArray());
+                .body(file);
     }
 }

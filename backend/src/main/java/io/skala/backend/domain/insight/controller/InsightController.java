@@ -1,0 +1,83 @@
+package io.skala.backend.domain.insight.controller;
+
+import io.skala.backend.domain.insight.dto.InsightResponses.Check;
+import io.skala.backend.domain.insight.dto.InsightResponses.Mark;
+import io.skala.backend.domain.insight.dto.InsightResponses.SignalCard;
+import io.skala.backend.domain.insight.dto.InsightResponses.SignalDetail;
+import io.skala.backend.domain.insight.dto.InsightResponses.Summary;
+import io.skala.backend.domain.insight.service.InsightQueryService;
+import io.skala.backend.domain.insight.service.InsightRunService;
+import java.util.Map;
+import org.springframework.web.bind.annotation.PostMapping;
+import io.skala.backend.global.security.CurrentUser;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/** 전사 소명 인사이트 조회 API(경영기획팀만). 분석·저장은 별도 작업이 하고 여기서는 읽기만 한다. */
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/api/v1/insight")
+public class InsightController {
+
+    private final InsightQueryService insightQueryService;
+    private final InsightRunService insightRunService;
+    private final CurrentUser currentUser;
+
+    @GetMapping("/summary")
+    public Summary summary(@RequestParam(required = false) String period) {
+        return insightQueryService.summary(currentUser.get(), period);
+    }
+
+    @GetMapping("/signals")
+    public List<SignalCard> signals(@RequestParam(required = false) Long masterId, @RequestParam(required = false) String period) {
+        return insightQueryService.signals(currentUser.get(), masterId, period);
+    }
+
+    /** 분석 실행 등록(수동). 마스터 발행 때는 같은 경로가 자동으로 등록된다. 결과는 GET /runs/{id} 로 확인한다. */
+    @PostMapping("/runs")
+    public Map<String, Object> requestRun(@RequestParam long masterId) {
+        return insightRunService.request(currentUser.get(), masterId);
+    }
+
+    /** 목적: 과거 자료의 최초 분석을 명시한 연도 범위에서 실행한다.
+     * Args: fromYear 시작, toYear 종료. Returns: 예약된 실행과 기존 분석 건수.
+     * Raises: 권한·범위 오류. Side Effects: 분석 큐 저장 및 AI 호출; 소명·재무 원본 변경 없음. */
+    @PostMapping("/backfill")
+    public Map<String, Object> backfill(@RequestParam int fromYear, @RequestParam int toYear) {
+        return insightRunService.backfill(currentUser.get(), fromYear, toYear);
+    }
+
+    @GetMapping("/runs/{id}")
+    public Map<String, Object> run(@PathVariable long id) {
+        return insightRunService.run(currentUser.get(), id);
+    }
+
+    /** 목적: 분석 이력을 배열 응답으로 페이지 조회한다.
+     * Args: offset 시작 위치, limit 최대200. Returns: 실행 목록. Raises: 권한·페이지 오류. Side Effects: 읽기만. */
+    @GetMapping("/runs")
+    public List<Map<String, Object>> runs(@RequestParam(defaultValue="0") int offset,
+                                        @RequestParam(defaultValue="50") int limit) {
+        return insightRunService.runs(currentUser.get(), offset, limit);
+    }
+
+    /** 기간 안에 분류된 소명과 확인 상태(신호 · 소명대로 · 확인 대기 · 확인 안 함) */
+    @GetMapping("/checks")
+    public List<Check> checks(@RequestParam(required = false) String period) {
+        return insightQueryService.checks(currentUser.get(), period);
+    }
+
+    @GetMapping("/signals/{id}")
+    public SignalDetail signal(@PathVariable long id) {
+        return insightQueryService.signal(currentUser.get(), id);
+    }
+
+    @GetMapping("/monthly-marks")
+    public List<Mark> monthlyMarks(@RequestParam long organizationId, @RequestParam(required = false) Long requestId) {
+        return insightQueryService.marks(currentUser.get(), organizationId, requestId);
+    }
+}

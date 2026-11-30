@@ -21,7 +21,7 @@ import org.springframework.stereotype.Component;
  * <ul>
  *   <li>실적: 그 달 월간 요청의 master(masterId가 없으면 최신 master) 조직별 승인본.
  *       master가 없으면 조직별 최신 승인본으로 잠정 계산(PROVISIONAL), 승인본도 없으면 NONE</li>
- *   <li>계획: 월간 요청 때 고정한 확정 연간 계획(request_target.confirmed_plan_submission_id)의 계획 값</li>
+ *   <li>계획: 확정 master_source.plan_submission_id의 계획 값. 잠정본만 요청의 현재 계획 기준을 사용한다.</li>
  *   <li>전월 추정: 전월 요청의 최신 master(없으면 최신 승인본)에 적힌 이번 달 추정 값. 2월 이후만</li>
  *   <li>연간 탭: 연간 전체. 실적 = 고른 달 시트의 1월~그 달 실적 + 다음 달~12월 추정, 계획 = 1~12월 계획,
  *       전월 대비 = 전월 시트의 같은 연간 전망</li>
@@ -70,6 +70,9 @@ class PnlSnapshotLoader {
         }
     }
 
+    /** 목적: 선택한 확정 버전의 실적·계획과 비교 전망을 구성한다.
+     * Args: period 월/연, year 연도, month 기준 월, masterId 선택 확정본.
+     * Returns: 조직별 손익 snapshot. Raises: 기간·기준본 오류 및 JDBC 오류. Side Effects: DB 읽기만. */
     Snapshot load(String period, int year, Integer month, Long masterId) {
         Period p = parsePeriod(period);
         if (year < 2000 || year > 9999) {
@@ -97,55 +100,55 @@ class PnlSnapshotLoader {
         Collection<Long> submissions = sources.byOrg().values();
         Values actual = yearly ? outlook(submissions, year, m) : values(submissions, "ACTUAL", year, m, m);
 
-        Map<Long, Long> plans = new LinkedHashMap<>();
-        jdbc.query("""
-                SELECT organization_id, confirmed_plan_submission_id FROM request_target
-                 WHERE request_id = ? AND confirmed_plan_submission_id IS NOT NULL""",
-                rs -> {
-                    plans.put(rs.getLong(1), rs.getLong(2));
-                }, requestId);
-        plans.keySet().retainAll(sources.byOrg().keySet());
+        Map<Long, Long> plans = sources.plansByOrg();
         Values plan = yearly ? values(plans.values(), "PLAN", year, 1, 12) : values(plans.values(), "PLAN", year, m, m);
 
         Values prevEstimate = Values.empty();
-        Long previousRequest = m > 1 ? requestId(year, m - 1) : null;
+        Long previousRequest = yearly ? requestId(year - 1, 12) : m > 1 ? requestId(year, m - 1) : null;
         if (previousRequest != null) {
             Map<Long, Long> previous = new LinkedHashMap<>(sources(previousRequest, null).byOrg());
             previous.keySet().retainAll(sources.byOrg().keySet());
-            prevEstimate = yearly ? outlook(previous.values(), year, m - 1)
+            prevEstimate = yearly ? values(previous.values(), "ACTUAL", year - 1, 1, 12)
                     : values(previous.values(), "ESTIMATE", year, m, m);
         }
         return new Snapshot(sources.status(), p, year, m, orgs(sources.byOrg().keySet()), items,
                 List.copyOf(submissions), actual, plan, prevEstimate);
     }
 
-    private record Sources(String status, Map<Long, Long> byOrg) {
-        static final Sources NONE = new Sources("NONE", Map.of());
+    private record Sources(String status, Map<Long, Long> byOrg, Map<Long, Long> plansByOrg) {
+        static final Sources NONE = new Sources("NONE", Map.of(), Map.of());
     }
 
-    /** 조직 → 제출본. 지정 master → 최신 master → 조직별 최신 승인본(잠정) 순 */
+    /** 목적: 조직별 실적·계획 출처를 동일 확정 버전에서 읽고 확정본이 없을 때만 잠정 출처를 읽는다.
+     * Args: requestId 월간 요청, masterId 선택 확정본 또는 null. Returns: 출처 및 계획 ID 맵.
+     * Raises: JDBC 조회 오류. Side Effects: DB 읽기만; 확정본의 null 계획은 현재 계획으로 대체하지 않는다. */
     private Sources sources(long requestId, Long masterId) {
         Long master = masterId != null ? masterId : jdbc.query(
                 "SELECT id FROM master_version WHERE request_id = ? ORDER BY seq DESC LIMIT 1",
                 (rs, i) -> rs.getLong(1), requestId).stream().findFirst().orElse(null);
         Map<Long, Long> byOrg = new LinkedHashMap<>();
+        Map<Long, Long> plansByOrg = new LinkedHashMap<>();
         if (master != null) {
-            jdbc.query("SELECT organization_id, submission_id FROM master_source WHERE master_id = ?",
+            jdbc.query("SELECT organization_id, submission_id, plan_submission_id FROM master_source WHERE master_id = ?",
                     rs -> {
                         byOrg.put(rs.getLong(1), rs.getLong(2));
+                        Long plan = (Long) rs.getObject(3);
+                        if (plan != null) plansByOrg.put(rs.getLong(1), plan);
                     }, master);
-            return new Sources("CONFIRMED", byOrg);
+            return new Sources("CONFIRMED", byOrg, plansByOrg);
         }
         jdbc.query("""
-                SELECT t.organization_id, la.id FROM request_target t
+                SELECT t.organization_id, la.id, t.confirmed_plan_submission_id FROM request_target t
                   JOIN LATERAL (SELECT s.id FROM submission s
                                  WHERE s.request_id = t.request_id AND s.organization_id = t.organization_id
                                    AND s.status = 'APPROVED' ORDER BY s.approved_seq DESC LIMIT 1) la ON true
                  WHERE t.request_id = ? AND t.selected AND NOT t.excluded""",
                 rs -> {
                     byOrg.put(rs.getLong(1), rs.getLong(2));
+                    Long plan = (Long) rs.getObject(3);
+                    if (plan != null) plansByOrg.put(rs.getLong(1), plan);
                 }, requestId);
-        return byOrg.isEmpty() ? Sources.NONE : new Sources("PROVISIONAL", byOrg);
+        return byOrg.isEmpty() ? Sources.NONE : new Sources("PROVISIONAL", byOrg, plansByOrg);
     }
 
     /** 그 달 시트의 연간 전망: 1월~그 달 실적 + 다음 달~12월 추정 */

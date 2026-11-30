@@ -1,4 +1,6 @@
 <script setup>
+import {confirmBusinessAction} from '../prototype/business-confirm.js'
+import {usePrototypeStore} from '../prototype/live-store.js'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useSession } from '../stores/session'
 import { dateTime, errorText, saveBlob } from '../lib/display'
@@ -91,10 +93,13 @@ async function command(action) {
   if (!keys.has(fingerprint)) keys.set(fingerprint, crypto.randomUUID())
   busy.value = true; error.value = ''; message.value = ''
   try {
+    await confirmBusinessAction({title:action==='answer'?'소명을 저장할까요?':action==='ACCEPT'?'소명을 수락할까요?':'소명 보완을 요청할까요?',confirmLabel:action==='answer'?'소명 저장':action==='ACCEPT'?'소명 수락':'보완 요청',message:action==='answer'?'입력한 소명을 현재 항목에 저장합니다.':action==='ACCEPT'?'해당 항목의 소명을 수락합니다. 제출본 승인은 별도입니다.':'조직 담당자에게 소명 보완을 요청합니다.',details:[{label:action==='answer'?'소명 내용':'검토 메모',value:action==='answer'?body.answer:body.note||'없음'}]})
+    if(controller.signal.aborted)return
     await session.request(`/api/v1/review-items/${id}/${action === 'answer' ? 'answer' : 'decisions'}`, { method: action === 'answer' ? 'PUT' : 'POST', headers: { 'Idempotency-Key': keys.get(fingerprint) }, body: JSON.stringify(body), signal: controller.signal })
     if (controller.signal.aborted) return
     if(action === 'answer') { clearReviewDraft(draftKey.value); draftKey.value = '' }
     keys.delete(fingerprint); message.value = action === 'answer' ? '소명을 저장했습니다.' : action === 'ACCEPT' ? '소명을 수락했습니다.' : '소명 보완을 요청했습니다.'
+    usePrototypeStore().notify(message.value)
     await load(); emit('changed')
   } catch (cause) { if (cause.name !== 'AbortError') error.value = errorText(cause) }
   finally { busy.value = false }
@@ -229,16 +234,16 @@ onBeforeUnmount(dispose)
 </template>
 
 <style scoped>
-.first-submission-notice {padding:12px 16px;background:#f0f5fb;border-radius:8px;color:#415672;}
+.first-submission-notice {padding:12px 16px;background:#f6f6f5;border-radius:8px;color:#5b5b58;}
 .review-group > summary,.review-period > summary {cursor:pointer;font-weight:700;padding:10px;border-radius:7px;}
-.review-group > summary {background:#203e61;color:white;}
-.review-period {margin:8px 0 8px 8px;border-left:2px solid #d7e3f0;padding-left:8px;}
+.review-group > summary {background:#414140;color:white;}
+.review-period {margin:8px 0 8px 8px;border-left:2px solid #e4e4e3;padding-left:8px;}
 .review-period > summary {background:#e4f2f3;color:#195866;margin-bottom:8px;}
 summary small {float:right;font-weight:400;}
 .review-period .review-item {margin-bottom:8px;}
 .answer-state {align-self:flex-start;font-size:12px;border-radius:6px;padding:2px 7px;background:#fff2d5;color:#8a5300;}
-.answer-state.NOT_REQUIRED,.answer-state.WRITTEN,.answer-state.INHERITED {background:#e3f4eb;color:#226446;}
-.previous-explanation {padding:16px;background:#f2f7f2;border:1px solid #d9e9dc;border-radius:10px;}
+.answer-state.NOT_REQUIRED,.answer-state.WRITTEN,.answer-state.INHERITED {background:#ececeb;color:#444442;}
+.previous-explanation {padding:16px;background:#f5f5f4;border:1px solid #e1e1e1;border-radius:10px;}
 .previous-explanation h4 {margin:0;}
 
 .review-layout { display:grid; grid-template-columns:minmax(200px,1fr) minmax(0,3fr); gap:20px; }

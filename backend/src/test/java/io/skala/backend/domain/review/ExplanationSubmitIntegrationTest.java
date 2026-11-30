@@ -16,6 +16,7 @@ import io.skala.backend.domain.file.service.FileStorage;
 import io.skala.backend.domain.file.value.FilePurpose;
 import io.skala.backend.domain.financial.dto.parser.ParserSubmissionData;
 import io.skala.backend.domain.financial.dto.parser.ParserSubmissionData.Account;
+import io.skala.backend.domain.financial.dto.parser.ParserSubmissionData.ControlValue;
 import io.skala.backend.domain.financial.dto.parser.ParserSubmissionData.Line;
 import io.skala.backend.domain.financial.dto.parser.ParserSubmissionData.Owner;
 import io.skala.backend.domain.financial.dto.parser.ParserSubmissionData.ReportItem;
@@ -93,10 +94,10 @@ class ExplanationSubmitIntegrationTest extends PostgresIntegrationTest {
 
         // 10월: 적재 → 변경 확인(기준 없음) → 승인, 실적 항목에 승인 소명
         long octSubmission = draft(oct, "oct", data(List.of(
-                line(10, SALES_KEY, "REVENUE", value(10, "ACTUAL", "1000", "N10"), value(11, "ESTIMATE", "1100", "O10")))));
+                line(10, SALES_KEY, "REVENUE", value(10, "ACTUAL", "1000", "N10"), value(11, "ESTIMATE", "1100", "O10"), value(12, "ESTIMATE", "100", "P10")))));
         validate(octSubmission).andExpect(jsonPath("$.baseline.kind").value("NONE"));
         jdbc.update("update submission set status = 'APPROVED', seq = 1, approved_seq = 1 where id = ?", octSubmission);
-        long octActual = jdbc.queryForObject("select id from review_item where submission_id = ? and month = 10",
+        long octActual = jdbc.queryForObject("select id from review_item where submission_id = ? and month = 12",
                 Long.class, octSubmission);
         jdbc.update("""
                 insert into review_explanation(review_item_id, round, answer, answered_by, answered_at, verdict)
@@ -104,8 +105,16 @@ class ExplanationSubmitIntegrationTest extends PostgresIntegrationTest {
 
         // 11월: 10월 실적 그대로(이어받음), 11월 추정 변경, 임차료 신규
         long novSubmission = draft(nov, "nov", data(List.of(
-                line(10, SALES_KEY, "REVENUE", value(10, "ACTUAL", "1000", "N10"), value(11, "ESTIMATE", "1300", "O10")),
-                line(5, RENT_KEY, "COST", value(11, "ESTIMATE", "50", "O5")))));
+                line(10, SALES_KEY, "REVENUE", value(10, "ACTUAL", "1000", "N10"), value(11, "ACTUAL", "1300", "O10"), value(12, "ESTIMATE", "100", "P10")),
+                line(5, RENT_KEY, "COST", value(11, "ACTUAL", "50", "O5"))), List.of(
+                // 답안지 칸 위치: 유효한 2개만 저장되고, 모르는 항목·요청 연도 이후·잘못된 주소는 버린다
+                new ControlValue(SALES_KEY, 2026, 11, "ACTUAL", "답안지", "$M$12"),
+                new ControlValue(RENT_KEY, 2026, 11, "ACTUAL", "답안지", "M30"),
+                new ControlValue("[\"REVENUE\",[\"매출\",\"없는항목\"]]", 2026, 11, "ACTUAL", "답안지", "M99"),
+                new ControlValue(SALES_KEY, 2027, 1, "PLAN", "답안지", "N12"),
+                new ControlValue(SALES_KEY, 2026, 12, "ESTIMATE", "답안지", "잘못된칸"))));
+        assertThat(jdbc.queryForObject("select count(*) from report_answer_cell where submission_id = ?",
+                Integer.class, novSubmission)).isEqualTo(2);
         validate(novSubmission)
                 .andExpect(jsonPath("$.baseline.kind").value("PREV_MONTH_APPROVED"))
                 .andExpect(jsonPath("$.progress.required").value(2));
@@ -116,22 +125,25 @@ class ExplanationSubmitIntegrationTest extends PostgresIntegrationTest {
         assertThat(list.at("/progress/required").asInt()).isEqualTo(2);
         assertThat(list.at("/baseline/label").asText()).isEqualTo("2026-10-01");
         assertThat(list.findValuesAsText("group")).containsExactly("REVENUE", "COST");
-        JsonNode salesEstimate = find(list, "11", "ESTIMATE", "제품매출");
+        JsonNode salesEstimate = find(list, "11", "ACTUAL", "제품매출");
         assertThat(salesEstimate.get("baseline").asText()).isEqualTo("1100");
         assertThat(salesEstimate.get("current").asText()).isEqualTo("1300");
         assertThat(salesEstimate.get("rate").asText()).isEqualTo("18.2");
         assertThat(salesEstimate.get("answerState").asText()).isEqualTo("EMPTY");
         assertThat(salesEstimate.get("sourceCell").asText()).isEqualTo("매출!O10");
-        JsonNode inherited = find(list, "10", "ACTUAL", "제품매출");
+        assertThat(salesEstimate.get("answerCell").asText()).isEqualTo("답안지!M12");
+        assertThat(find(list, "11", "ACTUAL", "임차료").get("answerCell").asText()).isEqualTo("답안지!M30");
+        assertThat(find(list, "12", "ESTIMATE", "제품매출").get("answerCell").isNull()).isTrue();
+        JsonNode inherited = find(list, "12", "ESTIMATE", "제품매출");
         assertThat(inherited.get("answerState").asText()).isEqualTo("INHERITED");
-        JsonNode rent = find(list, "11", "ESTIMATE", "임차료");
+        JsonNode rent = find(list, "11", "ACTUAL", "임차료");
         assertThat(rent.get("baseline").isNull()).isTrue();
         assertThat(rent.get("rate").isNull()).isTrue();
 
         // PROOF-03 상세
         mvc.perform(get("/api/v1/review-items/{id}", salesEstimate.get("reviewItemId").asText()).with(manager))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.path").value("매출 › 제품매출 › 11월 추정"))
+                .andExpect(jsonPath("$.path").value("매출 › 제품매출 › 11월 실적"))
                 .andExpect(jsonPath("$.rows[0].sourceCell").value("매출!O10"))
                 .andExpect(jsonPath("$.rows[0].diff").value("200"))
                 .andExpect(jsonPath("$.summary").doesNotExist());
@@ -251,11 +263,15 @@ class ExplanationSubmitIntegrationTest extends PostgresIntegrationTest {
     }
 
     private java.util.function.Function<String, ParserSubmissionData> data(List<Line> lines) {
+        return data(lines, List.of());
+    }
+
+    private java.util.function.Function<String, ParserSubmissionData> data(List<Line> lines, List<ControlValue> answerCells) {
         return sha -> new ParserSubmissionData("financial-submission/1.0", sha, new Owner(orgCode, orgName, "RESOLVED"),
                 new ArrayList<>(List.of(
                         new ReportItem(SALES_KEY, "REVENUE", "제품매출", List.of("매출", "제품매출"), "RESOLVED"),
                         new ReportItem(RENT_KEY, "COST", "임차료", List.of("판관비", "임차료"), "RESOLVED"))),
-                lines, List.of());
+                lines, List.of(), answerCells);
     }
 
     private static Line line(int row, String reportKey, String domain, Value... values) {

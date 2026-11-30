@@ -11,7 +11,9 @@ import dataclasses
 import logging
 import os
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from dotenv import dotenv_values
 
@@ -48,6 +50,25 @@ def _path(value: str | None) -> Path | None:
     return p if p.is_absolute() else (REPO_ROOT / p)
 
 
+def _daily_call_limit() -> int:
+    """선택한 만료일이 지난 경우 한국 시간 기준으로 복구 호출 한도를 반환한다.
+
+    Args:
+        없음. 환경 설정의 만료일은 YYYY-MM-DD 형식이며 해당 날짜까지 포함한다.
+    Returns:
+        현재 적용할 일일 호출 한도. 만료일이 없으면 기존 한도를 그대로 사용한다.
+    Raises:
+        ValueError: 적용할 한도가 정수가 아니거나 만료일이 올바르지 않은 경우.
+    Side Effects:
+        설정 파일과 현재 시각을 읽는다. 파일 생성·설정 변경·결과 캐시는 없다.
+    """
+    limit = int(_read("AI_DAILY_CALL_LIMIT", "30")[0])
+    expires_on = _read("AI_DAILY_CALL_LIMIT_EXPIRES_ON")[0]
+    if expires_on and datetime.now(ZoneInfo("Asia/Seoul")).date() > date.fromisoformat(expires_on):
+        return int(_read("AI_DAILY_CALL_LIMIT_AFTER_EXPIRY", "30")[0])
+    return limit
+
+
 @dataclass
 class Settings:
     openai_api_key: str | None = field(default=None, repr=False)   # 값은 repr·로그에 나오지 않음
@@ -56,12 +77,19 @@ class Settings:
     require_internal_token: bool = False        # AI_REQUIRE_INTERNAL_TOKEN. true(운영)면 REPORT_AI_TOKEN 이 없을 때 계약 API 거부·결과 보고 안 함
     key_source: str = "none"
     openai_model: str = "gpt-4o-mini"
+    # GPT-6 Responses 전용. 기존 Chat Completions의 AI_REASONING_EFFORT와 독립적으로 적용한다.
+    openai_reasoning_effort: str = "low"
     vlm_model: str = ""                          # 그림 읽기(VLM) 전용 모델. 비우면 openai_model
+    # GPT-5·o 계열 Chat Completions의 기존 설정. 값 지원 여부는 선택한 제공자 모델이 결정한다.
+    ai_reasoning_effort: str = "none"
     ai_temperature: float = 0.2
     ai_max_output_tokens: int = 500
     ai_timeout_seconds: float = 30.0
     ai_max_retries: int = 0
     ai_daily_call_limit: int = 30
+    assistant_max_model_calls: int = 16
+    assistant_max_tool_calls: int = 32
+    assistant_max_seconds: float = 180.0
     ai_review_max_rounds: int = 2               # PDF 박스 확인 루프의 재질문 상한(0 이면 루프를 끈다)
     # 아래 경로 값은 기존 호출부의 메모리 캐시·사용량 그룹 식별자이며 파일을 만들지 않는다.
     ai_cache_dir: Path = REPO_ROOT / "ai" / ".cache"
@@ -105,9 +133,9 @@ def get_settings() -> Settings:
     Args:
         없음.
     Returns:
-        AI 서비스 Settings. 보고서 스키마 기본값은 report.
+        AI 서비스 Settings. 보고서 스키마 기본값은 report이며 호출 한도 만료는 매번 재평가한다.
     Raises:
-        ValueError: 숫자 환경 설정이 올바르지 않은 경우.
+        ValueError: 숫자 환경 설정 또는 호출 한도 만료일이 올바르지 않은 경우.
     Side Effects:
         설정 파일이 있으면 읽는다. 경로 값 조회로 파일·폴더를 생성하지 않는다.
     """
@@ -121,12 +149,17 @@ def get_settings() -> Settings:
         backend_url=_read("AI_BACKEND_URL")[0],
         require_internal_token=str(_read("AI_REQUIRE_INTERNAL_TOKEN", "false")[0]).strip().lower() in ("1", "true", "yes", "on"),
         openai_model=_read("OPENAI_MODEL", "gpt-4o-mini")[0],
+        openai_reasoning_effort=_read("OPENAI_REASONING_EFFORT", "low")[0],
         vlm_model=_read("AI_VLM_MODEL", "")[0],
+        ai_reasoning_effort=str(_read("AI_REASONING_EFFORT", "none")[0]).strip() or "none",
         ai_temperature=float(_read("AI_TEMPERATURE", "0.2")[0]),
         ai_max_output_tokens=int(_read("AI_MAX_OUTPUT_TOKENS", "500")[0]),
         ai_timeout_seconds=float(_read("AI_TIMEOUT_SECONDS", "30")[0]),
         ai_max_retries=int(_read("AI_MAX_RETRIES", "0")[0]),
-        ai_daily_call_limit=int(_read("AI_DAILY_CALL_LIMIT", "30")[0]),
+        ai_daily_call_limit=_daily_call_limit(),
+        assistant_max_model_calls=max(4, min(32, int(_read("AI_ASSISTANT_MAX_MODEL_CALLS", "16")[0]))),
+        assistant_max_tool_calls=max(8, min(64, int(_read("AI_ASSISTANT_MAX_TOOL_CALLS", "32")[0]))),
+        assistant_max_seconds=max(30.0, min(480.0, float(_read("AI_ASSISTANT_MAX_SECONDS", "180")[0]))),
         ai_review_max_rounds=max(0, min(5, int(_read("AI_REVIEW_MAX_ROUNDS", "2")[0]))),
         ai_cache_dir=_path(_read("AI_CACHE_DIR", "ai/.cache")[0]),
         output_dir=_path(_read("OUTPUT_DIR", "ai/output")[0]),

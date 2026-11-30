@@ -69,7 +69,7 @@ public class AnnualMasterQueryService {
     }
 
     /**
-     * master 엑셀: '손익' 시트(조직 × 보고 항목 × 시나리오 × 연월 금액 합계)와 '출처' 시트(조직별 승인본).
+     * master 엑셀: 경영계획 양식을 참고한 답안지·매출·OpEx(천원), 손익 원문(원), 출처(조직별 승인본).
      * 금액은 원 단위 그대로, 값이 없는 칸은 만들지 않는다. 양식의 전년 실적 등 요청 연도가 아닌 참고값은 넣지 않는다.
      */
     @Transactional(readOnly = true)
@@ -123,6 +123,7 @@ public class AnnualMasterQueryService {
                 OffsetDateTime reviewedAt = rs.getObject("reviewed_at", OffsetDateTime.class);
                 r.createCell(6).setCellValue(reviewedAt == null ? "" : reviewedAt.atZoneSameInstant(KST).toLocalDateTime().toString());
             }, masterId);
+            MasterExcelTemplate.append(workbook, jdbc, masterId, true);
             workbook.write(out);
         }
     }

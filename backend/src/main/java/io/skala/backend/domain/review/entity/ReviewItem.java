@@ -91,6 +91,10 @@ public class ReviewItem extends BaseTimeEntity {
     @Column(name = "rejected", nullable = false)
     private Boolean rejected = false;
 
+    /** 제출본 승인 때 '승인됨'(소명 수락·항목 승인)이던 항목만 그 시각을 남긴다. 아니면 null. */
+    @Column(name = "reflected_at")
+    private java.time.OffsetDateTime reflectedAt;
+
     public static ReviewItem create(Submission submission, ReportItem reportItem, int year, int month,
                                     Scenario scenario, BigDecimal currentAmount, boolean changeDetected,
                                     String sourceFingerprint, String contextFingerprint, String policyVersion) {
@@ -153,10 +157,15 @@ public class ReviewItem extends BaseTimeEntity {
         this.workflowState = WorkflowState.SELECTED;
     }
 
-    /** 검토에서 제외(GAP-07 EXCLUDE). 사유를 남긴다. */
-    public void exclude(String note) {
-        this.workflowState = WorkflowState.EXCLUDED;
+    /** 소명 요청 없이 항목 승인(GAP-07 APPROVE). 제출본 승인은 별도다. */
+    public void approveWithoutExplanation(String note) {
+        this.workflowState = WorkflowState.APPROVED;
         this.workflowNote = note;
+    }
+
+    /** 제출본 승인 때 승인됨이던 항목으로 기록한다(아카이브 반영 대상). */
+    public void markReflected(java.time.OffsetDateTime at) {
+        this.reflectedAt = at;
     }
 
     /** 소명이 없던 항목에 현재 회차로 소명을 요청(GAP-07 REQUEST_EXPLANATION) */

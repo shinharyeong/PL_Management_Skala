@@ -4,17 +4,18 @@ name: skala-local
 
 services:
   postgres:
-    image: postgres:17-alpine
+    image: pgvector/pgvector:0.8.2-pg18
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?로컬 .env에 POSTGRES_DB가 필요합니다}
       POSTGRES_USER: ${POSTGRES_USER:?로컬 .env에 POSTGRES_USER가 필요합니다}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?로컬 .env에 POSTGRES_PASSWORD가 필요합니다}
       # 한글 데이터(조직명·소명 등)를 그대로 저장한다
-      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=en_US.UTF-8
     ports:
       - "127.0.0.1:15432:5432"   # DBeaver 등 DB 도구 접속용
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      # PostgreSQL 18의 데이터 경로를 사용하고 기존 16/17 볼륨은 보존한다.
+      - postgres18_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
@@ -33,6 +34,8 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
       DB_USERNAME: ${POSTGRES_USER}
       DB_PASSWORD: ${POSTGRES_PASSWORD}
+      REPORT_AI_URL: http://ai:8000
+      REPORT_AI_TOKEN: ${REPORT_AI_TOKEN:-}
       APP_STORAGE_LOCAL_ROOT: /data/storage
       SUBMISSION_TEMPLATE_LOCATION: file:/data/templates/submission-template.xlsb
       APP_SUBMISSION_TEMPLATE_FILENAME: 제출양식.xlsb
@@ -62,9 +65,11 @@ services:
       context: .
       dockerfile: ai/Dockerfile
     environment:
-      # 챗봇·값 채우기 조회 DB. 로컬은 같은 PostgreSQL의 ai 스키마(클러스터와 같음). OpenAI 키는 .env의 OPENAI_API_KEY(선택)
+      # Agent·보고서 조회는 같은 PostgreSQL의 report 스키마를 사용한다. OpenAI 키는 .env에서 읽는다.
       AI_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AI_BACKEND_URL: http://backend:8080
+      REPORT_AI_TOKEN: ${REPORT_AI_TOKEN:-}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -101,5 +106,5 @@ services:
     restart: unless-stopped
 
 volumes:
-  postgres_data:
+  postgres18_data:
   backend_data:

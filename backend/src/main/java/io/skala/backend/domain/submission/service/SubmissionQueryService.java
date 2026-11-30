@@ -50,13 +50,19 @@ public class SubmissionQueryService {
     private final BaselineResolver baselineResolver;
     private final SubmissionDiagnosticsService submissionDiagnosticsService;
     private final SubmissionReviewDetailService submissionReviewDetailService;
+    private final ApprovedReviewItems approvedReviewItems;
 
     @Transactional(readOnly = true)
     public SubmissionDetailResponse get(Long submissionId, AuthenticatedUser user) {
         Submission submission = submissionAccess.loadForRead(submissionId, user);
         SubmissionReviewDetail review = submissionReviewDetailService.detail(submission);
+        int approvedItems = switch (submission.getStatus()) {
+            case PENDING -> approvedReviewItems.of(submissionId).size();
+            case APPROVED -> approvedReviewItems.reflectedCount(submissionId);
+            default -> 0;
+        };
         return new SubmissionDetailResponse(toResponse(submission), review.explanations(),
-                review.inheritedExplanations(), review.rejectedItems(), history(submission));
+                review.inheritedExplanations(), review.rejectedItems(), history(submission), approvedItems);
     }
 
     /**

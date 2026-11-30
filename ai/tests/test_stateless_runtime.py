@@ -204,7 +204,7 @@ class StatelessRuntimeTests(unittest.TestCase):
                     and node.name in {"_numbercards", "_metric_in", "eok", "_won"}]
         scope = {"Decimal": Decimal, "ROUND_HALF_UP": ROUND_HALF_UP, "METRIC_COL": {"매출": "revenue_won"},
                  "UNIT": SimpleNamespace(get=lambda: "억원"), "SCOPE_ORG": SimpleNamespace(get=lambda: None),
-                 "UNIT_DIV": {"억원": Decimal(10) ** 8}, "COMPARE_WORDS": [],
+                 "UNIT_DIV": {"억원": Decimal(10) ** 8}, "UNIT_DIGITS": {"억원": "0.1"}, "COMPARE_WORDS": [],
                  "_bases": lambda *args: {"현재": value}}
         exec(compile(ast.Module(body=selected, type_ignores=[]), "card_export_test", "exec"), scope)
         cards, missing = scope["_numbercards"](None, {}, {"year": 2030, "month": 6}, [{"label": "매출"}, {"label": "미등록"}], ["매출"])
@@ -233,7 +233,9 @@ class StatelessRuntimeTests(unittest.TestCase):
                            if isinstance(decorator, ast.Call) and isinstance(decorator.func, ast.Attribute)
                            and isinstance(decorator.func.value, ast.Name) and decorator.func.value.id == "router"
                            and decorator.args and isinstance(decorator.args[0], ast.Constant)}
-        self.assertEqual(paths["contract"], {"/nl-query", "/data", "/sql-check", "/edit", "/pdf-jobs"})
+        self.assertEqual(paths["contract"], {"/nl-query", "/data", "/sql-check", "/edit", "/pdf-jobs",
+                                             "/decision-agent/compose", "/decision-agent/interpret-goal",
+                                             "/decision-agent/discover", "/decision-agent/assistant"})
         self.assertTrue({"/pdf-structure", "/report-data/months", "/report-data/resolve", "/report-data/gaps",
                          "/report-data/fill", "/report-data/sentences", "/report-data/cause-summary", "/report-data/chat"} <= paths["pdf_structure"])
         self.assertFalse({"/report-data/guess", "/report-data/guess-block"} & paths["pdf_structure"])
@@ -396,7 +398,7 @@ class ReportViewSemanticsTests(unittest.TestCase):
         Side Effects:
             메모리 DB의 합성 자료만 변경한다.
         """
-        self.raw.execute("INSERT INTO explanation VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        self.raw.execute("INSERT INTO explanation(version,explanation_id,gap_key,gap_id,org_code,org_name,kind,item,year,month,scenario,link_type,status,verdict,rounds,answer,src) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                          ("m", f"EX-{identity}-{round_number}", identity, f"{identity}-PLAN", "A", "조직가",
                           "영업비용", "광고비", 2030, 6, "ACTUAL", "GAP", status, "ACCEPTED", round_number, answer, None))
 

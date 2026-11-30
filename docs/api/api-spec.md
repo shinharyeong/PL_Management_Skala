@@ -31,7 +31,7 @@
 | `Authorization` | 로그인·공개 API 외 전부 | `Bearer <token>` | AUTH-02에서 받은 세션 토큰. 없거나 만료되면 `401 UNAUTHENTICATED` |
 | `Content-Type` | 본문이 있는 요청 | `application/json`, 파일 업로드는 `multipart/form-data` | 파일은 multipart의 `file` 필드로 보냄 |
 | `Accept` | 선택 | `application/json` | 파일 다운로드 API는 파일 스트림(`200`) |
-| `Idempotency-Key` | POST·PUT·PATCH·DELETE 명령 전부 | 클라이언트가 만든 고유 문자열(UUID 권장, 최대 128자) | 같은 사용자·경로·키로 다시 보내면 첫 성공 응답을 그대로 돌려줌(24시간 보관). 같은 키에 다른 본문이면 `409 IDEMPOTENCY_KEY_REUSED`, 첫 요청이 처리 중이면 `409 REQUEST_IN_PROGRESS` |
+| `Idempotency-Key` | 업무 상태를 저장하는 POST·PUT·PATCH·DELETE 명령 | 클라이언트가 만든 고유 문자열(UUID 권장, 최대 128자) | 같은 사용자·경로·키로 다시 보내면 첫 성공 응답을 그대로 돌려줌(24시간 보관). 같은 키에 다른 본문이면 `409 IDEMPOTENCY_KEY_REUSED`, 첫 요청이 처리 중이면 `409 REQUEST_IN_PROGRESS`. 인증·저장 없는 조회형 POST·아래 명시한 메모리 로그아웃은 예외 |
 | `X-Request-ID` | 선택 | 클라이언트 추적 ID | 보내면 그대로 쓰고, 없으면 서버가 만들어 응답 헤더로 돌려줌 |
 
 ### 0-2. 공통 성공 응답
@@ -137,9 +137,13 @@ API별 업무 오류 코드(`REQUEST_ALREADY_EXISTS`, `PENDING_ALREADY_EXISTS`, 
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | AUTH-01 | POST | `/auth/codes` | 인증 메일 요청·재전송. 등록된 사내 도메인·계정만 허용, 재전송은 1분 후 | `email` | `202` `expiresAt`(3분), `resendAvailableAt` · 오류 `UNREGISTERED_EMAIL`, `CODE_RESEND_WAIT`(429) | 공개 | AUTH-001, 002 | app_user |
 | AUTH-02 | POST | `/auth/sessions` | 인증코드로 로그인 | `email`, `code` | `token`, `expiresAt`, `me{user,role,organization,homePath,menus}` · 오류 `INVALID_AUTH_CODE`, 상세 `errors[].code`=MISMATCH·EXPIRED·TOO_MANY_ATTEMPTS | 공개 | AUTH-002, 003, 004 | app_user |
-| AUTH-03 | DELETE | `/auth/session` | 로그아웃(세션 종료) | — | `204` | P·O | AUTH-007 | — |
+| AUTH-03 | DELETE | `/auth/session` | 인증된 현재 메모리 세션 종료. DB 멱등 기록 없음 | 본문 없음, 기존 `Idempotency-Key`는 선택이며 무시 | `204`; 종료된 토큰의 후속 요청은 `401 UNAUTHENTICATED` | P·O | AUTH-007 | — |
 | AUTH-04 | GET | `/me` | 로그인 사용자·역할·조직. 메뉴 구성과 조직 고정에 사용 | — | `user`, `role`, `organization{id,code,name}`(O만), `menus[]` | P·O | AUTH-004, MENU-001, 002 | app_user, organization |
 | AUTH-05 | GET | `/me/badges` | 메뉴 배지 건수. 0이면 프론트에서 숨김 | — | P: `unreadNotifications`, `monthlyReviewNeeded`, `annualReviewNeeded` · O: `openRequests` | P·O | MENU-004 | notification, review_item, submission, request_target |
+
+AUTH-03은 인증 확인 후 현재 토큰만 메모리에서 폐기한다. 멱등 키가 없어도 실행하며,
+기존 클라이언트가 보낸 키는 검증·저장하지 않는다. 다른 세션은 유지하고, 폐기한 토큰으로
+재호출하면 인증 단계에서 거부하므로 이전 성공 응답을 DB에서 재생하지 않는다.
 
 ## 2. 알림 모아보기 (FR-NOTI-A) — 경영기획팀
 
@@ -159,7 +163,7 @@ API별 업무 오류 코드(`REQUEST_ALREADY_EXISTS`, `PENDING_ALREADY_EXISTS`, 
 | HOME-01 | GET | `/home/status` | 데이터 상태와 마감 진행 막대 | `year`, `month` | `dataStatus`=CONFIRMED·PROVISIONAL·NONE, `master{id,label}`, `masters[]`(이전 master 선택용), `dueAt`, `dDay`, `steps[{key: REQUESTED·SUBMITTED·GAP_REVIEW·EXPLAINED·MASTER, done, total, date}]` | P | HOME-001, 002 | master_version, submission_request, request_target, submission, review_item |
 | HOME-02 | GET | `/home/todos` | 오늘 할 일(연간/월간 탭) | `tab`=ANNUAL·MONTHLY, `year`, `month` | `items[{key, label, count, link}]` (요청 필요·미제출·검토 필요 조직·소명 검토 필요 조직) | P | HOME-003 | submission_request, request_target, submission, review_item |
 | HOME-03 | GET | `/home/pnl` | 핵심 KPI 3개 + 전사 손익 요약표(답안지 행 순서) | 공통 쿼리 | `dataStatus`, `kpis[{key: REVENUE·COST·OP, actual, vsPlanRate, vsPlanAmount}]`, `rows[{reportItemId, kind: ITEM·OP, name, level, actual, vsPlanRate, vsPlanAmount, vsPrevEstimateRate, vsPrevEstimateAmount, gapExceeded, explanation?}]`, `opMargin{actualRate, planRate, vsPlanPoint, prevEstimateRate, vsPrevEstimatePoint}` | P | HOME-001, 004, 005, 006 | master_source → financial_line/value, report_item, gap_comparison, review_explanation |
-| HOME-04 | GET | `/home/op-drivers` | 조직별 영업이익 변동 원인 Top 5 (계획 대비) | 공통 쿼리, `limit`=5 | `dataStatus`, `items[{organization, opDiff, opDiffRate}]`(차이 절댓값 큰 순), `total` | P | HOME-007 | master_source, financial_value, annual_master_source |
+| HOME-04 | GET | `/home/op-drivers` | 항목·조직별 영업이익 변동 원인 Top 5 (계획 대비, 비용 증가는 음수) | 공통 쿼리, `limit`=5 | `dataStatus`, `items[{organization, reportItemId, reportItemName, opDiff, opDiffRate}]`(차이 절댓값 큰 순), `decreases`, `increases`(각각 limit개, 감소·증가 별도 선정), `total` | P | HOME-007 | master_source, financial_value, annual_master_source |
 | HOME-05 | GET | `/home/divisions` | 사업부별 손익 표(사업부 = 제출 조직 17개) | 공통 쿼리 | `dataStatus`, `columns[{organization, revenue, op, opContributionRate, opMarginRate, vsPlanAmount}]`(조직 코드 순), `total{revenue, op, opMarginRate, vsPlanAmount}` | P | HOME-008 | master_source, financial_value |
 | HOME-06 | GET | `/home/waterfall` | 손익 흐름(워터폴) 단계 금액 | 공통 쿼리 | `dataStatus`, `steps[{key: REVENUE·COST·OP, reportItemId, name, amount, kind: TOTAL·DEDUCTION, breakdown[{reportItemId, name, amount}]}]` | P | HOME-009 | report_item, financial_value |
 
@@ -169,7 +173,8 @@ HOME-03~06 계산 기준:
 
 - 실적: 그 달 master(`masterId`가 없으면 최신 master)의 조직별 승인본. master가 없으면 조직별 최신 승인본(잠정)
 - 계획: 월간 요청을 보낼 때 고정한 확정 연간 계획(`request_target.confirmed_plan_submission_id`)의 계획 값. 월간 시트 안의 계획 열은 쓰지 않는다
-- 전월 추정: 전월 요청의 최신 master(없으면 최신 승인본)에 적힌 이번 달 추정 값. 1월은 없음(null)
+- 월간 전월 추정: 전월 요청의 최신 master(없으면 최신 승인본)에 적힌 이번 달 추정 값. 1월은 없음(null)
+- 연간 전년 실적 대비: 전년 12월 요청의 최신 master(없으면 최신 승인본)의 1~12월 ACTUAL 합계와 비교한다. 전년 추정은 포함하지 않으며 자료가 없으면 null이다. 호환성을 위해 응답 필드명 vsPrevEstimateAmount/Rate·prevEstimateRate는 유지한다.
 - `period=YEAR`: 연간 전체. 실적 = 고른 달 시트의 1월~그 달 실적 + 다음 달~12월 추정, 계획 = 1~12월 계획, 전월 대비 = 전월 시트의 같은 연간 전망. `month`가 없으면 승인본이 있는 가장 최근 달. `period=MONTH`에서 `month`가 없으면 이번 달(KST)
 - 매출 = REVENUE 항목 합, 영업비용 = COST 항목 합, 영업이익 = 매출 − 영업비용. 영업이익률 = 영업이익 / 매출 × 100은 금액이 아니라서 `opMargin`으로 따로 내려준다
 - `gapExceeded`·`explanation`: 승인본 항목 중 Gap 기준을 넘은 실적 항목, 그 항목의 마지막 수락 소명("조직명: 소명", 여러 조직이면 줄바꿈)
@@ -182,9 +187,10 @@ HOME-03~06 계산 기준:
 | REQ-01 | GET | `/organizations` | 요청 대상 조직 목록(체크박스 표) | `active=true`, `q` | `items[{id, code, name, managers[{name, email}]}]` | P | YEAR-001, MONTH-001 | organization, app_user |
 | REQ-02 | POST | `/submission-requests` | 연간 계획·월간 시트 요청 일괄 발송 | `type`=ANNUAL_PLAN·MONTHLY_ACTUAL, `year`, `month`(월간만), `dueAt`, `message`, `organizationIds[]`(기본 전체) | `201` `request{id, type, year, month, status: OPEN}` · 오류 `REQUEST_ALREADY_EXISTS` | P | YEAR-001, MONTH-001 | submission_request, request_target, notification |
 | REQ-03 | GET | `/submission-requests` | 요청 목록(진행 중인 요청) | `type`, `year`, `status` | `items[{id, type, year, month, requestedAt, dueAt, status, submittedCount, targetCount}]` | P | YEAR-002, MONTH-002 | submission_request, request_target, submission |
-| REQ-04 | GET | `/submission-requests/{requestId}` | 조직별 진행 현황 표 | — | `request`, `targets[{organization, requestedAt(=요청 발송일), dueAt, displayStatus: SUBMITTED·OVERDUE·WAITING, latestSubmission{id, status, label}}]` | P | YEAR-002, MONTH-002 | request_target, submission |
+| REQ-03A | POST | `/submission-requests/{requestId}/targets` | 진행 중인 월간 요청의 미요청 조직에 추가 발송 | `organizationIds[]`, `dueAt`, `message` | 요청 요약 · 기존 제출·기한 유지, 추가 조직별 발송 시각·기한·메시지 저장. 이미 발송한 조직이 섞이면 전체 취소(`REQUEST_TARGET_ALREADY_SELECTED`) | P | MONTH-001 | request_target.dispatch_* |
+| REQ-04 | GET | `/submission-requests/{requestId}` | 조직별 진행 현황 표 | — | `request`, `targets[{organization, selected, requestedAt(=조직별 요청 발송일), dueAt, displayStatus: NOT_REQUESTED·SUBMITTED·OVERDUE·WAITING, latestSubmission{id, status, label}}]` · 미요청 조직의 발송일·기한은 null | P | YEAR-002, MONTH-002 | request_target, submission |
 | REQ-05 | GET | `/submissions` | 조직 행을 눌렀을 때 회신 이력 카드 | `requestId`, `organizationId` | `items[{id, label, status, submittedBy, submittedAt, replyMessage, file{name, url}, reviewComment, reviewedAt}]` | P | YEAR-003, MONTH-003 | submission |
-| REQ-06 | POST | `/submissions/{submissionId}/decisions` | 회신 수락 또는 재제출 요청(재요청 시 코멘트 필수). 전 조직 수락 시 연간·월간 master 자동 생성 | `decision`=APPROVE·REJECT, `comment`(REJECT 필수), `rejectedReviewItemIds[]`(반려 항목), `expectedStateToken` | `submission{status, approvedLabel}`, `masterPublished{id, label}?` · 오류 `EXPLANATIONS_NOT_ACCEPTED`, `COMMENT_REQUIRED` | P | YEAR-003, MONTH-003, HIST-004 | submission.reject_reason·approved_seq, review_item.rejected, master_version, annual_master |
+| REQ-06 | POST | `/submissions/{submissionId}/decisions` | 회신 수락 또는 재제출 요청(재요청 시 코멘트 필수). 전 조직 수락 시 연간·월간 master 자동 생성. 승인은 Gap 검토가 남아 있어도 되며, 그 순간 '승인됨'(소명 수락·항목 승인)인 항목만 반영(review_item.reflected_at)으로 기록 | `decision`=APPROVE·REJECT, `comment`(REJECT 필수), `rejectedReviewItemIds[]`(반려 항목), `expectedStateToken` | `submission{status, approvedLabel}`, `masterPublished{id, label}?` · 오류 `COMMENT_REQUIRED` | P | YEAR-003, MONTH-003, HIST-004 | submission.reject_reason·approved_seq, review_item.rejected, master_version, annual_master |
 | REQ-07 | GET | `/submissions/{submissionId}/file` | 회신 첨부(제출 엑셀) 다운로드 | — | 파일 스트림 | P·O | YEAR-003, MONTH-003, ARCH-002 | stored_object |
 
 ## 5. 월간 시트 관리 · Gap 검토 (FR-MONTH-004~012) — 경영기획팀
@@ -209,7 +215,7 @@ HOME-03~06 계산 기준:
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | ARCH-01 | GET | `/organizations` | 조직 검색·선택 (REQ-01과 같음) | `q` | 조직 목록 | P | ARCH-001 | organization |
 | ARCH-02 | GET | `/organizations/{organizationId}/versions` | 월별 최종 버전, 월을 고르면 그 달 버전 이력 | `year`, `month`(선택) | `months[{month, finalLabel}]`, `history[{submissionId, label, status, lastModifiedAt, file{name, url}}]` | P | ARCH-002 | submission |
-| ARCH-03 | GET | `/submissions/{submissionId}/change-history` | 버전의 변경 이력(변경 일자별 항목·소명 사유, 소명/재소명) | — | `dates[{changedAt, state: EXPLAINED·RE_EXPLAINED, items[{no, code, name, month, scenario, explanation}]}]` | P | ARCH-003 | review_item, review_explanation |
+| ARCH-03 | GET | `/submissions/{submissionId}/change-history` | 버전의 변경 이력(변경 일자별 항목·소명 사유, 소명/재소명). 아카이브 화면은 승인된 제출본만 보이고, 이 값과 PROOF-02의 answerCell·reflected로 제출 원본 엑셀에서 승인됨 항목의 답안지 칸에만 사유를 표시한다 | — | `dates[{changedAt, state: EXPLAINED·RE_EXPLAINED, items[{no, code, name, month, scenario, explanation}]}]` | P | ARCH-003 | review_item, review_explanation |
 | ARCH-04 | GET | `/masters` | 월별 master 목록과 상태 | `year` | `items[{id, month, label, state: WAITING·CONFIRMED, createdAt}]` | P | ARCH-004 | master_version |
 | ARCH-05 | GET | `/masters/{masterId}/file` | master 엑셀 다운로드 | — | xlsx 스트림 | P | ARCH-004 | master_source |
 
@@ -217,7 +223,7 @@ HOME-03~06 계산 기준:
 
 | ID | 메서드 | 경로 | 설명 | 주요 요청 | 주요 응답 | 권한 | FR | 관련 테이블 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| INBOX-01 | GET | `/inbox` | 내 조직의 열린 요청 카드(제출 요청·소명 요청) | — | `organization`, `openCount`, `items[{kind: SUBMISSION·EXPLANATION, title, requestId, dueAt, action: START_SUBMISSION·START_EXPLANATION, link}]` | O | NOTI-U-001, 002 | submission_request, request_target, review_explanation |
+| INBOX-01 | GET | `/inbox` | 내 조직의 열린 요청 카드(제출 요청·소명 요청) | — | `organization`, `openCount`, `items[{kind: SUBMISSION·EXPLANATION, title, requestId, submissionId, draftSubmissionId, dueAt, action: START_SUBMISSION·START_EXPLANATION, link}]` — `draftSubmissionId`는 마지막 제출본 이후 업로드한 최신 초안(없으면 null), `submissionId`는 재제출 요청·소명 대상 제출본 | O | NOTI-U-001, 002 | submission_request, request_target, submission, review_explanation |
 
 ## 8. 엑셀 업로드·검증 (FR-UPLOAD) — 조직 담당자
 
@@ -236,7 +242,7 @@ HOME-03~06 계산 기준:
 | ID | 메서드 | 경로 | 설명 | 주요 요청 | 주요 응답 | 권한 | FR | 관련 테이블 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | PROOF-01 | POST | `/submissions/{submissionId}/validation` | 비교 기준 대비 변경 감지·소명 대상 생성 | `expectedStateToken` | `baseline{submissionId, label, kind: PREV_MONTH_APPROVED·REJECTED·NONE}`, `progress{answered, required}`, `canSubmit` · 연간 계획 첫 제출은 `kind: NONE` | O | PROOF-001, 007, RESUB-005 | review_item, gap_comparison, submission_validation |
-| PROOF-02 | GET | `/review-items` | 소명 대상 목록(매출/비용 → 대상 월 실적/추정 → 항목). Gap 기준은 내려주지 않음 | `submissionId`, `view=ORG` | `tree[{group, month, scenario, items[{reviewItemId, name, sourceCell, baseline, current, previous?, rate, rateLabel, answerState: EMPTY·WRITTEN}]}]` | O | PROOF-002, RESUB-005 | review_item, financial_value |
+| PROOF-02 | GET | `/review-items` | 소명 대상 목록(매출/비용 → 대상 월 실적/추정 → 항목). Gap 기준은 내려주지 않음 | `submissionId`, `view=ORG` | `tree[{group, month, scenario, items[{reviewItemId, name, sourceCell, answerCell?(소명이 붙는 답안지 칸, 예 답안지!AF14), reflected(제출본 승인 때 승인됨이던 항목), baseline, current, previous?, rate, rateLabel, answerState: EMPTY·WRITTEN}]}]` | O | PROOF-002, RESUB-005 | review_item, financial_value |
 | PROOF-03 | GET | `/review-items/{reviewItemId}` | 변경 내역 상세 + 지난 소명 사유(승인 배지) (GAP-08과 같은 경로, 조직 보기) | — | `rows[{sourceCell, baseline, previous?, current, diff, rate}]`, `previousExplanation{answer, verdict: ACCEPTED, label}?`, `requestNote?`(재제출 요청 메시지) | O | PROOF-003, 004, RESUB-005 | review_item, review_explanation |
 | PROOF-04 | PUT | `/review-items/{reviewItemId}/answer` | 이번 소명 작성·수정(제출 전까지) | `answer`, `expectedStateToken` | `answerState: WRITTEN`, `progress` | O | PROOF-005 | review_explanation |
 | PROOF-05 | POST | `/review-items/{reviewItemId}/attachments` | 소명 파일 첨부(검사 후 로컬/PVC 초안 저장, 제출 시 보존) | multipart `file`(1~16MiB), `expectedStateToken` | `attachment{id, name, size}` | O | PROOF-005 | review_attachment, stored_object |
@@ -249,7 +255,7 @@ HOME-03~06 계산 기준:
 | ID | 메서드 | 경로 | 설명 | 주요 요청 | 주요 응답 | 권한 | FR | 관련 테이블 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | HIST-01 | GET | `/submissions` | 제출본 목록·필터(월간/연간 탭) | `type`=MONTHLY_ACTUAL·ANNUAL_PLAN, `year`, `month`, `displayStatus`=PENDING·APPROVED·RESUBMIT_REQUESTED·SUPERSEDED | `total`, `items[{id, requestTitle, period, submittedAt, displayStatus, label, actions}]` | O | HIST-001, 002 | submission |
-| HIST-02 | GET | `/submissions/{submissionId}` | 제출본 상세(검토 대기·재제출 요청·반려된 제출본) | — | `status`, `submittedAt`, `file`, `baseline`, `previousSubmission?`, `explanations[{item, month, answer}]`, `inheritedExplanations[]`, `rejectComment?`, `rejectedItems[{reviewItemId, sourceCell, reason, previousExplanation}]`, `nextSubmission?`, `history[{event: SUBMITTED·RESUBMIT_REQUESTED·RESUBMITTED, actor, at}]` | O | HIST-003, 004, RESUB-001 | submission, review_item.rejected, review_explanation |
+| HIST-02 | GET | `/submissions/{submissionId}` | 제출본 상세(검토 대기·재제출 요청·반려된 제출본) | — | `status`, `submittedAt`, `file`, `baseline`, `previousSubmission?`, `explanations[{item, month, answer}]`, `inheritedExplanations[]`, `rejectComment?`, `rejectedItems[{reviewItemId, sourceCell, reason, previousExplanation}]`, `nextSubmission?`, `history[{event: SUBMITTED·RESUBMIT_REQUESTED·RESUBMITTED, actor, at}]`, `approvedItemCount`(Gap 검토 승인됨 항목 수, 승인 확인창용) | O | HIST-003, 004, RESUB-001 | submission, review_item.rejected, review_explanation |
 
 재제출 흐름(FR-RESUB-001, 005, 007)은 새 API 없이 UP-01~06 → PROOF-01~08을 그대로 쓴다. 비교 기준이 반려된 제출본이면 PROOF-02·03 응답에 `previous`(직전 제출값)가 함께 온다.
 
@@ -276,7 +282,221 @@ HOME-03~06 계산 기준:
 | RPT-15 | POST | `/report/ai/edit` | 대화로 자료 편집 → 변경안(블록 추가·삭제·이동·글꼴). 숫자는 바꾸지 않음 | `definition`, `instruction` | `status: EDIT·CLARIFY·REFUSED·UNAVAILABLE`, `message`, `proposals[{op: add_block·remove_block·move_block·set_style·add_column, target, description, patch}]` | P | RPT-012 | — (저장 안 함) |
 | RPT-16 | POST | `/report/export` | 자료 XLSX 내보내기(1개씩, 저장 안 함). 틀·기준 월로 다시 채워 숫자는 원 단위 값 그대로. PNG·PDF는 화면(브라우저)에서 만든다 | `templateId`, `version?`(기본 최신), `period{year, month}`, `blockId?`, `format`=XLSX | xlsx 스트림 · 오류 `REPORT_AI_UNAVAILABLE`(503) | P | RPT-008, 009 | — |
 
+## 11-1. 경영 의사결정 에이전트
+
+계산 계약은 [decision-agent.yaml](decision-agent.yaml), 근거 조사·조직 워크플로 계약은
+[decision-workflow.yaml](decision-workflow.yaml), 읽기 전용 대화 계약은
+[decision-assistant.yaml](decision-assistant.yaml), 업무·계산 규칙은
+[개발 설계](../development/pnl-decision-agent.md)를 따른다. 기존 제출·Gap 소명을 변경하지 않고
+확정 원천을 활용하는 별도 분석·개선 과제 기능이다. ERP 연동은 포함하지 않는다.
+분석과 전체 근거에는 소유 PLANNER만 접근한다. ORG_MANAGER는 자기 조직에 발행된 확인 요청과
+회신·진행 상태만 다루며 전사 분석이나 다른 조직 금액을 받지 않는다.
+
+| Method | 경로(`/api/v1` 기준) | 동작 |
+| --- | --- | --- |
+| POST | `/decision-agent/assistant` | 선택 master·선택 분석으로 읽기 전용 대화, 멱등 저장 없음 |
+| GET | `/decision-agent/baselines?year=` | 확정 월간 마스터 선택지 |
+| GET | `/decision-agent/analyses` | 본인의 분석 목록, 최신 수정 순 |
+| POST | `/decision-agent/analyses` | 목표·조건·확정 기준 스냅샷 생성 |
+| GET | `/decision-agent/analyses/{id}` | 고정 기준과 저장된 분석 조회 |
+| PUT | `/decision-agent/analyses/{id}/candidates` | 후보 전체 교체·이전 결과 무효화 |
+| POST | `/decision-agent/analyses/{id}/runs` | 저장한 후보 계산·의사결정서 초안 생성 |
+| POST | `/decision-agent/goal-proposals` | 자연어 목표·연도·보호 조건 제안, 사용자 확인 필수 |
+| GET | `/decision-agent/analyses/{id}/research` | 최초 고정 근거와 마지막 가설, 미조사는 204 |
+| POST | `/decision-agent/analyses/{id}/discover` | 고정 원천 손익·수락 소명에서 금액 미정 개선 가설 발굴 |
+| GET | `/decision-agent/work-items?analysisId=` | 소유 분석 또는 발행된 자기 조직 요청함 |
+| POST | `/decision-agent/analyses/{analysisId}/work-items` | candidateId/hypothesisId 중 하나로 확인 요청 초안 생성 |
+| GET | `/decision-agent/work-items/{id}` | 요청·회신·검토·결정·추적 이력 |
+| POST | `/decision-agent/work-items/{id}/issue` | 기획자 확인 후 인앱 요청함에 발행 |
+| POST | `/decision-agent/work-items/{id}/replies` | 조직의 실현 가능 여부·후보·근거 회신 |
+| POST | `/decision-agent/work-items/{id}/reviews` | 기획자 수락·보완 요청·거절 |
+| POST | `/decision-agent/work-items/{id}/decisions` | 외부 경영 결정자·증빙·추진 여부 기록 |
+| GET | `/decision-agent/work-items/{id}/followup-baselines` | 같은 연도 후속월·담당 조직의 확정 기준 선택지 |
+| POST | `/decision-agent/work-items/{id}/progress` | 조직의 실행 경과와 후속 확정본 전망 비교 |
+| POST | `/decision-agent/work-items/{id}/cancel` | 사유를 남겨 요청/미완료 과제 취소 |
+
+상태 변경은 공통 `Idempotency-Key`를 쓰고, 후보 저장·분석 실행은
+`expectedStateToken` 대신 정수 `expectedRevision`을 보낸다. 불일치는
+`409 RESOURCE_CHANGED`다. 분석·요청 목록은 `{items}`이며 아직 cursor를 제공하지 않는다.
+마스터 ID·금액은 문자열이고 미계산 `result`·`narrative`는 null이다.
+
+기준은 생성할 때 복사해 고정한다. 근거 검토 후보와 가정을 구분하고 보호 비용·기간·
+사용자 지정 중복 그룹·순효과를 검증한다. `COMPLETED`는 계산/초안 완료,
+후보 `REVIEWED`는 기획자의 근거 검토 표시다. 수동 후보의 근거 검토 표시와 조직 회신을
+수락하여 반영한 후보를 구분하려면 연결된 WorkItem과 그 검토 이력을 함께 확인한다.
+이 표시 자체는 추진 승인·효과 실현을 의미하지 않는다.
+자연어 조건을 임의로 강제하거나 과거 Gap 소명을 미래 개선액으로 자동 변환하지 않는다.
+
+### 읽기 전용 대화와 실제 Tool 호출
+
+`POST /decision-agent/assistant`는 PLANNER용이며 `masterId`, `message`, `history`를 받는다.
+저장 분석은 선택 사항이지만 선택하면 `analysisId`와 `expectedRevision`을 함께 보내고
+본인 소유·고정 master 일치를 검사한다. 질문 최대 2,000자, 문맥 최대 8개·각 2,000자이며
+과거 assistant 답변은 현재 사실의 근거가 아니다. 프론트는 이전 요구 항목의 질문·상태와
+종류별 번호가 붙은 짧은 설명을 후속 참조 문맥에 포함할 수 있지만, 인용·관찰 원문·원문 수치를
+재전송하지 않는다. 이 POST는 `Idempotency-Key`나 업무 저장을 사용하지 않는다.
+
+첫 모델 호출은 로컬 `plan_analysis`로 현재 질문의 실제 부분 인용(`requestQuote`)과 확인할 항목을
+선언한다. 그다음 모델이 관찰에 따라 조회·상세 읽기를 선택하고 `finish_answer`에서 각 요구 항목의
+해결 여부와 설명을 구조화한다. 수락한 계획의 ID·사용자 부분 인용·확인 질문은 종료 때 변경하지 않는다.
+
+모델이 고른 Tool을 기존 Spring 서비스에 직접 연결한다. `company_pnl`, `profit_drivers`,
+`organization_pnl`, `pnl_waterfall`은 HomePnlQueryService, `submission_versions`는
+ArchiveQueryService, `submission_comparison`은 VersionComparisonService를 재사용한다.
+`analysis_context`는 고정 snapshot과 선택 분석, `approved_explanations`는 저장 Research 또는
+기존 ResearchStore의 읽기 추출, `scenario_preview`는 저장 후보의 기존 정밀 계산,
+`work_items`는 소유 분석의 상태, `review_request_draft`는 저장된 후보·가설의 확인용 초안이다.
+분석이 필요한 Tool에서 분석이 없으면 ERROR와 선택 안내를 반환한다. 신규 집계 SQL은 추가하지 않는다.
+`goal_preview`는 선택 마스터의 연간 전망과 입력 목표를 기존 정밀 계산기로 비교하며 저장하지 않는다.
+`observation_detail`은 이번 실행의 성공 관찰 중 `/data` 아래 원문을 상세 읽기한다. 새 DB·URL·파일을
+조회하거나 다른 실행·실패 관찰·상세 읽기 결과를 다시 원천으로 사용할 수 없다. 인자는
+`observationId`, `path`, `offset`(기본 0, 최대 10000), `limit`(기본 5, 1~10)이다.
+배열은 limit개 행, 객체는 limit개 속성, 문자열은 limit×400자(최대 4000자), scalar는 offset 0만
+반환한다. 결과는 `sourceObservationId/path/offset/nextOffset/total/value`이며 `nextOffset=null`은
+남은 자료가 없다는 뜻이다. 모델에는 제한 문맥의 축약 여부와 상세 읽기 가능한 경로도 제공한다.
+
+현재 전망은 고정 마스터 원천이며 Home의 계획·전월 비교와 현재 소명은 조회 시점 기준이다.
+`profit_drivers`는 계획 대비 영업이익 차이 순위로 인과 원인·개선 가능액을 증명하지 않는다.
+제출 버전은 기준월·APPROVED·마스터 발행 이전으로 제한하고, 성공한 버전 관찰에 실제 반환된
+기준 ID만 고정 제출본과 비교한다. 소명 승인은 새 과제의 승인·실현이 아니며 후속 전망 차이도
+개별 과제의 실현 성과로 해석하지 않는다. 파일·URL·변경용 토큰은 관찰에서 제거한다.
+
+`mode`는 MODEL/UNAVAILABLE, `status`는 COMPLETED/NEEDS_INPUT/LIMIT_REACHED/FAILED다.
+서버는 모델의 context·toolCalls·observations를 실제 메모리 호출 원장과 전부 대조하고,
+RFC6901 pointer의 scalar 인용을 재검사한다. 금액 등 숫자 문자열은 부호와 모든 자릿수가 정확히
+일치해야 하고 일반 원문 문자열만 부분 인용할 수 있다. boolean·null도 정확 표기만 허용한다.
+`brief`는 질문별 `summary`, `requirements`, `findings`를 포함하며 `answer`는 `brief.summary`와 같다.
+이전 응답과 호환되도록 `brief` 누락·null도 처리한다. 현재 구조화 계약은 다음과 같다.
+
+| 필드 | 계약 |
+| --- | --- |
+| `requirements` | 1~6개. 계획의 `id/requestQuote/question`과 `status`, `findingIds`, `missingInformation`, `followUpQuestion` |
+| 요구 항목 `status` | `ANSWERED`는 실제 findingIds가 필요하며 부족 정보·확인 질문은 null. `NEEDS_INPUT/UNSUPPORTED`는 부족 정보·확인 질문이 모두 필요 |
+| `findings` | 최대 8개. `id/kind/text/citations/uncertainty`를 포함하며 kind는 `FACT/INTERPRETATION/HYPOTHESIS` |
+| 설명별 `citations` | 같은 실행의 성공 원장과 일치하는 인용 1~4개. 실제 업무 `/data` 근거를 포함하며 최상위 citations는 중복 없는 동일 합집합, 최대 32개 |
+| `uncertainty` | 해석·가설은 필수. 원인의 확정이나 검증된 개선 효과로 표시하지 않음 |
+| 길이 상한 | summary 1000자, 설명 700자, uncertainty 400자, question/부족 정보/확인 질문 각 400자, requestQuote 500자 |
+
+모든 요구 항목이 근거에 연결된 `ANSWERED`일 때만 `COMPLETED`다. 남은 항목이 있으면
+`NEEDS_INPUT`이며, 관찰이 없어도 구체적인 확인 질문을 반환할 수 있다. 모델 장애·호출 한도는
+기존 실패·한도 상태로 유지하고 완료로 바꾸지 않는다. 설명에는 새 숫자·금액·비율·미검증 효과나
+저장·발송 완료 주장을 넣지 않는다. 실제 인용한 이름 필드와 정확히 같은 숫자 포함 조직명만 예외다.
+금액은 원문 인용으로 정밀 표시한다. 이 검증은 형식과 근거 연결을 확인하며 설명의 의미나
+가설의 실현 가능성을 보증하지 않는다.
+
+서버 검증 실패는 UNAVAILABLE/FAILED로 표시하고 실제 관찰만 남긴다. 프론트에서 같은 기준의
+유효한 응답 중 brief만 잘못된 경우에는 해당 설명과 원래 answer를 숨기고 FAILED와 고정 안내를
+표시하며 성공 관찰의 수치·출처를 부분 보고서에 유지한다. master·analysis·revision 불일치는
+응답 표시를 차단한다. 후속 행동은 조회·시나리오·업무 화면 이동이며 초안 저장·발송은
+별도 사용자 확인과 기존 업무 API로 처리한다.
+
+상세 DTO·도구 인자는 [decision-assistant.yaml](decision-assistant.yaml), 계획·설명·완료 의미는
+[근거 기반 대화 분석 계약](../development/agent-analysis-contract.md)을 따른다.
+
+capability는 180초·동시 200실행, 실제 고유 조회는 8회, 모델 호출은 6회·AI 루프는 70초다.
+기존 AI HTTP timeout 기본값은 90초다. 모델 대기 중 DB 연결·트랜잭션을 보유하지 않는다.
+매 Tool 요청과 최종 반환 전 사용자 활성·PLANNER·분석 revision을 다시 확인한다.
+동일 정규 인자 결과는 같은 실행 안에서 재사용한다. 관찰 누적 192KiB 예산과 공개 응답 256KiB
+상한을 적용하고 큰 자료는 범위를 좁히라는 ERROR로 반환한다. 현재 구조화 brief 흐름의 실제 모델·
+읽기 전용 RDS 왕복 검증은 진행 중이다. 단위/native 어댑터·HTTP 대역 검증과 기존 종료 계약의
+실제 API 검증 기록을 새 분석 흐름의 검증 완료로 확대하지 않는다.
+
+### 근거·가설과 요청의 연결
+
+첫 조사에서 분석의 `sourceSubmissionIds`에 속한 손익 최대 100항목과 수락 소명 최대 50개를
+복사해 보존한다. 손익 비교는 **동일 제출본의 계획 대비 연간 전망**이며, 12개월 계획이
+불완전하면 계획·차이 금액은 null이다. 다른 확정 연간 계획이나 인과 원인으로 해석하지 않는다.
+재발굴은 같은 근거에서 가설만 교체한다. `Research.revision`은 해당 실행의 분석 버전이며
+`discover`가 Analysis.revision을 증가시키지는 않는다.
+
+`Hypothesis.amountWon`·`recognitionMonth`는 null, `needsConfirmation`은 true다.
+가설로 요청 초안을 만들 때 서버가 회신용 candidateId를 발급한다. 담당 조직은
+`FEASIBLE`일 때 후보와 근거를, `NOT_FEASIBLE`일 때 금액 후보 없이 사유·근거를 회신한다.
+회신 후보는 ASSUMPTION으로 저장되며 기획자가 ACCEPT해야 REVIEWED 후보로 분석에 반영된다.
+요청 발행은 인앱 요청함 상태 변경이며 외부 메일·메신저 전송은 없다.
+
+### 상태·권한·버전과 효과 반영
+
+기본 전이는 `DRAFT → REQUESTED → REPLIED → ACCEPTED → APPROVED → IN_PROGRESS/COMPLETED`다.
+회신 검토의 `REQUEST_CHANGES`는 회신 round를 증가시키고 재회신을 허용한다.
+`REJECTED`, `DECLINED`, `CANCELLED`로 종료할 수도 있다. 조직 조회는 자기 조직 조건과
+**ISSUED 이력 존재**를 모두 검사하므로 발행 전에 취소한 초안도 노출하지 않는다.
+멱등 응답을 재사용하기 전 현재 역할·조직을 다시 검사한다.
+
+요청 수정은 요청의 `expectedRevision`을 사용한다. 초안 생성은 `expectedAnalysisRevision`,
+검토·외부 결정 기록·취소는 두 버전을 모두 받는다. 성공마다 요청 revision을 증가시키며,
+ACCEPT로 후보를 추가·교체하거나 REJECT/DECLINE/CANCEL로 후보를 제거하면 분석 revision도
+증가하고 result/narrative를 null로 만든다. 연결 후보가 이미 없으면 요청만 바꾼다.
+원본/수락 후보와 현재 편집이 다르면 409로 차단해 새 편집을 지우지 않는다.
+
+APPROVE 기록에는 최신 계산에서 같은 REVIEWED 후보가 포함되어야 한다. 결정자 이름·증빙·기한과
+당시 해당 후보의 `candidateEffectWon`을 고정한다. **PLANNER가 외부 경영 결정을 기록**하는 기능이며
+별도 EXECUTIVE 역할 인증이나 전자 결재를 수행하지 않는다. DECLINE의 candidateEffectWon은 null이다.
+
+실행 완료에는 같은 연도·기준월 이후·담당 조직을 포함한 확정 master와 증빙이 필요하다.
+`Progress.profitChangeWon`은 해당 조직의 후속 연간 전망에서 고정 연간 전망을 뺀 값이다.
+**조직 전망 변화는 해당 과제의 실현 성과나 인과 효과를 확정하지 않는다.**
+모든 요청 전이는 기존 이력을 유지하면서 감사 이벤트 한 건을 추가한다.
+
+### 적용·검증 범위
+
+새 API는 분석·조사·요청 migration이 적용된 환경에서 동작한다. 이 개발 작업에서는 migration
+소스만 작성했으며 운영 DB 쓰기·migration 적용·독립 DB 생성·실제 알림 전송은 수행하지 않는다.
+운영 DB는 허용된 조회만 사용한다. 단위·mock·대역 검증과 실제 DB 통합 검증을 구분하며,
+실제 DB migration 및 업무 흐름 통합은 아직 검증하지 않았다. 실행 결과는 개발 문서에 기록한다.
+
+## 11-2. 전사 소명 인사이트의 과거 분석·실행 이력
+
+기획팀(`PLANNER`) 전용이며 상세 계약은 [insight-analysis.yaml](insight-analysis.yaml),
+추적 판정·시간 범위는 [인사이트 개발 문서](../development/insight-pipeline.md)를 따른다.
+
+| 메서드 | 경로 | 동작 |
+| --- | --- | --- |
+| POST | `/insight/backfill?fromYear=2024&toYear=2025` | 연월별 최신 확정본의 최초 분석 예약. DONE·QUEUED·RUNNING이 있는 기준본은 건너뛰고 FAILED는 재시도 가능 |
+| GET | `/insight/runs?offset=0&limit=50` | 실행 ID 내림차순 배열. offset은 0 이상, limit은 1~200. 이전 20건 고정 한도를 제거 |
+| GET | `/insight/runs/{id}` | QUEUED·RUNNING·DONE·FAILED, 처리 건수·오류·시작/완료 시각 |
+| POST | `/insight/runs?masterId=` | 기존 결과를 보존하며 지정 기준본의 새 MANUAL 분석 생성 |
+
+backfill은 2000~2100년 중 연속 최대 5년을 받고 트랜잭션 잠금으로 동시 중복 예약을 막는다.
+`{fromYear,toYear,selectedMasters,queuedRuns,skippedMasters}`는 예약 결과이며 분석 완료가 아니다.
+인사이트 실행 API는 기존 분석 큐 계약을 사용하며 공통 `Idempotency-Key`를 요구하지 않는다.
+원본 재무·소명을 바꾸지는 않지만 AI 호출과 파생 분석 결과 저장이 발생한다.
+
+백엔드는 실행 시작 시각을 `knowledgeAt`으로 AI에 전달한다. 숫자·추적 승계는 이 시각까지
+존재하는 기준 업무 연월과 같은 월의 선택 seq까지만 읽는다. 과거 월의 늦게 생성된 마스터 ID는
+읽을 수 있고 미래 업무 월은 읽지 않는다. 과거 분석을 나중에 추가해도 화면의 최신 기준은
+업무 연도·월·seq로 고르므로 2026년에서 2024년으로 되돌아가지 않는다.
+저장된 이전 분석은 자동 수정되지 않으며, 새 과거 근거를 최신 보고서에 반영하려면 해당
+최신 기준본을 수동 재분석한다.
+
 ## 12. backend ↔ report-ai 내부 API (클러스터 내부)
+
+`POST /v1/insight/track`은 `masterId`, `knowledgeAt`(시간대를 포함한 ISO-8601 시각),
+`cache`, `openTracks`를 받아 읽기 전용 조회·AI 추출·비교·계산 결과를 돌려준다.
+기존 내부 토큰을 요구하며 결과와 가공 캐시는 백엔드만 저장한다. 이전 내부 호출과의 호환을
+위해 `knowledgeAt` 생략 시 AI 조회 객체를 생성한 UTC 시각을 사용하지만 현재 백엔드는 항상 실행 시작 시각을 보낸다.
+
+`POST /v1/decision-agent/compose`는 Spring이 보낸 고정 `snapshot`, `candidates`,
+`result`와 분석 맥락으로 `mode`, `summary`, `decisionRequests`, `limitations`,
+`steps`를 반환한다. 기존 내부 토큰 검사를 적용하고 실제 수신 본문을 256KiB로 제한한다.
+이 compose 흐름의 LangGraph는 금액 계산·업무 상태 변경 없이 설명과 검토 안건을 구성한다.
+모델에는 허용 문장의 식별자 선택만 맡긴다. 모델 미설정·장애·계약 위반 또는 AI 서비스
+장애는 `TEMPLATE`로 표시하며 Spring 계산 결과는 유지한다.
+
+`POST /v1/decision-agent/interpret-goal`은 목표 확인 제안을, `/v1/decision-agent/discover`는
+금액 미정 가설을 반환한다. discover는 Spring이 전달한 근거 목록과 단기 capability로
+`POST /internal/decision-agent/evidence/read`를 호출해 고정 근거를 읽는다. 내부 토큰과
+`X-Decision-Tool-Token`, 분석 ID·revision·허용 참조를 모두 검사하며 capability는 3분 후 만료되고
+AI 실행 종료 시 폐기한다. 내부 읽기는 DB나 업무 상태를 변경하지 않으며 Ingress에 공개하지 않는다.
+
+`POST /v1/decision-agent/assistant`는 message/history/context와 실행 capability를 받아 로컬
+`plan_analysis → native 조회/상세 읽기 → 구조화 finish_answer` 흐름을 실행한다. 종료 제안의
+`citationIds`를 실제 원문 인용으로 복원한 뒤 요구 항목의 해결 상태와 `brief`를 검증한다.
+형식 오류는 안전한 고정 코드와 허용된 필드 경로·오류 종류만 모델에 돌려 수정할 수 있게 한다.
+Pydantic 입력값·원문·임의 키 이름은 오류 안내와 로그에서 제외한다. 실제 읽기 도구 13개는
+내부 `POST /internal/decision-agent/tools/call`의 `{tool, arguments}`로
+호출하며 내부 토큰과 실행 capability를 모두 검사한다. 도구 오류도 원장에 남기지만 SQL·비밀값은
+반환하지 않는다. 대화·도구 경로는 DB 상태와 멱등 응답을 기록하지 않는다.
 
 report-ai app은 상태를 저장하지 않는다. 저장·권한·감사는 backend가 맡고, 프론트는 report-ai를 직접 부르지 않는다. report-ai가 백엔드를 거치지 않는 것은 보고서용 뷰 읽기(읽기 전용) 하나뿐이다.
 
@@ -324,3 +544,40 @@ report-ai app은 상태를 저장하지 않는다. 저장·권한·감사는 bac
 `app.dev-tools.enabled` 기본 false. 꺼지면 계정 조회·개발 로그인·문구 쓰기는 404이며 공통 문구 읽기는 유지한다. 켜져 있으면 `app.dev-tools.access-key`(`APP_DEV_TOOLS_ACCESS_KEY`, `app-secrets`)와 같은 `X-Dev-Access-Key`가 있어야 계정 조회·개발 로그인이 된다. 키를 설정하지 않으면 켜도 모두 403이다. 로컬 프로필과 배포 ConfigMap(개발·시연 클러스터)은 `require-access-key: false`로 키 없이 쓴다(`docs/infrastructure.md` 4절 「개발 도구」). 사용자·조직을 자동 생성하지 않는다.
 
 Flyway `V20261125_1800__shared_ui_copy.sql`: `ui_copy_override` 테이블. 기존 업무 테이블과 금액 데이터는 변경하지 않는다.
+
+### 관리 목록·알림의 공통 업무 상태
+
+`workflowStatus`는 요청·조직의 최신 제출본과 현재 소명 회차로 계산하며, 요청 상세의 조직 행과 알림에 동일하게 제공한다.
+
+| 코드 | 표시 | 색 | 판단 기준 |
+| --- | --- | --- | --- |
+| REQUEST_NEEDED | 요청 필요 | 회색 | 해당 조직에 요청 미발송 |
+| WAITING | 제출 대기 | 파랑 | 시트 미제출 또는 파일 재제출 대기 |
+| ANSWER_WAITING | 소명 대기 | 보라 | 소명·소명 보완 요청 후 조직 답변 대기 |
+| REVIEW_NEEDED | 검토 필요 | 주황 | 제출본 검토 또는 요청한 소명의 회신 검토 필요 |
+| APPROVED | 승인 완료 | 초록 | 최신 제출본 승인 완료 |
+
+회신을 받은 항목과 회신 대기 항목이 섞이면 경영기획팀이 처리할 수 있는 회신 검토를 우선 표시한다. 기한 경과는 회신 기한의 경고 정보로 유지한다. 읽음/안 읽음은 업무 처리 상태와 별개다. 소명 수락만으로 제출본 승인 완료가 되지 않는다.
+
+승인 완료된 요청·조직의 제출·소명·기한 경과 알림은 목록과 배지에서 함께 제외한다. 수락한 개별 소명 회신 알림도 제외한다. 제출·소명 원본과 버전 이력은 삭제하지 않는다. 알림 화면은 30초 간격으로 현재 상태를 갱신한다.
+
+### 월간 비교 정책 — monthly-comparison/2.0
+
+- 원본 엑셀은 모든 월을 저장한다. 월간 review_item은 요청 연도의 당월 ACTUAL과 다음 달~12월 ESTIMATE만 생성한다. PLAN·과거 ACTUAL·당월 이전 ESTIMATE는 월간 검토 대상이 아니다. 연간 계획 검증은 기존 정책을 유지한다.
+- 첫 제출: 당월 실적은 확정 연간 계획의 같은 월 PLAN 및 전월 마지막 승인본의 같은 월 ESTIMATE와 비교한다. 미래 월 추정은 전월 마지막 승인본의 같은 월 ESTIMATE와 비교한다.
+- 재제출: 같은 요청·조직의 직전 제출본(반려본 포함)의 같은 월·구분과 비교한다. 당월 계획 차이나 전월 추정 차이가 재제출의 새 변경으로 잡히지 않는다. 검토 대기 중 중복 제출 제한은 유지한다.
+- 검증 시 submission.review_baseline_submission_id와 review_policy_version을 저장한다. 제출 전 기준이 바뀌면 재검증해야 하며, 제출 후 조회는 저장된 기준을 사용한다. 전월 자료가 없는 첫 운영 월은 비교 가능한 계획만 사용한다. 기존 1월 운영 규칙대로 확정 연간 계획을 사용하며 미래 추정의 전월 비교는 없다.
+- gap_comparison.basis=PREVIOUS인 ACTUAL도 지원한다. ACTUAL_VS_PREVIOUS 조건을 별도로 설정할 수 있으며, 아직 없으면 ACTUAL_VS_PLAN 조건을 사용한다. 미래 ESTIMATE에는 PLAN 비교를 저장하지 않는다.
+- 차이율·금액 조건은 각각 >=, 켠 조건은 AND. 첫 실적의 두 비교 중 하나라도 넘으면 해당 검토 항목의 gap_exceeded=true다. 비율 판정은 표시용 반올림값을 사용하지 않는다. 누락값과 0은 구분한다.
+- 계산기 조회는 호환성을 위해 ACTUAL_VS_PLAN 및 ESTIMATE_VS_PLAN으로 실적/추정 행을 함께 받는다. 네 금액 열은 참고 표시이며, 실제 조건 필터와 호버 비교는 각 상세 행의 comparisons 배열을 사용한다. 이 배열에는 label·basis·baselineSubmissionId·baselineScenario·baselineAmount·currentAmount·diff·rate를 제공한다.
+- previousEstimate는 첫 제출에서 고정한 전월 파일의 같은 월 추정으로 표시한다. 재제출의 실제 기준은 comparisons의 직전 실적/추정이다.
+- V20261127_1200 마이그레이션은 원본 financial 값과 소명 이력을 유지한다. 기존 파생 검토/GAP 결과를 monthly_review_policy_archive에 보존한 뒤 범위 밖 항목을 비활성화하고 기존 제출의 Gap을 새 정책에 맞춰 계산한다. 보존된 당시 조건을 우선 적용한다. 기존 초안은 재검증이 필요하다.
+
+### 계산기 항목 승인과 4개 탭
+
+계산기 탭은 전체 / 검토 필요(NEEDS_REVIEW·SELECTED·RE_REVIEW) / 회신 대기(IN_PROGRESS) / 승인됨(ACCEPTED)이다. 검토 필요의 상세 행은 검토 전·회신 도착으로 구분한다.
+`POST /review-items/actions`의 `APPROVE`는 소명 요청 전 항목을 직접 승인한다. workflow_state=APPROVED로 저장하고 APPROVE 이력을 남긴다. 소명 수락과 직접 승인 모두 API tab=ACCEPTED로 집계한다. 기존 EXCLUDE 명령은 직접 승인의 호환 별칭이며 EXCLUDED 상태 항목도 승인으로 이관한다. 제출본 승인·master 생성은 별도 절차다. 기존 EXCLUDE 이벤트 기록은 보존한다.
+
+### 알림 읽음/안 읽음 분리 조회
+
+`GET /notifications?unreadOnly=true`는 본문의 안 읽은 알림, `readOnly=true`는 하단 읽은 알림 영역에 사용한다. 둘 다 true이면 400이다. 각 목록은 occurredAt DESC, id DESC로 정렬하며 페이지 커서는 읽음 필터별로 분리한다. typeCounts는 선택한 읽음 상태의 유형별 전체 건수, summary.unreadCount는 기존처럼 사용자 전체 안 읽음 배지 건수다. 하단 읽은 알림은 기본 접힘이며 화면 하단에 고정하고 펼친 목록은 내부 스크롤과 독립적인 더 보기를 제공한다. 알림 제목은 생성 시 저장한 값을 유지한다.

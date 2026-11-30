@@ -176,16 +176,19 @@ import contextvars
 UNIT = contextvars.ContextVar("report_unit", default="억원")
 SCOPE_ORG = contextvars.ContextVar("report_scope_org", default=None)
 SCOPE_ORGS = contextvars.ContextVar("report_scope_orgs", default=[])
-UNIT_DIV = {"억원": Decimal(10) ** 8, "백만원": Decimal(10) ** 6}
+UNIT_DIV = {"원": Decimal(1), "천원": Decimal(10) ** 3, "만원": Decimal(10) ** 4, "백만원": Decimal(10) ** 6, "억원": Decimal(10) ** 8, "조원": Decimal(10) ** 12}
+UNIT_DIGITS = {"원": "1", "천원": "1", "만원": "1", "백만원": "1", "억원": "0.1", "조원": "0.01"}    # 표시 소수 자리(원·천원·만원은 정수)
 
 
 def eok(won, *, diff: bool = False, plain_sign: bool = True) -> str:
     """원 → 억(소수 1자리, 반올림). diff 면 부호를 붙이고 음수는 △. 블록 단위가 백만원이면 백만원으로 환산(코드 계산)."""
-    v = (Decimal(won) / UNIT_DIV.get(UNIT.get(), UNIT_DIV["억원"])).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    unit = UNIT.get() if UNIT.get() in UNIT_DIV else "억원"
+    digits = Decimal(UNIT_DIGITS[unit])
+    v = (Decimal(won) / UNIT_DIV[unit]).quantize(digits, rounding=ROUND_HALF_UP)
     if not diff:
         return f"{v:,}"
     if v == 0:
-        return "0.0"
+        return f"{abs(v):,}"
     return (f"+{v:,}" if v > 0 else f"△{abs(v):,}")
 
 
@@ -827,6 +830,28 @@ def q_org_rank(base, metric, order, limit):
         con.close()
 
 
+def q_org_plan_gap(base, metric, limit):
+    """조직별 계획 대비 차이(실적 − 계획)를 차이의 절댓값이 큰 순으로 보여 준다. 값은 모두 코드가 보고서용 뷰에서 계산한다."""
+    info = months()
+    ver = _best_version(info, base["year"], base["month"])
+    con = _con()
+    try:
+        col = METRIC_COL[metric]
+        rs = con.execute(f"SELECT org_name, SUM(CASE WHEN scenario='ACTUAL' THEN {col} ELSE 0 END) a, SUM(CASE WHEN scenario='PLAN' THEN {col} ELSE 0 END) p "
+                         "FROM v_op WHERE version=? AND year=? AND month=? GROUP BY org_code, org_name", (ver, base["year"], base["month"])).fetchall()
+        rs = [r for r in rs if r["p"]]
+        if not rs:
+            return {"text": f"{base['year']}년 {base['month']}월 조직별 {metric} 계획: 데이터 없음."}
+        rs = sorted(rs, key=lambda r: (-abs(r["a"] - r["p"]), r["org_name"]))
+        if limit:
+            rs = rs[:int(limit)]
+        return {"text": f"{base['year']}년 {base['month']}월 조직별 {metric} 계획 대비 차이(실적 − 계획, 억원)가 큰 순입니다.",
+                "table": _tbl(["순위", "조직", f"{metric} 계획(억원)", f"{metric} 실적(억원)", "계획 대비 차이(억원)"],
+                              [[str(i), r["org_name"], eok(r["p"]), eok(r["a"]), eok(r["a"] - r["p"], diff=True)] for i, r in enumerate(rs, 1)])}
+    finally:
+        con.close()
+
+
 def q_gap_orgs(base):
     """백엔드 Gap 대상 조직과 보고 항목을 표시한다.
 
@@ -947,7 +972,7 @@ def q_cost_top(base, limit=None, org=None, metric="영업비용"):
         if not rows:
             return {"text": f"{base['year']}년 {base['month']}월 {metric} 항목: 데이터 없음."}
         who = next((o["name"] for o in info["orgs"] if o["code"] == org), None) or "전사"
-        return {"text": f"{base['year']}년 {base['month']}월 {who} {metric} 상위 {len(rows)}개 항목입니다(소분류 기준, 억원).",
+        return {"text": f"{base['year']}년 {base['month']}월 {who} {metric} 상위 {len(rows)}개 항목입니다(억원).",
                 "table": _tbl(["순위", "항목", "금액(억원)"], [[str(i), r["nm"], eok(r["s"])] for i, r in enumerate(rows, 1)])}
     finally:
         con.close()
@@ -1016,9 +1041,19 @@ COL_KINDS = ("current", "cmp", "cmpval", "gap", "cause", "unknown")
 
 
 def _classify(h: str, has_num: bool, explicit_current: bool) -> dict | None:
+    """표 머리의 명시적 비교 표현을 원값 열보다 먼저 판별한다.
+
+    Args: h 열 머리 글자, has_num 숫자 칸 존재 여부, explicit_current 표의 실적 열 존재 여부.
+    Returns: 현재 값·비교 원값·비교 차이·소명 등의 열 명세 또는 None.
+    Raises: 없음. Side Effects: 없음; 대비율은 금액 차이로 계산하지 않고 unknown으로 남긴다.
+    """
     kw = _KEYWORD.search(h)
     if "원인" in h or "소명" in h or "사유" in h:
         return {"t": "cause"}
+    if kw and ("대비" in h or "比" in h):
+        if any(marker in h for marker in ("%", "％", "율", "률")):
+            return {"t": "unknown", "label": h}
+        return {"t": "cmp", "name": _cname(kw.group(0))}
     if "Gap" in h or "차이" in h or "증감" in h:
         return {"t": "gap"}
     if "실적" in h or (not kw and has_num):
@@ -1286,6 +1321,8 @@ def query_exec(q: dict, base: dict) -> dict:
         return q_value(b, metric, q.get("org"), q.get("compare"))
     if t == "org_rank":
         return q_org_rank(b, metric, "asc" if q.get("order") == "asc" else "desc", q.get("limit"))
+    if t == "org_plan_gap":
+        return q_org_plan_gap(b, metric, q.get("limit"))
     if t == "gap_orgs":
         return q_gap_orgs(b)
     if t == "org_explanation" and q.get("org"):
