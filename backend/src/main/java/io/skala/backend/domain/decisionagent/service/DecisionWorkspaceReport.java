@@ -12,6 +12,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -34,6 +36,7 @@ public class DecisionWorkspaceReport {
             Map.entry("goal_preview","목표 대비 전망"), Map.entry("approved_explanations","승인 소명"),
             Map.entry("explanation_overview","전사 소명 현황"), Map.entry("explanation_detail","소명 원문·보완 이력"),
             Map.entry("explanation_trends","소명 추세"), Map.entry("workflow_status","조직별 업무 현황"),
+            Map.entry("historical_explanations","과거 소명·기획 검토 의견"), Map.entry("financial_trends","월별 손익 추이"),
             Map.entry("scenario_simulate","가정 시뮬레이션"), Map.entry("scenario_preview","저장 후보 시나리오"),
             Map.entry("submission_comparison","제출 버전 비교"), Map.entry("submission_versions","제출 버전 현황"),
             Map.entry("report_preview","선택 보고서 양식"));
@@ -128,7 +131,7 @@ public class DecisionWorkspaceReport {
             for (JsonNode metric : data.path("summary").path("rankedByOpPlanDifference"))
                 if (metric.path("missing").asBoolean(false) || !metric.path("actualWon").isTextual() || !metric.path("planDifferenceWon").isTextual()) return true;
         }
-        return data.path("hasMore").asBoolean(false) || data.path("truncated").asBoolean(false)
+        return data.path("hasMore").asBoolean(false) || data.hasNonNull("nextOffset") || data.path("truncated").asBoolean(false)
                 || data.has("complete") && !data.path("complete").asBoolean(true)
                 || data.path("summary").path("truncated").asBoolean(false);
     }
@@ -140,6 +143,8 @@ public class DecisionWorkspaceReport {
 
     /** 목적: 동일 범위의 소명 페이지를 모두 읽었을 때만 페이지 한도를 해소하며 다른 범위·중복·누락을 합치지 않는다. Args: tool 도구, observations 현재 기준 성공 관찰. Returns: 아직 확인하지 못한 범위가 있으면 true. Raises: 없음. Side Effects: 메모리에서 ID와 페이지 구간만 비교; 금액·원장을 합산하지 않는다. */
     private boolean incompletePages(String tool,List<Observation> observations) {
+        if (Set.of("approved_explanations","explanation_trends","historical_explanations","financial_trends",
+                "report_item_breakdown","explanation_detail").contains(tool)) return incompleteDataPages(tool,observations);
         if (!tool.equals("explanation_overview")) return observations.stream().anyMatch(this::limited);
         Map<String,List<Observation>> groups=new LinkedHashMap<>();
         for (Observation observation : observations) {
@@ -157,6 +162,67 @@ public class DecisionWorkspaceReport {
             if ((paginated || pages.stream().anyMatch(this::limited)) && !allExplanationPages(pages)) return true;
         }
         return false;
+    }
+
+    /** 목적: 원천 조회 완결성과 상세 페이지 확인을 분리해 모든 조회 도구에 동일한 누락 검사를 적용한다. Args: tool 도구, observations 현재 실행의 성공 관찰. Returns: 동일 범위의 원천·페이지가 빠졌으면 true. Raises: 없음. Side Effects: 메모리 검증만; 집계값·금액·원문을 새로 만들지 않는다. */
+    private boolean incompleteDataPages(String tool,List<Observation> observations) {
+        Map<String,List<JsonNode>> groups=new LinkedHashMap<>();
+        for (Observation observation : observations) {
+            JsonNode data=observation.data();
+            if (data==null) return true;
+            if (data.path("truncated").asBoolean(false) || data.has("complete") && !data.path("complete").asBoolean(true)
+                    || data.path("sourceLimitMayApply").asBoolean(false)) return true;
+            String key=data.hasNonNull("scopeKey") ? data.path("scopeKey").asText() :
+                    List.of("masterId","year","baseMonth","month","comparison","organizationId","selectedOrganizationId",
+                            "reportItemId","scope","totalScope","knowledgeAsOf","periods","selectedExplanation","source")
+                    .stream().map(field -> field+"="+data.path(field)).collect(java.util.stream.Collectors.joining("|"));
+            groups.computeIfAbsent(key,ignored -> new ArrayList<>()).add(data);
+        }
+        for (List<JsonNode> pages : groups.values()) {
+            JsonNode first=pages.getFirst();
+            if (tool.equals("explanation_detail")) {
+                if (!allDataPages(pages,"rounds","roundCount") || !allDataPages(pages,"comparisonRows","comparisonRowCount")
+                        || !allDataPages(pages,"evidence","evidenceCount")) return true;
+            } else {
+                String count=first.has("total") ? "total" : first.has("availableCount") ? "availableCount" : "loadedCount";
+                if (first.has(count)) {
+                    if (!allDataPages(pages,"items",count)) return true;
+                } else if (pages.stream().anyMatch(page -> page.hasNonNull("nextOffset") || page.path("hasMore").asBoolean(false)
+                        || page.path("offset").asInt(0)>0)) return true;
+            }
+        }
+        return false;
+    }
+
+    /** 목적: 같은 원천 목록의 위치와 식별자를 대조하여 중간 누락·다른 전체 건수·중복 행을 전체 확인으로 처리하지 않는다. Args: pages 동일 범위 관찰, array 목록 필드, count 전체 건수 필드. Returns: 0부터 전체 건수까지 일관된 실제 행이 있으면 true. Raises: 없음. Side Effects: 메모리 인덱스만 생성한다. */
+    private boolean allDataPages(List<JsonNode> pages,String array,String count) {
+        int total=pages.getFirst().path(count).asInt(-1);
+        if (total<0) return false;
+        Map<Integer,String> positions=new HashMap<>();
+        Set<String> identities=new HashSet<>();
+        for (JsonNode page : pages) {
+            int offset=page.path("offset").asInt(total==0 ? 0 : -1);
+            if (offset<0 || page.path(count).asInt(-1)!=total || !page.path(array).isArray()) return false;
+            int index=0;
+            for (JsonNode row : page.path(array)) {
+                long position=(long)offset+index++;
+                if (position>=total) return false;
+                String identity=rowIdentity(row);
+                String previous=positions.putIfAbsent((int)position,identity);
+                if (previous!=null && !previous.equals(identity) || previous==null && !identities.add(identity)) return false;
+            }
+        }
+        if (positions.size()!=total) return false;
+        for (int index=0;index<total;index++) if (!positions.containsKey(index)) return false;
+        return true;
+    }
+
+    /** 목적: 원래 행의 식별자로 서로 다른 페이지의 동일 소명·재무행을 검증한다. Args: row 관찰 원문 행. Returns: 안정 식별자 또는 식별자가 없는 원문 JSON. Raises: 없음. Side Effects: 없음. */
+    private String rowIdentity(JsonNode row) {
+        for (String field : List.of("rowId","explanationId","id","refId"))
+            if (row.hasNonNull(field)) return field+":"+row.path(field).asText();
+        if (row.path("facts").hasNonNull("explanationId")) return "explanationId:"+row.path("facts").path("explanationId").asText();
+        return row.toString();
     }
 
     /** 목적: 안정적인 동일 집계의 페이지 구간과 소명 식별자를 대조하여 마지막 페이지만 읽은 경우를 전체 조회로 판단하지 않는다. Args: pages 같은 비교·조직·원천·집계의 소명 관찰. Returns: 첫 위치부터 모든 승인·검토 항목을 중복 없이 읽었으면 true. Raises: 없음. Side Effects: 메모리 집합만 생성한다. */
@@ -190,7 +256,7 @@ public class DecisionWorkspaceReport {
         if (tool.equals("organization_pnl") && data.path("summary").path("scopeOrganizationCount").isIntegralNumber())
             return data.path("summary").path("scopeOrganizationCount").intValue()==0;
         if (tool.equals("explanation_overview")) return data.path("acceptedCount").asInt(-1)==0 && data.path("reviewingCount").asInt(-1)==0;
-        if (Set.of("approved_explanations","profit_drivers","report_item_breakdown","submission_versions").contains(tool) && data.path("items").isArray())
+        if (Set.of("approved_explanations","historical_explanations","financial_trends","explanation_trends","profit_drivers","report_item_breakdown","submission_versions").contains(tool) && data.path("items").isArray())
             return data.path("items").isEmpty() && data.path("total").asInt(0)==0;
         return false;
     }
@@ -256,6 +322,7 @@ public class DecisionWorkspaceReport {
                     section.lastVerifiedRevision()==null ? "" : section.lastVerifiedRevision().toString(),
                     section.lastVerifiedAt()==null ? "" : section.lastVerifiedAt().toString(),section.message());
             financeSummary(book,report);
+            historicalFinanceSummary(book,report);
             book.write(bytes);
             return bytes.toByteArray();
         } catch (IOException exception) { throw new IllegalStateException("보고서를 내보내지 못했습니다.",exception); }
@@ -289,7 +356,12 @@ public class DecisionWorkspaceReport {
                 if (source.reviewNote()!=null && !source.reviewNote().isBlank())
                     row(sheet,"PLANNER".equals(source.reviewerRole()) ? "기획팀 기록 의견" : "기록된 검토 의견",
                             source.reviewNote(),source.reviewerName(),source.observationId());
-                else row(sheet,"기록된 검토 의견","이번에 조회한 원문에 기록된 검토 의견이 없습니다. AI가 실제 의견을 대신 작성하지 않습니다.");
+                else row(sheet,"현재 소명의 검토 의견","현재 소명 회차에 별도 검토 의견이 없습니다. 이전 소명 의견과 구분합니다.");
+                if(source.inheritedReview()!=null) {
+                    JsonNode inherited=source.inheritedReview();
+                    row(sheet,"이전 소명 검토 의견",inherited.path("reviewNote").asText(),inherited.path("reviewerName").asText(),
+                            inherited.path("reviewedAt").asText(),"원 소명 "+inherited.path("sourceExplanationId").asText());
+                }
             }
             if (issue.explanationIds().isEmpty()) row(sheet,"조직 소명","이번 논점에 연결해 확인한 소명이 없습니다. 전체 소명이 없다는 뜻은 아닙니다.");
             if (opinion!=null) {
@@ -346,6 +418,140 @@ public class DecisionWorkspaceReport {
             }
         }
     }
+
+    /** 목적: 과거 확정 실적·고정 계획의 서버 집계를 현재 전망과 다른 시트에 내보낸다.
+     * Args: book 메모리 파일, report 현재 검증 보고서. Returns: 없음.
+     * Raises: IllegalArgumentException 원천 계약 또는 동일 범위 집계 불일치, 셀·행 상한 초과.
+     * Side Effects: 메모리 시트만 생성하며 페이지 금액·현재 전망을 합산하지 않는다. */
+    private void historicalFinanceSummary(Workbook book,Report report) {
+        Map<String,List<Observation>> groups=new LinkedHashMap<>();
+        for (Observation observation : report.response().observations()) {
+            if (!observation.tool().equals("financial_trends") || !observation.status().equals("SUCCESS") || !sameBasis(observation,report.basis())) continue;
+            JsonNode data=observation.data(); validateHistoryData(data,report.basis());
+            List<Observation> pages=groups.computeIfAbsent(data.path("scopeKey").textValue(),ignored -> new ArrayList<>());
+            if (!pages.isEmpty() && !sameHistorySummary(pages.getFirst().data(),data))
+                throw new IllegalArgumentException("같은 과거 조회 범위의 집계가 일치하지 않아 파일을 만들지 않았습니다. 다시 조회해 주세요.");
+            pages.add(observation);
+        }
+        if (groups.isEmpty()) return;
+        Sheet sheet=sheet(book,"과거 확정 손익",new int[]{15,18,27,25,25,25,25,25,25,25,12,12,16,16,24,24,20,54});
+        row(sheet,"과거 확정 손익","금액 단위: 원 · 서버 집계의 원본 문자열 보존");
+        row(sheet,"현재 재무 기준",report.basis().label(),report.basis().year()+"-"+String.format("%02d",report.basis().month()));
+        row(sheet,"해석 범위","과거 월별 확정 ACTUAL과 당시 master_source에 고정된 PLAN입니다. 현재 연간 전망과 더하거나 페이지별 합계를 중복 합산하지 않습니다.");
+        row(sheet,"미확인 값","빈 금액은 미확인 값이며 0이 아닙니다. 집계 범위와 개별 원문 조회 범위는 별개입니다.");
+        for (List<Observation> pages : groups.values()) {
+            Observation source=pages.getFirst(); JsonNode data=source.data();
+            String scope=data.path("selectedOrganizationId").isNull() ? "기준본에 포함된 전체 조직" : "선택 조직 ID "+data.path("selectedOrganizationId").asText();
+            row(sheet,"조회 기간",data.path("fromMonth").textValue(),data.path("toMonth").textValue(),scope);
+            row(sheet,"지식 기준 시각",data.path("knowledgeAsOf").textValue(),"원천 완전성",data.path("complete").asBoolean() ? "범위 충족" : "일부 기간·조직 또는 금액 미확인");
+            row(sheet,"조회 범위 ID",data.path("scopeKey").textValue());
+            row(sheet,"집계 구분","기간","조직 범위","실적 매출(원)","실적 비용(원)","실적 영업이익(원)","계획 매출(원)","계획 비용(원)","계획 영업이익(원)",
+                    "이익 계획 차이(원)","확인 월 수","조직 수","원천 행 수","금액 누락 행 수","집계 범위","전체 원천 상태","관찰 ID","원문 경로");
+            historyTotalRows(sheet,source,scope,"annualTotals",true);
+            historyTotalRows(sheet,source,scope,"monthlyTotals",false);
+            if (data.path("summary").path("annualTotals").isEmpty() && data.path("summary").path("monthlyTotals").isEmpty())
+                row(sheet,"집계 없음","조회한 범위의 확정 손익 집계가 없습니다. 영 금액을 의미하지 않습니다.",source.id(),"/data/summary");
+            row(sheet,"원문 페이지","전체 범위의 집계는 위 표에 한 번만 표시했습니다. 아래는 개별 원문 조회 내역이며 합계가 아닙니다.");
+            row(sheet,"관찰 ID","시작 위치(offset)","반환 행 수","전체 대상 행 수","다음 페이지","원문 목록 경로");
+            for (Observation page : pages) row(sheet,page.id(),page.data().path("offset").asText(),page.data().path("returned").asText(),page.data().path("total").asText(),
+                    page.data().path("hasMore").asBoolean() ? "있음" : "없음","/data/items");
+        }
+    }
+
+    /** 목적: 과거 표가 현재 재무 기준·실제 조회 기간·정확한 페이지 계약에 연결됐는지 확인한다.
+     * Args: data 과거 손익 원문, basis 보고서 고정 기준. Returns: 없음.
+     * Raises: IllegalArgumentException 범위·페이지·집계 계약 불일치. Side Effects: 메모리 검증만 수행한다. */
+    private void validateHistoryData(JsonNode data,Baseline basis) {
+        if (data==null || !data.isObject() || !data.path("scopeKey").isTextual() || data.path("scopeKey").textValue().isBlank()
+                || !data.path("basisMasterId").isTextual() || !data.path("basisMasterId").asText().equals(basis.masterId()) || !data.path("scope").asText().equals("FIXED_MASTER_ORGANIZATIONS_HISTORY")
+                || !data.path("unit").asText().equals("KRW") || !data.path("complete").isBoolean() || !data.path("periods").isArray()
+                || !data.has("selectedOrganizationId") || !(data.path("selectedOrganizationId").isNull()
+                    || data.path("selectedOrganizationId").isTextual() && data.path("selectedOrganizationId").textValue().matches("[1-9][0-9]*"))
+                || !data.path("items").isArray() || !nonnegativeCount(data.path("offset")) || !nonnegativeCount(data.path("returned"))
+                || !nonnegativeCount(data.path("total")) || !nonnegativeCount(data.path("limit")) || !data.path("hasMore").isBoolean())
+            throw invalidHistory();
+        YearMonth from=historyMonth(data.path("fromMonth")),to=historyMonth(data.path("toMonth"));
+        if (from.isAfter(to) || to.isAfter(YearMonth.of(basis.year(),basis.month()))) throw invalidHistory();
+        try { OffsetDateTime.parse(data.path("knowledgeAsOf").asText()); }
+        catch (java.time.format.DateTimeParseException exception) { throw invalidHistory(); }
+        long end=(long)data.path("offset").intValue()+data.path("returned").intValue();
+        boolean more=end<data.path("total").intValue();
+        if (data.path("returned").intValue()!=data.path("items").size() || data.path("returned").intValue()>data.path("limit").intValue()
+                || end>data.path("total").intValue() || more!=data.path("hasMore").asBoolean()
+                || (more ? !nonnegativeCount(data.path("nextOffset")) || data.path("nextOffset").longValue()!=end : !data.path("nextOffset").isNull()))
+            throw invalidHistory();
+        int expectedOrganizations=data.path("selectedOrganizationId").isNull() ? basis.sourceCount() : 1;
+        validateHistoryTotals(data.path("summary").path("annualTotals"),true,from,to,expectedOrganizations);
+        validateHistoryTotals(data.path("summary").path("monthlyTotals"),false,from,to,expectedOrganizations);
+    }
+
+    /** 목적: 연·월 집계의 기간·누락·정밀 금액을 검증해 부분 합계를 전체 연간 실적으로 표시하지 않는다.
+     * Args: totals 서버 집계 배열, annual 연간 여부, from/to 조회 기간, expectedOrganizations 요청 조직 수. Returns: 없음.
+     * Raises: IllegalArgumentException 중복·범위·금액·완전성 오류. Side Effects: 검증만 하며 금액을 재계산하지 않는다. */
+    private void validateHistoryTotals(JsonNode totals,boolean annual,YearMonth from,YearMonth to,int expectedOrganizations) {
+        if (!totals.isArray()) throw invalidHistory();
+        Set<String> seen=new HashSet<>();
+        for (JsonNode value : totals) {
+            if (!nonnegativeCount(value.path("year")) || value.path("year").intValue()<from.getYear() || value.path("year").intValue()>to.getYear()
+                    || !value.path("fullPeriodCoverage").isBoolean()) throw invalidHistory();
+            for (String key : List.of("monthCount","organizationCount","rowCount","missingAmountCount")) if (!nonnegativeCount(value.path(key))) throw invalidHistory();
+            int year=value.path("year").intValue();
+            if (!annual && (!nonnegativeCount(value.path("month")) || value.path("month").intValue()<1 || value.path("month").intValue()>12)) throw invalidHistory();
+            YearMonth month=YearMonth.of(year,annual ? 1 : value.path("month").intValue());
+            if (!annual && (month.isBefore(from) || month.isAfter(to))) throw invalidHistory();
+            String key=annual ? String.valueOf(year) : month.toString(); if (!seen.add(key)) throw invalidHistory();
+            boolean missing=false;
+            for (String field : List.of("actualRevenueWon","actualCostWon","actualProfitWon","planRevenueWon","planCostWon","planProfitWon","profitDifferenceWon")) {
+                JsonNode amountNode=value.path(field);
+                if (amountNode.isMissingNode() || !amountNode.isNull() && amount(amountNode).isEmpty()) throw invalidHistory();
+                missing|=amountNode.isNull();
+            }
+            if (value.path("monthCount").intValue()>(annual ? 12 : 1) || value.path("fullPeriodCoverage").asBoolean()
+                    && (missing || value.path("missingAmountCount").intValue()!=0 || value.path("monthCount").intValue()!=(annual ? 12 : 1)
+                    || value.path("organizationCount").intValue()!=expectedOrganizations
+                    || value.path("rowCount").longValue()!=(long)expectedOrganizations*(annual ? 12 : 1)
+                    || annual && (month.isBefore(from) || YearMonth.of(year,12).isAfter(to)))) throw invalidHistory();
+        }
+    }
+
+    /** 목적: 동일 scopeKey의 다른 페이지가 같은 전체 집계와 조회 조건을 보존하는지 검사한다.
+     * Args: first 첫 페이지, next 다음 관찰. Returns: 페이지 위치를 제외한 범위·집계 일치 여부.
+     * Raises: 없음. Side Effects: JSON 메모리 비교만 수행한다. */
+    private boolean sameHistorySummary(JsonNode first,JsonNode next) {
+        return List.of("fromMonth","toMonth","basisMasterId","scope","selectedOrganizationId","reportItemId","knowledgeAsOf","unit","summary","periods","complete","total")
+                .stream().allMatch(field -> first.path(field).equals(next.path(field)));
+    }
+
+    /** 목적: 검증한 연·월 집계의 모든 금액·확인 범위·원문 경로를 원형 그대로 기록한다.
+     * Args: sheet 대상 시트, source 대표 관찰, scope 조직 범위, field 집계 배열 이름, annual 연간 여부.
+     * Returns: 없음. Raises: 셀·행 수 초과. Side Effects: 메모리 행만 만들며 금액 계산이나 수식 실행은 없다. */
+    private void historyTotalRows(Sheet sheet,Observation source,String scope,String field,boolean annual) {
+        JsonNode data=source.data(),totals=data.path("summary").path(field);
+        for (int index=0;index<totals.size();index++) {
+            JsonNode value=totals.get(index);
+            row(sheet,annual ? "연간" : "월간",value.path("year").asText()+"년"+(annual ? "" : " "+value.path("month").asText()+"월"),scope,
+                    amount(value.path("actualRevenueWon")),amount(value.path("actualCostWon")),amount(value.path("actualProfitWon")),
+                    amount(value.path("planRevenueWon")),amount(value.path("planCostWon")),amount(value.path("planProfitWon")),amount(value.path("profitDifferenceWon")),
+                    value.path("monthCount").asText(),value.path("organizationCount").asText(),value.path("rowCount").asText(),value.path("missingAmountCount").asText(),
+                    value.path("fullPeriodCoverage").asBoolean() ? "범위 충족" : "일부 기간·조직 또는 금액 미확인",
+                    data.path("complete").asBoolean() ? "범위 충족" : "일부 기간·조직 또는 금액 미확인",source.id(),"/data/summary/"+field+"/"+index);
+        }
+    }
+
+    /** 목적: 과거 API 연월 형식을 일관되게 검사한다. Args: node 연월 원문. Returns: 검증 연월.
+     * Raises: IllegalArgumentException 연월 오류. Side Effects: 없음. */
+    private YearMonth historyMonth(JsonNode node) {
+        if (!node.isTextual() || !node.textValue().matches("[0-9]{4}-(0[1-9]|1[0-2])")) throw invalidHistory();
+        return YearMonth.parse(node.textValue());
+    }
+
+    /** 목적: 페이지·집계 건수의 비음수 정수만 허용한다. Args: node 원문 건수. Returns: 유효 여부.
+     * Raises: 없음. Side Effects: 없음. */
+    private boolean nonnegativeCount(JsonNode node) { return node.isIntegralNumber() && node.canConvertToInt() && node.intValue()>=0; }
+
+    /** 목적: 원문 없이 내보내기 계약 실패를 설명한다. Args: 없음. Returns: 고정 오류.
+     * Raises: 없음. Side Effects: 없음. */
+    private IllegalArgumentException invalidHistory() { return new IllegalArgumentException("과거 손익의 기간·범위·금액 계약을 확인하지 못해 파일을 만들지 않았습니다."); }
 
     /** 목적: 정확한 원문 금융값과 출처를 같은 행에 둔다. Args: sheet 대상, observation 원문, scope 범위, label 항목, actual 전망·구성액, plan 계획액, variance 차이, impact 이익 영향, path 원문 경로. Returns: 없음. Raises: 셀 길이·행 수 초과. Side Effects: 메모리 행 생성만. */
     private void financeRow(Sheet sheet,Observation observation,String scope,String label,String actual,String plan,String variance,String impact,String path) {

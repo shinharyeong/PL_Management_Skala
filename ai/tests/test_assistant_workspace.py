@@ -122,7 +122,7 @@ class AssistantWorkspaceTests(unittest.TestCase):
         Args: 없음. Returns: 없음. Raises: AssertionError: 범위 우회·금액 정밀도 손실.
         Side Effects: 합성 입력을 메모리에서 검증한다.
         """
-        expected = {"comparison": "ACTUAL_VS_PLAN", "months": 3, "offset": 0, "limit": 10}
+        expected = {"comparison": "ACTUAL_VS_PLAN", "months": 12, "offset": 0, "limit": 50}
         self.assertEqual(normalize_arguments("explanation_trends", {}), expected)
         self.assertEqual(normalize_arguments("explanation_detail", {"explanationId": "8"}),
                          {"explanationId": "8", "offset": 0, "limit": 10})

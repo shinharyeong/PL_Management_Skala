@@ -42,7 +42,7 @@ class AssistantTruncationTests(unittest.TestCase):
         Side Effects: 테스트 프로세스의 메모리 사용량만 초기화한다.
         """
         graph.CallLog.clear()
-        self.settings = Settings(openai_api_key="synthetic-key", ai_daily_call_limit=1000)
+        self.settings = Settings(openai_api_key="synthetic-key", ai_daily_call_limit=1000, assistant_max_model_calls=6, assistant_max_tool_calls=8, assistant_max_seconds=70.0)
         self.observation = observation_fixture()
 
     def test_sdk_length_discards_raw_and_recovers_with_original_evidence(self) -> None:

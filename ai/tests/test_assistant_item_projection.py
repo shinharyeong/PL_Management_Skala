@@ -68,14 +68,16 @@ class AssistantItemProjectionTests(unittest.TestCase):
         Args: 없음. Returns: 없음. Raises: AssertionError: 범위 혼동·동일 페이지 반복·과도한 문맥.
         Side Effects: 메모리 합성 자료만 사용한다.
         """
-        observation = item_observation(30)
+        observation = item_observation(300)
         view = model_observation(observation, citation_catalog([observation]))
         coverage = view["modelRowCoverage"]
-        self.assertEqual((coverage["sourceReturnedRows"], coverage["modelVisibleRows"], coverage["sourceTotal"]), (30, 20, 30))
+        self.assertEqual((coverage["sourceReturnedRows"], coverage["sourceTotal"]), (300, 300))
+        self.assertGreater(coverage["modelVisibleRows"], 20)
+        self.assertLess(coverage["modelVisibleRows"], 300)
         self.assertFalse(coverage["sourceHasMore"])
         self.assertTrue(coverage["modelRowsTruncated"])
         detail = next(item for item in view["availableDetails"] if item["path"] == "/data/items")
-        self.assertEqual((detail["offset"], detail["limit"], detail["total"]), (20, 10, 30))
+        self.assertEqual((detail["offset"], detail["limit"], detail["total"]), (coverage["modelVisibleRows"], 10, 300))
         self.assertLessEqual(len(exact_json(view).encode()), MAX_MODEL_VIEW_BYTES)
 
     def test_source_pagination_is_not_hidden_by_complete_model_page(self) -> None:

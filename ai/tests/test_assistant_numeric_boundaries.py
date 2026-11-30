@@ -24,7 +24,7 @@ class AssistantNumericBoundaryTests(unittest.TestCase):
         Side Effects: 테스트 프로세스의 메모리 호출 집계만 비운다.
         """
         graph.CallLog.clear()
-        self.settings = Settings(openai_api_key="synthetic-key", ai_daily_call_limit=1000)
+        self.settings = Settings(openai_api_key="synthetic-key", ai_daily_call_limit=1000, assistant_max_model_calls=6, assistant_max_tool_calls=8, assistant_max_seconds=70.0)
 
     def test_ordinary_korean_particles_are_not_numeric_claims(self) -> None:
         """일반 명사·조사·가능 표현의 일부를 금액 단위로 오인하지 않는다.

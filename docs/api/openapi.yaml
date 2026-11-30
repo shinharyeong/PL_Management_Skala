@@ -1308,6 +1308,12 @@ components:
             type: object
             additionalProperties: true
 paths:
+  /insight/backfill:
+    $ref: './insight-analysis.yaml#/paths/~1insight~1backfill'
+  /insight/runs:
+    $ref: './insight-analysis.yaml#/paths/~1insight~1runs'
+  /insight/runs/{id}:
+    $ref: './insight-analysis.yaml#/paths/~1insight~1runs~1{id}'
   /decision-agent/workspace/basis:
     $ref: './decision-workspace.yaml#/paths/~1decision-agent~1workspace~1basis'
   /decision-agent/workspace/sessions:

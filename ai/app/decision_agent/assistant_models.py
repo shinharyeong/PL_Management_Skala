@@ -42,9 +42,9 @@ class WorkspaceContext(ContractModel):
     requiredTools: list[Literal[
         "company_pnl", "organization_pnl", "profit_drivers", "pnl_waterfall", "monthly_pnl",
         "report_item_breakdown", "approved_explanations", "explanation_overview", "explanation_detail",
-        "explanation_trends", "workflow_status", "goal_preview", "scenario_preview", "scenario_simulate",
+        "explanation_trends", "historical_explanations", "financial_trends", "workflow_status", "goal_preview", "scenario_preview", "scenario_simulate",
         "submission_versions", "submission_comparison", "work_items", "analysis_context", "review_request_draft",
-    ]] = Field(default_factory=list, max_length=19, description="현재 보고서에서 다시 확인할 도구 범위. 과거 숫자나 실행 인자를 제공하지 않는다.")
+    ]] = Field(default_factory=list, max_length=21, description="현재 보고서에서 다시 확인할 도구 범위. 과거 숫자나 실행 인자를 제공하지 않는다.")
 
     @model_validator(mode="after")
     def validate_previous_inputs(self) -> "WorkspaceContext":
@@ -55,6 +55,8 @@ class WorkspaceContext(ContractModel):
         Raises: ValueError: 이전 입력이 유효한 JSON이 아니거나 바이트 상한을 넘은 경우.
         Side Effects: 메모리에서 JSON 크기만 검사한다. 이전 입력을 승인·검증하거나 계산하지 않는다.
         """
+        if len(set(self.requiredTools)) != len(self.requiredTools):
+            raise ValueError("보고서 재조회 도구는 중복할 수 없습니다.")
         if self.previousInputs is not None:
             try:
                 size = len(json.dumps(self.previousInputs, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode())
@@ -92,9 +94,9 @@ class OrganizationArguments(ContractModel):
 
 
 class ExplanationArguments(OrganizationArguments):
-    """승인 소명 조회의 조직과 반환 상한."""
+    """고정 원천의 실제 승인 소명을 표본 캐시 없이 페이지로 읽는다."""
 
-    limit: StrictInt = Field(default=10, ge=1, le=20)
+    limit: StrictInt = Field(default=50, ge=1, le=100)
     offset: StrictInt = Field(default=0, ge=0, le=10000, description="선택 조직의 실제 소명 페이지 시작 위치. hasMore이면 nextOffset을 사용한다.")
 
 
@@ -110,7 +112,8 @@ class ReportItemArguments(MonthlyPnlArguments):
 
     reportItemId: StrictStr | None = Field(default=None, pattern=r"^[1-9][0-9]*$", max_length=100,
                                            description="기존 근거 facts.reportItemId에서 읽은 보고 항목 ID. 임의 계정 ID를 입력하지 않는다.")
-    limit: StrictInt = Field(default=20, ge=1, le=50)
+    offset: StrictInt = Field(default=0, ge=0, le=1000000)
+    limit: StrictInt = Field(default=50, ge=1, le=200)
 
 
 class ReportTemplatesArguments(ContractModel):
@@ -153,7 +156,7 @@ class ExplanationDetailArguments(ContractModel):
     """이번 실행에서 확인한 소명의 회신 이력과 원천 근거 페이지를 읽는다."""
 
     explanationId: StrictStr = Field(pattern=r"^[1-9][0-9]{0,18}$", description="이번 실행 approved_explanations·explanation_overview·explanation_trends에서 실제 읽은 explanationId.")
-    offset: StrictInt = Field(default=0, ge=0, le=10000)
+    offset: StrictInt = Field(default=0, ge=0, le=1000000)
     limit: StrictInt = Field(default=10, ge=1, le=20)
 
 
@@ -163,9 +166,29 @@ class ExplanationTrendsArguments(ContractModel):
     organizationId: StrictStr | None = Field(default=None, pattern=r"^[1-9][0-9]{0,18}$")
     reportItemId: StrictStr | None = Field(default=None, pattern=r"^[1-9][0-9]{0,18}$")
     comparison: Literal["ACTUAL_VS_PLAN", "ACTUAL_VS_PREVIOUS", "ESTIMATE_VS_PREVIOUS", "ESTIMATE_VS_PLAN"] = "ACTUAL_VS_PLAN"
-    months: StrictInt = Field(default=3, ge=2, le=6, description="고정 월을 포함해 뒤로 읽을 월 수. 기간별 자료 누락과 현재 페이지 상한을 확인한다.")
-    offset: StrictInt = Field(default=0, ge=0, le=10000)
-    limit: StrictInt = Field(default=10, ge=1, le=20)
+    months: StrictInt = Field(default=12, ge=1, le=36, description="고정 월을 포함해 뒤로 읽을 월 수. 기간별 자료 누락과 현재 페이지 상한을 확인한다.")
+    offset: StrictInt = Field(default=0, ge=0, le=1000000)
+    limit: StrictInt = Field(default=50, ge=1, le=100)
+
+
+class HistoricalExplanationArguments(OrganizationArguments):
+    """현재 재무 기준과 분리한 과거 승인 소명·검토 의견의 기간·페이지 조회."""
+
+    sourceType: Literal["MONTHLY", "ANNUAL_PLAN", "ALL_CONFIRMED"] = Field(default="MONTHLY", description="월별 확정 원천(기본), 연간 확정 계획 원천만, 또는 두 확정 원천 모두. 모든 승인·확정 소명을 검토할 때 ALL_CONFIRMED를 선택하며 미확정·미수락은 포함하지 않는다.")
+    reportItemId: Identifier | None = None
+    endMonth: StrictStr | None = Field(default=None, pattern=r"^[2-9][0-9]{3}-(?:0[1-9]|1[0-2])$", description="선택한 과거 조회 마지막 월. 기본값은 현재 기준월이며 미래 월은 서버가 거부한다.")
+    months: StrictInt = Field(default=36, ge=1, le=60)
+    offset: StrictInt = Field(default=0, ge=0, le=1000000)
+    limit: StrictInt = Field(default=50, ge=1, le=100)
+
+
+class FinancialTrendsArguments(OrganizationArguments):
+    """고정 기준월 이하의 조직별 월간 확정 손익과 당시 고정 계획을 조회한다."""
+
+    endMonth: StrictStr | None = Field(default=None, pattern=r"^[2-9][0-9]{3}-(?:0[1-9]|1[0-2])$", description="선택한 과거 조회 마지막 월. 기본값은 현재 기준월이며 미래 월은 서버가 거부한다.")
+    months: StrictInt = Field(default=36, ge=1, le=60)
+    offset: StrictInt = Field(default=0, ge=0, le=1000000)
+    limit: StrictInt = Field(default=50, ge=1, le=200)
 
 
 class WorkflowStatusArguments(ContractModel):
@@ -426,6 +449,8 @@ ARGUMENT_MODELS = {
     "explanation_overview": ExplanationOverviewArguments,
     "explanation_detail": ExplanationDetailArguments,
     "explanation_trends": ExplanationTrendsArguments,
+    "historical_explanations": HistoricalExplanationArguments,
+    "financial_trends": FinancialTrendsArguments,
     "workflow_status": WorkflowStatusArguments,
     "scenario_simulate": ScenarioSimulationArguments,
 }
@@ -435,13 +460,13 @@ TOOL_DESCRIPTIONS = {
     "profit_drivers": "계획 대비 영업이익 차이가 큰 상위 항목을 요약 조회한다. 전체 항목의 PLAN·연간 전망 표를 제공하지 않으므로 전체 보고 항목별 계획·전망·차이 요청은 report_item_breakdown을 선택한다. 절댓값이 큰 차이는 큰 미달일 수도 있으며 개선 순위가 아니다. 차이는 인과 원인이나 개선 가능액이 아니다.",
     "organization_pnl": "organizationId를 생략하면 모든 허용 조직의 손익·계획 대비 OP 차이·증감·유불리·순위를 한 번에 조회한다. signed 순위는 OP 차이 내림차순, absolute 순위는 절댓값순이다. 원인·개선 가능성은 이 수치만으로 단정하지 말고 필요한 소명이나 상세 근거를 추가로 확인한다.",
     "monthly_pnl": "선택한 마스터의 고정 기준월 손익을 조회한다. 연간 전망이 아닌 period=MONTH이며 company는 전사, organizations.columns/summary는 허용 또는 선택 조직이다. organizations.total은 전사 합계여서 조직 필터의 합계로 쓰지 않는다. 임의 다른 월·연도 조회나 시계열 전체 조회는 아니다.",
-    "report_item_breakdown": "보고 항목별 전체 비교표가 필요할 때 선택한다. 조직×보고 항목의 연간 전망·동일 제출본 PLAN·차이·이익 영향을 읽으며 organizationId/reportItemId를 생략하면 고정 마스터의 전체 허용 범위를 조회한다. limit은 최대 50이며 availableCount·hasMore·sourceLimitMayApply로 반환 범위가 전체인지 확인한다. profit_drivers의 상위 차이 요약만으로 이 표를 대신하지 않는다. Home의 확정 연간 계획 비교와 기준이 다르므로 수치를 합치지 않는다. facts.reportItemId는 보고 항목 ID이며 개별 원장 계정행이 아니다. 원인이나 절감 가능액은 이 차이만으로 확정하지 않는다.",
+    "report_item_breakdown": "보고 항목별 전체 비교표가 필요할 때 선택한다. 조직×보고 항목의 연간 전망·동일 제출본 PLAN·차이·이익 영향을 읽으며 organizationId/reportItemId를 생략하면 고정 마스터의 전체 허용 범위를 조회한다. limit은 최대 200이며 total·offset·hasMore·nextOffset으로 모든 페이지를 이어 읽을 수 있다. profit_drivers의 상위 차이 요약만으로 이 표를 대신하지 않는다. Home의 확정 연간 계획 비교와 기준이 다르므로 수치를 합치지 않는다. facts.reportItemId는 보고 항목 ID이며 개별 원장 계정행이 아니다. 원인이나 절감 가능액은 이 차이만으로 확정하지 않는다.",
     "report_templates": "기존 보고서 API에서 자료 틀의 실제 templateId·version·이름·블록 목록을 조회한다. nextCursor가 있으면 다음 페이지가 있다. blocksTruncated가 true이면 표시된 블록 목록은 일부이므로 전체라고 주장하지 않는다. 적합한 틀이 확인되면 report_preview로 채운다. 여러 틀 중 선택 근거가 없으면 사용자에게 선택을 요청하고 임의의 ID·버전·블록을 만들지 않는다.",
     "report_preview": "이번 실행의 report_templates에서 확인한 자료 틀·버전을 기존 보고서 API로 채운다. master·연월은 서버가 고정하고, 보고서 API의 원천 기준과 다르면 오류로 중단한다. 현재 기준의 구조형 표와 계획·전월 비교를 지원하며 저장 SQL/metricId·다른 기간·다기간 블록은 Agent 경로에서 제한될 수 있다. 오류가 난 블록을 지원한다고 말하지 말고 해당 자료 틀·블록 선택을 확인한다. 자료 틀 저장·수정은 하지 않으며 미리보기 성공만으로 파일이 준비됐다고 말하지 않는다. 파일 요청은 성공한 관찰 id로 report_export를 호출한다.",
     "report_export": "이번 실행의 성공한 report_preview와 동일한 기준·틀·블록으로 기존 XLSX 내보내기 API를 실행하고 임시 다운로드 자료를 준비한다. 결과의 ready=true일 때만 다운로드 가능하다고 안내한다. artifactId·만료 시각·파일 정보는 실제 응답에서 확인한다. DB 저장·외부 발송·승인은 하지 않으며 파일 링크나 ID를 직접 만들지 않는다. PDF 생성은 이 도구의 지원 범위가 아니다.",
     "explanation_overview": "기존 전사 소명 API의 비교별 Gap·수락 소명·분류·수락 전 현황을 읽는다. 전사 summary/categoryTotals와 선택 조직 상세 범위를 구분한다. itemYear/itemMonth/itemScenario가 소명 대상 기간이며 추정 비교는 기준월 다음 월일 수 있다. hasApplicablePeriod=false이면 대상 기간이 없는 것이며 자료 누락으로 단정하지 않는다. hasMore이면 nextOffset으로 페이지를 더 읽을 수 있으며 observation_detail은 현재 페이지 원문만 확장한다. matchesGapTotal=true만으로 분류가 완료됐다고 판단하지 말고 summary의 unclassifiedAcceptedCount·reviewingCount·fullyClassified를 확인한다. categoryTotals의 subtotal=true는 상위 합계이므로 하위 분류와 다시 합산하지 않는다. Gap 단순 합계는 영업이익 영향·개선 가능액이 아니며 reviewing은 미회신 확정이 아니다. 분류 제안은 확정 분류가 아니고 다기간 추세·반복 원인 분석을 수행한 자료도 아니다.",
     "pnl_waterfall": "고정 master 손익의 워터폴 구성과 비교 기준을 조회한다.",
-    "approved_explanations": "선택 조직의 승인 소명을 offset/limit 페이지로 읽는다. 조직 ID 생략 시 고정 마스터의 허용 조직 전체다. total은 선택 범위의 전체 건수이고 items는 현재 페이지다. hasMore이면 nextOffset으로 이어 읽는다. totalScope=CAPTURED_EVIDENCE는 저장된 조사 근거 안의 수이며 sourceTotalKnown=false이면 DB 전체 건수가 아니다. items.organizationId와 facts의 항목·기간을 분석 대상과 대조하고 label이 아닌 text의 실제 회신에서 사유를 읽는다. 소명 승인 자체를 개선액 검증이나 새 과제 승인으로 해석하지 않는다. observation_detail은 이미 반환된 원문만 확장한다.",
+    "approved_explanations": "선택 조직의 승인 소명을 offset/limit 페이지로 읽는다. 조직 ID 생략 시 고정 마스터의 허용 조직 전체다. total은 선택 범위의 전체 건수이고 items는 현재 페이지다. hasMore이면 nextOffset으로 이어 읽는다. 저장된 조사 표본을 재사용하지 않고 현재 고정 원천의 실제 전체 건수를 반환한다. items.organizationId와 facts의 항목·기간을 분석 대상과 대조하고 label이 아닌 text의 실제 회신에서 사유를 읽는다. 소명 승인 자체를 개선액 검증이나 새 과제 승인으로 해석하지 않는다. observation_detail은 이미 반환된 원문만 확장한다.",
     "submission_versions": "조직의 승인된 과거 제출 목록을 읽는다. 비교하려면 먼저 이 도구로 base ID를 확인한다.",
     "submission_comparison": "앞선 submission_versions에서 확인한 과거 제출과 고정 제출을 비교한다.",
     "scenario_preview": "선택 analysis의 기존 후보만 Spring 계산기로 시뮬레이션한다. 새 금액 입력·저장은 없다.",
@@ -450,6 +475,8 @@ TOOL_DESCRIPTIONS = {
     "goal_preview": "사용자가 명시한 영업이익 목표(억 원)와 목표 연도를 Spring 계산기로 기존 고정 연간 전망과 비교한다. targetYear는 필수이며 목표 연도가 기준과 다르면 계산하지 않는다. 기간 불일치는 해당 연도 마스터 선택 또는 목표 연도 확인이 필요한 미해결 항목이다. 저장·새 분석 생성은 없다. 목표 부족액·초과액·전망 기준 충족 여부를 반환하며 실적 달성으로 해석하지 않는다. 임의 목표를 만들지 않는다.",
     "observation_detail": "현재 실행의 SUCCESS 관찰에서 /data 아래 원문을 페이지로 읽는다. observationId와 availableDetails의 path를 사용한다. 배열은 limit개, 문자열은 limit×400자, 객체는 limit개 속성이다. nextOffset이 있으면 같은 원천·경로의 그 offset을 요청한다. 상세 도구 결과 자체를 다시 원천으로 삼지 않는다. DB·파일·URL 임의 조회는 불가능하다.",
     "explanation_detail": "이번 실행의 소명 조회에서 확인한 explanationId로 상세 회신·검토 이력·연결 근거를 읽는다. 원문 회신과 검토 결과를 구분하고 첨부 존재만으로 첨부 내용까지 확인했다고 말하지 않는다. 이전 대화의 ID나 임의 ID는 사용하지 않으며 페이지 상한과 각 근거의 기간을 확인한다.",
+    "historical_explanations": "현재 손익 기준과 별도로 기준월 이하 과거 승인 소명과 실제 기획 검토 의견을 조회한다. sourceType=MONTHLY는 월별 확정 원천만, ANNUAL_PLAN은 연간 확정 PLAN 소명만, ALL_CONFIRMED는 둘 다다. 전체 소명 요청은 ALL_CONFIRMED, 연간 계획 근거 요청은 ANNUAL_PLAN을 선택한다. sourceMasterType·sourceMasterIds·sourceMasterSeqs·sourceYear를 보존하고 monthly periods와 annualPeriods를 섞지 않는다. 특정 연도 범위는 endMonth와 months로 정확히 지정한다. 현재 마스터의 제출본에 제한하지 않는다. 조직·항목·business기간·knowledgeAsOf와 수정본 정보를 확인하고 동일 사건·수정 이력을 현재 손익에 중복 합산하지 않는다. 전체 집계와 읽은 원문 페이지를 구분하며 모든 원문 요청은 nextOffset으로 이어 읽는다. 필요한 소명의 실제 explanationId로 explanation_detail을 호출한다.",
+    "financial_trends": "endMonth와 months로 지정한 현재 기준월 이하의 월별 최신 확정본에서 조직별 실적 매출·비용·영업이익과 고정 연간 계획·차이를 조회한다. periods의 결측과 total/nextOffset을 확인하며 모든 조직·월의 시계열 요청은 페이지를 끝까지 읽는다. 임의로 누락 월을 0으로 대체하거나 현재 전망에 과거 금액을 더하지 않는다.",
     "explanation_trends": "고정 기준일 이전 월별 마스터의 승인 소명을 같은 비교 기준으로 조회한다. 기간별 마스터·대상 기간·누락과 페이지 상한을 확인한다. 같은 조직·보고 항목의 반복 회신과 같은 분류의 반복을 구분하고, 분류 반복만으로 동일 인과가 검증됐다고 말하지 않는다. 실제 소명 원문을 비교한 범위에서만 반복 원인을 해석하며 서로 다른 비교 Gap을 합산하지 않는다.",
     "workflow_status": "선택 기준월의 제출·소명 요청·회신·검토 상태를 기존 업무 서비스로 확인한다. 현재 업무 상태와 고정 재무 마스터의 시점을 구분한다. 실제 상태가 뒷받침할 때만 미회신·검토 대기라고 설명한다. 화면 이동은 사용자 확인용이며 요청 발송·승인·업무 변경을 수행하지 않는다.",
     "scenario_simulate": "사용자가 명시한 목표와 개선 가정을 저장 없이 Spring 계산기로 검증한다. 기존 analysis 선택은 필요 없다. 금액·공헌이익률·추가 비용·기반 전망 반영액·반영 월·보호 조건을 임의로 만들거나 누락 값을 영으로 채우지 않는다. 필요한 값이 없으면 확인 질문을 한다. 모든 후보는 ASSUMPTION이며 승인·검증 완료·실현 효과로 표현하지 않는다. 순효과·중복·보호 비용·기간 제외와 잔여 Gap은 계산기의 실제 응답만 사용한다.",

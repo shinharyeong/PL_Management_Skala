@@ -37,7 +37,7 @@ class AssistantProseRepairTests(unittest.TestCase):
         Side Effects: 테스트 프로세스의 메모리 호출 집계만 비운다.
         """
         graph.CallLog.clear()
-        self.settings = Settings(openai_api_key="synthetic-key", ai_daily_call_limit=1000)
+        self.settings = Settings(openai_api_key="synthetic-key", ai_daily_call_limit=1000, assistant_max_model_calls=6, assistant_max_tool_calls=8, assistant_max_seconds=70.0)
         self.observation = observation_fixture()
         self.proposal = selection_arguments()
         self.proposal["findings"][0]["text"] = "삼십억원의 계획 차이가 확인되었습니다."

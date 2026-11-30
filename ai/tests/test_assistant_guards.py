@@ -130,7 +130,7 @@ class AssistantCoreGuardTests(unittest.TestCase):
             with self.subTest(name=name, args=args), self.assertRaises(ValueError):
                 normalize_arguments(name, args)
         self.assertEqual(normalize_arguments("profit_drivers", {}), {"limit": 5})
-        self.assertEqual(normalize_arguments("approved_explanations", {}), {"limit": 10, "offset": 0})
+        self.assertEqual(normalize_arguments("approved_explanations", {}), {"limit": 50, "offset": 0})
 
     def test_history_cannot_inject_privileged_messages(self) -> None:
         """대화 history에서 system·tool 역할이나 추가 상태를 받아들이지 않는다.
@@ -278,7 +278,7 @@ class AssistantLoopGuardTests(unittest.TestCase):
         Side Effects: 프로세스 사용량 메모리만 비운다.
         """
         graph.CallLog.clear()
-        self.settings = Settings(openai_api_key="synthetic-key", ai_daily_call_limit=1000)
+        self.settings = Settings(openai_api_key="synthetic-key", ai_daily_call_limit=1000, assistant_max_model_calls=6, assistant_max_tool_calls=8, assistant_max_seconds=70.0)
 
     def test_duplicate_tool_is_reused_with_small_observation_reference(self) -> None:
         """같은 요청을 다시 선택해도 실제 도구는 한 번만 실행한다.

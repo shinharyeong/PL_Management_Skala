@@ -40,11 +40,13 @@ export function goInsight(signalId) {
   location.hash = '#/insights'
 }
 
-/** 현재 조직의 AI 표시를 받는다. markOf(row) 는 행의 id 또는 이름이 itemKey 와 같은 표시를 돌려준다(없으면 null). */
+/** 목적: 조직 또는 제출 요청이 바뀌면 해당 월의 AI 표시를 다시 읽는다.
+ * Args: getOrg 조직 ID·이름·requestId 조회 함수. Returns: 행 표시와 질문 초안 조회 함수.
+ * Raises: 조회 실패는 빈 표시로 처리한다. Side Effects: 읽기 HTTP 요청과 반응형 상태 갱신. */
 export function useMonthlyMarks(getOrg) {
   const marks = ref([])
   let ticket = 0
-  watch(() => { const o = getOrg(); return o && (o.id ?? o.name ?? o) }, async () => {
+  watch(() => { const o = getOrg(); return o ? [o.id ?? o.name ?? o, o.requestId ?? null] : [null, null] }, async () => {
     const org = getOrg()
     const mine = ++ticket
     marks.value = []

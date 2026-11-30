@@ -36,9 +36,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class InsightQueryService {
 
-    /** 화면은 가장 최근 마감(master)의 완료된 분석 실행만 읽는다. 0건으로 끝난 실행도 최신 결과다(이전 마감 신호를 보이지 않음). */
+    /** 목적: 늦게 적재한 과거 연도가 화면 기준을 되돌리지 않도록 업무 연월·수정 순번으로 최신 완료 실행을 선택한다.
+     * Args: 없음. Returns: 읽기 전용 SQL 식. Raises: 없음. Side Effects: 없음. */
     static final String CURRENT_RUN =
-            "(SELECT id FROM insight_analysis_run WHERE status = 'DONE' ORDER BY master_id DESC, id DESC LIMIT 1)";
+            "(SELECT ar.id FROM insight_analysis_run ar JOIN master_version am ON am.id=ar.master_id "
+                    + "JOIN submission_request aq ON aq.id=am.request_id JOIN annual_plan ap ON ap.id=aq.annual_plan_id "
+                    + "WHERE ar.status='DONE' ORDER BY ap.year DESC,aq.month DESC,am.seq DESC,ar.id DESC LIMIT 1)";
     /** 확인이 끝난 상태(신호 개수에서 뺀다) */
     static final String FINAL_STATUSES = "('REFLECTED','NORMALIZED')";
     /** 기간 필터: 추적 건의 기간(first_month~last_month)이 [기준 월 - (N-1)개월, 기준 월]과 겹치면 보인다. 기준 월 = 실행한 마스터의 월. 필터는 AI 를 다시 부르지 않는다. */
@@ -85,14 +88,14 @@ public class InsightQueryService {
         Integer months = key.equals("year") ? null : Integer.valueOf(key.substring(0, key.length() - 1));
         String sql = "WITH a AS (SELECT max(make_date(year, month, 1)) AS asof FROM report.explanation WHERE scenario = 'ACTUAL'), "
                 + "w AS (SELECT asof, CASE WHEN ?::int IS NULL THEN date_trunc('year', asof)::date ELSE (asof - make_interval(months => ?::int - 1))::date END AS start FROM a) "
-                + "SELECT ec.review_explanation_id AS id, split_part(e.gap_id, '-', 2)::bigint AS review_item_id, k.name AS category, k.catch_all, "
+                + "SELECT ec.review_explanation_id AS id, split_part(e.gap_key, '-', 2)::bigint AS review_item_id, k.name AS category, k.catch_all, "
                 + "       e.org_name, e.item, to_char(make_date(e.year, e.month, 1), 'YYYY-MM') AS month, e.answer, "
                 + "       (SELECT g.diff_won::numeric(20,0)::text FROM report.gap g WHERE g.org_code = e.org_code AND g.item = e.item AND g.year = e.year "
                 + "          AND g.month = e.month AND g.scenario = 'ACTUAL' ORDER BY (g.basis = 'PREVIOUS') DESC, g.gap_id DESC LIMIT 1) AS gap_won, "
                 + "       EXISTS (SELECT 1 FROM insight_signal_evidence ev JOIN insight_signal s ON s.id = ev.signal_id "
                 + "               WHERE ev.explanation_id = ec.review_explanation_id AND s.window_key = 'track' AND s.run_id = " + CURRENT_RUN
                 + "                 AND s.status NOT IN " + FINAL_STATUSES + " AND ?::text IS NOT NULL) AS has_signal, "
-                + "       (EXISTS (SELECT 1 FROM report.explanation z WHERE z.org_code = e.org_code AND z.scenario = 'ACTUAL' "
+                + "       (EXISTS (SELECT 1 FROM report.explanation z WHERE z.org_code = e.org_code AND z.item = e.item AND z.scenario = 'ACTUAL' "
                 + "                AND make_date(z.year, z.month, 1) > make_date(e.year, e.month, 1)) "
                 + "        OR EXISTS (SELECT 1 FROM report.gap g2 WHERE g2.org_code = e.org_code AND g2.item = e.item AND g2.scenario = 'ESTIMATE' "
                 + "                AND g2.basis = 'PREVIOUS' AND make_date(g2.year, g2.month, 1) > make_date(e.year, e.month, 1))) AS has_later "

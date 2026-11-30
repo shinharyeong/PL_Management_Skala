@@ -58,7 +58,7 @@ def execution_diagnostics(state: dict[str, Any], response: dict[str, Any]) -> di
     elapsed = max(0, round((state["clock"]() - state["started_at"]) * 1000))
     return {
         "modelCalls": state.get("model_count", 0), "toolCalls": len(response.get("toolCalls", [])),
-        "elapsedMs": min(elapsed, 180000), "plannedRequirements": len(requirements),
+        "elapsedMs": min(elapsed, 480000), "plannedRequirements": len(requirements),
         "answeredRequirements": answered, "unresolvedRequirements": len(requirements) - answered,
         "successfulObservations": len(observations) - failed, "failedObservations": failed,
         "citationCount": len(response.get("citations", [])), "validationCodes": list(dict.fromkeys(codes))[:12],

@@ -229,6 +229,42 @@ function workspaceFinancialData(tools) {
     response: { mode: 'MODEL', status: 'COMPLETED', context, observations, limitations: [] } }, context)
 }
 
+/** 과거 합계를 현재 전망과 별도 본문에 표시하고 부분 원문 조회를 전체 검토로 표현하지 않는다.
+ * Args: 없음. Returns: Promise<void>. Raises: 검증 실패. Side Effects: 합성 메모리 SSR만 사용.
+ */
+test('workspace renders historical annual totals and monthly details with exact source values and explicit page scope', async function historicalFigures() {
+  const row = { year: 2024, monthCount: 12, organizationCount: 10, rowCount: 120, missingAmountCount: 0, fullPeriodCoverage: true,
+    actualRevenueWon: '200000000000', actualCostWon: '153096000000', actualProfitWon: '46904000000',
+    planRevenueWon: '200000000000', planCostWon: '150896000000', planProfitWon: '49104000000', profitDifferenceWon: '-2200000000' }
+  const data = { scope: 'FIXED_MASTER_ORGANIZATIONS_HISTORY', scopeKey: 'financial:77', basisMasterId: '77', knowledgeAsOf: '2026-11-30T00:00:00Z',
+    unit: 'KRW', fromMonth: '2024-01', toMonth: '2025-12', periods: [], complete: false, selectedOrganizationId: null,
+    items: [{}], total: 120, returned: 1, offset: 0, limit: 50, hasMore: true, nextOffset: 1,
+    summary: { annualTotals: [row], monthlyTotals: [{ ...row, month: 12, monthCount: 1, rowCount: 10 }] } }
+  const html = await renderReport(workspaceFinancialData([['financial_trends', data]]), true)
+  assert.match(html, /과거 확정 손익 비교/); assert.match(html, /2024-01 ~ 2025-12/)
+  assert.match(html, /469\.04/); assert.match(html, /491\.04/); assert.match(html, /-22/)
+  assert.match(html, /원금액 46,904,000,000원/)
+  assert.match(html, /현재 연간 전망과 별도로 표시합니다/)
+  assert.match(html, /전체 조직·월 120개/); assert.match(html, /다음 원문 페이지 있음/)
+  assert.match(html, /표시된 부분 합계를 전체 연간 실적으로 해석하지 않습니다/)
+  assert.match(html, /2024년 12월/)
+  const company = { kpis: [{ key: 'OP', actual: '111600000000', vsPlanAmount: '-2400000000' }], rows: [] }
+  const focused = workspaceFinancialData([['financial_trends', { ...data, complete: true }], ['company_pnl', company]])
+  focused.brief = { ...reportBrief(), findings: [{ id: 'history-fact', kind: 'FACT', text: '과거 실적을 확인했습니다.',
+    citations: [{ observationId: 'obs-0', path: '/data/summary/annualTotals/0/actualProfitWon', displayQuote: '469.04억 원' }] }] }
+  const focusedHtml = await renderReport(focused, true)
+  const conclusion = focusedHtml.match(/<section class="executive-overview"[\s\S]*?<\/section>/)?.[0] || ''
+  assert.match(conclusion, /2024년 영업이익 실적 469\.04억 원 · 계획 대비 -22\.00억 원/)
+  assert.ok(!conclusion.includes('1,116'))
+  assert.match(focusedHtml, /2026 FIXED BASIS/)
+  assert.match(focusedHtml, /재무 기준 2026년 10월 유지/)
+  focused.brief.findings[0].citations = [{ observationId: 'obs-1', path: '/data/kpis/0/actual', displayQuote: '1,116억 원' }]
+  const ambiguousHtml = await renderReport(focused, true)
+  const ambiguous = ambiguousHtml.match(/<section class="executive-overview"[\s\S]*?<\/section>/)?.[0] || ''
+  assert.match(ambiguous, /조회한 과거 기간의 확정 손익을 비교했습니다/)
+  assert.ok(!ambiguous.includes('1,116'))
+})
+
 /** 목표 없이 전사 손익을 조회하면 정밀 전망·차이를 접히지 않은 본문에 표시한다.
  * Args: 없음. Returns: Promise<void>. Raises: 검증 실패. Side Effects: 메모리 SSR만 사용.
  */
@@ -335,6 +371,46 @@ test('workspace presents linked issues before appendices and distinguishes plann
   assert.ok(html.indexOf('조직이 확인한 납품 일정은 언제인가요') > html.indexOf('검토 진행과 남은 확인'))
   assert.ok(!html.includes('executive-next__question'))
   assert.ok(!html.includes('논점별 편집 미완료'))
+})
+
+/** 핵심 논점의 연간계획 출처를 당시 연도·확정 차수로 표시한다.
+ * Args: 없음. Returns: Promise<void>. Raises: 검증 실패. Side Effects: 메모리 SSR만 사용.
+ */
+test('workspace issue labels annual confirmed planning evidence without monthly revision wording', async function annualPlanIssue() {
+  const brief = reportBrief(), issue = { id: 'annual', title: '계약 물량과 계획 가정 확인', facts: [brief.findings[0]], opinion: null,
+    explanations: [{ id: 'ex-plan', label: '합성 조직 · 계약 매출', year: 2024, month: 12, sourceMasterType: 'ANNUAL_PLAN',
+      comparisonLabel: '연간 계획에 대한 회신 · 실적 소명과 구분', provenanceLabel: '2024년 연간계획 확정본 · 확정 2차 · 원천 ID 11',
+      answer: '계약 예정 물량을 반영했습니다.', reviewNote: null, sourceObservationId: 'annual-source' }], sourceObservationIds: ['annual-source'] }
+  const html = await renderReport(reportData({ state: 'PARTIAL', brief, issues: [issue] }), true)
+  const body = html.slice(html.indexOf('class="report-issues"'), html.indexOf('report-analysis-appendix'))
+  assert.match(body, /2024년 연간계획 확정본 · 확정 2차 · 원천 ID 11/)
+  assert.match(body, /연간 계획에 대한 회신 · 실적 소명과 구분/)
+  assert.ok(!body.includes('이전 수정본의 소명 이력') && !body.includes('해당 기간의 최신 확정 제출본'))
+})
+
+/** 연간계획 회신만 인용한 논점에 현재 전사 전망을 제목으로 덮어쓰지 않는다.
+ * Args: 없음. Returns: Promise<void>. Raises: 검증 실패. Side Effects: 합성 인용·메모리 SSR만 사용.
+ */
+test('workspace explanation-only focus preserves annual planning issue headline and keeps current finance in its separate card', async function explanationHeadline() {
+  const result = workspaceFinancialData([['company_pnl', { kpis: [{ key: 'OP', actual: '111600000000', vsPlanAmount: '-2400000000' }], rows: [] }]])
+  const source = { id: 'annual', tool: 'historical_explanations', status: 'SUCCESS', data: { sourceType: 'ANNUAL_PLAN' } }
+  const fact = { id: 'annual-fact', kind: 'FACT', text: '당시 계약 물량을 연간 계획에 반영했습니다.',
+    citations: [{ observationId: source.id, path: '/data/items/0/answer', observation: source, displayQuote: '계약 예정 물량으로 계획 산정' }] }
+  result.brief = { ...reportBrief(), summary: '당시 계획 가정의 근거를 확인했습니다.', findings: [fact] }
+  result.issues = [{ id: 'annual-issue', title: '2025년 계약 물량에 따른 연간 계획 가정 검토', facts: [fact], opinion: null, explanations: [], sourceObservationIds: [source.id] }]
+  for (const tool of ['historical_explanations', 'approved_explanations', 'explanation_overview', 'explanation_detail', 'explanation_trends']) {
+    source.tool = tool
+    const html = await renderReport(result, true)
+    const headline = html.match(/<div class="executive-conclusion"[\s\S]*?<h3[^>]*>(.*?)<\/h3>/)?.[1] || ''
+    assert.equal(headline, result.issues[0].title)
+    assert.ok(!headline.includes('1,116'))
+    assert.match(html, /2026 FIXED BASIS/); assert.match(html, /원금액 111,600,000,000원/)
+  }
+  const fallback = await renderReport({ ...result, issues: [] }, true)
+  assert.match(fallback, /<h3[^>]*>당시 계획 가정의 근거를 확인했습니다\.<\/h3>/)
+  fact.citations.push({ observationId: 'obs-0', path: '/data/kpis/0/actual', observation: { tool: 'company_pnl', status: 'SUCCESS' }, displayQuote: '1,116억 원' })
+  const financial = await renderReport(result, true)
+  assert.match(financial, /<h3[^>]*>영업이익 전망 1,116\.00억 원 · 계획 대비 -24\.00억 원<\/h3>/)
 })
 
 /** 기록·소명·초안의 결측을 과장하지 않고 이전 기준의 논점도 숨긴다.

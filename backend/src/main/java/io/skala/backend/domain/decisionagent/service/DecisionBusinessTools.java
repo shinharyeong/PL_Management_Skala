@@ -18,7 +18,7 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class DecisionBusinessTools {
-    private static final Set<String> NAMES = Set.of("explanation_detail", "explanation_trends", "workflow_status", "scenario_simulate");
+    private static final Set<String> NAMES = Set.of("explanation_detail", "explanation_trends", "historical_explanations", "financial_trends", "workflow_status", "scenario_simulate");
     private static final Set<String> COMPARISONS = Set.of("ACTUAL_VS_PLAN", "ACTUAL_VS_PREVIOUS", "ESTIMATE_VS_PREVIOUS", "ESTIMATE_VS_PLAN");
     private final DecisionBusinessReadStore store;
     private final DecisionBaselineLoader baselines;
@@ -40,17 +40,28 @@ public class DecisionBusinessTools {
         fields(args, switch (tool) {
             case "explanation_detail" -> Set.of("explanationId", "offset", "limit");
             case "explanation_trends" -> Set.of("organizationId", "reportItemId", "comparison", "months", "offset", "limit");
+            case "historical_explanations" -> Set.of("organizationId", "reportItemId", "months", "endMonth", "sourceType", "offset", "limit");
+            case "financial_trends" -> Set.of("organizationId", "months", "endMonth", "offset", "limit");
             case "workflow_status" -> Set.of("organizationId");
             case "scenario_simulate" -> Set.of("targetProfitEok", "targetYear", "protectedCategories", "candidates");
             default -> throw invalid();
         });
         for (String id : List.of("organizationId", "reportItemId")) if (args.has(id)) identifier(args.get(id));
         if (tool.equals("explanation_detail")) identifier(args.get("explanationId"));
-        if (tool.startsWith("explanation_")) {
-            integer(args, "offset", 0, 0, 10000); integer(args, "limit", 10, 1, 20);
+        if (tool.startsWith("explanation_") || tool.equals("historical_explanations") || tool.equals("financial_trends")) {
+            integer(args, "offset", 0, 0, 1000000);
+            integer(args, "limit", tool.equals("explanation_detail") ? 10 : 50, 1, tool.equals("explanation_detail") ? 20 : tool.equals("financial_trends") ? 200 : 100);
+        }
+        if (tool.equals("historical_explanations") || tool.equals("financial_trends")) {
+            integer(args, "months", 36, 1, 60);
+            if (args.has("endMonth") && (!args.get("endMonth").isTextual() || !args.get("endMonth").textValue().matches("[2-9][0-9]{3}-(0[1-9]|1[0-2])"))) throw invalid();
+        }
+        if (tool.equals("historical_explanations")) {
+            if (!args.has("sourceType")) args.put("sourceType","MONTHLY");
+            if (!args.get("sourceType").isTextual() || !Set.of("MONTHLY","ANNUAL_PLAN","ALL_CONFIRMED").contains(args.get("sourceType").textValue())) throw invalid();
         }
         if (tool.equals("explanation_trends")) {
-            integer(args, "months", 3, 2, 6);
+            integer(args, "months", 12, 1, 36);
             if (!args.has("comparison")) args.put("comparison", "ACTUAL_VS_PLAN");
             if (!args.get("comparison").isTextual() || !COMPARISONS.contains(args.get("comparison").textValue())) throw invalid();
         }
@@ -109,7 +120,10 @@ public class DecisionBusinessTools {
         data.put("comparisonRows", detail.rows().stream().skip(offset).limit(limit).toList());
         data.put("evidence", evidence.items().stream().skip(offset).limit(limit).toList());
         data.put("roundCount", detail.explanations().size()); data.put("comparisonRowCount", detail.rows().size()); data.put("evidenceCount", evidence.items().size());
+        data.put("total", total); data.put("returned", Math.max(0, Math.min(limit, total-offset)));
         data.put("offset", offset); data.put("limit", limit); data.put("nextOffset", offset + limit < total ? offset + limit : null);
+        data.put("hasMore", offset + limit < total); data.put("complete", true); data.put("truncated", false);
+        data.put("scopeKey", "detail:" + id + ":" + sources);
         data.put("link", Map.of("path", "/planning/gap", "query", Map.of("requestId", link.requestId(), "organizationId", link.organizationId(), "submissionId", link.sourceSubmissionId(), "reviewItemId", link.reviewItemId())));
         return value(data, "실제 관찰한 수락 소명의 고정 제출본과 조회 시점 회차·원천 셀",
                 List.of("수락된 회차와 이후 보완·검토 중 회차를 구분합니다. 설명·분류만으로 인과관계나 개선 가능액을 확정하지 않습니다.",
@@ -128,7 +142,7 @@ public class DecisionBusinessTools {
                 for (JsonNode item : items) if (id.equals(item.path("explanationId").asText())) return run.snapshot.sourceSubmissionIds();
             } else if (observation.tool().equals("approved_explanations")) {
                 for (JsonNode item : items) if (id.equals(item.path("facts").path("explanationId").asText())) return run.snapshot.sourceSubmissionIds();
-            } else if (observation.tool().equals("explanation_trends")) {
+            } else if ((observation.tool().equals("explanation_trends") || observation.tool().equals("historical_explanations"))) {
                 for (JsonNode item : items) if (id.equals(item.path("explanationId").asText()) && item.path("sourceSubmissionId").isTextual())
                     return List.of(item.get("sourceSubmissionId").textValue());
             }
@@ -142,14 +156,16 @@ public class DecisionBusinessTools {
     public DecisionAssistantTools.ToolValue trends(DecisionAssistantGateway.Run run, JsonNode args) {
         String org = args.path("organizationId").textValue(), reportItem = args.path("reportItemId").textValue();
         GapComparisonType comparison = GapComparisonType.valueOf(args.get("comparison").textValue());
+        int offset=args.get("offset").intValue(),limit=args.get("limit").intValue(),total=0;
         List<Map<String, Object>> periods = new ArrayList<>(), items = new ArrayList<>();
         Set<String> allowed = new HashSet<>(); run.snapshot.organizations().forEach(item -> allowed.add(item.id()));
         boolean complete = true;
+        var knowledgeAsOf=java.time.OffsetDateTime.ofInstant(run.knowledgeAsOf,java.time.ZoneOffset.UTC);
         for (int index = 0; index < args.get("months").intValue(); index++) {
             YearMonth month = YearMonth.of(run.snapshot.year(), run.snapshot.baseMonth()).minusMonths(index);
             Snapshot snapshot = run.snapshot;
             if (index > 0) {
-                var baseline = store.historicalBaseline(month.getYear(), month.getMonthValue(), run.snapshot.asOf());
+                var baseline = store.historicalBaseline(month.getYear(), month.getMonthValue(), knowledgeAsOf);
                 if (baseline == null) {
                     periods.add(Map.of("year", month.getYear(), "month", month.getMonthValue(), "status", "MISSING_BASELINE")); complete = false; continue;
                 }
@@ -163,26 +179,92 @@ public class DecisionBusinessTools {
             Set<String> present = new HashSet<>(); organizations.forEach(item -> present.add(item.id()));
             List<String> missingOrganizations = allowed.stream().filter(id -> (org == null || org.equals(id)) && !present.contains(id)).sorted().toList();
             if (!missingOrganizations.isEmpty()) complete = false;
-            var page = store.trend(snapshot, comparison, org, reportItem, 200);
+            var counted = store.trend(snapshot, comparison, org, reportItem, 0, 0);
+            int localOffset=Math.max(0,offset-total),requested=Math.min(limit-items.size(),Math.max(0,counted.total()-localOffset));
+            int returned=0;
+            if (requested>0) {
+                var page=store.trend(snapshot,comparison,org,reportItem,localOffset,requested);
+                if (page.total()!=counted.total() || page.items().size()!=requested) complete=false;
+                items.addAll(page.items());returned=page.items().size();
+            }
             boolean applicable = ReportExplanationService.itemMonthOf(snapshot.year(), snapshot.baseMonth(), comparison) != null;
             periods.add(Map.of("year", month.getYear(), "month", month.getMonthValue(), "masterId", snapshot.masterId(), "masterLabel", snapshot.masterLabel(),
-                    "status", applicable ? page.total() > page.items().size() ? "TRUNCATED" : "AVAILABLE" : "NO_APPLICABLE_PERIOD",
-                    "total", page.total(), "loaded", page.items().size(), "missingOrganizationIds", missingOrganizations));
-            if (!applicable || page.total() > page.items().size()) complete = false;
-            items.addAll(page.items());
+                    "status", applicable ? "AVAILABLE" : "NO_APPLICABLE_PERIOD", "total", counted.total(), "returnedInPage", returned, "missingOrganizationIds", missingOrganizations));
+            total+=counted.total();
         }
-        int offset = args.get("offset").intValue(), limit = args.get("limit").intValue();
-        if (offset > items.size()) throw new DecisionAssistantTools.ToolFailure("소명 추세 상세 범위를 벗어났습니다.");
+        if (offset>total) throw new DecisionAssistantTools.ToolFailure("소명 추세 상세 범위를 벗어났습니다.");
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("comparison", comparison.name()); data.put("periods", periods); data.put("complete", complete);
         data.put("scope", "FIXED_MASTER_ORGANIZATIONS"); data.put("selectedOrganizationId", org); data.put("reportItemId", reportItem);
-        data.put("items", items.stream().skip(offset).limit(limit).toList()); data.put("loadedCount", items.size());
-        data.put("offset", offset); data.put("limit", limit); data.put("nextOffset", offset + limit < items.size() ? offset + limit : null);
-        var repetitions = repetitions(items); data.put("repetitions", repetitions.stream().limit(20).toList()); data.put("repetitionCount", repetitions.size());
-        return value(data, "현재 고정본과 발행시각 이전 각 월 최신 확정본의 동일 비교 기준·조회 시점 수락 소명",
-                List.of("반복은 같은 조직·보고 항목·기존 분류가 여러 기준월에 관찰되었다는 뜻입니다. 같은 인과 원인·위험 증가·지속 효과를 확정하지 않습니다.",
-                        "각 월의 masterId와 소명 원문을 함께 확인합니다. 과거 월 확정본 부재·조직 부재·조회 상한·12월 추정 대상 부재는 complete=false로 남깁니다.",
-                        "분류·소명 수락은 조회 시점 상태이며 과거 발행 당시의 동결된 승인 이력이 아닙니다. 반복 건수는 조회한 범위 안의 값이고 Gap은 합산하지 않습니다."));
+        data.put("knowledgeAsOf",knowledgeAsOf);data.put("scopeKey","trends:"+run.snapshot.masterId()+":"+knowledgeAsOf+":"+comparison+":"+args.get("months")+":"+org+":"+reportItem);
+        data.put("items",items);data.put("total",total);data.put("returned",items.size());data.put("loadedCount",total);
+        data.put("offset",offset);data.put("limit",limit);data.put("hasMore",offset+items.size()<total);
+        data.put("nextOffset",offset+items.size()<total?offset+items.size():null);data.put("truncated",false);
+        var repetitions=repetitions(items);data.put("repetitions",repetitions);data.put("repetitionCount",repetitions.size());data.put("repetitionScope","CURRENT_PAGE");
+        return value(data,"고정 조직·기준월 이하 월별 확정본의 Gap 소명, 실행 시작시각까지 발행된 과거 원천",
+                List.of("현재 숫자 기준은 고정하며 과거 근거의 지식 기준은 knowledgeAsOf입니다. 늦게 발행된 과거 수정본은 원천 masterId로 구분합니다.",
+                        "total은 전체 범위 건수이며 items는 실제 SQL 페이지입니다. hasMore이면 nextOffset으로 이어 읽습니다.",
+                        "반복은 현재 페이지에서 같은 조직·항목·분류가 여러 월에 보인다는 뜻입니다. 동일 사건·인과관계로 확정하지 않습니다.",
+                        "Gap 임계치 밖 소명과 비활성 과거 회신까지 검토하려면 historical_explanations를 사용합니다."));
+    }
+
+    /** 목적: 현재 손익에 수치를 합산하지 않고 과거 수락 소명·기획팀 검토 의견을 별도 원천으로 읽는다.
+     * Args: run 고정 실행, args 기간·조직·항목·페이지. Returns: 원문·전체 건수·분포·원천 누락. Raises: DB 조회 오류. Side Effects: SELECT만 실행한다. */
+    public DecisionAssistantTools.ToolValue history(DecisionAssistantGateway.Run run,JsonNode args) {
+        historyEnd(run,args);
+        var known=java.time.OffsetDateTime.ofInstant(run.knowledgeAsOf,java.time.ZoneOffset.UTC);
+        var page=store.historicalExplanations(run.snapshot,known,args.get("months").intValue(),args.path("endMonth").textValue(),args.path("organizationId").textValue(),
+                args.path("reportItemId").textValue(),args.get("sourceType").textValue(),args.get("offset").intValue(),args.get("limit").intValue());
+        return historyValue(run,args,page,"historical_explanations",List.of(
+                "과거 확정 원천의 수락 회신 전체입니다. 비활성 검토 항목과 이전 제출 수정본도 보존하며 isLatestSubmission·active·reviewRound로 구분합니다.",
+                "동일 사건의 계승 회신은 inheritedFromId로 연결합니다. 회신 건수는 독립 사건 수가 아니며 과거 금액을 현재 전망에 더하지 않습니다.",
+                "summary는 전체 대상 집계이고 items만 원문 페이지입니다. 아직 읽지 않은 원문을 검토 완료라고 표현하지 않습니다.",
+                "sourceType은 MONTHLY·ANNUAL_PLAN·ALL_CONFIRMED를 구분합니다. 연간 계획 소명은 sourceMasterType=ANNUAL_PLAN과 PLAN 구분을 보존하며 월별 실적·현재 전망에 더하지 않습니다.",
+                "periods는 월별 확정 원천, annualPeriods는 연간 계획 원천의 범위입니다. 미수락·미승인·확정 원천 없는 회신은 확정 근거에 포함하지 않습니다."));
+    }
+
+    /** 목적: 고정 조직의 과거 월별 확정 실적과 해당 확정본의 고정 계획을 비교한다.
+     * Args: run 고정 실행, args 기간·조직·페이지. Returns: 월별 정밀 손익·출처·누락. Raises: DB 조회 오류. Side Effects: SELECT만 실행한다. */
+    public DecisionAssistantTools.ToolValue financialTrends(DecisionAssistantGateway.Run run,JsonNode args) {
+        historyEnd(run,args);
+        var known=java.time.OffsetDateTime.ofInstant(run.knowledgeAsOf,java.time.ZoneOffset.UTC);
+        var page=store.financialHistory(run.snapshot,known,args.get("months").intValue(),args.path("endMonth").textValue(),args.path("organizationId").textValue(),
+                args.get("offset").intValue(),args.get("limit").intValue());
+        return historyValue(run,args,page,"financial_trends",List.of(
+                "각 월 확정본의 ACTUAL과 master_source에 고정한 연간 PLAN을 비교합니다. 현재 연간 전망과 과거 월 손익을 중복 합산하지 않습니다.",
+                "없는 확정본·조직·계획·금액은 0으로 대체하지 않습니다. periods와 summary.missingAmountCount를 함께 확인합니다."));
+    }
+
+    /** 목적: 역사 도구가 같은 페이지·범위·지식 기준 계약을 사용하도록 응답을 조립한다.
+     * Args: run 실행, args 조회 범위, page 실제 결과, tool 도구, warnings 해석 한계. Returns: 공통 페이지 도구 응답. Raises: ToolFailure 범위 밖 offset. Side Effects: 메모리만. */
+    private DecisionAssistantTools.ToolValue historyValue(DecisionAssistantGateway.Run run,JsonNode args,DecisionBusinessReadStore.HistoryPage page,
+            String tool,List<String> warnings) {
+        int offset=args.get("offset").intValue();if(offset>page.total())throw new DecisionAssistantTools.ToolFailure("역사 조회 페이지 범위를 벗어났습니다.");
+        Map<String,Object> data=new LinkedHashMap<>();
+        YearMonth end=historyEnd(run,args);
+        data.put("fromMonth",end.minusMonths(args.get("months").intValue()-1).toString());data.put("toMonth",end.toString());
+        data.put("basisMasterId",run.snapshot.masterId());data.put("knowledgeAsOf",run.knowledgeAsOf);data.put("scope","FIXED_MASTER_ORGANIZATIONS_HISTORY");
+        data.put("selectedOrganizationId",args.path("organizationId").textValue());data.put("reportItemId",args.path("reportItemId").textValue());
+        data.put("scopeKey",tool+":"+run.snapshot.masterId()+":"+run.knowledgeAsOf+":"+end+":"+args.path("months")+":"+args.path("organizationId")+":"+args.path("reportItemId")+":"+args.path("sourceType"));
+        Map<String,Object> summary=new LinkedHashMap<>(page.summary());
+        if(tool.equals("historical_explanations")) {
+            data.put("sourceType",args.get("sourceType").textValue());
+            data.put("annualPeriods",summary.getOrDefault("annualPeriods",List.of()));summary.remove("annualPeriods");
+        }
+        data.put("summary",summary);data.put("periods",page.periods());data.put("items",page.items());data.put("total",page.total());
+        data.put("returned",page.items().size());data.put("offset",offset);data.put("limit",args.get("limit").intValue());
+        data.put("hasMore",offset+page.items().size()<page.total());data.put("nextOffset",offset+page.items().size()<page.total()?offset+page.items().size():null);
+        data.put("complete",page.complete());data.put("truncated",false);data.put("unit","KRW");
+        return value(data,"재무 기준은 basisMasterId, 과거 조회의 지식 기준은 knowledgeAsOf로 별도 고정",warnings);
+    }
+
+    /** 목적: 사용자가 요청한 과거 기간을 현재 재무 기준 이후로 확장하지 못하게 한다.
+     * Args: run 재무 기준, args 선택 종료 월. Returns: 유효 종료 월. Raises: ToolFailure 미래 업무 기간. Side Effects: 없음. */
+    private YearMonth historyEnd(DecisionAssistantGateway.Run run,JsonNode args) {
+        YearMonth basis=YearMonth.of(run.snapshot.year(),run.snapshot.baseMonth());
+        YearMonth end=args.has("endMonth")?YearMonth.parse(args.get("endMonth").textValue()):basis;
+        if(end.isAfter(basis))throw new DecisionAssistantTools.ToolFailure("과거 조회의 종료 월은 현재 재무 기준월 이후일 수 없습니다.");
+        return end;
     }
 
     /** 목적: 같은 조직·항목·분류가 둘 이상의 월에 관찰된 경우만 반복으로 묶는다.

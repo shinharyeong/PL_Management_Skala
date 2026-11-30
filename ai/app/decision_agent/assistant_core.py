@@ -14,7 +14,7 @@ from .assistant_models import ARGUMENT_MODELS, TOOL_DESCRIPTIONS, AnalysisPlan, 
 from .discovery_core import _ASSERTED_OUTCOME, _NUMERIC_CLAIM
 
 MAX_OBSERVATION_BYTES = 256 * 1024
-MAX_OBSERVATIONS_BYTES = 200 * 1024
+MAX_OBSERVATIONS_BYTES = 1536 * 1024
 FINISH_ERRORS = {
     "FINISH_SCHEMA": "finish_answer의 summary, citations, nextActions만 schema에 맞춰 제출하세요. 인용은 observationId, path, quote 문자열로 구성하세요.",
     "FINISH_NOT_ALONE": "finish_answer는 다른 도구와 함께 호출하지 말고 단독으로 호출하세요.",

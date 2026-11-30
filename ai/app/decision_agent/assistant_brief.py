@@ -218,7 +218,7 @@ def explanation_body_paths(observations: list[dict[str, Any]]) -> dict[str, set[
         if observation.get("status") != "SUCCESS" or not isinstance(observation.get("data"), dict):
             continue
         data, tool = observation["data"], observation["tool"]
-        rows = data.get("items", []) if tool in {"approved_explanations", "explanation_overview"} else []
+        rows = data.get("items", []) if tool in {"approved_explanations", "explanation_overview", "historical_explanations", "explanation_trends"} else []
         if not isinstance(rows, list):
             rows = []
         for index, row in enumerate(rows):
@@ -234,6 +234,11 @@ def explanation_body_paths(observations: list[dict[str, Any]]) -> dict[str, set[
             else:
                 identifier = row.get("explanationId")
                 fields = ((f"{prefix}/answer", row.get("answer")), (f"{prefix}/reviewNote", row.get("reviewNote")))
+                inherited = row.get("inheritedReview")
+                if tool == "historical_explanations" and isinstance(inherited, dict) \
+                        and isinstance(inherited.get("sourceExplanationId"), str) and inherited["sourceExplanationId"].strip() \
+                        and inherited["sourceExplanationId"] != identifier:
+                    fields += ((f"{prefix}/inheritedReview/reviewNote", inherited.get("reviewNote")),)
             answer = row.get("text") if tool == "approved_explanations" else row.get("answer")
             if not isinstance(answer, str) or not answer.strip():
                 continue

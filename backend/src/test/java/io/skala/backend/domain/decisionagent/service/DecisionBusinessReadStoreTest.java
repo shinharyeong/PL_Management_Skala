@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import io.skala.backend.domain.review.value.GapComparisonType;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.time.OffsetDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -25,7 +26,7 @@ class DecisionBusinessReadStoreTest {
     @Test void appliesOrganizationAndReportItemBeforeGlobalLimit() throws Exception {
         var page = store.pnlItems(snapshot(), "1", "9", 20);
         String sql = statementSql();
-        assertThat(sql).contains("s.id IN (?)", "s.organization_id=?", "ri.id=?", "count(*) OVER() AS total", "LIMIT ?");
+        assertThat(sql).contains("s.id IN (?)", "s.organization_id=?", "ri.id=?", "SELECT count(*) AS total FROM filtered", "LIMIT ? OFFSET ?");
         assertThat(sql.indexOf("s.organization_id=?")).isLessThan(sql.indexOf("GROUP BY"));
         assertThat(sql.indexOf("ri.id=?")).isLessThan(sql.indexOf("GROUP BY"));
         assertThat(sql).doesNotContain("LIMIT 100"); assertThat(page.total()).isZero();
@@ -54,6 +55,26 @@ class DecisionBusinessReadStoreTest {
         Snapshot december = new Snapshot(original.masterId(), original.masterLabel(), 2026, 12, original.asOf(), original.sourceSubmissionIds(), original.organizations(), original.baselineProfitWon());
         assertThat(store.trend(december, GapComparisonType.ESTIMATE_VS_PLAN, null, null, 200).items()).isEmpty();
         verifyNoInteractions(jdbc);
+    }
+
+    /** 목적: 마지막 항목 다음 페이지에서도 전체 건수를 잃지 않는다.
+     * Args: 없음. Returns: 없음. Raises: JDBC 대역 오류. Side Effects: 메모리 대역만. */
+    @SuppressWarnings("unchecked")
+    @Test void preservesFinancialTotalForEmptyFinalPage() throws Exception {
+        ResultSet result=mock(ResultSet.class);when(result.getInt("total")).thenReturn(80);
+        when(jdbc.query(any(PreparedStatementCreator.class),any(RowMapper.class))).thenAnswer(call ->
+                List.of(((RowMapper<?>)call.getArgument(1)).mapRow(result,0)));
+        var page=store.pnlItems(snapshot(),null,null,80,50);
+        assertThat(page.total()).isEqualTo(80);assertThat(page.items()).isEmpty();
+        assertThat(statementSql()).contains("LIMIT ? OFFSET ?","LEFT JOIN page ON true");
+    }
+
+    /** 목적: 실제 관찰된 비활성 소명도 승인·원천 권한을 유지하면서 상세 원문으로 연결한다.
+     * Args: 없음. Returns: 없음. Raises: JDBC 대역 오류. Side Effects: 메모리 대역만. */
+    @Test void permitsHistoricalInactiveExplanationWithoutRelaxingSourceOrApproval() throws Exception {
+        store.explanation("1323",List.of("39"));
+        assertThat(statementSql()).contains("e.id=?","e.verdict='ACCEPTED'","s.status='APPROVED'","ri.submission_id IN (?)")
+                .doesNotContain("AND ri.active");
     }
 
     /** 목적: NamedParameterJdbcTemplate가 만든 실제 prepared SQL을 연결 없이 추출한다.

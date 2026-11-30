@@ -41,7 +41,7 @@ public class ReportAiClient {
      */
     public ReportAiClient(@Value("${app.report-ai.base-url}") String baseUrl,
                           @Value("${app.report-ai.token:}") String token,
-                          @Value("${app.report-ai.timeout-seconds:90}") int timeoutSeconds,
+                          @Value("${app.report-ai.timeout-seconds:240}") int timeoutSeconds,
                           @Value("${app.report-ai.require-token:false}") boolean requireToken,
                           ObjectMapper objectMapper) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();

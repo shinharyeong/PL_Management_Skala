@@ -113,7 +113,7 @@ class AssistantPresentationTests(unittest.TestCase):
             catalog = citation_catalog([observation])
             self.assertEqual(catalog[0]["path"], "/basis/comparisonBasis")
             model = Mock(side_effect=[native_call("plan_analysis", plan_arguments(), 0), native_call("company_pnl", {}, 1), native_call("finish_answer", missing_arguments(), 2)])
-            result = graph.run_assistant(request_fixture(), settings=Settings(openai_api_key="synthetic-key", ai_daily_call_limit=1000),
+            result = graph.run_assistant(request_fixture(), settings=Settings(openai_api_key="synthetic-key", ai_daily_call_limit=1000, assistant_max_model_calls=6, assistant_max_tool_calls=8, assistant_max_seconds=70.0),
                                          model_caller=model, tool_caller=Mock(return_value=observation))
             self.assertEqual(result["status"], "NEEDS_INPUT")
             self.assertEqual(model.call_count, 3)
@@ -143,7 +143,7 @@ class AssistantPresentationTests(unittest.TestCase):
         Raises: AssertionError: 실패를 완료로 바꾸거나 원문 오류가 노출되면 발생.
         Side Effects: 메모리 모델·도구 대역과 로그 캡처만 사용한다.
         """
-        settings = Settings(openai_api_key="synthetic-key", ai_daily_call_limit=1000)
+        settings = Settings(openai_api_key="synthetic-key", ai_daily_call_limit=1000, assistant_max_model_calls=6, assistant_max_tool_calls=8, assistant_max_seconds=70.0)
         graph.CallLog.clear()
         model = Mock(side_effect=[native_call("plan_analysis", plan_arguments(), 0), native_call("company_pnl", {}, 1), TimeoutError("private-provider-detail")])
         with self.assertLogs(graph.logger, level="WARNING") as captured:

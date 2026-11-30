@@ -25,14 +25,22 @@ public class DecisionBusinessReadStore {
      * Args: snapshot 고정 범위, organizationId 선택 조직, reportItemId 선택 항목, limit 표시 상한.
      * Returns: 범위 전체 건수와 정밀 손익 근거. Raises: DB 조회 오류. Side Effects: DB 읽기만. */
     public PnlPage pnlItems(Snapshot snapshot, String organizationId, String reportItemId, int limit) {
+        return pnlItems(snapshot, organizationId, reportItemId, 0, limit);
+    }
+
+    /** 목적: 고정 원천의 전체 집계와 안정적인 페이지를 함께 반환한다.
+     * Args: snapshot 고정 기준, organizationId/reportItemId 선택 조건, offset 시작 위치, limit 페이지 크기.
+     * Returns: 빈 마지막 페이지에도 보존되는 전체 건수와 손익 근거. Raises: DB 조회 오류. Side Effects: DB 읽기만. */
+    public PnlPage pnlItems(Snapshot snapshot, String organizationId, String reportItemId, int offset, int limit) {
         var params = parameters(snapshot);
         params.put("organizationId", organizationId == null ? null : Long.valueOf(organizationId));
         params.put("reportItemId", reportItemId == null ? null : Long.valueOf(reportItemId));
-        params.put("limit", limit);
+        params.put("limit", limit); params.put("offset", offset);
         Map<String, String> names = new HashMap<>();
         snapshot.organizations().forEach(org -> names.put(org.id(), org.name()));
         List<PnlRow> rows = new NamedParameterJdbcTemplate(jdbc).query("""
-                SELECT s.organization_id,ri.id AS item_id,ri.name AS item_name,ri.kind,count(*) OVER() AS total,
+                WITH filtered AS MATERIALIZED (
+                SELECT s.organization_id,ri.id AS item_id,ri.name AS item_name,ri.kind,
                   sum(v.amount) FILTER (WHERE (v.scenario='ACTUAL' AND v.month<=:month)
                     OR (v.scenario='ESTIMATE' AND v.month>:month)) AS forecast,
                   CASE WHEN count(v.id) FILTER (WHERE v.scenario='PLAN')=12*count(DISTINCT l.id)
@@ -45,9 +53,14 @@ public class DecisionBusinessReadStore {
                   AND (CAST(:organizationId AS bigint) IS NULL OR s.organization_id=:organizationId)
                   AND (CAST(:reportItemId AS bigint) IS NULL OR ri.id=:reportItemId)
                 GROUP BY s.organization_id,ri.id
-                ORDER BY abs(sum(v.amount) FILTER (WHERE (v.scenario='ACTUAL' AND v.month<=:month)
-                  OR (v.scenario='ESTIMATE' AND v.month>:month))) DESC,s.organization_id,ri.id LIMIT :limit
+                ), page AS (
+                    SELECT * FROM filtered
+                    ORDER BY abs(forecast-plan) DESC NULLS LAST,organization_id,item_id LIMIT :limit OFFSET :offset
+                )
+                SELECT totals.total,page.* FROM (SELECT count(*) AS total FROM filtered) totals
+                LEFT JOIN page ON true ORDER BY abs(page.forecast-page.plan) DESC NULLS LAST,page.organization_id,page.item_id
                 """, params, (rs, index) -> {
+            if (rs.getString("item_id") == null) return new PnlRow(rs.getInt("total"), null);
             String org = rs.getString("organization_id"), kind = rs.getString("kind");
             String label = names.get(org) + " · " + rs.getString("item_name");
             BigDecimal forecast = rs.getBigDecimal("forecast"), plan = rs.getBigDecimal("plan");
@@ -62,7 +75,7 @@ public class DecisionBusinessReadStore {
             return new PnlRow(rs.getInt("total"), new Evidence("pnl-" + org + "-" + rs.getString("item_id"),
                     "PNL", org, label, "동일 고정 제출본의 연간 전망과 계획 비교입니다. 개선 가능액이나 인과 원인이 아닙니다.", facts));
         });
-        return new PnlPage(rows.isEmpty() ? 0 : rows.getFirst().total(), rows.stream().map(PnlRow::evidence).toList());
+        return new PnlPage(rows.isEmpty() ? 0 : rows.getFirst().total(), rows.stream().map(PnlRow::evidence).filter(Objects::nonNull).toList());
     }
 
     /** 목적: 실제 관찰에서 허용한 소명과 제출본을 서버에서 다시 연결한다.
@@ -75,7 +88,7 @@ public class DecisionBusinessReadStore {
                 SELECT ri.id,ri.submission_id,s.request_id,s.organization_id,ri.report_item_id,ri.year,ri.month,ri.scenario
                 FROM review_explanation e JOIN review_item ri ON ri.id=e.review_item_id
                 JOIN submission s ON s.id=ri.submission_id
-                WHERE e.id=:id AND e.verdict='ACCEPTED' AND e.answer IS NOT NULL AND ri.active
+                WHERE e.id=:id AND e.verdict='ACCEPTED' AND e.answer IS NOT NULL
                   AND s.status='APPROVED' AND ri.submission_id IN (:sources)
                 """, Map.of("id", Long.parseLong(explanationId), "sources", sourceIds.stream().map(Long::parseLong).toList()),
                 (rs, index) -> new ExplanationLink(rs.getString("id"), rs.getString("submission_id"), rs.getString("request_id"), rs.getString("organization_id"),
@@ -102,21 +115,29 @@ public class DecisionBusinessReadStore {
      * Args: snapshot 월별 고정 범위, comparison 비교, organizationId 조직, reportItemId 항목, limit 전체 조회 상한.
      * Returns: 소명 원문·분류·식별자와 조회 전체 수. Raises: DB 조회 오류. Side Effects: DB 읽기만. */
     public TrendPage trend(Snapshot snapshot, GapComparisonType comparison, String organizationId, String reportItemId, int limit) {
+        return trend(snapshot, comparison, organizationId, reportItemId, 0, limit);
+    }
+
+    /** 목적: 월별 Gap 소명을 선절단하지 않고 실제 SQL 페이지로 조회한다.
+     * Args: snapshot 고정 월, comparison 비교, organizationId/reportItemId 선택 조건, offset 시작, limit 크기.
+     * Returns: 전체 건수와 원문·검토 의견 페이지. Raises: DB 조회 오류. Side Effects: DB 읽기만. */
+    public TrendPage trend(Snapshot snapshot, GapComparisonType comparison, String organizationId, String reportItemId, int offset, int limit) {
         int[] period = ReportExplanationService.itemMonthOf(snapshot.year(), snapshot.baseMonth(), comparison);
         if (period == null) return new TrendPage(0, List.of());
         var params = parameters(snapshot);
         params.put("itemYear", period[0]); params.put("itemMonth", period[1]);
         params.put("scenario", GapRules.itemScenarioOf(comparison).name()); params.put("basis", GapRules.basisOf(comparison).name());
         params.put("organizationId", organizationId == null ? null : Long.valueOf(organizationId));
-        params.put("reportItemId", reportItemId == null ? null : Long.valueOf(reportItemId)); params.put("limit", limit);
+        params.put("reportItemId", reportItemId == null ? null : Long.valueOf(reportItemId)); params.put("limit", limit); params.put("offset", offset);
         var rows = new NamedParameterJdbcTemplate(jdbc).query("""
+                WITH filtered AS MATERIALIZED (
                 SELECT s.organization_id,o.name AS organization_name,ri.report_item_id,i.name AS item_name,
                   ri.id AS review_item_id,ri.submission_id,ri.year,ri.month,ri.scenario,acc.id AS explanation_id,
-                  acc.answer,acc.reviewed_at,ec.category_id,c.name AS category_name,gc.gap_amount,count(*) OVER() AS total
+                  acc.answer,acc.reviewed_at,acc.review_note,ec.category_id,c.name AS category_name,gc.gap_amount
                 FROM review_item ri JOIN submission s ON s.id=ri.submission_id
                 JOIN organization o ON o.id=s.organization_id JOIN report_item i ON i.id=ri.report_item_id
                 JOIN gap_comparison gc ON gc.review_item_id=ri.id AND gc.basis=:basis AND gc.exceeded
-                JOIN LATERAL (SELECT re.id,re.answer,re.reviewed_at FROM review_explanation re
+                JOIN LATERAL (SELECT re.id,re.answer,re.reviewed_at,re.review_note FROM review_explanation re
                   WHERE re.review_item_id=ri.id AND re.verdict='ACCEPTED' AND re.answer IS NOT NULL
                   ORDER BY re.round DESC LIMIT 1) acc ON true
                 LEFT JOIN explanation_classification ec ON ec.review_explanation_id=acc.id
@@ -126,21 +147,27 @@ public class DecisionBusinessReadStore {
                   AND ri.year=:itemYear AND ri.month=:itemMonth AND ri.scenario=:scenario
                   AND (CAST(:organizationId AS bigint) IS NULL OR s.organization_id=:organizationId)
                   AND (CAST(:reportItemId AS bigint) IS NULL OR ri.report_item_id=:reportItemId)
-                ORDER BY s.organization_id,ri.report_item_id,ri.id LIMIT :limit
+                ), page AS (
+                    SELECT * FROM filtered ORDER BY organization_id,report_item_id,review_item_id LIMIT :limit OFFSET :offset
+                )
+                SELECT totals.total,page.* FROM (SELECT count(*) AS total FROM filtered) totals
+                LEFT JOIN page ON true ORDER BY page.organization_id,page.report_item_id,page.review_item_id
                 """, params, (rs, index) -> {
+            if (rs.getString("explanation_id") == null) return new TrendRow(rs.getInt("total"), null);
             Map<String, Object> row = new LinkedHashMap<>();
             for (String field : List.of("organization_id", "report_item_id", "review_item_id", "submission_id", "explanation_id", "category_id"))
                 row.put(switch (field) { case "organization_id" -> "organizationId"; case "report_item_id" -> "reportItemId";
                     case "review_item_id" -> "reviewItemId"; case "submission_id" -> "sourceSubmissionId"; case "explanation_id" -> "explanationId"; default -> "categoryId"; }, rs.getString(field));
             row.put("organizationName", rs.getString("organization_name")); row.put("itemName", rs.getString("item_name"));
             row.put("categoryName", rs.getString("category_name")); row.put("answer", rs.getString("answer"));
+            row.put("reviewNote", rs.getString("review_note"));
             row.put("gapAmountWon", money(rs.getBigDecimal("gap_amount"))); row.put("reviewedAt", rs.getString("reviewed_at"));
             row.put("itemYear", rs.getInt("year")); row.put("itemMonth", rs.getInt("month")); row.put("itemScenario", rs.getString("scenario"));
             row.put("masterId", snapshot.masterId()); row.put("masterLabel", snapshot.masterLabel());
             row.put("year", snapshot.year()); row.put("month", snapshot.baseMonth());
             return new TrendRow(rs.getInt("total"), row);
         });
-        return new TrendPage(rows.isEmpty() ? 0 : rows.getFirst().total(), rows.stream().map(TrendRow::data).toList());
+        return new TrendPage(rows.isEmpty() ? 0 : rows.getFirst().total(), rows.stream().map(TrendRow::data).filter(Objects::nonNull).toList());
     }
 
     /** 목적: 고정 기준에 포함된 조직의 해당 월 최신 제출 및 실제 소명 요청 상태를 조회한다.
@@ -195,9 +222,26 @@ public class DecisionBusinessReadStore {
      * Returns: 정확한 문자열 또는 null. Raises: 없음. Side Effects: 없음. */
     private static String money(BigDecimal value) { return value == null ? null : DecisionScenarioCalculator.decimal(value); }
 
+    /** 목적: 고정 조직의 역사 소명 전체 집계와 페이지를 조회한다.
+     * Args: snapshot 재무 기준, knowledgeAsOf 지식 기준, months 기간, endMonth 선택 종료 월, organizationId/reportItemId 선택 범위, sourceType 확정 원천 종류, offset/limit 페이지.
+     * Returns: 역사 원문·검토 의견·원천 상태. Raises: DB 조회 오류. Side Effects: SELECT만 실행한다. */
+    public HistoryPage historicalExplanations(Snapshot snapshot, OffsetDateTime knowledgeAsOf, int months, String endMonth, String organizationId,
+            String reportItemId, String sourceType, int offset, int limit) {
+        return new DecisionHistoricalReadStore(jdbc).explanations(snapshot, knowledgeAsOf, months, endMonth, organizationId, reportItemId, sourceType, offset, limit);
+    }
+
+    /** 목적: 과거 월별 확정 실적과 고정 계획의 조직 손익을 페이지로 반환한다.
+     * Args: snapshot 재무 기준, knowledgeAsOf 지식 기준, months 기간, endMonth 선택 종료 월, organizationId 선택 범위, offset/limit 페이지.
+     * Returns: 월별 정밀 금액·출처·결측. Raises: DB 조회 오류. Side Effects: SELECT만 실행한다. */
+    public HistoryPage financialHistory(Snapshot snapshot, OffsetDateTime knowledgeAsOf, int months, String endMonth, String organizationId, int offset, int limit) {
+        return new DecisionHistoricalReadStore(jdbc).financial(snapshot, knowledgeAsOf, months, endMonth, organizationId, offset, limit);
+    }
+
     public record PnlPage(int total, List<Evidence> items) { }
     public record ExplanationLink(String reviewItemId, String sourceSubmissionId, String requestId, String organizationId, String reportItemId, int year, int month, String scenario) { }
     public record TrendPage(int total, List<Map<String, Object>> items) { }
+    public record HistoryPage(int total, List<Map<String,Object>> items, Map<String,Object> summary,
+                              List<Map<String,Object>> periods, boolean complete) { }
     private record PnlRow(int total, Evidence evidence) { }
     private record TrendRow(int total, Map<String, Object> data) { }
 }

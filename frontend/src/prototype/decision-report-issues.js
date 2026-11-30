@@ -1,3 +1,5 @@
+import { historicalExplanationRows } from './decision-history-report.js'
+
 const COMPARISONS = { ACTUAL_VS_PLAN: '실적 · 계획 대비', ACTUAL_VS_PREVIOUS: '실적 · 이전 추정 대비', ESTIMATE_VS_PREVIOUS: '추정 · 이전 추정 대비', ESTIMATE_VS_PLAN: '추정 · 계획 대비' }
 const ISSUE_FIELDS = ['explanationIds', 'factFindingIds', 'id', 'opinionFindingId', 'title']
 
@@ -45,6 +47,7 @@ function explanationRows(observations, context) {
     if (observation?.status !== 'SUCCESS' || !data || !context || basis?.masterId !== context.masterId
       || basis.year !== context.year || basis.baseMonth !== context.baseMonth
       || (basis.analysisId ?? null) !== (context.analysisId ?? null) || (basis.revision ?? null) !== (context.revision ?? null)) continue
+    rows.push(...historicalExplanationRows(observation, context))
     if (observation.tool === 'approved_explanations') {
       for (const [index, item] of (Array.isArray(data.items) ? data.items : []).entries()) {
         const facts = item?.facts

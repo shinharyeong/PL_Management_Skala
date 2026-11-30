@@ -398,7 +398,7 @@ class ReportViewSemanticsTests(unittest.TestCase):
         Side Effects:
             메모리 DB의 합성 자료만 변경한다.
         """
-        self.raw.execute("INSERT INTO explanation VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        self.raw.execute("INSERT INTO explanation(version,explanation_id,gap_key,gap_id,org_code,org_name,kind,item,year,month,scenario,link_type,status,verdict,rounds,answer,src) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                          ("m", f"EX-{identity}-{round_number}", identity, f"{identity}-PLAN", "A", "조직가",
                           "영업비용", "광고비", 2030, 6, "ACTUAL", "GAP", status, "ACCEPTED", round_number, answer, None))
 

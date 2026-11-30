@@ -48,6 +48,43 @@ const finance = computed(currentFinance)
  */
 function currentIssues() { return ['READY', 'PARTIAL'].includes(props.result.state) && Array.isArray(props.result.issues) ? props.result.issues.slice(0, 3) : [] }
 const issues = computed(currentIssues)
+/** 모델이 첫 논점에 인용한 과거 연간 집계 행으로만 보고서의 숫자 초점을 선택한다.
+ * Args: 없음. Returns: 조회 기간과 단일 인용 행 또는 null. Raises: 없음.
+ * Side Effects: 없음; 질문 키워드 추정·기간 합산·현재 전망의 과거 실적 전환을 하지 않는다.
+ */
+function historicalFocus() {
+  const sections = finance.value?.history || []
+  if (!props.workspace || !sections.length) return null
+  const selected = issues.value[0]?.facts || (brief.value?.findings || []).filter(item => item.kind === 'FACT').slice(0, 1)
+  const cited = new Map()
+  for (const finding of selected) for (const citation of finding.citations || []) {
+    const match = /^\/data\/summary\/annualTotals\/(\d+)\//.exec(citation.path || '')
+    if (!match) continue
+    for (const section of sections) {
+      if (!(section.sourceObservationIds || [section.sourceObservationId]).includes(citation.observationId)) continue
+      const row = section.annual[Number(match[1])]
+      if (row) cited.set(`${section.scopeKey}:${row.id}`, { section, row })
+    }
+  }
+  const exact = cited.size === 1 ? [...cited.values()][0] : null
+  return { periods: [...new Set(sections.map(section => `${section.fromMonth} ~ ${section.toMonth}`))].join(' · '),
+    selected: exact?.row.fullPeriodCoverage && exact.section.complete ? exact : null }
+}
+const historyFocus = computed(historicalFocus)
+/** 첫 논점의 실제 근거가 소명 본문이면 배경 전사 지표를 보고서 제목으로 승격하지 않는다.
+ * Args: 없음. Returns: 금융 조회 인용 없이 승인 소명 본문을 인용한 경우 true. Raises: 없음.
+ * Side Effects: 없음; 질문 키워드나 숫자 크기로 논점을 추정하지 않고 현재 금융 카드는 유지한다.
+ */
+function explanationOnlyFocus() {
+  if (!props.workspace) return false
+  const selected = issues.value[0]?.facts || (brief.value?.findings || []).filter(item => item.kind === 'FACT').slice(0, 1)
+  const citations = selected.flatMap(finding => finding.citations || [])
+  const financialTools = ['company_pnl', 'organization_pnl', 'monthly_pnl', 'profit_drivers', 'report_item_breakdown', 'financial_trends', 'pnl_waterfall', 'goal_preview', 'scenario_simulate', 'scenario_preview', 'submission_comparison']
+  if (citations.some(citation => financialTools.includes(citation.observation?.tool))) return false
+  return citations.some(citation => ['historical_explanations', 'approved_explanations', 'explanation_overview', 'explanation_detail', 'explanation_trends'].includes(citation.observation?.tool)
+    && /\/(?:answer|reviewNote|text)$/.test(citation.path || ''))
+}
+const explanationFocus = computed(explanationOnlyFocus)
 /** 작업공간 본문만 두 자리로 반올림하고 기존 화면의 정밀 표시를 유지한다.
  * Args: value 원 단위 십진 문자열. Returns: 표시 숫자 또는 대시. Raises: 없음. Side Effects: 원값·계산 결과 변경 없음.
  */
@@ -107,6 +144,15 @@ const detail = computed(judgmentDetail)
  */
 function executiveSummary() {
   if (props.workspace) {
+    if (explanationFocus.value) return { lead: issues.value[0]?.title || brief.value?.summary || headline.value, body: '' }
+    if (historyFocus.value) {
+      const focus = historyFocus.value.selected
+      if (focus && money(focus.row.actualProfitWon) !== '—' && money(focus.row.profitDifferenceWon) !== '—') {
+        return { lead: `${focus.row.year}년 ${focus.section.selectedOrganizationId ? '선택 조직 ' : ''}영업이익 실적 ${money(focus.row.actualProfitWon)}억 원 · 계획 대비 ${signedMoney(focus.row.profitDifferenceWon)}억 원`,
+          body: `${focus.row.monthCount}개월 · ${focus.row.organizationCount}개 조직의 확정 실적입니다. 현재 재무 기준의 전망은 별도로 표시합니다.` }
+      }
+      return { lead: '조회한 과거 기간의 확정 손익을 비교했습니다.', body: `조회 기간 ${historyFocus.value.periods}. 기간·조직별 합계와 확인 범위를 아래에 구분했습니다.` }
+    }
     const company = finance.value?.company
     const profit = ['READY', 'PARTIAL'].includes(company?.status) ? company.metrics?.find(item => item.key === 'OP') : null
     if (profit?.actualWon != null && profit.planDifferenceWon != null && money(profit.actualWon) !== '—' && money(profit.planDifferenceWon) !== '—') {
@@ -216,8 +262,9 @@ function findingSeverity(kind) { return kind === 'FACT' ? 'secondary' : kind ===
         <p class="preview-report__eyebrow">P&amp;L INTELLIGENCE / EXECUTIVE NOTE</p>
         <h2 class="preview-report__title">{{ title }}</h2>
         <p class="preview-report__basis">{{ result.context?.masterLabel || baselineLabel || '확정 기준 선택 전' }}<span v-if="result.context?.baseMonth"> · {{ result.context?.baseMonth }}월 기준</span></p>
+        <p v-if="historyFocus" class="preview-report__basis">과거 조회 기간 {{ historyFocus.periods }} · 재무 기준 {{ result.context?.year }}년 {{ result.context?.baseMonth }}월 유지</p>
       </div>
-      <div class="preview-report__status"><PTag :value="workspace ? reportStatus() : '미저장 검토'" :severity="workspace && result.state === 'PARTIAL' ? 'warn' : 'secondary'" /><span>{{ result.context?.year || year }} ANNUAL OUTLOOK</span></div>
+      <div class="preview-report__status"><PTag :value="workspace ? reportStatus() : '미저장 검토'" :severity="workspace && result.state === 'PARTIAL' ? 'warn' : 'secondary'" /><span>{{ result.context?.year || year }} {{ historyFocus || explanationFocus ? 'FIXED BASIS' : 'ANNUAL OUTLOOK' }}</span></div>
     </header>
 
     <section v-if="!workspace" class="preview-report__judgment" :class="{ 'has-surplus': goal?.forecastMeetsTarget === true }">

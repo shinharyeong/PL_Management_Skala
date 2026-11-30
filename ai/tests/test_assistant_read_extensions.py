@@ -50,12 +50,12 @@ class AssistantReadExtensionTests(unittest.TestCase):
         """
         self.assertEqual(normalize_arguments("monthly_pnl", {}), {})
         self.assertEqual(normalize_arguments("report_item_breakdown", {"organizationId": "7", "reportItemId": "9"}),
-                         {"organizationId": "7", "reportItemId": "9", "limit": 20})
+                         {"organizationId": "7", "reportItemId": "9", "offset": 0, "limit": 50})
         for tool in ("monthly_pnl", "report_item_breakdown"):
             for args in ({"year": 2027}, {"month": 1}, {"masterId": "2"}, {"organizationId": "001"}, {"organizationId": 7}):
                 with self.subTest(tool=tool, args=args), self.assertRaises(ValueError):
                     normalize_arguments(tool, args)
-        for args in ({"reportItemId": "0"}, {"reportItemId": "account-name"}, {"limit": 51}, {"limit": True}):
+        for args in ({"reportItemId": "0"}, {"reportItemId": "account-name"}, {"limit": 201}, {"limit": True}):
             with self.subTest(args=args), self.assertRaises(ValueError):
                 normalize_arguments("report_item_breakdown", args)
         names = {item["function"]["name"] for item in tool_schemas([], plan_arguments()["requirements"])}
