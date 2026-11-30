@@ -29,3 +29,6 @@
   .main-content>.p-message{margin-bottom:1rem}
   @media(max-width:760px){.sidebar .p-menu-list{display:flex;flex-wrap:nowrap;overflow-x:auto}.sidebar .p-menu-item{flex:0 0 auto}.sidebar .p-menu-item-link{white-space:nowrap;min-height:42px}.sidebar-user .p-button{margin-left:auto}.p-dialog{width:calc(100vw - 2rem)}.p-toolbar{gap:.75rem}.p-toolbar-start,.p-toolbar-end{flex-wrap:wrap;gap:.5rem}}
 }
+
+/* Icon glyphs must retain their own font when component text fonts are inherited. */
+.pi{font-family:primeicons!important;font-style:normal;font-weight:normal}

@@ -10,7 +10,7 @@ export function dateTime(value, {year=true} = {}) {
 export function notificationTime(item) {
   const p=dateParts(item.occurredAt)
   if (!p) return '—'
-  return item.type==='OVERDUE' ? `기한 ${p.month}.${p.day} ${p.hour}:${p.minute} 경과` : `수신 ${p.hour}:${p.minute}`
+  return item.type==='OVERDUE' ? `기한 ${p.month}.${p.day} ${p.hour}:${p.minute}` : `수신 ${p.month}.${p.day} ${p.hour}:${p.minute}`
 }
 export function notificationDate(date, now = new Date()) {
   const seoul = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'})

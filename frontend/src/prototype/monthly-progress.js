@@ -12,7 +12,7 @@ export function monthlyProgress(target) {
   return {
     monthlyRequested: requested,
     workflowStatus: target?.workflowStatus,
-    submissionStatus: !requested ? '요청 필요' : status(target.displayStatus),
+    submissionStatus: !requested ? '요청 필요' : ['WAITING','OVERDUE'].includes(target.displayStatus)?'제출 대기':status(target.displayStatus),
     requestedAt: requested ? target.requestedAt : null,
     requestDue: requested ? target.dueAt : null,
     latestSubmission: requested ? target.latestSubmission : null,

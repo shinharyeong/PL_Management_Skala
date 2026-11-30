@@ -257,6 +257,9 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
 </template>
 
 <style>
+.app-layout:not(.development-workspace){-webkit-user-select:none;user-select:none}
+.app-layout:not(.development-workspace) :is(input,textarea,[contenteditable]:not([contenteditable="false"])){-webkit-user-select:text;user-select:text}
+
 .app-layout .workspace-shell .main-content:is(.notifications-overview,.home-overview){padding-bottom:0}
 
 .dev-entry-notice{padding:8px 20px;background:#fff2d4;color:#734b0a;font:13px/1.6 system-ui;display:flex;gap:16px;flex-wrap:wrap;align-items:center}.dev-entry-notice a{color:inherit;text-decoration:underline}

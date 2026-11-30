@@ -1,6 +1,7 @@
 const workflowStates = {
  REQUEST_NEEDED:{label:'요청 필요',tone:'gray',done:false},
- WAITING:{label:'회신 대기',tone:'blue',done:false},
+ WAITING:{label:'제출 대기',tone:'blue',done:false},
+ ANSWER_WAITING:{label:'소명 대기',tone:'purple',done:false},
  REVIEW_NEEDED:{label:'검토 필요',tone:'amber',done:false},
  APPROVED:{label:'승인 완료',tone:'green',done:true},
 }
@@ -10,7 +11,7 @@ export function organizationWorkflowStatus(target) {
  const submission=target.latestSubmission
  if(submission?.status==='APPROVED')return workflowStates.APPROVED
  if(!submission||submission.status==='REJECTED')return workflowStates.WAITING
- if(target.explanationStatus==='소명 진행중')return workflowStates.WAITING
+ if(target.explanationStatus==='소명 진행중')return workflowStates.ANSWER_WAITING
  return workflowStates.REVIEW_NEEDED
 }
 export function submissionReviewStatus(submission) {
