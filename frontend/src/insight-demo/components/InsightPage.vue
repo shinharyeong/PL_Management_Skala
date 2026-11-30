@@ -18,11 +18,13 @@ const TAGS = [
   { type: 'TEMPORARY', name: '일시적 효과' }, { type: 'OTHER', name: '기타 과추정 등' },
 ]
 const TAG_BY_NAME = Object.fromEntries(TAGS.map(t => [t.name, t.type]))
-const STATUS = {
-  NOT_REFLECTED: { label: '반영 안 됨', tone: 'bad' }, NOT_NORMALIZED: { label: '정상화 안 됨', tone: 'bad' }, PARTIAL: { label: '일부만 반영', tone: 'bad' },
-  OPPOSITE_OBSERVED: { label: '같은 건인지 확인 필요', tone: 'wait' }, NEEDS_REVIEW: { label: '확인 필요', tone: 'wait' },
-  WAITING: { label: '확인 대기', tone: 'mute' }, REFLECTED: { label: '반영 확인', tone: 'ok' }, NORMALIZED: { label: '정상화 확인', tone: 'ok' },
-}
+/** 화면 상태는 두 가지뿐: 확인 대기(약속한 달이 아직 확정 전) · 미반영(약속한 달이 지났는데 아직 안 됨). 반영되면 목록에서 빠진다.
+ * 미반영의 자세한 이유는 상태 아래 한 줄과 (i) 설명으로 보여 준다. */
+const DONE = ['REFLECTED', 'NORMALIZED']
+const stage = status => (DONE.includes(status) ? 'DONE' : status === 'WAITING' ? 'WAITING' : 'OVERDUE')
+const STAGE = { WAITING: { label: '확인 대기', tone: 'mute' }, OVERDUE: { label: '미반영', tone: 'bad' }, DONE: { label: '반영 완료', tone: 'ok' } }
+const DETAIL = { PARTIAL: '일부만 반영', NOT_REFLECTED: '반영 안 됨', NOT_NORMALIZED: '반영 안 됨(아직 정상화 안 됨)', OPPOSITE_OBSERVED: '같은 건인지 확인 필요', NEEDS_REVIEW: '자료 부족' }
+const showHelp = ref(false)
 const CLAIM = { DEFERRAL: '다음 달 반영(이연)', NORMALIZE: '일시적 · 정상화', OFFSET: '다른 달에 상쇄', ONE_OFF: '일회성', NONE: '약속 없음' }
 const lit = chips => new Set((chips || []).map(c => c.type))
 const ym = m => (m ? `${Number(m.slice(5))}월` : '')
@@ -43,8 +45,10 @@ const customMonths = computed({
   set: n => { if (n) period.value = `${n}m` },
 })
 const periodLabel = computed(() => PERIODS.find(p => p.key === period.value)?.label || `최근 ${period.value.slice(0, -1)}개월`)
-const tagCounts = computed(() => TAGS.map(t => ({ ...t, n: (signals.value || []).filter(s => lit(s.chips).has(t.type)).length })))
-const openCount = computed(() => (signals.value || []).filter(s => !['REFLECTED', 'NORMALIZED'].includes(s.status)).length)
+const tagCounts = computed(() => TAGS.map(t => ({ ...t, n: shown.value.filter(s => lit(s.chips).has(t.type)).length })))
+const shown = computed(() => (signals.value || []).filter(s => stage(s.status) !== 'DONE'))
+const doneCount = computed(() => (signals.value || []).length - shown.value.length)
+const countOf = key => shown.value.filter(s => stage(s.status) === key).length
 
 async function load() {
   listError.value = ''; signals.value = null; detail.value = null; currentId.value = null; detailError.value = ''
@@ -52,7 +56,8 @@ async function load() {
   try { const list = await source.signals(mine); if (mine !== period.value) return; signals.value = list } catch (cause) { listError.value = cause?.message || '불러오지 못했습니다.'; return }
   const wanted = pendingSignalId.value
   pendingSignalId.value = null
-  const first = signals.value.find(s => s.id === wanted)?.id || signals.value[0]?.id
+  const visible = signals.value.filter(s => stage(s.status) !== 'DONE')
+  const first = visible.find(s => s.id === wanted)?.id || visible[0]?.id
   if (first) openSignal(first)
 }
 onMounted(load)
@@ -72,6 +77,25 @@ const promise = computed(() => {
   const back = baseDiff == null || !after.length ? null : after.reduce((sum, r) => (Math.sign(Number(r.diff)) === -Math.sign(baseDiff) ? sum + Number(r.diff) : sum), 0)
   const last = confirmed[confirmed.length - 1]
   return { baseDiff, back, remaining: last?.cumulative != null ? Number(last.cumulative) : null, targetConfirmed: rows.some(r => r.month === t.claim.targetMonth && r.state === 'CONFIRMED') }
+})
+/** 달별 진행: 약속한 달부터 확정된 달마다 '미반영 · 지연 N개월'을 순서대로 보여 준다(남은 누계가 0이 되면 반영됨). */
+const monthNote = m => {
+  const t = track.value
+  if (!t) return ''
+  if (m.state === 'UNCONFIRMED') return '아직 확정 전'
+  if (m.state === 'MISSING') return '확정 자료 없음'
+  if (m.month < t.claim.targetMonth) return m.month === t.claim.baseMonth ? '소명한 달' : ''
+  if (Number(m.cumulative) === 0) return '반영됨'
+  const k = monthsBetween(t.claim.targetMonth, m.month)
+  const part = promise.value?.baseDiff != null && Math.sign(Number(m.diff)) === -Math.sign(promise.value.baseDiff)
+  return `${k === 0 ? '약속한 달' : `지연 ${k}개월`} · ${part ? '일부만 들어옴' : '안 들어옴'}`
+}
+const monthsBetween = (a, b) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5)) - Number(a.slice(5))
+const delay = computed(() => {
+  const t = track.value
+  if (!t) return 0
+  const late = (t.months || []).filter(m => m.state === 'CONFIRMED' && m.month >= t.claim.targetMonth && Number(m.cumulative) !== 0)
+  return late.length ? monthsBetween(t.claim.targetMonth, late[late.length - 1].month) + 1 : 0
 })
 /** 근거 소명: 원래 소명 · 후속 회신은 한 줄씩, '같은 주장'은 사유 문장이 같은 것끼리 한 줄로 묶고 어느 달 소명인지 보여 준다(같은 달·같은 글은 하나로). */
 const reasonOf = text => String(text || '').split(/(?<=다\.)\s+/).slice(-1)[0]
@@ -109,11 +133,22 @@ const evidence = computed(() => {
     <div v-else class="insight-grid">
       <section class="card insight-list" aria-label="추적 건">
         <header class="insight-list-head">
-          <h2>추적 건 <b>{{ signals.length }}</b><small v-if="openCount" class="insight-need">확인 필요 {{ openCount }}</small></h2>
+          <h2>추적 건 <b>{{ shown.length }}</b>
+            <span class="insight-count st-mute">확인 대기 {{ countOf('WAITING') }}</span><span class="insight-count st-bad">미반영 {{ countOf('OVERDUE') }}</span>
+            <button type="button" class="insight-help" :aria-expanded="showHelp" aria-label="상태 설명" @click="showHelp = !showHelp">i</button></h2>
+          <div v-if="showHelp" class="insight-helpbox" role="note">
+            <p><b>확인 대기</b> 소명에서 약속한 달의 실적이 아직 확정 전이에요. 확정되면 자동으로 다시 확인해요.</p>
+            <p><b>미반영</b> 약속한 달이 지났는데 아직 반영되지 않았어요. 아래 이유가 함께 보여요.</p>
+            <ul><li>일부만 반영: 약속한 금액 중 일부만 들어왔어요</li><li>반영 안 됨: 약속한 달에 들어온 금액이 없어요</li>
+              <li>같은 건인지 확인 필요: 반대로 들어온 금액은 있지만 그 약속분인지 소명으로 확인되지 않았어요</li><li>자료 부족: 확정 자료에 그 항목 숫자가 없어요</li></ul>
+            <p class="muted">반영이 확인된 건은 목록에서 빠져요{{ doneCount ? ` (이 기간 ${doneCount}건)` : '' }}.</p>
+          </div>
           <div class="insight-tagcount" aria-label="분류별 건수"><span v-for="t in tagCounts" :key="t.type" class="insight-chip sm" :class="[reasonChipClass(t.type), { dim: !t.n }]">{{ t.name }} {{ t.n }}</span></div>
         </header>
-        <button v-for="signal in signals" :key="signal.id" type="button" class="insight-signal" :class="{ active: signal.id === currentId }" :aria-pressed="signal.id === currentId" @click="openSignal(signal.id)">
-          <span class="insight-srow"><span class="insight-status" :class="'st-' + (STATUS[signal.status]?.tone || 'mute')">{{ STATUS[signal.status]?.label || signal.status }}</span>
+        <p v-if="!shown.length" class="muted">확인할 건이 없어요. 모두 반영됐어요.</p>
+        <button v-for="signal in shown" :key="signal.id" type="button" class="insight-signal" :class="{ active: signal.id === currentId }" :aria-pressed="signal.id === currentId" @click="openSignal(signal.id)">
+          <span class="insight-srow"><span class="insight-status" :class="'st-' + STAGE[stage(signal.status)].tone">{{ STAGE[stage(signal.status)].label }}</span>
+            <small v-if="DETAIL[signal.status]">{{ DETAIL[signal.status] }}</small>
             <b>{{ signal.impact ? formatEok(signal.impact.amountWon, { sign: true }) : '' }}</b></span>
           <strong>{{ signal.title.replace(/\s*(대상 월 확정 전이라 확인 대기|확인 필요|반영 확인|정상화 확인|일부만 반영됐어요|대상 월에 반영되지 않았어요|정상화되지 않았어요|반대 방향 차이 관찰 · 같은 건인지 확인 필요)$/, '') }}</strong>
           <small>{{ signal.orgSummary }}</small>
@@ -126,7 +161,8 @@ const evidence = computed(() => {
         <p v-else-if="loadingDetail && !detail" class="muted">불러오는 중입니다…</p>
         <template v-else-if="detail">
           <header class="insight-dhead">
-            <span class="insight-status big" :class="'st-' + (STATUS[detail.status]?.tone || 'mute')">{{ STATUS[detail.status]?.label || detail.status }}</span>
+            <span class="insight-dstate"><span class="insight-status big" :class="'st-' + STAGE[stage(detail.status)].tone">{{ STAGE[stage(detail.status)].label }}</span>
+              <small v-if="DETAIL[detail.status]">{{ DETAIL[detail.status] }}</small><small v-if="delay" class="insight-delay">지연 {{ delay }}개월째</small></span>
             <h2>{{ track?.claim?.reason ? `“${track.claim.reason}”` : detail.title }}</h2>
           </header>
           <div class="insight-tagrow" aria-label="보고서 분류(사람이 분류한 것만 강조)">
@@ -147,26 +183,10 @@ const evidence = computed(() => {
             <div><small>약속 금액({{ ym(track.claim.baseMonth) }} 차이)</small><b>{{ promise.baseDiff == null ? '확정 전' : formatEok(promise.baseDiff, { sign: true }) }}</b></div>
             <div><small>이후 들어온 금액</small><b>{{ promise.back == null ? '—' : formatEok(promise.back, { sign: true }) }}</b></div>
             <div><small>남은 금액(누계)</small><b :class="{ neg: promise.remaining && promise.remaining !== 0 }">{{ promise.remaining == null ? '—' : formatEok(promise.remaining, { sign: true }) }}</b></div>
-            <p class="insight-promise-note">{{ track.statusReason }}</p>
+            <p class="insight-promise-note">{{ track.statusReason }}<template v-if="delay"> 약속한 달부터 {{ delay }}개월째 반영되지 않았어요.</template></p>
           </section>
 
-          <template v-if="track">
-            <h3 class="insight-sub">전사 합계 추이 <small class="muted">계획 대비 · 확정된 숫자 기준</small></h3>
-            <div class="table-scroll"><table class="insight-trend"><thead><tr><th>월</th><th class="number">계획</th><th class="number">실적</th><th class="number">차이</th><th class="number">누계</th><th>근거 숫자</th></tr></thead>
-              <tbody><tr v-for="m in track.months" :key="m.month" :class="{ target: m.month === track.claim.targetMonth, pending: m.state !== 'CONFIRMED' }">
-                <td>{{ ymFull(m.month) }} <span v-if="m.month === track.claim.baseMonth" class="insight-mtag">소명 월</span><span v-if="m.month === track.claim.targetMonth" class="insight-mtag target">약속한 달</span></td>
-                <td class="number">{{ formatEok(m.plan) }}</td>
-                <td class="number">{{ m.state === 'UNCONFIRMED' ? formatEok(m.estimate) : formatEok(m.actual) }}<small v-if="m.state === 'UNCONFIRMED'" class="muted"> 추정</small></td>
-                <td class="number" :class="{ neg: Number(m.diff) < 0 }">{{ formatEok(m.diff, { sign: true }) }}<small v-if="m.belowThreshold" class="muted"> (Gap 기준 미만)</small></td>
-                <td class="number">{{ formatEok(m.cumulative, { sign: true }) }}</td>
-                <td><small>{{ m.state === 'CONFIRMED' ? `${ym(m.month)} 확정 v.${String(m.masterSeq).padStart(2, '0')}` : m.state === 'MISSING' ? '확정 자료 없음' : '아직 확정 전' }}</small></td>
-              </tr></tbody></table></div>
-          </template>
-
-          <h3 class="insight-sub"><span class="ai-mark">AI</span> {{ detail.explanationSource === 'ai' ? '소명과 확정 숫자를 비교했어요' : '확인한 내용' }}</h3>
-          <p class="insight-aibox">{{ detail.aiExplanation }}</p>
-
-          <h3 class="insight-sub">근거 소명</h3>
+          <details v-if="evidence.main.length + evidence.related.length" class="insight-evidence" open><summary>근거 소명 보기 <small class="muted">{{ evidence.main.length + evidence.related.length }}묶음</small></summary>
           <ol class="insight-timeline">
             <li v-for="e in evidence.main" :key="e.role + e.month + e.ids.join()" :class="e.role === 'ORIGIN' ? 'origin' : 'follow'">
               <div class="insight-tl-head"><span class="insight-role">{{ e.role === 'ORIGIN' ? '처음 소명' : '후속 답변' }}</span><b>{{ e.orgName }} · {{ ymFull(e.month) }}분</b>
@@ -182,6 +202,24 @@ const evidence = computed(() => {
           </ol>
           <details v-if="track?.followups?.length" class="insight-cands"><summary>후속 답변 후보 {{ track.followups.length }}건 · AI 판정 결과</summary>
             <ul><li v-for="f in track.followups" :key="f.explanationId">소명 {{ f.explanationId }} · {{ ymFull(f.month) }}분 · 유사도 {{ f.similarity ?? '—' }} · {{ { same: '같은 건', different: '다른 건', unsure: '판단 어려움' }[f.result] || f.result }}</li></ul></details>
+
+          </details>
+          <template v-if="track">
+            <h3 class="insight-sub">전사 합계 추이 <small class="muted">계획 대비 · 확정된 숫자 기준</small></h3>
+            <div class="table-scroll"><table class="insight-trend"><thead><tr><th>월</th><th class="number">계획</th><th class="number">실적</th><th class="number">차이</th><th class="number">누계</th><th>진행</th><th>근거 숫자</th></tr></thead>
+              <tbody><tr v-for="m in track.months" :key="m.month" :class="{ target: m.month === track.claim.targetMonth, pending: m.state !== 'CONFIRMED' }">
+                <td>{{ ymFull(m.month) }} </td>
+                <td class="number">{{ formatEok(m.plan) }}</td>
+                <td class="number">{{ m.state === 'UNCONFIRMED' ? formatEok(m.estimate) : formatEok(m.actual) }}<small v-if="m.state === 'UNCONFIRMED'" class="muted"> 추정</small></td>
+                <td class="number" :class="{ neg: Number(m.diff) < 0 }">{{ formatEok(m.diff, { sign: true }) }}<small v-if="m.belowThreshold" class="muted"> (Gap 기준 미만)</small></td>
+                <td class="number">{{ formatEok(m.cumulative, { sign: true }) }}</td>
+                <td><span v-if="monthNote(m)" class="insight-mnote" :class="{ late: /지연|안 들어옴|일부/.test(monthNote(m)), ok: monthNote(m) === '반영됨' }">{{ monthNote(m) }}</span></td>
+                <td><small>{{ m.state === 'CONFIRMED' ? `${ym(m.month)} 확정 v.${String(m.masterSeq).padStart(2, '0')}` : m.state === 'MISSING' ? '확정 자료 없음' : '아직 확정 전' }}</small></td>
+              </tr></tbody></table></div>
+          </template>
+
+          <h3 class="insight-sub"><span class="ai-mark">AI</span> {{ detail.explanationSource === 'ai' ? 'AI 요약' : '확인한 내용 요약' }}</h3>
+          <p class="insight-aibox">{{ detail.aiExplanation }}</p>
 
           <section v-if="track" class="insight-draft">
             <small>다음 소명 요청 때 쓸 질문 초안 · 자동으로 보내지 않아요</small>
