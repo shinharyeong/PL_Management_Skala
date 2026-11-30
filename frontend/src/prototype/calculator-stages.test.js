@@ -12,8 +12,8 @@ test('four tabs include every state; direct approvals and accepted explanations 
   assert.deepEqual(items.filter(item => matchesCalculatorStage(item, '검토 필요')).map(item => item.status), ['검토 필요', '검토 완료', '재검토 필요'])
   assert.ok(items.filter(item => matchesCalculatorStage(item, '검토 필요')).some(item=>item.status==='재검토 필요'))
   const counts = calculatorStageCounts(items)
-  assert.deepEqual(counts, { 전체: 6, '검토 필요': 3, '회신 대기': 1, 승인됨: 2 })
-  assert.equal(counts.전체, counts['검토 필요'] + counts['회신 대기'] + counts.승인됨)
+  assert.deepEqual(counts, { 전체: 6, '검토 필요': 3, '소명 대기': 1, 승인됨: 2 })
+  assert.equal(counts.전체, counts['검토 필요'] + counts['소명 대기'] + counts.승인됨)
 })
 
 test('a selected item remains visible in both all and review after opening its workspace', () => {
@@ -22,13 +22,13 @@ test('a selected item remains visible in both all and review after opening its w
     item.status = status
     assert.ok(matchesCalculatorStage(item, '전체'))
     assert.ok(matchesCalculatorStage(item, '검토 필요'))
-    assert.equal(matchesCalculatorStage(item, '회신 대기'), false)
+    assert.equal(matchesCalculatorStage(item, '소명 대기'), false)
   }
   item.status = '재검토 필요'
   assert.ok(matchesCalculatorStage(item, '검토 필요'))
   item.status = '소명 진행중'
   assert.equal(matchesCalculatorStage(item, '검토 필요'), false)
-  assert.ok(matchesCalculatorStage(item, '회신 대기'))
+  assert.ok(matchesCalculatorStage(item, '소명 대기'))
 })
 
 test('reopening selected items skips duplicate SELECT; a mixed selection only sends new items', async () => {

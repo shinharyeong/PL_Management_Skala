@@ -2,11 +2,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { monthlyProgress, monthlyOrganizationStatus } from './monthly-progress.js'
 
-test('통합 상태는 시트·재제출·소명 회신 대기와 경영기획 검토, 제출본 승인을 구분한다', () => {
+test('통합 상태는 시트·재제출·소명 제출 대기와 경영기획 검토, 제출본 승인을 구분한다', () => {
   assert.equal(monthlyOrganizationStatus({monthlyRequested:false}), '요청 필요')
-  assert.equal(monthlyOrganizationStatus({monthlyRequested:true}), '회신 대기')
-  assert.equal(monthlyOrganizationStatus({latestSubmission:{status:'REJECTED'}}), '회신 대기')
-  assert.equal(monthlyOrganizationStatus({latestSubmission:{status:'PENDING'},explanationStatus:'소명 진행중'}), '회신 대기')
+  assert.equal(monthlyOrganizationStatus({monthlyRequested:true}), '제출 대기')
+  assert.equal(monthlyOrganizationStatus({latestSubmission:{status:'REJECTED'}}), '제출 대기')
+  assert.equal(monthlyOrganizationStatus({latestSubmission:{status:'PENDING'},explanationStatus:'소명 진행중'}), '소명 대기')
   for(const explanationStatus of ['소명 회신','검토 중','소명 승인 완료'])
     assert.equal(monthlyOrganizationStatus({latestSubmission:{status:'PENDING'},explanationStatus}), '검토 필요')
   assert.equal(monthlyOrganizationStatus({latestSubmission:{status:'APPROVED'}}), '승인 완료')
@@ -20,10 +20,10 @@ test('미요청 조직은 요청 필요로 표시하고 발송일·기한은 비
   assert.equal(result.requestDue, null)
 })
 
-test('16개 요청 조직과 미선택 사업부13을 회신 대기 집계에서 구분한다', () => {
+test('16개 요청 조직과 미선택 사업부13을 제출 대기 집계에서 구분한다', () => {
   const rows = Array.from({ length: 17 }, (_, index) => monthlyProgress({ selected: index !== 12, displayStatus: 'WAITING' }))
   assert.equal(rows.filter(row => row.monthlyRequested).length, 16)
-  assert.equal(rows.filter(row => row.monthlyRequested && row.submissionStatus === '회신 대기').length, 16)
+  assert.equal(rows.filter(row => row.monthlyRequested && row.submissionStatus === '제출 대기').length, 16)
   assert.equal(rows[12].submissionStatus, '요청 필요')
 })
 

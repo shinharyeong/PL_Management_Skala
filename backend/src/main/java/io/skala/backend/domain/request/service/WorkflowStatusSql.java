@@ -16,7 +16,7 @@ public final class WorkflowStatusSql {
                   when exists (select 1 from review_item ri join review_explanation e on e.review_item_id=ri.id
                     and e.round=ri.current_round where ri.submission_id=ws.id and ri.active
                     and ri.workflow_state not in ('EXCLUDED','APPROVED') and e.request_note is not null
-                    and e.answer is null and e.verdict='PENDING') then 'WAITING'
+                    and e.answer is null and e.verdict='PENDING') then 'ANSWER_WAITING'
                   else 'REVIEW_NEEDED' end
                  from request_target wt left join lateral (
                    select id,status from submission where request_id=wt.request_id and organization_id=wt.organization_id

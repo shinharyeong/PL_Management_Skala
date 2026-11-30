@@ -1,13 +1,13 @@
 /* Trial layout: presentation only. Remove this stylesheet's two imports and grid wrappers to roll back. */
 .task-card-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; align-items:stretch; min-width:0; }
 .task-card-grid.task-read-grid { grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
-.app-layout .main-content:not(.home-overview) .task-card-grid .mg-notification { display:grid; grid-template-columns:32px minmax(0,1fr); grid-template-rows:32px auto auto 1fr; align-items:start; align-content:start; gap:13px 10px; min-width:0; min-height:236px; height:100%; padding:18px; border:1px solid #dce2d4; border-radius:12px; background:#fff; }
+.app-layout .main-content:not(.home-overview) .task-card-grid .mg-notification { display:grid; grid-template-columns:32px minmax(0,1fr); grid-template-rows:32px minmax(52px,1fr) auto auto; align-items:start; align-content:start; gap:13px 10px; min-width:0; min-height:236px; height:100%; padding:18px; border:1px solid #dce2d4; border-radius:12px; background:#fff; }
 .app-layout .main-content:not(.home-overview) .task-card-grid .mg-notification.mg-unread { border-top:3px solid var(--notification-color); }
 .app-layout .main-content:not(.home-overview) .task-card-grid .mg-notification .notification-type-icon { grid-column:1; grid-row:1; width:32px; height:32px; margin:0; border-radius:8px; }
 .app-layout .main-content:not(.home-overview) .task-card-grid .mg-notification-body { display:contents; }
 .app-layout .main-content:not(.home-overview) .task-card-grid .mg-notification-meta { grid-column:2; grid-row:1; min-width:0; min-height:32px; justify-content:space-between; flex-wrap:wrap; gap:4px 8px; }
 .app-layout .main-content:not(.home-overview) .task-card-grid .mg-notification h3 { grid-column:1/-1; grid-row:2; font-size:16px; line-height:1.6; overflow-wrap:anywhere; }
-.app-layout .main-content:not(.home-overview) .task-card-grid .notification-source { grid-column:1/-1; grid-row:3; font-size:12px; line-height:1.6; gap:4px 8px; }
+.app-layout .main-content:not(.home-overview) .task-card-grid .notification-source { grid-column:1/-1; grid-row:3; font-size:12px; line-height:1.6; gap:4px 8px; min-height:44px; align-self:end; align-content:end; }
 .app-layout .main-content:not(.home-overview) .task-card-grid .notification-source .notification-actor { flex-basis:100%; }
 .app-layout .main-content:not(.home-overview) .task-card-grid .mg-notification-action { grid-column:1/-1; grid-row:4; align-self:end; min-width:0; width:100%; gap:10px; padding-top:12px; border-top:1px solid #edf0e8; display:flex; flex-direction:column; align-items:flex-start; }
 .app-layout .main-content:not(.home-overview) .task-card-grid .notification-action-line { width:100%; margin:0; justify-content:space-between; gap:8px; }
@@ -31,3 +31,16 @@
  .app-layout .main-content:not(.home-overview) .task-card-grid .mg-notification { min-height:215px; padding:15px; }
  .app-layout .main-content:not(.home-overview) .org-live .task-request-grid .org-request-card { min-height:225px; padding:15px; }
 }
+
+.app-layout .main-content:not(.home-overview) .task-card-grid .mg-notification[role="link"] { cursor:pointer; }
+.app-layout .main-content:not(.home-overview) .task-card-grid .mg-notification[role="link"]:focus-visible { outline:2px solid #648c35; outline-offset:-3px; box-shadow:0 0 0 3px #648c351a; }
+.app-layout .main-content:not(.home-overview) .task-card-grid .mg-notification[aria-disabled="true"] { cursor:wait; opacity:.65; }
+.app-layout .main-content:not(.home-overview) .task-card-grid .mg-notification-action { flex-direction:row; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+.app-layout .main-content:not(.home-overview) .task-card-grid .notification-action-line { width:auto; margin-left:auto; }
+
+/* Reserve the sender block at the bottom, independent of title wrapping. */
+.app-layout .main-content:not(.home-overview) .task-card-grid .notification-source { display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:minmax(19px,auto) 19px; align-items:start; }
+.app-layout .main-content:not(.home-overview) .task-card-grid .notification-source strong { grid-column:1; grid-row:1; }
+.app-layout .main-content:not(.home-overview) .task-card-grid .notification-source .notification-org-code { grid-column:2; grid-row:1; }
+.app-layout .main-content:not(.home-overview) .task-card-grid .notification-source .notification-actor { grid-column:1/-1; grid-row:2; }
+.app-layout .main-content:not(.home-overview) .task-card-grid .mg-notification-action { min-height:43px; }

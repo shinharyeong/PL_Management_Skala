@@ -8,7 +8,7 @@ import {notificationDate,notificationTime,mergeNotificationGroups} from './prese
 const emit=defineEmits(['navigate']),store=usePrototypeStore()
 const type=ref('ALL'),page=ref(null),loading=ref(false),error=ref('')
 const readPage=ref(null),readLoading=ref(false),readError=ref(''),readOpen=ref(false),content=ref(null),dock=ref(null),dockStyle=ref({})
-const types={ALL:'전체',SUBMISSION:'조직 제출',REPLY:'소명 회신',OVERDUE:'기한 경과'}
+const types={ALL:'전체',SUBMISSION:'제출',REPLY:'소명 도착',OVERDUE:'기한 경과'}
 const firstGroup=computed(()=>page.value?.groups?.[0])
 const tones={ALL:'gray',SUBMISSION:'blue',REPLY:'purple',OVERDUE:'red'}
 let generation=0,readGeneration=0,refreshTimer,observer

@@ -220,6 +220,41 @@ class NotificationIntegrationTest extends PostgresIntegrationTest {
                 annualNotification)).isTrue();
     }
 
+    @Test
+    void submissionAndExplanationWaitingAreDistinctAndSharedWithNotifications() throws Exception {
+        mvc.perform(auth(get("/api/v1/submission-requests/"+annualRequest),planner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.targets[0].workflowStatus").value("WAITING"));
+        insertNotification(plannerId,"SUBMISSION","workflow:"+submissionId,monthlyRequest,submissionId,"월간 시트 제출",OffsetDateTime.now(ZoneOffset.UTC));
+        assertMonthlyWorkflow("REVIEW_NEEDED");
+        long item=jdbc.queryForObject("INSERT INTO report_item(code,name,kind,is_leaf) VALUES (?,'매출','REVENUE',true) RETURNING id",Long.class,"WF"+UUID.randomUUID());
+        long review=jdbc.queryForObject("""
+                INSERT INTO review_item(submission_id,report_item_id,year,month,scenario,amount_present,current_amount,
+                    change_detected,gap_exceeded,source_fingerprint,context_fingerprint,current_round)
+                SELECT ?,?,p.year,10,'ACTUAL',true,100,true,true,?,?,1 FROM submission_request r
+                JOIN annual_plan p ON p.id=r.annual_plan_id WHERE r.id=? RETURNING id
+                """,Long.class,submissionId,item,"0".repeat(64),"0".repeat(64),monthlyRequest);
+        jdbc.update("INSERT INTO review_explanation(review_item_id,round,request_note,verdict) VALUES (?,1,'소명 요청','PENDING')",review);
+        assertMonthlyWorkflow("ANSWER_WAITING");
+        jdbc.update("UPDATE review_explanation SET answer='조직 답변' WHERE review_item_id=? AND round=1",review);
+        assertMonthlyWorkflow("REVIEW_NEEDED");
+        jdbc.update("UPDATE review_item SET current_round=2 WHERE id=?",review);
+        jdbc.update("INSERT INTO review_explanation(review_item_id,round,request_note,verdict) VALUES (?,2,'보완 요청','PENDING')",review);
+        assertMonthlyWorkflow("ANSWER_WAITING");
+        jdbc.update("UPDATE review_explanation SET answer='보완 답변',verdict='ACCEPTED' WHERE review_item_id=? AND round=2",review);
+        jdbc.update("UPDATE review_item SET workflow_state='APPROVED' WHERE id=?",review);
+        assertMonthlyWorkflow("REVIEW_NEEDED"); // 소명 수락과 제출본 승인은 별개.
+        jdbc.update("UPDATE submission SET status='APPROVED',approved_seq=1,reviewed_by=?,reviewed_at=now() WHERE id=?",plannerId,submissionId);
+        mvc.perform(auth(get("/api/v1/submission-requests/"+monthlyRequest),planner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.targets[0].workflowStatus").value("APPROVED"));
+    }
+
+    private void assertMonthlyWorkflow(String expected) throws Exception {
+        mvc.perform(auth(get("/api/v1/submission-requests/"+monthlyRequest),planner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.targets[0].workflowStatus").value(expected));
+        mvc.perform(auth(get("/api/v1/notifications"),planner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.groups[0].items[0].workflowStatus").value(expected));
+    }
+
     private ResultActions markRead(String json, String key) throws Exception {
         return mvc.perform(auth(post("/api/v1/notifications/read"), planner)
                 .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(json));

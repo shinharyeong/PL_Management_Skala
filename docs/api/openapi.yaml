@@ -625,7 +625,7 @@ components:
           - OVERDUE
         workflowStatus:
           type: string
-          enum: [REQUEST_NEEDED, WAITING, REVIEW_NEEDED, APPROVED]
+          enum: [REQUEST_NEEDED, WAITING, ANSWER_WAITING, REVIEW_NEEDED, APPROVED]
           description: 해당 요청·조직의 현재 업무 상태. 승인 완료 건은 목록·배지에서 제외된다.
         title:
           type: string
@@ -706,7 +706,7 @@ components:
           $ref: '#/components/schemas/Timestamp'
         workflowStatus:
           type: string
-          enum: [REQUEST_NEEDED, WAITING, REVIEW_NEEDED, APPROVED]
+          enum: [REQUEST_NEEDED, WAITING, ANSWER_WAITING, REVIEW_NEEDED, APPROVED]
           description: 관리 목록과 알림이 공유하는 현재 업무 상태
         displayStatus:
           type: string
