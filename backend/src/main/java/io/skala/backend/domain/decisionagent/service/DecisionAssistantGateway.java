@@ -15,19 +15,22 @@ import java.util.concurrent.ConcurrentHashMap;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Value;
 
 /** 실제 호출과 관찰을 서버 메모리에 기록하고 동일 실행의 읽기 권한을 제한한다. */
 @Component
 @RequiredArgsConstructor
 public class DecisionAssistantGateway {
     static final int MAX_OBSERVATION_BYTES = 256 * 1024;
-    static final int MAX_LEDGER_BYTES = 192 * 1024;
+    static final int MAX_LEDGER_BYTES = 1536 * 1024;
+    @Value("${app.decision-agent.max-tool-calls:32}")
+    private int maxToolCalls = 32;
     private final DecisionAssistantTools tools;
     private final DecisionAssistantJson json;
     private final Clock clock;
     private final Map<String, Run> runs = new ConcurrentHashMap<>();
 
-    /** 목적: 사용자와 고정 기준에 한정한 실행을 발급한다. Args: actor 사용자, snapshot 기준, analysis 선택 분석. Returns: 180초 capability. Raises: 429 동시 실행 한도. Side Effects: 메모리 권한 생성. */
+    /** 목적: 사용자와 고정 기준에 한정한 실행을 발급한다. Args: actor 사용자, snapshot 기준, analysis 선택 분석. Returns: 600초 capability. Raises: 429 동시 실행 한도. Side Effects: 메모리 권한 생성. */
     public synchronized String grant(AuthenticatedUser actor, Snapshot snapshot, Analysis analysis) {
         return grant(actor, snapshot, analysis, null);
     }
@@ -37,7 +40,8 @@ public class DecisionAssistantGateway {
         runs.entrySet().removeIf(entry -> !entry.getValue().expires.isAfter(clock.instant()));
         if (runs.size() >= 200) throw new BusinessException(HttpStatus.TOO_MANY_REQUESTS, "ASSISTANT_BUSY", "대화 실행이 많습니다. 잠시 후 다시 시도해 주세요.");
         String token = UUID.randomUUID() + ":" + UUID.randomUUID();
-        runs.put(token, new Run(actor, snapshot, analysis, clock.instant().plusSeconds(180), message));
+        Instant started=clock.instant();
+        runs.put(token, new Run(actor, snapshot, analysis, started.plusSeconds(600), message, started));
         return token;
     }
 
@@ -53,7 +57,7 @@ public class DecisionAssistantGateway {
             String key = request.tool() + ":" + args;
             Observation cached = run.cache.get(key);
             if (cached != null) return cached;
-            if (run.observations.size() >= 8) throw new BusinessException(HttpStatus.TOO_MANY_REQUESTS, "ASSISTANT_TOOL_LIMIT", "이번 대화의 조회 횟수 한도에 도달했습니다.");
+            if (run.observations.size() >= Math.clamp(maxToolCalls,8,64)) throw new BusinessException(HttpStatus.TOO_MANY_REQUESTS, "ASSISTANT_TOOL_LIMIT", "이번 대화의 조회 횟수 한도에 도달했습니다.");
             String tool = request.tool().matches("[a-z_]{1,60}") ? request.tool() : "unsupported_tool";
             String label = tools.label(tool);
             JsonNode data = null;
@@ -103,6 +107,7 @@ public class DecisionAssistantGateway {
         final Analysis analysis;
         final Context context;
         final Instant expires;
+        final Instant knowledgeAsOf;
         final String message;
         final Map<String, Observation> cache = new LinkedHashMap<>();
         final List<Observation> observations = new ArrayList<>();
@@ -110,7 +115,12 @@ public class DecisionAssistantGateway {
         int bytes;
         /** 목적: 실행에 사용할 권한과 입력 사본을 고정한다. Args: actor 사용자, snapshot 기준, analysis 선택 분석, expires 만료, message 현재 질문. Returns: 실행. Raises: 없음. Side Effects: 메모리 초기화. */
         Run(AuthenticatedUser actor, Snapshot snapshot, Analysis analysis, Instant expires, String message) {
+            this(actor,snapshot,analysis,expires,message,snapshot.asOf().toInstant());
+        }
+        /** 목적: 현재 재무 기준과 과거 근거를 읽는 지식 기준 시각을 별도로 고정한다. Args: actor 사용자, snapshot 재무 기준, analysis 선택 분석, expires 만료, message 질문, knowledgeAsOf 실행 시작 시각. Returns: 실행. Raises: 없음. Side Effects: 메모리 초기화만; 후속 적재 자료가 실행 중 섞이지 않게 한다. */
+        Run(AuthenticatedUser actor, Snapshot snapshot, Analysis analysis, Instant expires, String message, Instant knowledgeAsOf) {
             this.actor = actor; this.snapshot = snapshot; this.analysis = analysis; this.expires = expires;
+            this.knowledgeAsOf=knowledgeAsOf;
             this.message = message;
             this.context = new Context(snapshot.masterId(), snapshot.masterLabel(), snapshot.year(), snapshot.baseMonth(),
                     analysis == null ? null : analysis.id(), analysis == null ? null : analysis.revision(), snapshot.asOf());

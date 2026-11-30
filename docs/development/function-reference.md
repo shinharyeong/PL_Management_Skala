@@ -1,5 +1,61 @@
 # 프론트·이슈 수정 및 보고서 연결 함수 명세
 
+## 인사이트 추출 출력 한도와 실패 계약
+
+| 정의 | 입력·출력·호출 관계·예외와 부작용 |
+| --- | --- |
+| `api.insight._extract_track_items` | 추적 엔진의 최대 20개 원문 → 모든 입력 ID에 정확히 대응하는 claimType 결과. `ModelOutputLimitError`에만 절반 분할, 단일 항목은 4000→8000 토큰으로 한 번 확장. 최대 `3N-1`회. 누락·중복·추가 ID·잘못된 유형은 `TrackExtractionError`; 형식·SDK 오류는 재시도하지 않음. 부분 결과·원문·ID 저장이나 로그 없음. |
+| `api.insight._ai/extract/embed` | 설정 → 추적 AI 호출 묶음. extract는 전량 ID 계약 검사, embed는 기존 최대 크기 분할. 생성 시 키 존재만 검사하고 호출 시 외부 모델·임베딩 사용. DB 쓰기 없음. |
+| `api.insight.track` | 고정 TrackRequest → `_call(_track)` → typed `MasterNotFoundError`만 404, 출력 길이 502 `INSIGHT_OUTPUT_LIMIT`, 다른 ValueError 502 `INSIGHT_MODEL_RESULT_INVALID`, 사용 불가 503. 비교·설명 실패를 데이터 부재로 오분류하지 않으며 원문 오류 내용은 HTTP에 노출하지 않음. |
+| `test_insight_track_extraction` | 메모리 대역으로 분할·순서보존·단일확장·전체실패·ID와분류계약·HTTP상태를 검증. `--noconftest -p no:cacheprovider` 사용 시 별도 DB·출력 파일·모델 호출 없음. 실패는 AssertionError. |
+
+## 과거 조회 결과의 보고서 표시 연결
+
+| 정의 | 입력·출력·호출 관계·예외와 부작용 |
+| --- | --- |
+| `historicalScope/validPage/period` | 고정 기준·과거 원장 → 기준 ID·기간·단위·scope·페이지 건수와 nextOffset 일치를 검증. 잘못된 범위는 null/false. DB·파일·모델 접근 없음. |
+| `historicalExplanationRows/validTrend` | `reportIssues`, `financialReport`, `workspaceInsights` → 역사·추세 원문의 ID·기간·실제 본문 경로·수정본 상태·기획 메모를 보존. 현재 메모와 상속 메모는 분리. 범위·승인·페이지가 다르면 빈 배열. 본문 ID나 날짜만 인용한 논점 연결은 기존 `citesExplanation`에서 거절. |
+| `historicalFinancialSection/totals/money/count/text` | `financialReport` → 전체 범위 annualTotals/monthlyTotals의 정밀 원 문자열·실제 월/조직 범위·부분 조회 상태. 기간·금액·완전성 계약 오류는 null. 페이지를 합산하거나 현재 전망으로 승격하지 않음. 같은 scopeKey는 표 하나만 유지. |
+| `DecisionFinanceReport` 과거 표 / `DecisionReportIssues` / `DecisionWorkspaceInsights` | 표시 모델 → 과거 합계 본문, 월별 세부 표, 해당 기간의 최신/이전 수정본, 조직 원문·현재 검토 의견·이전 소명 검토 의견. 많은 원문은 details에 접고 핵심 논점의 실제 인용 회신을 우선 표시. 원금액은 title과 조회 근거에 보존. source 이벤트 외 업무 실행 없음. |
+| `DecisionPreviewReport.historicalFocus/executiveSummary` | 첫 핵심 논점(없으면 첫 FACT)의 실제 인용 경로와 `financial_trends`의 동일 실행 원천 ID를 대조. 단일·완전한 연간 합계 행이 특정되면 그 연도 실적·계획 차이를 제목에 표시하며, 복수 범위·부분 범위·모호한 인용은 중립 제목과 실제 조회 기간을 표시. 현재 company_pnl 배경 숫자를 과거 질문의 핵심 결과로 승격하지 않음. 질문 키워드 분기·새 계산·부작용 없음. |
+| `decision-history-report.test.js`, `historyDocument/historicalFigures` | 합성 메모리와 실제 SFC SSR로 역사 논점 연결·잘못된 범위 거부·상속 메모 구분·부분 집계·금액 정밀도·HTML escaping을 검증. 실패는 AssertionError. 실제 DB·모델·파일 생성 없음. |
+
+## 2026-11-30 전체 조회 범위·과거 소명·월별 손익 연결
+
+호출 경로는 `질문 → plan_analysis → 전사/조직 집계 → 질문에 필요한 변동 항목 → 과거 회신·기획 검토 의견 → 필요한 상세 → finish_answer`다. 이는 모델의 조회 선택 지침이며 모든 질문에 같은 도구 순서를 강제로 실행하지 않는다. 현재 전망의 `snapshot/masterId/asOf`는 고정하고, 과거 자료의 인지 시점은 실행 시작의 `knowledgeAsOf`로 별도 고정한다. 따라서 기준월 이전의 자료를 뒤늦게 적재했어도 실행 시작 전에 발행된 확정 원천이면 과거 조회에 포함할 수 있다. 과거 금액을 현재 전망에 합산하지 않는다.
+
+`historical_explanations`와 `financial_trends`에 `endMonth="2025-12", months=24`를 주면 2024·2025년만 조회한다. `endMonth` 생략 시 현재 재무 기준월까지이며, 그 이후 업무 월은 거절한다. `complete`는 원천 기간·조직·금액 정합성, `hasMore/nextOffset`은 원문 페이지 잔여, `modelRowCoverage`는 반환된 행 중 모델에게 완전하게 전달한 행을 나타낸다. 서버 집계가 전량을 대상으로 한다는 사실만으로 원문 전체를 읽거나 의미를 검증했다고 표시하지 않는다. 상세 계약은 [보고서 작업공간](agent-report-workspace.md), [업무 도구](agent-business-tools.md), [API](../api/decision-assistant.yaml)를 따른다.
+
+| 정의 | 입력·출력·호출 관계·예외와 부작용 |
+| --- | --- |
+| `config.Settings/get_settings`의 Agent 예산 | `AI_ASSISTANT_MAX_MODEL_CALLS` 기본 16(4~32), `AI_ASSISTANT_MAX_TOOL_CALLS` 기본 32(8~64), `AI_ASSISTANT_MAX_SECONDS` 기본 180(30~480)을 읽어 범위 내로 제한. 잘못된 정수·실수는 설정 오류. 값 읽기만 수행하며 새 파일·DB·모델 호출 없음. 일일 한도와 한 실행의 예산은 별개다. |
+| `assistant_graph.run_assistant/agent_node/tools_node` | 검증 요청·설정 → 단조 시계 마감과 호출 예산을 가진 LangGraph 상태. 재귀 상한은 `max_model_calls * 3 + 8`; 계획·종료·문장 수정도 같은 모델 예산을 사용. 유한 예산 소진 시 실제 부분 관찰을 보존하고 완료로 승격하지 않음. 모델·허용 callback만 호출, DB 직접 접근 없음. |
+| `DecisionAssistantGateway.grant/Run` | `Clock.instant()`로 실행 시작 `knowledgeAsOf`와 600초 만료를 함께 고정. 재무 snapshot.asOf는 변경하지 않음. 6인자 Run 생성자는 지식 기준을 받고 기존 5인자 생성자는 호환용으로 snapshot.asOf를 사용. capability는 메모리에만 저장하며 비밀 토큰은 출력하지 않음. |
+| `DecisionAssistantGateway.call/DecisionAssistantResponseValidator.validate`의 크기 경계 | Spring 호출 상한은 `app.decision-agent.max-tool-calls` 기본 32(8~64). 개별 관찰 256KiB, 누적 원장 1536KiB, 최종 공개 응답 2MiB를 검증. Python 원장·응답 상한과 일치시키며 한도 오류는 안전한 부분 결과로 남김. 내부 assistant 요청 본문 256KiB 상한은 유지. |
+| `ReportAiClient`의 assistant 전송 제한 | 기본 HTTP 대기 240초를 사용. Agent 전체 시간을 늘릴 때 서버 대기 제한도 함께 맞춰야 하며 capability 600초보다 길게 실행하지 않음. 검증용 runtime은 HTTP 300초를 사용한다. 요청 전송 외 파일·DB 부작용 없음. |
+| `HistoricalExplanationArguments/FinancialTrendsArguments` | 선택 organizationId·endMonth·months·offset·limit을 엄격하게 검사. months 기본 36/최대 60, offset 최대 1000000, limit 기본 50. historical은 sourceType=MONTHLY/ANNUAL_PLAN/ALL_CONFIRMED(기본 MONTHLY)·reportItemId 선택·limit 최대 100, financial은 limit 최대 200. `endMonth`는 `YYYY-MM` 형식이며 masterId·knowledgeAsOf·SQL 등 추가 필드는 거부. 기준월 이후 여부는 Spring에서 검증. |
+| `ExplanationArguments/ReportItemArguments/ExplanationTrendsArguments/ExplanationDetailArguments` | 승인 소명 limit 기본 50/최대 100·offset 최대 10000; 보고 항목 limit 기본 50/최대 200·offset 최대 1000000; 소명 추세 months 기본 12/1~36·limit 기본 50/최대 100·offset 최대 1000000; 상세 limit 기본 10/최대 20·offset 최대 1000000. 타입·허용 필드·범위 오류는 ValidationError. 외부 호출 없음. |
+| `WorkspaceContext.requiredTools` | 중복 없는 허용 도구 최대 21개. 이전 도구명만 현재 실행의 재확인 대상으로 전달하고 과거 관찰·수치를 재사용하지 않음. 잘못된 이름·중복은 검증 오류. |
+| `DecisionBusinessTools.normalize/historyEnd` | 허용 도구 인자를 정규화하고 재무 기준월 이내의 종료 월을 반환. 다른 조직·잘못된 날짜·미래 기간·범위 밖 값은 호출 전에 거절. DB·모델·파일 부작용 없음. |
+| `DecisionBusinessTools.history/financialTrends/historyValue` | 고정 Run·정규 인자 → 읽기 저장소 호출 → `total/returned/offset/limit/hasMore/nextOffset/complete/truncated=false/scopeKey` 공통 응답. total을 넘는 offset은 ToolFailure. summary는 전량 집계, items는 페이지이며 periods에 누락을 명시. 같은 기준·기간·필터·지식 시점을 scopeKey로 묶고 DB는 SELECT만 실행. |
+| `DecisionBusinessTools.trends/repetitions` | 현재 조직 범위의 기준월 이하 월별 확정본 → Gap 비교 소명의 연속 SQL 페이지와 월별 존재·건수. 과거 확정본 선택은 knowledgeAsOf까지 허용. 반복 분류는 현재 페이지의 동일 조직·항목·분류 관찰이며 동일 사건 판정이 아님. `periods.returnedInPage`는 페이지마다 달라지므로 scopeKey를 동일 범위 식별에 사용. 읽기만 수행. |
+| `DecisionBusinessTools.detail/detailSources` | 이번 실행의 현황·추세·과거 소명에 실제 반환된 explanationId → 허용 원천 제출본의 회차·비교·증빙 상세. 아직 반환되지 않은 ID·다른 실행·범위 밖 원천은 ToolFailure. 원문 DB 읽기만 수행하며 승인·증빙 다운로드 없음. |
+| `DecisionBusinessReadStore.pnlItems/trend` 페이지 오버로드 | Snapshot·조직·항목·offset/limit → 전체 필터를 SQL에 적용한 전체 건수와 페이지. 기존 limit 인자 오버로드는 offset 0으로 위임. PNL은 동일 제출본의 12개월 계획 충족 여부를 유지하고, 추세는 수락 회신·검토 의견·원천 ID를 반환. 전체 집계와 페이지를 같은 SQL에서 읽어 빈 마지막 페이지에도 total 보존. DB 오류 전파, SELECT만 수행. |
+| `DecisionBusinessReadStore.historicalBaseline/historicalExplanations/financialHistory/HistoryPage` | 요청 월의 지식 시점까지 발행된 확정본 조회 / `DecisionHistoricalReadStore`의 역사 소명·손익 조회 위임 / total·items·summary·periods·complete 반환. 현재 재무 기준을 교체하지 않고 허용 조직을 유지. DB 조회 오류 전파, 쓰기 없음. |
+| `DecisionHistoricalReadStore.parameters/PERIODS/ANNUAL_PERIODS/HISTORY` | Snapshot·knowledgeAsOf·months·endMonth·조직 → 바인딩 인자·기간별 확정 원천. 기준월은 선택 마스터 이후 seq를 배제하고 과거 월은 실행 시점까지 발행된 원천을 허용. ANNUAL_PERIODS는 해당 연도·지식 시각 내 연간 확정 원천을 읽되 월별 seq와 비교하지 않는다. HISTORY는 sourceType에 따라 월별 또는 연간 PLAN 확정 원천의 수락 회신만 포함하며 회신 검토/응답 시각도 knowledgeAsOf 이하로 제한. SQL·조직 범위를 모델 입력으로 받지 않음. |
+| `DecisionHistoricalReadStore.explanations/explanationRow` | 고정 기간·조직·선택 항목·페이지 → 승인 원문과 reviewNote/reviewerName/reviewerRole, 원천 master·submission ID, itemYear/itemMonth, active/isLatestSubmission/reviewRound/inheritedFromId 및 sourceMasterType/sourceYear/ID·seq 1:1 목록과 분리된 월별·연간 건수. 상속 경로는 같은 조직·항목·연월·구분, 승인 제출·수락 회신·확정 원천·지식 시각을 검사하고 순환을 제외해 가장 가까운 이전 검토를 별도 inheritedReview로 반환. 현재 의견에 복사하지 않으며 withInheritedReviewNoteCount로 별도 집계. 비활성 항목·이전 수정본도 보존. DB 오류 전파, SELECT만 수행. |
+| `DecisionHistoricalReadStore.financial/financialRow/financialTotals` | 월별 최신 확정본의 ACTUAL과 master_source.plan_submission_id의 PLAN → 조직·월 정밀 원 금액, 전체 범위 monthlyTotals/annualTotals. 매출·비용·이익·계획차이와 fullPeriodCoverage/monthCount/organizationCount/missingAmountCount 제공. 연간 합계는 12개월·기대 조직이 모두 있어야 전체 연도 범위로 표시. null을 0으로 채우지 않으며 AI가 합산하지 않음. DB 오류 전파, SELECT만 수행. |
+| `DecisionHistoricalReadStore.periods/annualPeriods/money` | 요청한 모든 월의 마스터·조직 존재 여부 → AVAILABLE/MISSING_BASELINE/MISSING_ORGANIZATION / BigDecimal → 정밀 원 문자열 또는 null. 소명 0건과 원천 미존재를 구분. periods는 월별, annualPeriods는 연도별 확정 계획의 masterId/seq/허용 조직 커버리지다. ANNUAL_PLAN만 선택하면 월별 coverage로 complete를 떨어뜨리지 않는다. 두 함수는 SELECT, money는 메모리 변환만 수행. |
+| `assistant_presentation.financial_trend_scalars` | financial_trends 원문 → annualTotals·monthlyTotals의 실제/계획 이익·차이·연월·완전성 인용을 우선 배정하고 개별 행으로 확장. 최대 128개 후보와 48KiB 모델 메시지 한도 내에서 원문 path/값을 보존. 새 합계 계산·원문 변경 없음. |
+| `assistant_presentation.page_context/page_coverage` | 페이지 원문·24KiB 문맥 예산 → 전체량·범위·summary·periods 우선 보존 후 완전한 행만 전달 / sourceReturnedRows·modelCompleteRows·allReturnedRowsVisible 및 sourceTotal/sourceOffset/sourceHasMore. 큰 메타데이터도 예산을 넘으면 생략 상태를 표시. 조회 완료와 모델 노출을 구분하며 원문을 변경하거나 DB에 재접속하지 않음. |
+| `assistant_presentation.model_observation/available_details` | 성공 관찰 → 최대 48KiB 모델 메시지와 인용·근거 선택지·modelRowCoverage. 문맥에서 생략된 첫 행 offset을 상세 경로 목록에 우선 노출. 전체 조회 페이지가 있어도 숨긴 원문을 읽었다고 표시하지 않음. 공개 원장은 원문 그대로 유지. |
+| `assistant_presentation.explanation_scalars/explanation_options` | 실제 반환된 승인 소명·현황·과거 소명·추세 행의 answer/reviewNote와 과거 소명 inheritedReview.reviewNote를 메타데이터보다 우선하여 인용 후보와 선택지로 전달. 현재·이전 검토 의견은 분리. 선택지는 최대 100개이며 발췌 길이·인용 가능 여부·없는 기록을 구분. 원문 없는 기획 의견이나 소명 ID 생성 없음. |
+| `assistant_brief.explanation_body_paths/DecisionIssueEvidence.sources` | 과거·추세 원문의 answer/reviewNote도 현재 원장의 논점 근거로 연결. itemYear/itemMonth/scenario와 실제 sourceMasterIds를 보존하며 소명 ID·본문 인용 일치만 허용. 메타데이터 인용만으로 조직 사유를 확정하지 않음. 메모리 검증만 수행. |
+| `DecisionWorkspaceReport.incompleteDataPages/allDataPages/rowIdentity` | 도구별 성공 관찰을 scopeKey로 묶어 전체 건수·offset 연속성·행의 안정 ID·중복·누락·원천 complete를 검증. 상세는 rounds/comparisonRows/evidence 각각 검사. nextOffset이 있는 단일 페이지도 부분 조회이며 동일 범위의 전 페이지가 일관되게 모이면 페이지 한계를 해소. 다른 필터·기간끼리 합쳐 완료 처리하지 않음. DB·모델 호출 없음. |
+| `test_assistant_history_coverage/DecisionWorkspaceCoverageTest/DecisionAssistantTest` | 새 도구 인자·미래/임의 기준 차단, 전체 집계 보존·본문 노출/생략·다음 상세 offset, 유한 예산, 페이지 누락·중복·원천 부족, 지식 기준과 재무 기준 분리 회귀. 합성 메모리 대역만 사용하며 실제 모델·DB 쓰기 없음. |
+
+보고서 section의 READY는 해당 조회 범위와 페이지 계약의 충족을 뜻한다. 수천 건 원문에 대한 의미 검토 보증은 아니다. 원장·시간·호출 예산에 닿으면 남은 범위를 표시하고, 다음 실행에서는 필요한 원문을 다시 읽는다.
+
 ## 2026-11-30 핵심 논점과 소명·기획 검토 연결
 
 공개 `Brief.issues`는 모델이 직접 선정한 최대 세 논점이다. 각 논점은 현재 실행의 FACT·INTERPRETATION과 실제 소명 ID를 참조한다. UI가 조직 이름이나 금액 순위로 임의 논점을 만들지 않는다. AI 검토 초안은 실제 담당자의 검토 기록·결재와 구분한다. 상세 계약은 [Agent API](../api/decision-assistant.yaml), [AI 작업공간](../../ai/docs/agent-workspace.md), [프론트 표시 계약](agent-workspace-frontend.md)을 따른다.
@@ -7,41 +63,48 @@
 | 함수·계약 | 호출 관계·입출력·부작용·제약 |
 | --- | --- |
 | `ReportIssue/GroundedFinish/Brief` | 최대 세 논점의 제목·사실·해석·실제 소명 참조 계약. 생략한 issues는 빈 배열로 수용하고 Java의 기존 세 인자 Brief 생성자는 같은 기본값 유지. |
-| `assistant_brief.explanation_body_paths/resolve_issues` | `resolve_brief → resolve_issues`; 성공한 현재 관찰의 승인된 조직 회신과 검토 메모 본문 인용을 논점에 연결. 잘못된 종류·중복·다른 소명·메타데이터 인용은 검증 오류. DB·파일 접근 없음. |
+| `assistant_brief.explanation_body_paths/resolve_issues` | `resolve_brief → resolve_issues`; 성공한 현재 관찰의 승인된 조직 회신과 검토 메모 본문 인용을 논점에 연결. 과거 소명·추세의 answer/reviewNote도 실제 소명 ID·기간으로 구분. 잘못된 종류·중복·다른 소명·메타데이터 인용은 검증 오류. DB·파일 접근 없음. |
 | `assistant_brief.prose_field` | 숫자 표현 수정의 `issues.N.title` 위치만 허용. 수정으로 논점 참조·원문·증빙을 바꾸지 않음. |
-| `assistant_presentation.explanation_scalars/explanation_options` | 관찰 원문의 회신·기록 의견·검토자 역할과 실제 소명 ID/본문 citation ID를 모델 문맥에 전달. ID별 원문 발췌와 `PRESENT/EMPTY/NOT_PROVIDED`, 발췌 잘림·인용 가용성을 분리해 제공. 바이트 예산과 원문 경로 유지, 없는 의견 생성 없음. |
-| `DecisionIssueEvidence.sources/add/matching` | 승인 소명·현황·선택 상세의 실제 본문을 현재 관찰에서 추출하고 해당 본문 인용과 일치하는 소명만 반환. 빈 회신·미수락 상세·ID/날짜 인용은 연결하지 않음. |
+| `assistant_presentation.explanation_scalars/explanation_options` | 관찰 원문의 회신·기록 의견·검토자 역할과 실제 소명 ID/본문 citation ID를 모델 문맥에 전달. ID별 원문 발췌와 `PRESENT/EMPTY/NOT_PROVIDED`, 발췌 잘림·인용 가용성을 분리해 제공. 과거 소명의 `inheritedReview`는 원 소명 ID·검토시각·인용을 별도 전달하고 현재 `reviewNote`로 합치지 않음. 바이트 예산과 원문 경로 유지, 없는 의견 생성 없음. |
+| `DecisionIssueEvidence.sources/add/matching` | 승인 소명·현황·과거 소명·추세·선택 상세의 실제 본문을 현재 관찰에서 추출하고 해당 본문 인용과 일치하는 소명만 반환. 과거 소명의 명시된 `inheritedReview.reviewNote`도 현재 계승 소명의 본문 경로로 허용하며 XLSX에 이전 검토 기록으로 별도 출력. 빈 회신·미수락 상세·ID/날짜 인용·자기 자신을 원본으로 둔 상속은 연결하지 않음. |
 | `DecisionAssistantBriefValidator.issues` | 공개 brief의 논점 개수·중복·FACT/INTERPRETATION 참조와 현재 원장 소명 인용을 검증. 불일치 시 계약 오류, 입력·DB 변경 없음. |
 | `DecisionResearchStore.loadApprovedExplanations` 검토 기록 | 기존 read-only 조회에서 `reviewNote/reviewerName/reviewerRole`을 함께 제공. 없는 기록은 null이며 실제 역할 확인 없이 기획팀 의견으로 해석하지 않음. |
 | `DecisionWorkspaceReport.issueSummary` | 검증 보고서 → XLSX 첫 시트의 논점·사실·조직 원문·기록 의견·AI 초안. 논점에서 사용한 사실은 중복 나열하지 않고 원장 시트를 보존. 파일 바이트는 메모리에서만 조립. |
 | `reportIssues(definitions, findings, observations, context)` | `analysisBrief → reportIssues → buildPreviewResult.issues`; 논점 제목·참조 중복·FACT/INTERPRETATION 종류와 동일 실행의 소명 본문 인용을 검사하고 표시 모델 반환. 실제 없는 소명·기획 의견을 만들지 않으며 잘못된 연결은 null 반환. |
-| `explanationRows/citesExplanation` | 승인 소명·소명 현황·선택 상세의 실제 회신/검토 메모 위치만 식별. ID·날짜만 인용한 연결이나 다른 기준 원장은 거부. 비교 기간·검토자 역할·과거 비활성 여부를 보존하고 다른 소명 내용을 합치지 않음. |
+| `explanationRows/citesExplanation` | 승인 소명·소명 현황·과거 소명·추세·선택 상세의 실제 회신/검토 메모 위치만 식별. ID·날짜만 인용한 연결이나 다른 기준 원장은 거부. 비교 기간·검토자 역할·과거 비활성 여부를 보존하고 다른 소명 내용을 합치지 않음. |
+| `historicalScope/validHistorySources/validAnnualSource/identifier` (`decision-history-report.js`) | 현재 마스터·기간·페이지 검증 후 역사 소명의 MONTHLY/ANNUAL_PLAN/ALL_CONFIRMED 출처와 별도 annualPeriods를 검사. PLAN 행은 연간 원천의 같은 연도와 ID·차수 배열이 있어야 표시하며 소스 유형 혼용·불명확한 원천은 제외. 기존 MONTHLY 응답 호환, 메모리 검증만 수행. |
+| `historicalExplanationRows` 연간계획 표시 | 검증된 PLAN 회신 → sourceMasterType/sourceYear/sourceMasterIds/sourceMasterSeqs와 연간계획 provenanceLabel. 핵심 논점·금융 부록·심층 근거가 같은 라벨 사용. 월별 최신·이전 수정본 표시를 붙이지 않으며 인용은 answer/reviewNote 실제 본문만 허용. 금액 계산·DB 호출 없음. |
 | `references/text` (`decision-report-issues.js`) | 참조 목록의 상한·중복과 문자열 형식 검사. 입력 불변·외부 접근 없음. |
 | `DecisionPreviewReport.currentIssues` | 현재 READY/PARTIAL 보고서의 검증된 논점만 선택. 이전 기준/진행 중에는 숨기며 미편집 보고서는 기존 자료와 안내 유지. |
-| `DecisionPreviewReport.executiveSummary` 작업공간 | 현재 company_pnl 영업이익 전망과 계획 차이가 모두 있을 때 정밀 원값의 표시 반올림으로 숫자 결론 구성. 하나라도 미확인이면 첫 논점 제목, 그것도 없으면 기존 요약 사용. 원본 AI 요약은 분석 부록에 보존하며 기존 목표 화면은 유지. |
+| `DecisionPreviewReport.executiveSummary/explanationOnlyFocus` 작업공간 | 첫 논점 FACT의 실제 인용이 소명 본문이고 금융 도구 인용이 없으면 논점 제목 또는 brief 요약을 표시하고 현재 전사 숫자는 별도 카드에 유지. 과거 손익 인용은 기간별 초점을 유지하며 그 외 현재 company_pnl 영업이익 전망·계획 차이가 모두 있으면 정밀 원값의 표시 반올림으로 숫자 결론 구성. 질문 키워드 판단 없음. 미확인 수치를 채우지 않으며 기존 목표 화면 유지. |
 | `DecisionReportIssues.reviewLabel/openSource` | 확인된 PLANNER 역할의 기록만 기획팀 명칭 사용. 논점의 원문 관찰 ID를 부모로 전달하며 요청·저장·승인을 실행하지 않음. |
 
 검증은 다른 조직의 소명 연결·메타데이터만의 인용·잘못된 설명 유형·이전 기준·없는 기록 의견을 거부하는 메모리 회귀와 실제 컴포넌트 렌더링을 포함한다.
 
 ## 2026-11-30 보고서 숫자 표시와 재확인 범위
 
-상세 계약은 [보고서 작업공간](agent-report-workspace.md), [프론트 표시 계약](agent-workspace-frontend.md), [AI 작업공간 명세](../../ai/docs/agent-workspace.md)를 따른다. 최신 develop `cd007a1`의 PR #128·#129를 반영하며 기존 RDS는 읽기만 사용한다.
+상세 계약은 [보고서 작업공간](agent-report-workspace.md), [프론트 표시 계약](agent-workspace-frontend.md), [AI 작업공간 명세](../../ai/docs/agent-workspace.md)를 따른다. 최신 develop `cd007a1`의 PR #128·#129를 반영한 조회 개선이며 Agent 실행 자체는 RDS를 읽기만 한다. 별도로 승인된 합성 데이터 적재의 쓰기 범위는 문서 말미에 구분한다.
 
 | 함수·계약 | 호출 관계·입출력·부작용·제약 |
 | --- | --- |
 | `WorkspaceContext.requiredTools` / 호환 생성자 | `DecisionWorkspaceService.execute → ComposeRequest → AssistantRequest.workspace`; 기본 손익과 이전 검토 항목의 도구명만 전달. 과거 숫자·관찰 ID·임의 실행 인자를 넣지 않는다. |
 | `assistant_graph.missing_workspace_tools(state)` | `tools_node` 종료 전에 현재 관찰에 없는 도구명을 중복 제거. 오류 관찰은 이미 시도한 범위로 취급. DB·모델 호출 없음. |
-| `assistant_graph.workspace_capability_review(state, finished)` | 검증된 미해결 종료에 한해 남은 예산 안에서 미시도 읽기 도구를 한 번 재검토하도록 안내. 도구·답변 상태를 자동 선택하지 않으며 실제 자료 부족이면 같은 미해결 종료 유지. |
-| `assistant_graph.verified_capability_partial/terminal/output_limit` | 추가 검토 전의 유효한 미완료 제안을 현재 원장과 계획으로 재검증. 모델 장애에는 미완료 상태, 실제 한도에는 한도 상태를 유지하여 부분 설명·인용을 보존. 검증 실패한 제안은 복구하지 않음. |
-| `assistant_diagnostics.execution_diagnostics` | 복원한 미완료 답변에도 실제 모델 장애·시간·출력 한도 원인을 보존. 수치·인용·완료 개수는 최종 공개 응답 기준으로 계산하고 완료 판정을 승격하지 않음. |
+| `assistant_graph.workspace_capability_review(state, finished)` | 유효한 종료 제안 → 남은 예산 안에서 원문 범위 또는 미시도 읽기 도구 재검토를 최대 한 번 안내. 모든 요구가 ANSWERED여도 조회 페이지·모델 전달 원문이 남으면 REVIEW_COVERAGE를 전달. 추가 조회·선택 범위 재조회·한계 명시 중 모델이 직접 선택하며 도구나 답변 상태를 자동 결정하지 않음. 최종 호출·문장 수정 중·축약·예산 부족은 안내하지 않음. 문장 수정이 성공한 뒤 전체 검증을 통과하면 잠금을 해제한 종료 지점에서 같은 범위 검토를 적용. |
+| `assistant_graph.source_scope_coverage/pending_source_scopes` | 성공 관찰의 scopeKey·total·offset·nextOffset·complete와 실제 ToolMessage context 사본 → 연속된 조회 위치·모델 전달 위치·남은 원문 메타데이터. 다른 scope 합산·겹친 페이지 중복 계산을 하지 않음. observation_detail의 실제 완전한 행 전달은 반영. 서버 전체 재무 합계만 인용한 답변 또는 실제 인용된 좁은 완료 범위는 불필요한 광역 원문 전수를 강제하지 않음. DB·모델 호출·키워드 판단 없음. |
+| `assistant_graph.verified_capability_partial/terminal/output_limit` | 추가 검토 전의 유효한 제안을 현재 원장과 계획으로 재검증. 미완료 제안은 미완료 상태를 보존하고 범위 재검토 전 완료 제안은 모델 장애 시 FAILED로 표시하며 검증된 설명만 보존. 실제 한도는 LIMIT_REACHED 유지. 검증 실패한 제안은 복구하지 않음. |
+| `assistant_diagnostics.execution_diagnostics` | 복원한 미완료 답변에도 실제 모델 장애·시간·출력 한도 원인을 보존. 수치·인용·완료 개수는 최종 공개 응답 기준으로 계산하고 완료 판정을 승격하지 않음. 경과 시간은 480000ms까지 표시해 확장된 실행을 이전 180000ms로 잘라 보고하지 않음. |
 | `assistant_graph.tools_node/run_assistant` | 남은 예산이 충분하면 미조회 범위를 한 번만 안내. native 도구 검증을 유지하고 모델이 조회 순서를 선택. 예산 소진 시 과거 값 복사 없이 서버 sections에 미완료로 남김. |
-| `llm.ask_tools` | 업무 조회 단계에서 여러 native 호출 선택을 허용하고 계획·종료·수정은 단일 제어 호출을 유지. 실제 도구 실행은 기존 `tools_node`에서 순차 검증하며 6회 모델·8회 도구 상한을 바꾸지 않는다. |
-| `assistant_presentation.report_item_scalars/report_item_context/report_item_coverage` | 원문 경로를 유지한 항목 표를 최대 20행·바이트 예산 내에서 완전한 행 단위로 전달. 행별 이익 영향 인용을 고르게 배정하고 원천 페이지와 모델 행 생략을 구분. 초과 행은 다음 offset부터 상세 조회하며 원본·금액·의미 판정은 변경하지 않는다. |
+| `llm.ask_tools` | 업무 조회 단계에서 여러 native 호출 선택을 허용하고 계획·종료·수정은 단일 제어 호출을 유지. 실제 도구 실행은 `tools_node`에서 순차 검증하며 설정된 모델·도구 예산을 공유한다. 기본값은 모델 16회·도구 32회다. |
+| `assistant_presentation.report_item_scalars/report_item_context/report_item_coverage` | 원문 경로를 유지한 항목 표를 최대 200행·24KiB 문맥 예산 내에서 완전한 행 단위로 전달. 행별 이익 영향 인용을 고르게 배정하고 원천 페이지와 모델 행 생략을 구분. 초과 행은 다음 offset부터 상세 조회하며 원본·금액·의미 판정은 변경하지 않는다. |
 | `DecisionWorkspaceReport.compose/requiredTools/incomplete` | 현재 기준의 검증 원장으로 숫자와 조회 범위를 조립. 기본 손익·이전 항목 합집합을 유지하며 원본 인용은 이번 실행 ID만 사용. 범위·페이지·금액 누락은 완료와 구분. |
 | `DecisionWorkspaceReport.sections/section/sameBasis/limited/fullOrganizationScope/incompletePages/allExplanationPages/empty/message` | 원장 기준 일치, 전체/선택 조직, 소명 페이지 중복·누락·혼합, 영과 결측을 구분해 상태 판정. 상세 계약과 호출 관계는 작업공간 문서 참조. |
 | `DecisionWorkspaceReport.financeSummary/financeRow/amount/metricLabel/export` | 같은 보고서의 실제 전사·조직·항목·구성 금액을 XLSX 손익 요약으로 옮김. 원 단위 문자열·출처·비교 기준을 보존하고 역산·DB·디스크 쓰기 없음. |
+| `DecisionWorkspaceReport.historicalFinanceSummary/historyTotalRows` | `export`에서 동일 기준의 성공한 `financial_trends`가 있을 때만 `과거 확정 손익` 시트를 추가. 서버 연·월 합계의 원 문자열, 기간·조직·누락·완전성·관찰 ID·원문 경로를 보존. 같은 범위 페이지는 집계 한 번과 개별 원문 조회량으로 구분하며 현재 전망과 합산하지 않음. 오류는 내보내기 전체 실패로 전파하고 메모리만 사용. |
+| `DecisionWorkspaceReport.validateHistoryData/validateHistoryTotals/historyMonth/nonnegativeCount/invalidHistory` | 현재 마스터·과거 기간·페이지 건수·정밀 금액·집계 중복·연간 12개월과 기대 조직 수를 검증. 결측 금액은 null로 보존하되 전체 범위 충족으로 표시하지 못하게 차단. 계약 불일치는 원문을 포함하지 않는 `IllegalArgumentException`; 외부 접근·금액 재계산 없음. |
+| `DecisionWorkspaceReport.sameHistorySummary` | 같은 scopeKey의 기간·필터·지식 시각·summary·periods·complete·total을 비교. 페이지 위치는 달라도 집계는 동일해야 하며 충돌하면 파일 생성 거절. 최신 페이지 임의 선택이나 중복 합산 없음. |
+| `DecisionWorkspaceHistoryExportTest` | 메모리 JSON과 XLSX로 정확한 원 문자열·현재/과거 시트 분리·12개월 원문 경로·페이지 중복 제거·선택 조직 범위·상충 집계 거절·결측 표시·다른 기준 제외를 검증. 실제 DB·모델·외부 fixture·디스크 저장 없음. |
 | `DecisionResearchStore.loadApprovedExplanations(snapshot, organizationId, offset, limit)` / `ExplanationPage` | 고정 제출본·연도·실적/추정 기간·조직을 먼저 적용하고 단일 SQL에서 전체 건수와 페이지 반환. 끝 페이지 이후에도 total 보존. 읽기 전용이며 다른 제출본으로 범위를 넓히지 않는다. |
-| `DecisionAssistantTools.explanations(run, org, offset, limit)` | 실시간 고정 제출본과 저장된 불변 조사 표본을 분리. `totalScope/sourceTotalKnown/hasMore/nextOffset`으로 전체량·반환량·표본 한계 표시. 저장 표본은 수정하지 않는다. |
+| `DecisionAssistantTools.explanations(run, org, offset, limit)` | 선택 분석의 저장 표본에 의존하지 않고 고정 제출본의 수락 소명을 실제 SQL로 페이지 조회. `totalScope=FIXED_SUBMISSIONS/sourceTotalKnown/hasMore/nextOffset/complete`으로 전체량·현재 페이지·원천 정합성을 분리하며 저장 표본은 수정하지 않는다. |
 | `workspaceReport/workspaceSections` | 세션·기준·revision 및 현재 관찰 ID만 sections에 연결. READY/EMPTY에 성공 원문이 없거나 과거 ID·미래 revision이면 거절. 미재확인은 PARTIAL로 표시하며 과거 숫자 복사·재계산 없음. |
 | `financialReport` 및 숫자 본문 컴포넌트 | `buildPreviewResult → DecisionPreviewReport → DecisionFinanceReport`; 실제 도구의 정밀 금액을 카드·표·구성도로 표시. 전사 확정 계획과 동일 제출본 계획, 연간 전망과 월간 소명을 구분. 상세 함수 목록은 프론트 표시 계약 참조. |
 | `formatRoundedMoney` / `DecisionFinanceReport.exactTitle` / `DecisionPreviewReport.exactMoneyTitle` | 원 단위 정밀 문자열을 BigInt로 표시 반올림하여 본문은 소수 두 자리로 제공. 계산 원문은 변경하지 않고 title·출처·내보내기에는 정밀값 보존. 기존 `formatMoney` 계약은 유지. |
@@ -92,7 +155,7 @@ docstring/JSDoc을 기준으로 한다.
 | `assistant_presentation.projected_data/FIELD_LABELS/KEY_ORDER` | 새 도구 관찰 → 기간·단위·비교 기준·상한을 보존한 모델 문맥·인용. 공개 원장은 원문을 유지 |
 | `test_assistant_numeric_boundaries/test_assistant_read_extensions` | 정상 한국어/명백한 금액, 안전한 오류 종류, 요약만 실패한 부분 brief, 새 도구 범위·실제 경로·모델 선택 회귀. 외부 접근·파일 생성 없음 |
 | `assistant_core.tool_schemas` | 실제 요청·계획·인용 → 단계별 함수 schema. 짧은 질문은 requestQuote를 원문 enum으로 한정하고 긴 질문은 기존 부분 인용 계약 유지. 마지막 호출은 finish_answer만 제공 |
-| `assistant_graph.agent_node/tools_node` | 남은 호출 수 → 최종 호출의 종료 전용 schema·state, 추가 업무 조회의 FINALIZATION_ONLY 거부. 미해결 요구도 유지. 기존 예산 확장·계획 자동 생성 없음 |
+| `assistant_graph.agent_node/tools_node` | 남은 호출 수 → 최종 호출의 종료 전용 schema·state, 추가 업무 조회의 FINALIZATION_ONLY 거부. 미해결 요구도 유지. 현재 실행에서 설정된 유한 예산 유지·계획 자동 생성 없음 |
 | `test_assistant_planning_budget` | 원문 인용 enum·긴 질문 계약·마지막 종료 전용·조회 차단 및 요구 보존 회귀. 실제 모델·DB·파일 없음 |
 | `discovery_core.GoalValidationError.__init__/ambiguous_protection_request/validate_goal` | 목표 원문·모델 인용 → 단위·연도·보호 제안 검증. 명시적 감축 금지와 취소·조건부·축소 허용을 구분, 기존 확정·보장 주장 차단 유지. 실패는 원문 없는 고정 코드 |
 | `discovery_graph.interpret_goal/GOAL_RULES` | 목표 제안 → 원문 인용 검증·MODEL 또는 명시적 TEMPLATE 대체. 여러 보호 범주는 같은 원문 문장을 인용하도록 안내. 검증 실패는 코드만 기록하며 보호 조건 직접 확인 안내 |
@@ -506,13 +569,13 @@ OrgImprovementPanel 회신 → planner 근거 검토 → 분석 재조회 → �
 | `services/llm.ask_tools` | settings·대화·허용 schema → native AIMessage. json_mode 없이 일반 조회는 tool_choice=auto, plan/finish/repair 단일 제어 함수는 required·parallel_tool_calls=false를 전송하며 도구 자체는 실행하지 않음 |
 | `api/contract.read_assistant_request` | 내부 인증된 Request → 기존 256KiB 제한 reader·AssistantRequest. history는 user/assistant 텍스트만, 오류 413/422 |
 | `decision_agent_assistant` | 검증 DTO → threadpool run_assistant → 공개 대화 응답. 고정 context 오류 422 |
-| `decision_agent/assistant_models.py` | 고정 context·최대 여덟 history·19개 업무 도구 인자·관찰·AnalysisPlan·GroundedFinding·RequirementResolution·GroundedFinish DTO. 요구 항목 최대 6개·설명 최대 8개·설명별 인용 ID 1~4개. FinishAnswer·FinishSelection은 기존 검증·호환 경로에 유지. 모델 인자에서 master·사용자·SQL·URL·새 후보 금액을 받지 않음 |
+| `decision_agent/assistant_models.py` | 고정 context·최대 여덟 history·21개 업무 도구 인자·관찰·AnalysisPlan·GroundedFinding·RequirementResolution·GroundedFinish DTO. 요구 항목 최대 6개·설명 최대 8개·설명별 인용 ID 1~4개. FinishAnswer·FinishSelection은 기존 검증·호환 경로에 유지. 모델 인자에서 master·사용자·SQL·URL·새 후보 금액을 받지 않음 |
 | `ReportTemplatesArguments/ReportPreviewArguments/ReportExportArguments` | 목록 limit 1~20(기본 10)·이전 nextCursor / 실제 조회한 templateId·정수 version·선택 blockId / 같은 실행의 previewObservationId만 허용하는 DTO. 잘못된 타입·추가 필드·범위는 ValidationError. 선행 관찰과의 일치 여부는 Spring에서 검증하며 정의·SQL·기간·URL·파일 바이트 입력 및 부작용 없음 |
 | `ExplanationOverviewArguments` | 비교 enum(기본 ACTUAL_VS_PLAN)·선택 조직 ID·offset 0~10000·limit 1~20(기본 10) → 전사 소명 현황 인자. 잘못된 타입·범위는 ValidationError. 조직 필터는 상세에만 적용하고 합계 범위·대상 기간은 실제 응답에서 확인. 계산·쓰기 없음 |
 | `contract.data` | 기준 base·저장 블록 → 기존 `fill_report`의 dataStatus·blocks와 실제 반환 version/base에서 확인한 `source={version,year,month}`. 출처 누락·잘못된 형식은 source=null이며 요청 연월로 보충하지 않음. 기존 블록 처리·조회 오류 전파; 보고서 읽기 경로만 호출하고 파일·DB 저장 없음 |
 | `GoalPreviewArguments.positive_target` | 억 원 문자열 → 양수 여부 검증. 목표 연도 targetYear는 별도 필수 정수이며 명시 목표 연도를 기준 연도로 덮어쓰지 않도록 모델에 안내. 원 환산·목표 차이 계산과 기준 연도 일치 검증은 Spring에 위임. 자연어 기간의 의미 해석까지 보증하지 않으며 파일·DB 부작용 없음 |
 | `assistant_core.tool_schemas` | DTO·현재 근거 ID·수락한 계획·수정 허용 문장 경로·간결 복구 여부 → 계획 전에는 로컬 plan_analysis만, 이후 읽기 도구와 finish_answer. 숫자 오류 문장 수정 중에는 repair_answer만 제공하며 path enum으로 오류 경로를 제한하고 updates의 최소·최대 개수를 허용 경로 수와 일치시킴. 출력 잘림 뒤에는 finish_answer만 제공하고 요약160자·설명140자·확인/불확실성100자와 설명 최대 max(4, 계획 수)≤6으로 축소하되 모든 계획 ID와 실제 인용 ID 유지. 계획·종료·수정은 strict_schema와 strict:true 사용. 설명·불확실성·미해결 질문은 모델이 작성하고 인용 원문 path·quote를 생성하지 않음 |
-| `normalize_arguments/call_key` | 모델 이름·인자 → allowlist·엄격한 타입·상한·후보 중복 검사 / 정렬 JSON 캐시 키. 기본 limit은 drivers 5·소명 10 |
+| `normalize_arguments/call_key` | 모델 이름·인자 → allowlist·엄격한 타입·상한·후보 중복 검사 / 정렬 JSON 캐시 키. 기본 limit은 drivers 5·승인 소명 50. 도구별 상한·페이지·기간 계약은 아래 과거 근거 명세를 따른다 |
 | `exact_json/reject_decimal_numbers` | 정밀 문자열·정수 JSON → 직렬화 / float·Decimal 입력 거부. 원 금액·비율은 backend decimal 문자열을 유지 |
 | `validate_observation` | callback·실제 Tool·고정 context → 도구·master·연월·analysis/revision·시점·ERROR 형식·256KiB 대조. 관찰 원문을 변형하지 않음 |
 | `pointer_scalar` | 관찰·RFC6901 pointer → scalar. ~0/~1만 해석하며 없는 경로·객체·배열·잘못된 배열 인덱스 거부 |
@@ -532,8 +595,9 @@ OrgImprovementPanel 회신 → planner 근거 검토 → 분석 재조회 → �
 | `assistant_graph.output_limit/truncated_response` | provider length → 잘린 본문·native 인자를 대화에서 제거하고 허용 이름·ID와 빈 인자·오류 ToolMessage만 남겨 프로토콜 연결. 고정된 계획·실제 관찰·인용으로 간결 종료를 요청하며 계획 전에는 plan_analysis, 문장 수정 중에는 repair_answer만 유지. 호출/시간 여유가 없으면 명시적인 출력 길이 LIMIT_REACHED와 실제 부분 자료 반환. 원문 로그·부분 JSON 정답 조립·업무 조회 원장 추가 없음 |
 | `assistant_graph.SYSTEM_PROMPT/assistant_models.TOOL_DESCRIPTIONS` | 모델 지시: 계획 미달·초과와 시계열 추세 구분, 질문에 필요한 finding 종류만 선택, 우선 확인 요청은 구체적인 조직·자료·이유를 가진 해석으로 답하고 일반론은 ANSWERED로 표시하지 않음. 승인 소명은 items.organizationId·facts 기간·text 회신을 대조하며 계정명 label을 원인으로 취급하지 않음. total 대비 items 상한을 확인해 필요한 누락 조직만 실제 ID로 조회하고 상세 도구는 이미 반환된 원문만 읽도록 안내. 의미 품질에 대한 모델 지시이며 기계적 의미 판정 보증은 아님 |
 | `assistant_graph.period_mismatch` | 구조화된 목표 연도와 고정 기준의 불일치를 확인한 상태 → 숫자 없는 기간 확인 안내와 모든 계획 항목을 보존한 MODEL·NEEDS_INPUT. findings·citations 없이 요청 항목의 미완료·확인 질문을 resolve_brief로 재검증. 이전 실제 관찰은 유지하고 새 모델·업무 조회·계산은 수행하지 않음. 자연어 연도 추측 규칙이 아님 |
-| `agent_node` | 현재 대화·관찰·계획·예산 → llm.ask_tools 한 번 → pending 호출 또는 실패 종료. 모델 최대 여섯 번·호출별 최대40초와 남은 시간 중 작은 값·전체70초·일일 한도 확인. 남은 시간이5초 미만이면 새 모델 호출을 시작하지 않으며 length 메타데이터는 JSON 검증 전에 truncated_response로 처리. 문장 수정도 같은 예산을 쓰며 출력 상한은 min(3000, 256+512×오류 필드 수), 일반 생성은3000토큰. 마지막 두 호출은 해당 단계의 종료 도구를 안내. 모델 오류는 원문 없는 종류 코드만 기록 |
-| `tools_node` | pending → plan_analysis 검증·계획 고정 → 도구 인자 검증·cache·callback·모델 입력 또는 resolve_brief. goal_preview의 검증된 targetYear가 context.year와 다르면 callback 전 period_mismatch로 즉시 종료. BRIEF_NUMERIC의 안전한 문장 경로만 메모리에 고정해 repair_answer→apply_prose_repair→전체 resolve_brief 검증. 수정 중 새 조회·계획·인용 변경 금지. 간결 종료 모드도 새 조회·계획 변경을 막고 resolve_brief 전체 검증을 유지하며 다른 종류 오류는 기존 종료 재시도로 복귀. 실제 조회 최대 여덟 회·관찰 누적200KiB 제한. 계획/종료/수정은 실제 조회 횟수에서 제외하지만 모델 호출 예산은 유지. Tool 전송·관찰 오류는 MODEL·FAILED로 분류하고 기존 관찰 보존. 거절 로그는 고정 코드·안전한 필드 위치만 기록 |
+| `history_model.actual_comparison_context/explanation/review_note` | 2025년 5월 이후 마감의 새 ACTUAL 사건 → 작성자가 명시한 확정 연간 PLAN 대비 당월 실적·사건 차이와 PREVIOUS 재제출 비교 제외 문구. 기존 2024·2025년 4월까지의 원문 및 PLAN·ESTIMATE·무사건 회신을 유지. 원금·반영액·잔여액의 시점 구분, 실제 거래 검증·기존 승인 원문 쓰기 없음. `workbook_bytes` 호출 관계와 260개 원천 해시 불변. |
+| `agent_node` | 현재 대화·관찰·계획·예산 → llm.ask_tools 한 번 → pending 호출 또는 실패 종료. 설정된 모델 상한(기본 16회)·호출별 최대 40초와 남은 시간 중 작은 값·전체 시간(기본 180초)·일일 한도 확인. 남은 시간이5초 미만이면 새 모델 호출을 시작하지 않으며 length 메타데이터는 JSON 검증 전에 truncated_response로 처리. 문장 수정도 같은 예산을 쓰며 출력 상한은 min(3000, 256+512×오류 필드 수), 일반 생성은3000토큰. 마지막 두 호출은 해당 단계의 종료 도구를 안내. 모델 오류는 원문 없는 종류 코드만 기록 |
+| `tools_node` | pending → plan_analysis 검증·계획 고정 → 도구 인자 검증·cache·callback·모델 입력 또는 resolve_brief. goal_preview의 검증된 targetYear가 context.year와 다르면 callback 전 period_mismatch로 즉시 종료. BRIEF_NUMERIC의 안전한 문장 경로만 메모리에 고정해 repair_answer→apply_prose_repair→전체 resolve_brief 검증. 수정 중 새 조회·계획·인용 변경 금지. 간결 종료 모드도 새 조회·계획 변경을 막고 resolve_brief 전체 검증을 유지하며 다른 종류 오류는 기존 종료 재시도로 복귀. 실제 조회는 설정된 상한(기본 32회), 관찰 원장 누적 1536KiB 제한. 계획/종료/수정은 실제 조회 횟수에서 제외하지만 모델 호출 예산은 유지. Tool 전송·관찰 오류는 MODEL·FAILED로 분류하고 기존 관찰 보존. 거절 로그는 고정 코드·안전한 필드 위치만 기록 |
 | `assistant_presentation.projected_data/walk_scalars` | 원본 성공 관찰 → 전사 상세 행·중복 조직 열을 제외한 모델용 참조 / 원본 경로·업무 표시 맥락을 보존한 핵심 scalar 순회. 보고서 목록·채운 블록·파일 준비 메타데이터·소명 전사 summary와 선택 상세/페이지를 구분해 투영하며 내부 fingerprint는 모델용 목록에서 제외. Gap 단순 합계·상위 소계·미분류·대상 기간을 별도 표시하고 수치 계산·원문 변경 없음 |
 | `citation_catalog/model_observation` | 실제 성공 관찰 → 안정된 cite-obs-N-M ID·원문 path/quote 목록 / 구조를 보존한 제한 문맥·contextTruncated·availableDetails·인용 목록을 담은 ToolMessage. 공개 원문 보존, 실패 관찰·과거 이력으로 근거를 만들지 않음 |
 | `assistant_presentation.context_preview` | 원문·남은 예산·깊이 → 행·필드 관계를 유지하는 제한 문맥. 생략 시 예산의 truncated 표시만 갱신하고 원본 불변. 새 숫자·요약 생성 없음 |
@@ -542,8 +606,8 @@ OrgImprovementPanel 회신 → planner 근거 검토 → 분석 재조회 → �
 | `resolve_selection` | 이전 citationIds/answerStyle/nextActions → 기존 고정 안내·인용 검증을 유지하는 호환 함수. 현재 native finish 실행은 resolve_brief 사용. 알 수 없는 ID·중복·자유 본문·임의 경로 거부 |
 | `partial_finish` | 이번 실행 관찰 → 제한된 검증 인용과 부분 결과 안내 또는 인용 없음. 실패/한도를 완료로 바꾸지 않고 실제 조회 결과를 보존 |
 | `route_after_agent/route_after_tools` | 상태 → 모델 재선택·도구 실행·최종 응답 분기. 결과에 따른 동적 경로이며 고정 조회 목록을 순서대로 실행하지 않음 |
-| `finalize_node` | 종료 상태 → mode/status/answer/context/toolCalls/observations/citations/nextActions/limitations/brief. 실패·한도에서 brief=null과 실제 부분 근거 보존. history·모델 메시지·토큰 제외, 응답256KiB 한도 검사 |
-| `build_assistant_graph/run_assistant/callback` | 조건부 루프 컴파일 / 요청 검증·70초 예산·closure 구성·graph 실행 / token 비공개 내부 도구 호출. 체크포인터·파일·직접 DB·업무 쓰기 없음 |
+| `finalize_node` | 종료 상태 → mode/status/answer/context/toolCalls/observations/citations/nextActions/limitations/brief. 실패·한도에서 brief=null과 실제 부분 근거 보존. history·모델 메시지·토큰 제외, 응답 2MiB 한도 검사 |
+| `build_assistant_graph/run_assistant/callback` | 조건부 루프 컴파일 / 요청 검증·설정된 예산(기본 180초)·closure 구성·graph 실행 / token 비공개 내부 도구 호출. 체크포인터·파일·직접 DB·업무 쓰기 없음 |
 
 성공 관찰 없이도 미해결 요구 항목과 확인 질문이 있으면 `NEEDS_INPUT`으로 종료할 수 있다.
 모델 없음·제공자 실패는 `UNAVAILABLE`와 실패 상태, 예산 소진은 `LIMIT_REACHED`다.
@@ -569,8 +633,8 @@ OrgImprovementPanel 회신 → planner 근거 검토 → 분석 재조회 → �
 | `selection_arguments/plan_arguments/missing_arguments` | 합성 관찰·현재 질문 → 구조화 finish·plan_analysis·미해결 확인 질문 인자. 실제 자료·네트워크·파일 부작용 없음 |
 | `test_assistant_brief.GroundedBriefTests` | 실제 질문 부분 인용·전체 요청 문자 범위(문장 누락 거부, 모든 문장·공백·문장부호·반복·겹침·숫자·기호)·계획 고정·누락 요구 항목 거부·가설의 근거와 uncertainty·숫자 포함 조직명·최초 계획·상세 원문과 다음 페이지를 무네트워크 검증. 범위 일치가 요구의 의미 충족을 보증하지 않음 |
 | `test_uncovered_request_segments_preserve_literal_compound_instructions/test_plan_repair_receives_missing_request_only_as_untrusted_context` | 복합 요청의 실제 누락 구간·내부 공백/기호·반복/겹침 인용 보존과 PLAN_COVERAGE 모델 재계획을 검사. 요청 원문은 수정 문맥에만 전달하고 로그에는 고정 code/fields만 남는지, 코드가 계획 항목을 자동 추가하지 않는지 확인. 조회·파일·실제 모델 없음 |
-| `test_assistant_truncation.truncated_call/AssistantTruncationTests.setUp/test_*/model` | 합성 SDK length·깨진 JSON·시계 → 다음 요청의 원문 제거와 native 연결·간결 strict schema·여섯 요구/인용 enum·기존 관찰/계획 불변·추가 조회/계획 변경 거부·반복 잘림6회 상한·마감 직전 새 호출 차단·계획/수정 단계별 재시도·종료 메타데이터 allowlist를 검증. 실제 모델·DB·파일·네트워크 없음 |
-| `test_assistant_repair.repair_arguments/AssistantProseRepairTests.setUp/test_*/model` | 합성 문장 수정·기간 질문·시계·SDK 대역 → 좁은 필드 교체와 원본/인용/계획 불변, 불법 경로·추가 조회·계획 변경 거부, 숫자 오류 재검증, 반복 수정6회·전체70초 한도, SDK only-repair strict/path enum·허용 경로와 updates 개수 일치·원문 없는 수정 오류 구분·여러 숫자 문장 한 번에 복구·역순 요구 항목의 정확한 원본 경로·다른 계약 오류 즉시 거부·여덟 수정 경로 상한 검증. 목표 연도 필수·구조화된 기간 불일치 시 반복 모델에도2회/조회0으로NEEDS_INPUT·이전 관찰과 계획 보존·동일 연도 정상 흐름 및 조회 없는 계획→NEEDS_INPUT 검증. 실제 모델·DB·파일·네트워크 없음 |
+| `test_assistant_truncation.truncated_call/AssistantTruncationTests.setUp/test_*/model` | 합성 SDK length·깨진 JSON·시계 → 다음 요청의 원문 제거와 native 연결·간결 strict schema·여섯 요구/인용 enum·기존 관찰/계획 불변·추가 조회/계획 변경 거부·명시적으로 설정한 회귀용 6회 상한의 반복 잘림·마감 직전 새 호출 차단·계획/수정 단계별 재시도·종료 메타데이터 allowlist를 검증. 실제 모델·DB·파일·네트워크 없음 |
+| `test_assistant_repair.repair_arguments/AssistantProseRepairTests.setUp/test_*/model` | 합성 문장 수정·기간 질문·시계·SDK 대역 → 좁은 필드 교체와 원본/인용/계획 불변, 불법 경로·추가 조회·계획 변경 거부, 숫자 오류 재검증, 명시적으로 설정한 회귀용 반복 수정 6회·전체 70초 한도, SDK only-repair strict/path enum·허용 경로와 updates 개수 일치·원문 없는 수정 오류 구분·여러 숫자 문장 한 번에 복구·역순 요구 항목의 정확한 원본 경로·다른 계약 오류 즉시 거부·여덟 수정 경로 상한 검증. 목표 연도 필수·구조화된 기간 불일치 시 반복 모델에도2회/조회0으로NEEDS_INPUT·이전 관찰과 계획 보존·동일 연도 정상 흐름 및 조회 없는 계획→NEEDS_INPUT 검증. 실제 모델·DB·파일·네트워크 없음 |
 | `test_schema_repair_names_fields_without_exposing_values` | 잘못된 구조 → schema_issues/FinishValidationError → 허용 필드와 오류 종류만 포함한 복구 안내. 입력값·임의 필드명·원문 비노출 검증 |
 | `test_uncited_suggestion_recovers_as_unresolved_requirement` | 근거 없는 제안을 finding에서 제외하고 미해결 requirement의 부족 자료·확인 질문으로 옮겨 재종료하는 복구 검증 |
 | `test_plan_and_finish_use_strict_native_schema` | LangChain→SDK 계획·종료 schema의 strict 플래그·객체 필수 필드·nullable 유지·인용 하한·정성 문장 pattern을 네트워크 없이 검사 |
@@ -589,7 +653,7 @@ OrgImprovementPanel 회신 → planner 근거 검토 → 분석 재조회 → �
 ## 대화형 Agent — Spring 조회 도구와 관찰 검증
 
 정의 경로는 `backend/src/main/java/io/skala/backend/domain/decisionagent/` 기준이다.
-공개·내부 DTO와 19 Tool의 인자·결과는 [decision-assistant.yaml](../api/decision-assistant.yaml),
+공개·내부 DTO와 21 Tool의 인자·결과는 [decision-assistant.yaml](../api/decision-assistant.yaml),
 실행 경계는 [대화형 도구 계약](agent-tool-contract.md)을 따른다.
 Home·Archive·버전 비교·정밀 계산·기존 Research 읽기·Workflow·보고서·전사 소명 업무 서비스를 재사용한다.
 보고서·전사 소명 경로에는 고정 마스터와 기존 보고서 뷰의 원천을 대조하는 읽기 전용 SELECT를 추가한다.
@@ -600,10 +664,10 @@ Home·Archive·버전 비교·정밀 계산·기존 Research 읽기·Workflow·�
 | `DecisionAssistantController.ask` | 인증 사용자·Request → Service.ask → 공개 Response. PLANNER·입력·고정 기준 검사. 멱등 executor나 업무 저장 없음 |
 | `DecisionAssistantController.call` | 내부 공유 토큰+단기 capability·ToolRequest → Gateway.call. 내부 토큰 실패는 403이며 capability 조회 전에 종료 |
 | `DecisionAssistantService.ask/id` | masterId·선택 analysisId/expectedRevision·질문/이력 → 소유권·원천 대조 → capability 발급 → ReportAiClient.post → 최종 권한·원장 검사 → 폐기. HTTP 대기 동안 트랜잭션 없음. ID 범위·권한·버전 오류는 호출 전 거부 |
-| `DecisionAssistantGateway.grant/require/revoke` | 실제 사용자·snapshot·선택 analysis·현재 질문 → 메모리 capability / 유효 실행 / 폐기. 현재 질문은 brief.requestQuote 대조에만 사용. TTL 180초, 동시 200개, 만료 회수, 403·429. DB 저장 없음 |
-| `DecisionAssistantGateway.call` | token·tool/arguments → 현재 역할·revision 확인 → 정규화·캐시 → 기존 조회 실행 → 안전한 Observation. 고유 최대 8회·단일 256KiB·누적 192KiB 예산. 실패도 안전한 원장에 기록. 성공한 버전 목록만 비교 allowlist에 추가 |
-| `DecisionAssistantGateway.Run/Run.calls` | 고정 사용자·기준·선택 분석·만료 → 메모리 실행 상태 / 실제 관찰 순서의 call-N 목록. 토큰·SQL·모델 추론은 공개하지 않음 |
-| `DecisionAssistantTools.label/normalize/identifier` | allowlist 이름·인자 → 고정 표시명·정규 JSON·검증된 ID. 미허용 필드/null/SQL/URL/scope, 중복 후보, 잘못된 숫자 범위 거부. 기본 limit 5/10, 후보 ID 정렬. goal_preview는 양수 억 원 문자열(정수16자리·소수8자리)과 2000~9999 정수 targetYear를 모두 요구하고 연도를 자동 보충하지 않음 |
+| `DecisionAssistantGateway.grant/require/revoke` | 실제 사용자·snapshot·선택 analysis·현재 질문 → 메모리 capability / 유효 실행 / 폐기. 현재 질문은 brief.requestQuote 대조에만 사용. TTL 600초, 동시 200개, 만료 회수, 403·429. DB 저장 없음 |
+| `DecisionAssistantGateway.call` | token·tool/arguments → 현재 역할·revision 확인 → 정규화·캐시 → 기존 조회 실행 → 안전한 Observation. 고유 호출은 `app.decision-agent.max-tool-calls`(기본 32회, 8~64회)·단일 256KiB·누적 1536KiB 예산. 실패도 안전한 원장에 기록. 성공한 버전 목록만 비교 allowlist에 추가 |
+| `DecisionAssistantGateway.Run/Run.calls` | 고정 사용자·재무 기준·선택 분석·만료·실행 시작 `knowledgeAsOf` → 메모리 실행 상태 / 실제 관찰 순서의 call-N 목록. 토큰·SQL·모델 추론은 공개하지 않음 |
+| `DecisionAssistantTools.label/normalize/identifier` | allowlist 이름·인자 → 고정 표시명·정규 JSON·검증된 ID. 미허용 필드/null/SQL/URL/scope, 중복 후보, 잘못된 숫자 범위 거부. 기본 limit은 drivers 5·승인 소명/보고 항목 50이며 도구별 상한을 적용. 후보 ID 정렬. goal_preview는 양수 억 원 문자열(정수16자리·소수8자리)과 2000~9999 정수 targetYear를 모두 요구하고 연도를 자동 보충하지 않음 |
 | `DecisionAssistantTools.assertCurrent` | Run → 현재 AppUser 활성·PLANNER, 선택 분석 소유권·revision·master 재확인. readOnly DB 조회, 403/404/409 |
 | `DecisionAssistantTools.execute` | 고정 Run·도구·정규 인자 → 기존 업무 서비스 또는 `DecisionReportTools/DecisionExplanationTools`의 결과. readOnly 트랜잭션에서 원천 금액·고정 조직을 검증하고 보고서 원천 대조는 전후 별도 읽기 트랜잭션을 사용. 비교 방향·순위는 기존 차이 원값으로 계산하고 목표 비교는 기존 계산기를 재사용. 보고서 XLSX는 메모리에만 준비하며 업무 쓰기 API·파일 저장·발송 없음 |
 | `DecisionAssistantTools.observationDetail/boundedInteger` | 이번 실행의 SUCCESS 관찰 ID·/data 아래 pointer·offset/limit → sourceObservationId/path/offset/nextOffset/total/value. offset 0~10000·limit 1~10 검사; 배열 행·객체 속성·문자열 일부만 반환하고 scalar는 offset 0만 허용. 다른 실행·ERROR·detail 재귀·금지 경로 거부. 새 DB·URL·파일 조회 없음 |
@@ -611,9 +675,9 @@ Home·Archive·버전 비교·정밀 계산·기존 Research 읽기·Workflow·�
 | `company/comparisonMetric` | 고정 Run·서버 선택 YEAR/MONTH 및 기존 전사 손익 원문·KPI → 원문 보존과 summary.metrics/detailRowCount. 원값 부호로 증가/감소/동일, COST의 증가=불리·감소=유리를 판정하며 결측은 영으로 대체하지 않음 |
 | `divisions/rankMetrics` | Run·선택 organizationId·서버 선택 YEAR/MONTH → 고정 조직 columns와 OP 계획 차이 요약. 부호 있는 차이 내림차순과 절댓값 내림차순을 별도 순위로 반환하고 누락은 후순위. 조직별 매출·비용 계획 비교 미제공을 명시. total은 전사 합계, 계획 비교는 조회 시점 기준 |
 | `monthly` | Run·선택 조직 → 고정 기준월의 Home.pnl/divisions MONTH 조회와 명시 period/year/month/unit. company 및 organizations.total은 전체 마스터 합계, 조직 필터는 columns/summary에만 적용. 연간 전망과 혼합하지 않으며 DB 읽기만 수행 |
-| `reportItems` | Run·조직·reportItemId·limit → 저장 Research 또는 기존 loadEvidence의 PNL을 고정 조직 범위와 항목으로 필터. 전역 100개 원천 상한·availableCount·sourceLimitMayApply와 동일 제출본 PLAN 기준 명시. 최대 50개, 원천 계정·전표 행 아님. capture/save·업무 쓰기 없음 |
+| `reportItems` | Run·조직·reportItemId·offset/limit → `DecisionBusinessReadStore.pnlItems`에서 고정 제출본·조직·항목을 먼저 적용한 SQL 페이지. 기본 50·최대 200행, 전역 100행 표본 상한 제거. 전체 건수·nextOffset·complete와 동일 제출본의 12개월 PLAN 비교 가능 여부를 보존. 원천 계정·전표 행은 아니며 capture/save·업무 쓰기 없음 |
 | `goalPreview` | execute에서 targetYear와 고정 Snapshot 연도가 일치한 양수 억 원 목표 → 정확한 원 환산 후 기존 계산기에서 현재 전망·목표·부족액·초과 전망액·부호 차이 반환. 연도 불일치는 원천 재조회·계산 전에 ERROR 관찰로 차단하고 기준 선택·목표 연도 확인을 요청. 자연어의 연도 해석 정확성까지 보장하지 않음. forecastMeetsTarget는 전망 비교이며 실적 달성 아님. saved=false, DB 저장·신규 후보 없음 |
-| `explanations` | Run·선택 조직·limit → 기존 저장 Research 근거 또는 ResearchStore.loadEvidence의 읽기 결과. 수락 소명만 필터하고 포착 시점·추출 상한을 표시. capture/save 호출 없음 |
+| `explanations` | Run·선택 조직·offset/limit → `DecisionResearchStore.loadApprovedExplanations`의 고정 제출본 실제 SQL 페이지. 기본 50·최대 100행, 전체 건수와 반환 페이지를 구분하며 `reviewNote/reviewerName/reviewerRole`을 회신과 별도로 유지. 저장 Research 표본으로 대체하거나 capture/save를 호출하지 않음 |
 | `versions` | Run·조직 → ArchiveQueryService.versions의 기준월 APPROVED·snapshot.asOf 이전 history. 파일/URL·현재 최신 finalLabel 제외 |
 | `compare` | Run·조직·baseSubmissionId → 앞선 성공 버전 관찰의 ID 검사 → 고정 sourceSubmissionIds의 조직 제출본 → VersionComparisonService.compare. 기준 ID 생략·자동 최신 대체 없음 |
 | `scenario` | Run·선택 candidateIds → 저장 분석 후보만 DecisionScenarioCalculator.calculate로 임시 계산. 새 금액·후보·저장·승인 없음 |
@@ -627,7 +691,7 @@ Home·Archive·버전 비교·정밀 계산·기존 Research 읽기·Workflow·�
 | `DecisionAssistantBriefValidator.businessCitation` | 인용·성공 관찰 → 업무 내용 근거 여부. 상세 조회는 /data/value 또는 그 하위 값만 인정하며 원천 ID·offset·total 등 메타데이터만 인용한 finding을 거부. 상태·DB 변경 없음 |
 | `DecisionAssistantBriefValidator.text/optionalText/identifier/array/fields` | JSON 값·길이/건수 상한·필수 여부 → 계약에 맞는 문자열·배열 또는 예외. 임의 필드·빈 문자열·초과 길이 거부, nullable 명세 유지. 원문 변경·DB 부작용 없음 |
 | `unavailable/exactFields/text/array` | 검증 실패 → 실제 원장만 보존한 UNAVAILABLE/FAILED / 엄격한 객체·문자열·배열 검사. 서버 한계 문구만 공개하고 모델이 추가한 원장·한계 주장을 재사용하지 않음 |
-| `DecisionResearchStore.loadEvidence` | Snapshot → 기존 손익 최대 100·수락 소명 최대 50개를 읽기만 수행하는 공개 facade. 기존 capture도 같은 함수를 재사용. 호출자가 기준 수치·권한을 검증하며 research INSERT/UPDATE 없음 |
+| `DecisionResearchStore.loadEvidence` | Snapshot → 기존 손익 최대 100·수락 소명 최대 50개를 읽기만 수행하는 공개 facade. 기존 capture도 같은 함수를 재사용. 호출자가 기준 수치·권한을 검증하며 research INSERT/UPDATE 없음. 기존 조사 capture의 제한 표본 경로이고, 현재 Agent의 승인 소명·보고 항목 페이지는 이 표본을 사용하지 않음 |
 | `SecurityConfig.securityFilterChain` 내부 경로 | `/internal/decision-agent/tools/call`은 bearer 대신 컨트롤러의 내부 공유 토큰+capability 이중 검사를 적용. Ingress에 공개하지 않음 |
 
 호출 관계는 `공개 ask → 기준·권한 확인 → capability → 내부 assistant → plan_analysis → 모델 도구 선택 →
@@ -712,7 +776,7 @@ ERROR 관찰을 남기되 원천 조회·계산기를 호출하지 않는지 확
 | `distinguishesUnclassifiedAndReviewingEvenWhenSignedTotalsMatch/preservesGlobalTotalsAndPagesOnlySelectedOrganizationDetails/rejectsChangedSourceAndOrganizationsOutsideMaster/exposesEstimateTargetMonthAndDecemberAbsence` | 미분류·수락 전 항목·전사 합계와 조직 상세·페이지·변경 원천/범위·추정 대상월 계약 검증. 실패는 assertion, 실제 DB/모델/파일 없음 |
 | `preservesExactLedgerJsonAfterHttpSerialization` | 빈 결과와 미분류 수락 결과 → ObjectMapper 직렬화/재파싱 → JsonNode 전체 동등성과 int 수량 검증. LongNode→IntNode 차이로 실제 원장이 거부되던 회귀 방지. 검증 완화·원문 수정 없이 메모리 바이트만 사용 |
 | `ai/tests/test_assistant_report_tools.report_observation/overview_observation` | 도구명·인덱스 → 같은 고정 기준의 합성 보고서/소명 관찰. 파일·DB·실제 모델 호출 없음 |
-| `AssistantReportToolTests.test_arguments_preserve_defaults_and_reject_scope_or_payload_injection/test_catalog_exposes_new_tools_after_plan_without_changing_control_contract` | 새 인자 기본값·범위·추가 필드 거부와 plan 이후 19개 업무 도구 노출 검증. 반환 없음, 실패는 assertion; 제어 도구 계약 변경·외부 부작용 없음 |
+| `AssistantReportToolTests.test_arguments_preserve_defaults_and_reject_scope_or_payload_injection/test_catalog_exposes_new_tools_after_plan_without_changing_control_contract` | 새 인자 기본값·범위·추가 필드 거부와 plan 이후 21개 업무 도구 노출 검증. 반환 없음, 실패는 assertion; 제어 도구 계약 변경·외부 부작용 없음 |
 | `test_report_paths_and_decimal_values_are_original_and_not_generated/test_overview_keeps_full_scope_unclassified_and_page_limits` | 보고서 원문 경로·십진 값·소명 전사/상세 범위·미분류·페이지 표시 검증. 인용 금액 생성·합계 재계산 없음 |
 | `test_native_report_sequence_finishes_with_actual_export_readiness/test_export_failure_has_no_download_citation_or_completed_claim` | 가짜 모델·callback으로 실제 LangGraph의 목록→미리보기→파일 준비 및 실패 흐름 실행. 성공한 export만 다운로드 근거로 사용하는지 검증. assertion 실패 외 예외 전파, 실제 API/파일 없음 |
 | `ai/tests/test_report_data_source.ReportDataSourceTests.test_returns_actual_fill_source_without_changing_existing_blocks/test_reports_returned_period_instead_of_copying_requested_period/test_missing_source_is_null_without_guessing_from_request/test_invalid_returned_source_shape_is_not_accepted` | mock fill_report의 실제/누락/잘못된 version·base → source·기존 블록 계약 검증. 요청 기간을 출처로 추정하지 않음. 반환 없음, 실패는 assertion; DB·파일 없음 |
@@ -869,10 +933,10 @@ HTML 이스케이프와 기준 변경·조회 중 이전 숫자/출처/brief 숨
 | `DecisionWorkspaceReport.compose/export/sheet/row/flatten` | 검증 응답·기준 → 공통 보고서·XLSX. 질문별 상태·최종 판단·원문 인용·전체 JSON 경로·빈 컨테이너 보존, 모든 금융 문자열 정밀 유지. 과대 원장/셀은 명시 오류, 디스크 없음 |
 | `DecisionBaselineLoader.recent` | 인자 없음 → 기간·버전 내림차순 확정본 최대 100개. DB 읽기, 현재 연도를 추측하지 않음 |
 | `DecisionAssistantService.ask` 추가 오버로드 | 서버가 보관한 보고서 문맥 → 기존 읽기 Agent. 내부 전송 실패와 응답 검증 실패 진단을 구별, 활성 권한·기준 종료 검사 유지 |
-| `DecisionAssistantResponseValidator.diagnostics/integer/unavailable` | AI 진단+실제 원장+brief → 개수·범위·안전 코드 검증 또는 보존된 실패 관찰. 의미 검증 완료 주장을 거부, 원문 예외/비밀 미노출 |
+| `DecisionAssistantResponseValidator.diagnostics/integer/unavailable` | AI 진단+실제 원장+brief → 개수·범위·안전 코드 검증 또는 보존된 실패 관찰. 모델 최대 32회·도구 최대 64회·표시 시간 최대 480000ms를 실제 실행 설정 범위와 맞춤. 정수 범위 실패는 원문·값 없는 VALIDATION_DIAGNOSTICS_LIMIT만 로그에 기록. 의미 검증 완료 주장·위조 원장·인용은 계속 거부 |
 | `DecisionAssistantDtos.WorkspaceContext/ComposeRequest/Response` 호환 생성자 | 기존 인자 → optional 작업공간·진단 없는 계약. 메모리 초기화만, 기존 호출 호환 |
 | `DecisionWorkspaceTest`의 `prepare/create/request/response` 및 테스트 메서드 | 메모리 대역 → 권한·중복키·revision·실패 보존·기준 변경·만료·작업자 포화·XLSX 검증. 실제 DB·모델 호출 없음 |
-| `DecisionAssistantDiagnosticsTest.run` 및 테스트 메서드 | 합성 원장·진단 → 안전한 왕복/위조 완료 수·비밀 원문 코드·의미 검증 위장 거부. 메모리만 사용 |
+| `DecisionAssistantDiagnosticsTest.run` 및 테스트 메서드 | 합성 원장·진단 → 9회 모델과 9/64개 도구 원장의 정상 brief 보존, 32회·480000ms 경계 수락, 초과·위조 완료 수·변조 원장·비밀 코드·의미 검증 위장 거부. 메모리만 사용 |
 
 로컬 검증 프록시 `ReadOnlyPreview.proxy`는 추가로 workspace 세션 생성·실행·내보내기 POST만 허용한다.
 이는 위 서비스의 메모리 처리 경로이며 기존 업무 저장·발송·승인·삭제 차단은 유지한다.
@@ -903,7 +967,7 @@ HTML 이스케이프와 기준 변경·조회 중 이전 숫자/출처/brief 숨
 | `ApplyScenarioMigrations.require/env/verifyCatalog` | 필수 설정·17개 SQL → allowlist와 SHA-256 검사. 불일치 즉시 중단, 파일 읽기만 |
 | `ApplyScenarioMigrations.verifyHistory/verifyScenarioSchema/verifyFlyway` | 최초 적재의 기존 12개→17개 이력·schema 대사 구현을 역사 기록으로 보존. 현재 main은 오프라인 외 모드를 거부하고 이 함수들을 호출하지 않음. 현재 RDS 이력 정정·최신 migration 실행 도구가 아님 |
 | `ApplyScenarioMigrations.configuration/main` | 명시 `--offline-check` → 최초 카탈로그 해시·Flyway API 구성만 확인하고 DB 연결 없이 반환. 직접 Java 호출에서도 나머지 모드를 환경·DB 접근 전에 거부. 계획 1300 재번호화와 RDS 정정은 [별도 절차](migration-version-reconciliation.md) 참조 |
-| `run_runtime.environments/main` | 기존 dotenv·명시 PID → backend 쓰기/AI 읽기 환경, 루프백 서버 수명 관리. 키는 메모리만, 자동 schema/인사이트/기한 작업 비활성. 실제 시작 때 승인 경로 jar·로그·storage와 프로세스 생성 |
+| `run_runtime.environments/main` | 기존 dotenv·명시 PID·선택 `--read-only` → 기본 backend 쓰기/AI 읽기 또는 별도 포트의 양쪽 DB 읽기 환경, 루프백 서버 수명 관리. 키는 메모리만, 자동 schema/인사이트/기한 작업 비활성. 실제 시작 때 승인 경로 jar·로그·storage와 프로세스 생성. `--check`는 환경 검사만 수행 |
 | `seed_scenario.call/connect/session/context` | 명시 API 요청·기존 SSL 터널·계정 → HTTP/DB 연결과 메모리 인증. 접속·권한 오류 전파. 직접 DB 쓰기는 `connect(False)`를 선택한 승인 기반 준비 함수만 |
 | `seed_scenario.snapshot/checkpoint/provision` | 기존 행·시나리오 조직 → 원본 행 해시, manifest, 신규 조직/담당자/request_target. 기존 코드·이름 충돌 및 계획 snapshot 누락 시 중단 |
 | `seed_scenario.request_for/multipart/org_items` | 기간·조직·파일 또는 검토 응답 → 기존/신규 요청·파일 본문·검토 항목 목록. 없는 요청만 생성, 원본 파일 내용은 메모리로 전달 |
@@ -937,18 +1001,20 @@ HTML 이스케이프와 기준 변경·조회 중 이전 숫자/출처/brief 숨
 | `seed_agent.ensure_research --retry-discovery` | 명시 재시도 → 기존 실패 응답을 해시별 감사 파일로 먼저 보존한 뒤 실제 discover 한 번. MODEL과 계획/읽기/제안 검증 모두 완료돼야 DRAFT 진행, 기본 자동 재시도 없음 |
 | `test_seed_agent_discovery.research` 및 테스트 메서드 | API/파일 대역 → 명시 재시도·실패 원문 보존 순서·부분 성공 거부·기존 성공 재사용 검사. DB·실모델·파일 쓰기 없음 |
 | `seed_agent.ensure_work_item/main` | 실제 저장 가설·미래 기한·`--apply` → DRAFT 한 건 및 reports 영수증. 같은 초안 재사용, revision/state 변경 거부. 기본 dry-run은 계산/콘솔만, issue·회신·검토·추진 승인·외부 발송 호출 없음 |
-| `InsightRunService.request/execute/openTracks/save` | master·run → 기준 이전 group별 최신 전체 track JSON 승계 → AI 분석 → 새 signal/evidence·이전 superseded 연결. 같은 master 재실행도 보존, 완료 건도 수정월이 기간에 속하면 재검증 |
+| `InsightRunService.request/execute/openTracks/save` | master·run → 허용 업무 연월·같은 월 seq·knowledgeAt로 후보 제한 → group별 가장 최근 계산 완료(finished_at, 동률 run ID)한 전체 track JSON 승계 → AI 분석 → 새 signal/evidence·이전 superseded 연결. 최신 재계산된 이전 월 근거를 낡은 동월 결과로 되돌리지 않음. 실행 ID를 업무기간으로 해석하지 않음. 같은 master 재실행도 보존, 완료 건도 수정월이 기간에 속하면 재검증. 누락된 중간 월 회신 복원은 월순 재실행 필요 |
 | `DefaultMasterPublisher.publishIfComplete/sameSources/contentSha256` | 조직별 승인본·현재 계획 ID → 새 master와 고정 plan_submission_id. 계획 변경도 구성 변경으로 판단, hash 계산 버전 `master-sources/2.0`, 이전 source 수정 없음 |
 | `PnlSnapshotLoader.load/sources` | 지정/최신 master 또는 잠정 요청 → 실적·계획 출처. 확정은 master_source 계획만, 잠정은 request_target 계획. null 고정 계획을 현재 계획으로 대체하지 않음 |
 | `HomePnlIntegrationTest.homePnlUsesMasterConfirmedPlanAndPreviousEstimate` | 계획 ID를 명시한 master fixture → HOME 월/연 손익·전월 추정·조직 기여도 대사. 확정 후 현재 요청 계획 FK를 해제해도 고정 계획 대비 값이 유지되는지 확인. TEST_DB_URL의 테스트 DB fixture 추가·변경과 MockMvc 호출 |
 | `ReportViewsIntegrationTest.reportViewsMatchHomeAndKeepReportRules` | 같은 확정 계획 fixture → report 뷰와 HOME의 실적·계획 값 대사. 현재 요청 계획 FK 변경 뒤에도 PLAN 매출·영업이익과 HOME 차이가 유지되는지 확인. TEST_DB_URL의 테스트 DB fixture 추가·변경과 MockMvc 호출 |
-| `tracking.validate_claim/judge_numbers/progress_balance/update_target` | 원문 주장·고정 월별 값·검증된 same 회신 → 상태·항목 전체 계획 차이 참고값·예정월 변경 이력. 최초 originClaim 유지, PLAN 외 비교·누락은 미검증, 거래별 정산 잔액 인증 없음 |
+| `tracking._comparison_matches/comparison_evidence/validate_claim/judge_numbers/progress_balance/update_target` | 비교 원문 인용·명시 문구(계획 금액+단위 대비 금액+단위 포함) → comparedTo/comparisonQuote/comparisonSource, 원문 주장·고정 월별 값·검증된 same 회신 → 상태·항목 전체 계획 차이 참고값·예정월 변경 이력. 과거·추정 계획 수식어와 복합 기준을 임의로 PLAN에 승격하지 않으며 완료에는 대상 반영 월 same 필요. 최초 originClaim 유지, PLAN 외 비교·누락은 미검증, 거래별 정산 잔액 인증 없음. DB·파일 부작용 없음 |
 | `tracking.month_rows` | 분석 마스터 연월·월 목록 → 기준월 이내의 고정 확정 실적과 계획, 이후 월은 같은 마스터 추정만 참고. ID가 작은 미래 월도 확정 조회 제외, 추정은 누계·반영 판정 제외 |
 | `normalize_metadata.expected_submissions/snapshot/fingerprint` | 최종 manifest·동결 XLSX·DB 조회 → 정확한 신규 61개 승인 원천과 급여 행, 변경 금지 원천·금액·비대상 지문. 기존 58건 대상 포함·범위/해시 이탈 거부 |
 | `normalize_metadata.encoded/write_once/normalized` | 감사 객체 → 안정 JSON·덮어쓰지 않는 mode600 전후 기록·cost_type 한 필드만 정규화한 예상 사본. 기존 감사 충돌·혼합 원본 상태 거부 |
 | `normalize_metadata.apply/main` | 명시 --apply → advisory/행 잠금·사전 감사 후 정확한 61행 cost_type만 정규화, 금액/원천/비대상 불변 확인 후 commit. 감사와 일치하는 재실행만 noop. 기본 실행 무접속·무쓰기 |
 | `test_normalize_metadata.fixture/NormalizeMetadataTests.execute_fake` 및 테스트 메서드 | 메모리 61행·DB/파일 대역 → 단일 필드 변경·범위·혼합 상태 차단·전후 감사·재실행 복구·금액 변경 실패 검증. 실제 DB·파일·모델 사용 없음 |
-| `tracking.run/reusable/followups` | master·캐시·승계 track → 추출·임베딩·동일 건 비교·수치 판정·설명. 기존 followups/evidenceIds 누적 유지, originClaim/targetMonthChanges/balance를 additive 반환 |
+| `tracking.run/reusable/followups` | master·캐시·승계 track → 추출·임베딩·동일 건 비교·수치 판정·설명. 입력·출력 ID 일치까지 검증한 track-extract/4 캐시만 재사용하고 재사용 fact·승계 claim의 비교 근거를 각각 실제 원문·originText로 재검증. 캐시 입력을 변경하지 않고 달라진 fact만 기존 저장 경로에 반환하며 검증 출처는 멱등성을 유지. 기존 followups/evidenceIds 누적 유지, 양쪽 인용·commonCause/reason/missingInfo/issues 보존. originClaim/targetMonthChanges/balance를 additive 반환, DB 읽기·모델 호출만 |
+| `insight.service.compare/validate_continuity` | 원문 쌍·선택 중간 회신 → 모델의 same/different/unsure → A/B 및 continuityCitations의 원 ID·정확 본문 검증 → 인용·공통 원인·이유·부족 정보·issues 반환. 제공한 중간 회신이 있는데 same 판단의 중간 인용이 없거나 조작되면 unsure. 중간 원문도 지시가 아닌 데이터. 모델 호출 오류 전파, DB 쓰기 없음 |
+| `tracking.PgTrackStore.followup_explanations` | 기준 마스터·이전에 검증된 same 소명 ID → 승인 제출·수락 실적 회신·업무기간/seq·knowledgeAt 내 실제 원문 재조회. tracking.followups는 동일 조직·항목·시간순·정확 인용을 추가 검증한 continuityEvidence만 비교 모델에 전달. 미래 자료·다른 조직·조작 인용은 제외. SELECT만 수행 |
 | `PgTrackStore.explanations/plan` | 고정 master → 최신 수락 소명/당시 고정 계획. 읽기 전용 SQL, 계획 snapshot 컬럼 필수, 현재 request_target fallback 없음 |
 | `InsightTrackingSummary.currentStatus/currentBalance/currentChanges` | 서버 track → 상태·계약 범위가 확인된 잔여 차이·원문 예정월 변경 목록. 프론트 재판정·증빙 생성 없음 |
 | `InsightTrackingSummary.money/exactTitle` | 원 단위 십진 문자열 → 억원 2자리 표시와 원금액 설명. 표시 반올림만 하며 값 누락을 0으로 만들지 않음 |
@@ -1015,3 +1081,35 @@ HTML 이스케이프와 기준 변경·조회 중 이전 숫자/출처/brief 숨
 | `InsightPage.pickFilter/openPendingSignal` | 사용자 상태 필터·외부 지정 신호 ID → 같은 목록 안에서 상세 선택. 완료 ID는 완료 필터로 연결하며 GET만 실행 |
 | `InsightPage.lit/ym/ymFull/countOf/amount/amountTitle` | 분류·연월·필터·원금액 → 표현과 건수. BigInt 기반 표시 반올림·원값 title 보존, 금액 합산·기간 반영 판정 없음 |
 | `insight-presentation.test.signals` 및 테스트 함수 | 메모리 저장 결과 → 완료 접근·빈 선택·자료 상태·원문/조직 분리·중복 ID 보존 검증. API·DB·파일 출력 없음 |
+
+## 2024·2025 합성 이력 생성·적재·검증
+
+연도·조직·사건 설계와 실제 완료 수량은 [과거 데이터셋](history-dataset.md)을 따른다. `scripts/scenario-data/`의 함수는 사용자가 승인한 10개 조직·2년 합성 데이터 작업용이며 Agent의 읽기 도구에서 호출하지 않는다. 실제 ERP 전표·계약 자료를 만들었다는 의미가 아니다. `Data/`는 읽기 전용으로 유지한다. 쓰기를 수행하는 실행은 승인된 작업 범위와 `--apply`가 모두 충족되어야 하며 CLI 플래그 자체가 사용자 승인을 대신하지 않는다.
+
+호출은 `history_model → seed_history.main/run_phase → 기존 제출·소명·검토·승인 API → 확정 마스터 → verify_history`다. 필요한 런타임 migration은 별도의 `migrate_history_runtime → MigrateHistoryRuntime → Flyway` 경로로 검증·적용한다. 이후 Agent 검증은 `run_runtime --read-only → historical_explanations/financial_trends`를 사용한다.
+
+| 정의 | 입력·출력·호출 관계·예외와 부작용 |
+| --- | --- |
+| `history_model.validate_scope/plan_won/events` | 2024/2025·기존 조직 코드·8개 보고 항목·월 → 허용 범위 검사, 연도별 성장·계절성을 반영한 원 단위 계획, 사건 ID·차액·조직 회신·분류·인지월. 지원하지 않는 연도/조직/항목/월은 오류. 메모리 계산만 수행하며 DB·파일·모델 호출 없음. |
+| `history_model.forecast_delta/amount` | 연월·마감월·PLAN/ACTUAL/ESTIMATE → 해당 마감 시점에 알려진 가정만 반영한 차액·천원 셀 금액. 미래 실제 지연을 앞선 추정에 미리 반영하지 않음. 잘못된 범위·과거 월 추정 요청은 ValueError. 파일·DB 쓰기 없음. |
+| `history_model.explanation/review_note` | 같은 합성 사건·마감 시점 → 별도 조직 답변/분류 키와 경영기획 검토 의견. 이연·일부 반영·대기·완료·반복/일회성 원인을 구분하고 합성 표식을 유지. 실제 담당자가 작성한 자료로 바꾸지 않음. 메모리 문자열만 반환. |
+| `history_model.workbook_bytes/annual_summary` | 연도·조직·마감월 → 결정적인 XLSX bytes / 연도별 전사 계획·실적 손익 요약. 기존 workbook 생성기와 안정 ZIP 처리를 재사용하고 원천 단위·계획/실적/잔여 추정 구분 유지. 범위·템플릿 오류 전파, 디스크·DB 쓰기 없음. |
+| `seed_history.state/checkpoint` | 승인 작업의 기존 manifest / key·비밀 없는 값 → 동일 label의 영수증 읽기 / 원자적 영수증 갱신. 다른 label·파일 오류 거부. checkpoint만 `/private/tmp/pl-agent-verification/history-2024-2025/manifest.json` 및 임시 치환 파일을 생성·변경. |
+| `seed_history.preserved_snapshot/preflight` | 기존 RDS → 원본 업무 테이블 행 해시·조직 매핑·계획 snapshot·기존 요청·대기 제출 충돌 확인. 관련 없는 미완료 제출, 잘못된 조직 또는 계획 snapshot 누락은 적재 전에 중단. 읽기 전용 SELECT와 메모리 계산만 수행. |
+| `seed_history.prepare/request_for` | 검증된 범위·기획 인증·연월 → 기존 이력 snapshot·빠진 request_target 신규 행 / 기존 요청 재사용 또는 없는 요청만 업무 API 생성. 기존 요청의 메시지·기한·원본을 수정하지 않으며 닫힌 요청·선택 해제 대상은 중단. 최초 영수증과 승인 범위 DB/API 신규 행을 생성. |
+| `seed_history.freeze_plan_targets` | 해당 연도 합성 승인 연간계획 10건 → 새 월간 제출을 위한 request_target.plan_submission_id 선택. 해시·승인·조직이 일치하지 않으면 중단. 해당 요청의 계획 FK만 변경하며 이미 발행된 master_source의 고정 계획은 변경하지 않음. |
+| `seed_history.source_filename/complete_submission` | 연도·조직·마감월·인증·저장소 → 업무 파일명 계약, XLSX 업로드·실제 파싱·회신·검토·승인·분류 후 submission ID. 같은 SHA의 승인본은 재사용하며 관련 없는 PENDING·반려본·다른 바이트 충돌은 중단. 승인된 새 파일·API 이력·저장 객체·영수증만 생성하고 기존 원본을 반려하거나 덮어쓰지 않음. |
+| `seed_history.ensure_followup_replies/classify_submission` | 이번 합성 PENDING 제출 또는 수락 소명 → 차액 없는 대기·정상화 월도 기획 요청/조직 답변 API로 후속 회신 추가 / 실제 분류 API로 누락된 분류 연결. 사건 ID를 보존하며 없는 상태 토큰·범위·API 오류는 중단. 해당 합성 업무·알림 이력만 변경하고 runtime의 외부 메일은 비활성화. |
+| `seed_history.sync_storage` | 승인된 임시 storage → 운영 p1-2 backend PVC의 신규 객체 및 SHA-256 대사. 허용 경로 밖·symlink·이전 객체 해시 불일치·동기화 오류는 중단. 신규 파일만 추가하며 기존 객체·Data 원본을 삭제하거나 덮어쓰지 않음. |
+| `seed_history.run_phase/main` | `--apply --year`와 plan/월/all → 연간계획 선행 확인, 10개 조직 순차 처리, 발행 master와 원천 ID 일치 대사, 파일 동기화·checkpoint. 세션은 finally에서 폐기. 기본 실행은 사전 조회만 수행하며 apply는 승인된 API/DB/파일 변경을 수행. 실패를 완료로 기록하지 않음. |
+| `verify_history.require/expected_cells/verify_parser` | 명시 검증 조건 / 모델 연도·조직·마감월 → 오류 또는 원 단위 예상 셀 / 실제 파서의 전체 셀·조직·보고 항목·단위·통제합계 대사. 오류는 비밀 없는 코드로 종료. XLSX는 메모리 stdin, 파서는 캐시 없이 자식 프로세스로 실행하며 DB·출력 파일·모델 호출 없음. |
+| `verify_history.verify_database/main` | 완료 manifest와 선택 연도 → 승인된 제출 상태·원본 SHA·모든 금액·계획 snapshot·10개 조직 소명·기존 행 해시 보존·최신 2026 기준 유지 검사. 누락·금액 불일치·원본 변경은 실패. 기존 파일 읽기와 DB SELECT만 수행하고 요약은 콘솔에 출력. Agent의 원문 의미 검토 완료나 화면 성공을 대신하지 않음. |
+| `migrate_history_runtime.catalog/inspect` | 검토한 19개 migration 목록·SHA / RDS 이력·업무 행 → 고정 카탈로그 검증·스키마/뷰·보존 해시 snapshot. 목록·바이트·DB 오류는 중단. 파일 읽기와 SELECT만 수행. |
+| `migrate_history_runtime.reconcile` | 사전 감사 기록 → 검토된 기존 계획 snapshot migration 한 행의 version/script만 1200→1300으로 정정. 원본 checksum·성공 상태·열·잠금 후 실제 이력을 다시 대조하며 조건이 다르면 중단. 정정 대상 이력 외 업무 행·계획·소명은 수정하지 않음. |
+| `migrate_history_runtime.main/MigrateHistoryRuntime.main` | 명시 `--apply`·고정 카탈로그·기존 SSL 터널 설정 → 감사 JSON·필요한 두 migration만 Flyway 검증/적용·사후 보존 대사. Java는 pending allowlist·target 20261130.1400·cleanDisabled·validateOnMigrate를 유지. 예기치 않은 migration·해시·개수·원본 변경은 실패. 기본 Python 실행은 읽기 확인만 수행하며 적용 결과는 비밀 없는 코드만 출력. |
+| `V20261130_1400__report_explanation_review_context.sql` | `report.explanation` 뷰의 기존 공개 범위를 유지하면서 수락된 소명의 review_note/reviewer_name/reviewed_at을 별도 열로 제공. 회신 answer와 기획 검토 의견을 구분하며 원본 소명·재무값을 수정하지 않음. |
+| `run_runtime.environments/main(readonly=True/--read-only)` | 기존 dotenv·로컬 SSL 터널 → backend 18082/AI 18083의 DB 읽기 전용 검증 프로세스. 기본 적재용 18080/18000과 분리하고 자동 DDL/Flyway·인사이트·알림 작업을 중지. `--check`는 파일 생성 없이 환경 확인, 실제 시작은 승인된 scenario-2026 임시 경로의 jar·로그·cache/output·storage와 자식 프로세스를 사용. DB 변경 권한을 새로 만들지 않음. |
+
+`DecisionIssueEvidence.period`는 원문 대상 연월·구분과 연간 계획의 sourceYear·master ID·차수를 내보내기 라벨에 함께 보존한다. 입력은 현재 실행의 원문 JSON이며 금액·상태 계산과 외부 부작용은 없다. `AssistantHistoryCoverageTests.test_annual_plan_source_selection_and_provenance_reach_model` 및 `DecisionBusinessToolsTest.keepsAnnualPlanSourceScopeAndCoverageSeparate`는 선택·scopeKey·연간 coverage·원천의 모델 전달을 검증한다. `DecisionHistoricalReadStoreTest.readsAnnualConfirmedPlanWithoutMonthlySequenceOrCoverage`는 연간 권한·PLAN·지식시각 SQL과 월별 seq 배제를 검사한다.
+
+`ClaimTrackingScenarioTests.test_explicit_plan_amount_comparison_preserves_units_and_rejects_ambiguous_basis`는 금액·단위가 포함된 명시 비교와 과거·추정·복합 기준 경계를 검사한다. `test_current_cache_and_carried_unknown_are_revalidated_from_explicit_source`는 현재 v4 캐시를 모델 재추출 없이 재검증하고 최초 주장·입력 객체를 보존하면서 최종 월의 동일건·숫자 근거로 상태를 다시 판단하는 경로를 검증한다. 실제 DB·모델·파일 생성 없이 합성 대역으로 실행한다.

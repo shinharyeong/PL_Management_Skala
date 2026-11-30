@@ -1,5 +1,6 @@
 import { successfulObservations } from './decision-conversation-api.js'
 import { compare } from './exact-money.js'
+import { historicalExplanationRows, historicalFinancialSection } from './decision-history-report.js'
 
 const COMPANY_LABELS = { REVENUE: '매출 전망', COST: '영업비용 전망', OP: '영업이익 전망' }
 const COMPARISONS = { ACTUAL_VS_PLAN: '실적 · 계획 대비', ACTUAL_VS_PREVIOUS: '실적 · 이전 추정 대비', ESTIMATE_VS_PREVIOUS: '추정 · 이전 추정 대비', ESTIMATE_VS_PLAN: '추정 · 계획 대비' }
@@ -10,7 +11,7 @@ const COMPARISONS = { ACTUAL_VS_PLAN: '실적 · 계획 대비', ACTUAL_VS_PREVI
  */
 export function financialReport(response) {
   const observations = successfulObservations(response)
-  const result = { company: emptySection(), months: [], items: [], waterfalls: [], explanations: [], queried: [], failures: [] }
+  const result = { company: emptySection(), months: [], history: [], items: [], waterfalls: [], explanations: [], queried: [], failures: [] }
   const context = response?.context
   for (const observation of Array.isArray(response?.observations) ? response.observations : []) {
     if (!sameBasis(observation, context)) continue
@@ -18,6 +19,20 @@ export function financialReport(response) {
     if (observation.status !== 'SUCCESS') result.failures.push({ tool: observation.tool, sourceObservationId: observation.id })
   }
   for (const observation of observations) {
+    if (observation.tool === 'financial_trends') {
+      const section = historicalFinancialSection(observation, context)
+      if (!section) result.failures.push({ tool: observation.tool, sourceObservationId: observation.id, invalid: true })
+      else {
+        const previous = result.history.findIndex(item => item.scopeKey === section.scopeKey)
+        if (previous < 0) result.history.push(section)
+        else result.history[previous] = { ...section, sourceObservationIds: [...new Set([...result.history[previous].sourceObservationIds, ...section.sourceObservationIds])] }
+      }
+    }
+    for (const { bodyPaths, ...row } of historicalExplanationRows(observation, context)) {
+      const previous = result.explanations.findIndex(item => item.id === row.id)
+      if (previous < 0) result.explanations.push(row)
+      else result.explanations[previous] = { ...result.explanations[previous], ...row }
+    }
     if (observation.tool === 'company_pnl') result.company = companySection(observation)
     if (observation.tool === 'monthly_pnl') {
       const section = monthlySection(observation, context)

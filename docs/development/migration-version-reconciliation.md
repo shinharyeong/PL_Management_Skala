@@ -1,6 +1,8 @@
 # 계획 snapshot migration 번호 정정 절차
 
-이 문서는 **실행하지 않은 운영 조치 계획**이다. PR 준비에서는 SQL 파일명만 바꾸고 테스트·정적 검증만 수행했다. 운영 RDS의 Flyway 이력과 스키마는 변경하지 않았다. 담당자가 대상 DB·정확한 사전 상태·작업 시각을 확인하고 변경을 승인한 뒤에만 아래 쓰기 단계를 실행한다.
+PR #138 작성 당시에는 실행하지 않은 운영 조치 계획이었다. **2026-11-30 사용자가 승인한 Agent 개선과 2024·2025 시나리오 적재 과정에서 아래 특정 RDS의 번호 정정을 실행했다.** `migrate_history_runtime.py`가 검토한 17개 성공 이력·원본 SQL 해시·스키마를 검사한 뒤 계획 이력의 version/script만 1300으로 정정했다. 실제 Flyway로 master Excel 1200과 검토 의견 공개 뷰 1400을 적용해 현재 성공 이력은 19개다. 기존 `financial_line`, `financial_value`, `review_explanation`, `master_source`의 건수·행 집계 SHA가 전후 일치했다. 감사 기록은 승인된 `/private/tmp/pl-agent-verification/history-2024-2025/migration-before.json`과 `migration-after.json`에 보존한다.
+
+아래는 당시 검토한 18개 카탈로그 기준의 상세 절차다. 다른 DB에 그대로 실행하지 않으며 현재 카탈로그에는 1400도 포함된다. 재실행 시 현재 이력·예상 pending을 다시 확인한다. 이력 번호 정정과 검토 의견 뷰 확장은 원본 재무값·소명 답변을 변경하지 않는다.
 
 ## 충돌과 저장소의 정리
 

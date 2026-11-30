@@ -15,17 +15,28 @@ import json
 import math
 import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Protocol
+from typing import Any, Protocol
 
-EXTRACT_VERSION = "track-extract/2"
+EXTRACT_VERSION = "track-extract/4"
 CLAIM_TYPES = ("DEFERRAL", "NORMALIZE", "OFFSET", "ONE_OFF", "NONE")
 TRACKED = ("DEFERRAL", "NORMALIZE")          # 1차: 이연·정상화 주장 추적
 TOP_K = 3
 FINAL = ("REFLECTED", "NORMALIZED")         # 더 확인하지 않는 상태
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+_PLAN_COMPARISON = re.compile(r"계획\s*(?:대비|보다|수준|범위|과\s*(?:비교|실적))|계획\s*\d[^\n。]{0,40}?실적")
+_PREVIOUS_COMPARISON = re.compile(r"(?:이전|전월|지난)\s*(?:전망|추정|제출본)(?:\s*대비|\s*비교)?")
+_PLAN_AMOUNT_COMPARISON = re.compile(
+    r"계획\s*[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:억\s*원|천만\s*원|백만\s*원|만\s*원|천\s*원|원|억|만)"
+    r"\s*대비\s*[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:억\s*원|천만\s*원|백만\s*원|만\s*원|천\s*원|원|억|만)")
+_NON_CURRENT_PLAN_PREFIX = re.compile(r"(?:전년|전월|이전|지난해|작년|추정|전망)(?:의)?\s*$")
 # 추적할 주장이 있을 수 있는 소명만 AI 에 보낸다(비용). "정산 자료를 반영해" 같은 일반 문장의 '반영'은 제외한다.
 _CANDIDATE = re.compile(r"다음\s*달|다음\s*분기|\d{1,2}\s*월\s*(로|에|까지|부터)|이연|이월|정상화|만회|상쇄|일시|일회성|늦어|밀려|앞당|지연|(다음\s*달|\d{1,2}\s*월).{0,8}반영")
+
+
+class MasterNotFoundError(ValueError):
+    """요청한 확정 마스터 부재를 모델 출력·추출 계약 오류와 구분한다."""
 
 
 # ---------------------------------------------------------------- 조회 계약(읽기 전용)
@@ -36,6 +47,7 @@ class TrackStore(Protocol):
     def amount(self, master_id: int, org_id: int, report_item_id: int, year: int, month: int, scenario: str) -> dict: ...
     def plan(self, master_id: int, org_id: int, report_item_id: int, year: int, month: int) -> dict: ...
     def threshold(self, master_id: int) -> dict: ...
+    def followup_explanations(self, master_id: int, explanation_ids: list[int]) -> list[dict]: ...
 
 
 def _ym(year: int, month: int) -> str:
@@ -74,13 +86,14 @@ def cosine(a: list[float] | None, b: list[float] | None) -> float | None:
 EXTRACT_SYSTEM = (
     "소명 문장에서 나중에 숫자로 확인할 수 있는 '주장'만 뽑는다. 문장에 적힌 내용만 쓰고 추측하지 않는다. JSON 하나로 답한다: "
     '{"items":[{"id":"입력 id","claimType":"DEFERRAL|NORMALIZE|OFFSET|ONE_OFF|NONE","direction":"계획보다 적음|계획보다 많음|불명",'
-    '"comparedTo":"PLAN|PREVIOUS|불명","targetMonth":"YYYY-MM 또는 null","amountText":"문장에 적힌 금액 표현 그대로 또는 null",'
+    '"comparedTo":"PLAN|PREVIOUS|불명","comparisonQuote":"비교 기준을 명시한 원문 구절 또는 null","targetMonth":"YYYY-MM 또는 null","amountText":"문장에 적힌 금액 표현 그대로 또는 null",'
     '"reason":"핵심 사유 12자 이내(문장 표현)","quote":"주장을 보여 주는 구절(문장에서 글자 그대로)"}]}. '
     "claimType: DEFERRAL=매출·비용이 다른 달로 넘어감(늦어짐·밀림·이연·이월, 그 달에 반영 예정), NORMALIZE=일시적이라 이후 정상화·해소됨, "
     "OFFSET=다른 달·분기에 만회·상쇄·조정, ONE_OFF=일회성이라는 주장만 있음, NONE=시점에 대한 주장이 없음. "
     "baseMonth 는 그 소명이 설명하는 달이다. targetMonth 는 반영·정상화될 달로, 문장에 월이 적혀 있거나 '한 달 늦어져'·'다음 달'처럼 baseMonth 로 계산할 수 있을 때만 채운다. "
     "후속 회신의 '일부 반영, 나머지는 다른 월 예정'도 DEFERRAL이며 targetMonth는 남은 부분의 새 예정 월이다. "
-    "comparedTo는 원문에 계획 비교가 있으면 PLAN, 이전 전망·제출본 비교면 PREVIOUS, 기준을 알 수 없으면 불명이다. "
+    "comparedTo는 '계획 대비·계획보다·계획 수준으로 정상화'처럼 원문에 계획 비교가 명시되면 PLAN, 이전 전망·제출본 비교면 PREVIOUS이다. "
+    "comparisonQuote는 그 비교 기준을 드러내는 구절을 글자 그대로 인용한다. 단순 이연·증가·감소나 금액만으로 PLAN을 추측하지 말고 불명으로 둔다. "
     "대상(무슨 항목인지)이 모호하거나 주장이 없으면 claimType 은 NONE 이다."
 )
 
@@ -91,8 +104,48 @@ def _amount_ok(amount_text: str | None, text: str) -> str | None:
     return amount_text
 
 
+def _comparison_matches(kind: str, text: str) -> list[re.Match[str]]:
+    """명시 비교 구절을 찾되 금액 사이에 낀 과거·추정 계획의 표현을 현재 계획으로 넓히지 않는다.
+
+    Args: kind PLAN 또는 PREVIOUS, text 승인 원문 또는 검증할 인용.
+    Returns: 원문 위치를 보존한 명시 비교 구절 목록.
+    Raises: 없음.
+    Side Effects: 없음. 금액 계산이나 원문의 비교 기준 보정은 하지 않는다.
+    """
+    if kind == "PREVIOUS":
+        return list(_PREVIOUS_COMPARISON.finditer(text))
+    return [match for pattern in (_PLAN_COMPARISON, _PLAN_AMOUNT_COMPARISON) for match in pattern.finditer(text)
+            if not _NON_CURRENT_PLAN_PREFIX.search(text[:match.start()])]
+
+
+def comparison_evidence(raw: dict, text: str) -> dict:
+    """비교 기준을 원문 인용으로 검증하고 명시된 기준 문구의 누락만 보완한다.
+
+    Args: raw 모델 또는 이전 추출의 comparedTo/comparisonQuote, text 승인 소명 원문.
+    Returns: comparedTo·comparisonQuote·comparisonSource. 서로 다른 기준이 함께 있으면 유효 인용 없이는 불명이다.
+    Raises: 없음. Side Effects: 없음. 금액·Gap 행·합성 사건 이름만으로 계획 비교를 추정하지 않는다.
+    """
+    mentions = {kind: _comparison_matches(kind, text) for kind in ("PLAN", "PREVIOUS")}
+    kind, quote = raw.get("comparedTo"), raw.get("comparisonQuote")
+    if kind in mentions and isinstance(quote, str) and quote and quote in text \
+            and any(match.group(0) in quote for match in mentions[kind]) \
+            and not _comparison_matches("PREVIOUS" if kind == "PLAN" else "PLAN", quote):
+        source = "EXPLICIT_TEXT" if raw.get("comparisonSource") == "EXPLICIT_TEXT" and any(match.group(0) == quote for match in mentions[kind]) else "VERIFIED_QUOTE"
+        return {"comparedTo": kind, "comparisonQuote": quote, "comparisonSource": source}
+    present = [kind for kind, matches in mentions.items() if matches]
+    if len(present) == 1:
+        kind = present[0]
+        return {"comparedTo": kind, "comparisonQuote": mentions[kind][0].group(0), "comparisonSource": "EXPLICIT_TEXT"}
+    return {"comparedTo": "불명", "comparisonQuote": None, "comparisonSource": "UNSPECIFIED"}
+
+
 def validate_claim(raw: dict, item: dict) -> dict:
-    """AI 추출 결과를 원문으로 검증한다. 인용이 원문에 없거나 월이 이상하면 주장을 확정하지 않는다(NONE + issues)."""
+    """AI 추출의 주장·월·비교 기준을 원문으로 검증한다.
+
+    Args: raw 모델 주장 사전, item 원 소명 text와 month.
+    Returns: 검증한 주장과 원문 비교 인용·문제 목록. 없는 비교 근거는 불명으로 남긴다.
+    Raises: 없음. Side Effects: 없음. 원문이나 업무 데이터를 변경하지 않는다.
+    """
     text = str(item.get("text") or "")
     base = str(item.get("month") or "")
     issues = []
@@ -108,7 +161,7 @@ def validate_claim(raw: dict, item: dict) -> dict:
     if ctype in TRACKED and not target:
         issues.append("대상 월을 정할 수 없음")
     return {"claimType": ctype, "direction": raw.get("direction") if raw.get("direction") in ("계획보다 적음", "계획보다 많음") else "불명",
-            "comparedTo": raw.get("comparedTo") if raw.get("comparedTo") in ("PLAN", "PREVIOUS") else "불명",
+            **comparison_evidence(raw, text),
             "baseMonth": base or None, "targetMonth": target if ctype != "NONE" else None,
             "amountText": _amount_ok(raw.get("amountText"), text), "reason": str(raw.get("reason") or "")[:30],
             "quote": quote if ctype != "NONE" else None, "issues": issues, "version": EXTRACT_VERSION}
@@ -163,7 +216,7 @@ def month_rows(store: TrackStore, run_master: dict, org_id: int, item_id: int, m
 def judge_numbers(claim: dict, rows: list[dict], follow_same: bool, thr: dict) -> tuple[str, str]:
     """계획 비교 약속과 현재 확정 누계로 상태를 정하고 다른 비교 기준은 미검증으로 남긴다.
 
-    Args: claim 원문으로 확인한 약속, rows 월별 고정 수치, follow_same 검증된 동일 건 회신 존재, thr Gap 기준.
+    Args: claim 원문으로 확인한 약속, rows 월별 고정 수치, follow_same 대상 반영 월의 검증된 동일 건 회신 존재, thr Gap 기준.
     Returns: 추적 상태와 근거 설명. 거래별 정산 완료를 보증하지 않는다.
     Raises: KeyError: 필수 약속·수치 필드가 없는 내부 계약 오류.
     Side Effects: 없음. 원문과 확정 금액을 변경하지 않는다.
@@ -188,7 +241,7 @@ def judge_numbers(claim: dict, rows: list[dict], follow_same: bool, thr: dict) -
         return "NEEDS_REVIEW", "기준 월의 확정 차이를 알 수 없어 반영 여부를 판단할 수 없어요."
     if t_diff != 0 and (t_diff > 0) != (base_diff > 0):
         if not follow_same:
-            return "OPPOSITE_OBSERVED", "반대 방향 차이가 관찰됐어요. 같은 건이 반영된 것인지 확인이 필요해요."
+            return "OPPOSITE_OBSERVED", "반대 방향 차이가 관찰됐지만 대상 반영 월의 회신이 같은 건인지 확인이 필요해요. 이전 달의 일부 반영만으로 완료를 판단하지 않아요."
         confirmed = [r for r in rows if r["state"] == "CONFIRMED"]
         cum = confirmed[-1].get("cumulative") if confirmed else None
         if cum is not None and not _exceeded(cum, target["plan"], thr):
@@ -197,10 +250,10 @@ def judge_numbers(claim: dict, rows: list[dict], follow_same: bool, thr: dict) -
     return "NOT_REFLECTED", f"{claim['targetMonth']}에 반대 방향 반영이 보이지 않아요."
 
 
-def progress_balance(claim: dict, rows: list[dict], follow_same: bool) -> dict:
+def progress_balance(claim: dict, rows: list[dict], follow_same: bool, completion_same: bool | None = None) -> dict:
     """항목 전체 계획 차이로 계산한 감소분·잔여 차이를 정산 잔액과 구분해 제공한다.
 
-    Args: claim 최초 기준 월·비교 기준, rows 현재 시점까지의 월별 관찰, follow_same 동일 건 회신 근거 존재.
+    Args: claim 최초 기준 월·비교 기준, rows 현재 시점까지의 월별 관찰, follow_same 동일 건 회신 근거 존재, completion_same 대상 반영 월의 동일 건 근거(None이면 follow_same).
     Returns: 원 단위 문자열의 차이·감소분·잔여 차이와 범위. 누락·비지원 비교는 금액을 null로 둔다.
     Raises: KeyError: 내부 월별 관찰의 필수 상태 누락.
     Side Effects: 없음. 원문 금액이나 거래별 정산액을 추정하지 않는다.
@@ -221,7 +274,10 @@ def progress_balance(claim: dict, rows: list[dict], follow_same: bool) -> dict:
     offset = max(Decimal(0), min(abs(original), abs(original) - remaining))
     progress = "UNREFLECTED"
     if follow_same and offset > 0:
-        progress = "REFLECTED" if remaining == 0 else "PARTIAL"
+        if remaining:
+            progress = "PARTIAL"
+        else:
+            progress = "REFLECTED" if (follow_same if completion_same is None else completion_same) else "UNVERIFIED"
     result.update(originDifferenceWon=_jsonable(original), cumulativeDifferenceWon=_jsonable(cumulative),
                   offsetGapWon=_jsonable(offset), remainingGapWon=_jsonable(remaining), progress=progress)
     return result
@@ -282,12 +338,12 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
 
     Args: master_id 실행 기준, cache 원문 해시별 추출·임베딩, open_tracks 이전 추적, store 읽기 계약, ai 모델 호출 계약.
     Returns: 소명 가공 캐시와 추적 결과. 저장은 백엔드가 담당하며 추가 필드는 이전 JSON과 호환된다.
-    Raises: ValueError: 마스터 부재. DB·필수 모델 호출 오류는 호출자에게 전달한다.
+    Raises: MasterNotFoundError: 마스터 부재. ValueError: 추출 ID 계약 불일치. DB·필수 모델 호출 오류는 호출자에게 전달한다.
     Side Effects: 읽기 조회와 모델 호출만 한다. 입력 추적·캐시·업무 DB는 변경하지 않는다.
     """
     master = store.master(master_id)
     if not master:
-        raise ValueError(f"master 없음: {master_id}")
+        raise MasterNotFoundError(f"master 없음: {master_id}")
     thr = store.threshold(master_id)
     exps = store.explanations(master_id)
     by_id = {e["id"]: e for e in exps}
@@ -303,12 +359,18 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
     for e in cand:
         c = cache.get(str(e["id"]))
         if c and e not in need:
-            claims[e["id"]] = c["fact"]
+            # 같은 버전 캐시라도 명시 비교 근거는 현재 원문으로 다시 검증하며 이전 캐시 객체는 변경하지 않는다.
+            fact = {**deepcopy(c["fact"]), **comparison_evidence(c["fact"], e["text"])}
+            claims[e["id"]] = fact
+            if fact != c["fact"]:
+                facts_out[str(e["id"])] = {"sha": text_sha(e["text"]), "version": EXTRACT_VERSION, "fact": fact}
     for i in range(0, len(need), 20):
         batch = need[i:i + 20]
         raw = ai.extract([{"id": str(e["id"]), "text": e["text"], "month": e["month"]} for e in batch])
+        if not isinstance(raw, dict) or set(raw) != {str(e["id"]) for e in batch} or not all(isinstance(value, dict) for value in raw.values()):
+            raise ValueError("추출 결과의 소명 ID가 입력과 일치하지 않습니다.")
         for e in batch:
-            fact = validate_claim(raw.get(str(e["id"]), {}), e)
+            fact = validate_claim(raw[str(e["id"])], e)
             claims[e["id"]] = fact
             facts_out[str(e["id"])] = {"sha": text_sha(e["text"]), "version": EXTRACT_VERSION, "fact": fact}
 
@@ -336,7 +398,10 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
     # 새 주장 → 추적 건(같은 조직·항목·같은 원문은 한 건으로 묶는다. 시작은 가장 이른 기준 월)
     tracks: dict[str, dict] = {}
     for t in open_tracks:
-        tracks[t["trackKey"]] = {**deepcopy(t), "evidenceIds": list(t.get("evidenceIds") or [t["originExplanationId"]]), "carried": True}
+        carried = {**deepcopy(t), "evidenceIds": list(t.get("evidenceIds") or [t["originExplanationId"]]), "carried": True}
+        # 이전 가공 버전의 근거 없는 PLAN 또는 놓친 명시 기준을 원 소명으로 재검증한다.
+        carried["claim"].update(comparison_evidence(carried["claim"], carried.get("originText") or ""))
+        tracks[t["trackKey"]] = carried
     used_as_followup: set[int] = set()
     new_groups: dict[tuple, list[dict]] = {}
     for eid, fact in claims.items():
@@ -361,12 +426,32 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
                         key=lambda x: (x["sim"] is None, -(x["sim"] or 0)))[:TOP_K]
         if not scored:
             return []
+        prior = [f for f in track.get("followups", []) if f.get("result") == "same" and f.get("verified")]
+        prior_rows = {e["id"]: e for e in exps}
+        missing_ids = sorted({f["explanationId"] for f in prior if f["explanationId"] not in prior_rows})
+        loader = getattr(store, "followup_explanations", None)
+        if missing_ids and callable(loader):
+            prior_rows.update({e["id"]: e for e in loader(master_id, missing_ids)})
+        continuity = []
+        for previous in prior:
+            source = prior_rows.get(previous["explanationId"])
+            quote = previous.get("quote")
+            if source and source.get("orgId") == track["orgId"] and source.get("reportItemId") == track["reportItemId"] \
+                    and source.get("scenario") == "ACTUAL" and isinstance(quote, str) and quote and quote in source.get("text", "") \
+                    and source.get("month") == previous.get("month") and source["month"] > track["claim"]["baseMonth"]:
+                continuity.append({"id": str(source["id"]), "month": source["month"], "text": quote})
         res = ai.compare([{"a": {"id": str(track["originExplanationId"]), "text": track["originText"]},
-                           "b": {"id": str(s["e"]["id"]), "text": s["e"]["text"]}} for s in scored])
+                           "b": {"id": str(s["e"]["id"]), "text": s["e"]["text"]},
+                           "continuityEvidence": sorted([e for e in continuity if e["month"] < s["e"]["month"]], key=lambda e: (e["month"], e["id"]))}
+                          for s in scored])
         out = []
         for s, r in zip(scored, res):
             out.append({"explanationId": s["e"]["id"], "similarity": s["sim"], "result": r.get("result"), "verified": r.get("verified"),
-                        "quote": r.get("quoteB") or None, "month": s["e"]["month"], "orgName": s["e"]["orgName"], "reviewItemId": s["e"]["reviewItemId"]})
+                        "quote": r.get("quoteB") or None, "quoteA": r.get("quoteA") or None,
+                        "commonCause": r.get("commonCause") or "", "reason": r.get("reason") or "",
+                        "missingInfo": r.get("missingInfo") or "", "issues": r.get("issues") or [],
+                        "continuityCitations": r.get("continuityCitations") or [],
+                        "month": s["e"]["month"], "orgName": s["e"]["orgName"], "reviewItemId": s["e"]["reviewItemId"]})
         return out
 
     for key, group in new_groups.items():
@@ -422,8 +507,9 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
         end = max(claim["targetMonth"], _ym(master["year"], master["month"]))
         months = _months(claim["baseMonth"], end)
         rows = month_rows(store, master, t["orgId"], t["reportItemId"], months, thr)
-        status, why = judge_numbers(claim, rows, bool(same), thr)
-        balance = progress_balance(claim, rows, bool(same))
+        target_same = any(f.get("month") == claim["targetMonth"] for f in same)
+        status, why = judge_numbers(claim, rows, target_same, thr)
+        balance = progress_balance(claim, rows, bool(same), target_same)
         current_row = next((r for r in rows if r["month"] == _ym(master["year"], master["month"])), None)
         origin_row = next((r for r in rows if r["month"] == claim["baseMonth"]), None)
         current_offset = current_row and origin_row and current_row["state"] == origin_row["state"] == "CONFIRMED" \
@@ -479,8 +565,15 @@ def _jsonable(v):
 class PgTrackStore:
     """master_source 에 묶인 제출본에서 금액을 읽는다(report.fact 의 'master-YYYY-MM' 은 최신본만 가리키므로 쓰지 않는다)."""
 
-    def __init__(self, con):
-        self.con = getattr(con, "raw", con)   # chat.db.Conn 의 자리표시 변환을 거치지 않고 psycopg(%s)로 바로 부른다
+    def __init__(self, con: Any, knowledge_at: datetime | None = None) -> None:
+        """읽기 연결과 이번 실행에서 알 수 있는 자료의 마감 시각을 고정한다.
+
+        Args: con 읽기 전용 연결, knowledge_at 백엔드 실행 시작 UTC시각 또는 None.
+        Returns: 없음. Raises: 없음. Side Effects: 메모리만 저장하며 DB 쓰기 없음.
+        """
+        # chat.db.Conn의 자리표시 변환을 거치지 않고 psycopg(%s)로 바로 부른다.
+        self.con = getattr(con, "raw", con)
+        self.knowledge_at = knowledge_at if knowledge_at is not None else datetime.now(timezone.utc)
 
     def _one(self, sql, params):
         return self.con.execute(sql, params).fetchone()
@@ -517,11 +610,51 @@ class PgTrackStore:
                  "orgId": r[7], "orgName": r[8], "item": r[9], "itemPath": r[10], "category": r[11]}
                 for r in rows if r[1] and r[12] == "ACCEPTED"] if rows else []
 
-    def confirmed_master(self, year, month, as_of_master_id):
-        r = self._one("""SELECT mv.id, mv.seq FROM public.master_version mv JOIN public.submission_request r ON r.id = mv.request_id
-                           JOIN public.annual_plan p ON p.id = r.annual_plan_id
-                          WHERE r.type = 'MONTHLY_ACTUAL' AND p.year = %s AND r.month = %s AND mv.id <= %s
-                          ORDER BY mv.seq DESC LIMIT 1""", (year, month, as_of_master_id))
+    def followup_explanations(self, master_id: int, explanation_ids: list[int]) -> list[dict]:
+        """이미 같은 건으로 검증한 중간 회신의 실제 승인 원문을 재확인한다.
+
+        Args: master_id 실행 기준, explanation_ids 이전 same 근거의 소명 ID.
+        Returns: 승인·수락·업무기간·지식 기준을 충족한 실적 원문과 조직·항목·월.
+        Raises: DB 조회 오류. Side Effects: SELECT만 실행한다. 모델이 생성한 원문이나 미래 확정본을 사용하지 않는다.
+        """
+        if not explanation_ids:
+            return []
+        rows = self.con.execute("""WITH basis AS (
+                SELECT p.year,r.month,m.seq FROM public.master_version m
+                JOIN public.submission_request r ON r.id=m.request_id JOIN public.annual_plan p ON p.id=r.annual_plan_id WHERE m.id=%s
+            ) SELECT re.id,re.answer,ri.id,ri.report_item_id,ri.year,ri.month,s.organization_id
+            FROM public.review_explanation re JOIN public.review_item ri ON ri.id=re.review_item_id
+            JOIN public.submission s ON s.id=ri.submission_id CROSS JOIN basis b
+            WHERE re.id=ANY(%s) AND re.verdict='ACCEPTED' AND re.answer IS NOT NULL
+              AND s.status='APPROVED' AND ri.scenario='ACTUAL' AND (ri.year,ri.month)<=(b.year,b.month)
+              AND coalesce(re.reviewed_at,re.answered_at,re.requested_at,'-infinity'::timestamptz)<=%s
+              AND EXISTS(SELECT 1 FROM public.master_source ms JOIN public.master_version m ON m.id=ms.master_id
+                  JOIN public.submission_request r ON r.id=m.request_id JOIN public.annual_plan p ON p.id=r.annual_plan_id
+                  WHERE ms.submission_id=s.id AND ms.organization_id=s.organization_id AND m.created_at<=%s
+                    AND ((p.year,r.month)<(b.year,b.month) OR ((p.year,r.month)=(b.year,b.month) AND m.seq<=b.seq)))
+            ORDER BY ri.year,ri.month,re.id""", (master_id, explanation_ids, self.knowledge_at, self.knowledge_at)).fetchall()
+        return [{"id": r[0], "text": r[1], "reviewItemId": r[2], "reportItemId": r[3], "month": _ym(r[4], r[5]),
+                 "orgId": r[6], "scenario": "ACTUAL"} for r in rows]
+
+    def confirmed_master(self, year: int, month: int, as_of_master_id: int) -> dict | None:
+        """후적재된 과거 연도도 읽되 미래 월·선택한 월의 이후 수정본은 배제한다.
+
+        Args: year/month 대상 월, as_of_master_id 재무 기준본.
+        Returns: 고정 지식 시각까지 존재한 최신 허용 마스터 또는 None.
+        Raises: DB 조회 오류. Side Effects: SELECT만. 숫자 ID의 생성 순서를 업무 시간으로 해석하지 않는다.
+        """
+        r = self._one("""WITH basis AS (
+                            SELECT bp.year,bq.month,bm.seq FROM public.master_version bm
+                            JOIN public.submission_request bq ON bq.id=bm.request_id
+                            JOIN public.annual_plan bp ON bp.id=bq.annual_plan_id WHERE bm.id=%s
+                        ) SELECT mv.id,mv.seq FROM public.master_version mv
+                          JOIN public.submission_request r ON r.id=mv.request_id
+                          JOIN public.annual_plan p ON p.id=r.annual_plan_id CROSS JOIN basis b
+                         WHERE r.type='MONTHLY_ACTUAL' AND p.year=%s AND r.month=%s
+                           AND mv.created_at<=%s::timestamptz
+                           AND ((p.year,r.month)<(b.year,b.month)
+                                OR ((p.year,r.month)=(b.year,b.month) AND mv.seq<=b.seq))
+                         ORDER BY mv.seq DESC,mv.id DESC LIMIT 1""", (as_of_master_id, year, month, self.knowledge_at))
         return {"id": r[0], "seq": r[1]} if r else None
 
     def amount(self, master_id, org_id, report_item_id, year, month, scenario):

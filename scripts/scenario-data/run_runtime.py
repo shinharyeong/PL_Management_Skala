@@ -21,10 +21,10 @@ PYTHON = Path("/private/tmp/pl-agent-verification/venv/bin/python")
 JAVA = Path("/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home/bin/java")
 
 
-def environments() -> tuple[dict[str, str], dict[str, str]]:
+def environments(readonly: bool = False) -> tuple[dict[str, str], dict[str, str]]:
     """비밀값은 메모리에서만 읽어 백엔드 쓰기·AI 조회 환경을 분리한다.
 
-    Args: 없음.
+    Args: readonly: 별도 포트의 운영 DB 읽기 전용 검증 서버 여부.
     Returns: backend와 AI 자식 프로세스 환경.
     Raises: ValueError: 기존 로컬 RDS 터널이 아닌 설정. KeyError: 접속 필수 설정 누락.
     Side Effects: 기존 dotenv만 읽는다. DB·네트워크·파일 생성은 없다.
@@ -59,13 +59,20 @@ def environments() -> tuple[dict[str, str], dict[str, str]]:
         "AI_DATABASE_URL": make_conninfo(host=parts.hostname, port=parts.port, dbname=parts.path.lstrip("/"),
             user=backend_values["DB_USERNAME"], password=backend_values["DB_PASSWORD"], sslmode="require",
             options="-c default_transaction_read_only=on")}
+    if readonly:
+        query['options'] = '-c default_transaction_read_only=on'
+        url = 'jdbc:' + urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+        backend.update(DB_URL=url, SPRING_DATASOURCE_URL=url, SPRING_DATASOURCE_HIKARI_READ_ONLY='true',
+                       SERVER_PORT='18082', REPORT_AI_URL='http://127.0.0.1:18083')
+        ai.update(AI_BACKEND_URL='http://127.0.0.1:18082',
+                  AI_CACHE_DIR=str(WORK / 'readonly-cache'), OUTPUT_DIR=str(WORK / 'readonly-output'))
     return backend, ai
 
 
 def main() -> None:
     """승인된 실행자가 지정한 서버만 교체하고 합성 적재용 런타임 수명을 관리한다.
 
-    Args: CLI --check는 환경 확인만, --stop-pid는 대체할 기존 PID 목록.
+    Args: CLI --check는 환경 확인만, --stop-pid는 대체할 기존 PID 목록, --read-only는 별도 포트·RDS 조회 전용 검증.
     Returns: 없음.
     Raises: RuntimeError: 포트 사용 중. OSError: 승인 경로·실행 파일 접근 실패.
     Side Effects: 실제 실행 시 지정 PID 종료, 승인 경로 jar·로그·storage 폴더 생성과 서버 시작.
@@ -74,11 +81,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--stop-pid", type=int, action="append", default=[])
+    parser.add_argument("--read-only", action='store_true')
     args = parser.parse_args()
-    backend, ai = environments()
+    backend, ai = environments(args.read_only)
+    backend_port, ai_port = (18082, 18083) if args.read_only else (18080, 18000)
     if args.check:
-        print({"backendReadOnly": False, "aiReadOnly": True, "automaticJobs": False,
-               "parser": str(PYTHON), "storage": str(WORK / "storage"), "ports": [18080, 18000]})
+        print({"backendReadOnly": args.read_only, "aiReadOnly": True, "automaticJobs": False,
+               "parser": str(PYTHON), "storage": str(WORK / "storage"), "ports": [backend_port, ai_port]})
         return
     for pid in args.stop_pid:
         try:
@@ -87,7 +96,7 @@ def main() -> None:
             pass
     for _ in range(50):
         occupied = []
-        for port in (18080, 18000):
+        for port in (backend_port, ai_port):
             with socket.socket() as sock:
                 sock.settimeout(.1)
                 if sock.connect_ex(("127.0.0.1", port)) == 0:
@@ -99,15 +108,15 @@ def main() -> None:
         raise RuntimeError("RUNTIME_PORTS_STILL_OCCUPIED")
     WORK.mkdir(mode=0o700, parents=True, exist_ok=True)
     (WORK / "storage").mkdir(mode=0o700, exist_ok=True)
-    runtime = WORK / "backend-runtime.jar"
+    runtime = WORK / ('backend-readonly-runtime.jar' if args.read_only else 'backend-runtime.jar')
     shutil.copy2(ROOT / "backend/build/libs/backend-0.0.1-SNAPSHOT.jar", runtime)
     children, handles = [], []
     try:
-        for name in ("backend.log", "ai.log"):
+        for name in (('backend-readonly.log', 'ai-readonly.log') if args.read_only else ("backend.log", "ai.log")):
             descriptor = os.open(WORK / name, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             os.chmod(WORK / name, 0o600)
             handles.append(os.fdopen(descriptor, "ab", buffering=0))
-        children.append(subprocess.Popen([str(PYTHON), "-B", "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "18000"],
+        children.append(subprocess.Popen([str(PYTHON), "-B", "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(ai_port)],
             cwd=ROOT / "ai", env=ai, stdout=handles[1], stderr=subprocess.STDOUT))
         children.append(subprocess.Popen([str(JAVA), "-Djava.io.tmpdir=" + str(WORK), "-jar", str(runtime)],
             cwd=ROOT / "backend", env=backend, stdout=handles[0], stderr=subprocess.STDOUT))

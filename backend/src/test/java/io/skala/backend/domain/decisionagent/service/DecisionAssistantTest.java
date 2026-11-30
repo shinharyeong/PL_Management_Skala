@@ -185,14 +185,14 @@ class DecisionAssistantTest {
             evidence.add(new Evidence("pnl-" + index, "PNL", index == 0 ? "99" : "1", "합성 항목", "계획 비교는 미확인입니다.", facts));
         }
         evidence.add(new Evidence("proof-1", "APPROVED_EXPLANATION", "1", "승인 소명", "별도 도구 자료", Map.of()));
-        when(businessRead.pnlItems(snapshot(), "1", null, 2)).thenReturn(new DecisionBusinessReadStore.PnlPage(99, evidence.subList(1, 3)));
-        when(businessRead.pnlItems(snapshot(), null, "7", 20)).thenReturn(new DecisionBusinessReadStore.PnlPage(1, List.of(evidence.get(6))));
+        when(businessRead.pnlItems(snapshot(), "1", null, 0, 2)).thenReturn(new DecisionBusinessReadStore.PnlPage(99, evidence.subList(1, 3)));
+        when(businessRead.pnlItems(snapshot(), null, "7", 0, 50)).thenReturn(new DecisionBusinessReadStore.PnlPage(1, List.of(evidence.get(6))));
         var data = call("report_item_breakdown", Map.of("organizationId", "1", "limit", 2)).data();
         assertThat(data.path("comparison").textValue()).isEqualTo("SAME_SUBMISSION_PLAN_VS_ANNUAL_OUTLOOK");
         assertThat(data.path("availableCount").intValue()).isEqualTo(99);
         assertThat(data.path("sourceLimit").isNull()).isTrue(); assertThat(data.path("sourceLimitMayApply").booleanValue()).isFalse();
         assertThat(data.path("hasMore").booleanValue()).isTrue();
-        verify(businessRead).pnlItems(snapshot(), "1", null, 2);
+        verify(businessRead).pnlItems(snapshot(), "1", null, 0, 2);
         assertThat(data.path("items")).hasSize(2); assertThat(data.at("/items/0/facts/planWon").isNull()).isTrue();
         assertThat(data.at("/items/0/facts/forecastWon").textValue()).isEqualTo("70.123456");
         assertThat(data.toString()).doesNotContain("APPROVED_EXPLANATION", "pnl-0");
@@ -200,7 +200,7 @@ class DecisionAssistantTest {
         assertThat(filtered.path("items")).hasSize(1); assertThat(filtered.at("/items/0/facts/reportItemId").textValue()).isEqualTo("7");
         assertThat(call("report_item_breakdown", Map.of("organizationId", "99")).status()).isEqualTo("ERROR");
         verify(research, never()).capture(any()); verify(analyses, never()).create(anyLong(), any());
-        for (Object limit : List.of(0, 51, "2", 1.5))
+        for (Object limit : List.of(0, 201, "2", 1.5))
             assertThatThrownBy(() -> tools.normalize("report_item_breakdown", json.tree(Map.of("limit", limit)))).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> tools.normalize("report_item_breakdown", json.tree(Map.of("reportItemId", "../1")))).isInstanceOf(IllegalArgumentException.class);
     }
@@ -210,7 +210,7 @@ class DecisionAssistantTest {
     void readsScopedFixedSourceWithoutNewResearchWrite() {
         selectAnalysis();
         var evidence = new Evidence("pnl-1-7", "PNL", "1", "합성 항목", "저장한 근거", Map.of("reportItemId", "7", "forecastWon", "80"));
-        when(businessRead.pnlItems(snapshot(), null, null, 20)).thenReturn(new DecisionBusinessReadStore.PnlPage(1, List.of(evidence)));
+        when(businessRead.pnlItems(snapshot(), null, null, 0, 50)).thenReturn(new DecisionBusinessReadStore.PnlPage(1, List.of(evidence)));
         var data = call("report_item_breakdown", Map.of()).data();
         assertThat(data.at("/items/0/text").textValue()).isEqualTo("저장한 근거");
         assertThat(data.path("capturedAt").isNull()).isTrue(); assertThat(data.path("sourceLimitMayApply").booleanValue()).isFalse();
@@ -374,16 +374,27 @@ class DecisionAssistantTest {
     void rejectsExpiredRevokedAndUnknownTokens() {
         assertThatThrownBy(() -> gateway.call("guess", request("company_pnl", Map.of()))).isInstanceOf(BusinessException.class);
         gateway.revoke(token); assertThatThrownBy(() -> call("company_pnl", Map.of())).isInstanceOf(BusinessException.class);
-        token = gateway.grant(actor, snapshot(), null); when(clock.instant()).thenReturn(now.plusSeconds(181).toInstant());
+        token = gateway.grant(actor, snapshot(), null); when(clock.instant()).thenReturn(now.plusSeconds(601).toInstant());
         assertThatThrownBy(() -> call("company_pnl", Map.of())).isInstanceOf(BusinessException.class);
     }
 
     /** 목적: 실제 고유 호출을 제한하고 미허용 인자 반복도 예산에 포함한다. Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: 메모리만. */
     @Test
-    void limitsUniqueCallsToEight() {
-        for (int index = 0; index < 8; index++) call("company_pnl", Map.of("unknown", index));
-        assertThatThrownBy(() -> call("company_pnl", Map.of("unknown", 9))).isInstanceOf(BusinessException.class);
-        assertThat(gateway.require(token).observations).hasSize(8);
+    void limitsUniqueCallsToConfiguredDefault() {
+        for (int index = 0; index < 32; index++) call("company_pnl", Map.of("unknown", index));
+        assertThatThrownBy(() -> call("company_pnl", Map.of("unknown", 33))).isInstanceOf(BusinessException.class);
+        assertThat(gateway.require(token).observations).hasSize(32);
+    }
+
+    /** 목적: 늦게 적재한 과거 자료의 조회 시각을 재무 확정본 시각과 분리하고 실행 중 고정한다. Args: 없음. Returns: 없음. Raises: 단언 실패. Side Effects: 메모리 시계 대역만. */
+    @Test
+    void historyKnowledgeTimeIsCapturedAtGrantWithoutChangingFinancialBasis() {
+        var started=now.plusDays(1).toInstant(); when(clock.instant()).thenReturn(started);
+        String fresh=gateway.grant(actor,snapshot(),null);
+        assertThat(gateway.require(fresh).knowledgeAsOf).isEqualTo(started);
+        assertThat(gateway.require(fresh).snapshot.asOf()).isEqualTo(snapshot().asOf());
+        when(clock.instant()).thenReturn(started.plusSeconds(10));
+        assertThat(gateway.require(fresh).knowledgeAsOf).isEqualTo(started);
     }
 
     /** 목적: 과다 관찰은 저장하거나 파일로 내보내지 않고 작은 오류로 남긴다. Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: mock 구성만. */
@@ -590,7 +601,7 @@ class DecisionAssistantTest {
     void boundsConcurrentCapabilitiesAndReclaimsExpiredRuns() {
         for (int index = 1; index < 200; index++) gateway.grant(actor, snapshot(), null);
         assertThatThrownBy(() -> gateway.grant(actor, snapshot(), null)).isInstanceOf(BusinessException.class);
-        when(clock.instant()).thenReturn(now.plusSeconds(181).toInstant());
+        when(clock.instant()).thenReturn(now.plusSeconds(601).toInstant());
         assertThat(gateway.grant(actor, snapshot(), null)).isNotBlank();
     }
 
@@ -796,7 +807,7 @@ class DecisionAssistantTest {
         assertThat(observation.status()).isEqualTo("SUCCESS"); var data = observation.data();
         assertThat(data.path("total").longValue()).isEqualTo(81); assertThat(data.path("returned").intValue()).isEqualTo(1);
         assertThat(data.path("offset").intValue()).isEqualTo(20); assertThat(data.path("nextOffset").intValue()).isEqualTo(21);
-        assertThat(data.path("hasMore").booleanValue()).isTrue(); assertThat(data.path("truncated").booleanValue()).isTrue();
+        assertThat(data.path("hasMore").booleanValue()).isTrue(); assertThat(data.path("truncated").booleanValue()).isFalse();
         assertThat(data.path("sourceTotalKnown").booleanValue()).isTrue();
         assertThat(data.path("totalScope").textValue()).isEqualTo("FIXED_SUBMISSIONS");
         assertThat(data.at("/items/0/text").textValue()).isEqualTo("회신 원문");
@@ -804,22 +815,22 @@ class DecisionAssistantTest {
         verify(research, never()).loadEvidence(any()); verify(research, never()).capture(any());
     }
 
-    /** 목적: 저장된 조사 표본 건수를 DB 전체 소명 수로 오인하거나 최신 자료로 덮지 않는다.
+    /** 목적: 저장 표본 밖의 최신 승인 원문을 조회하되 기존 저장 조사 자체는 변경하지 않는다.
      * Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: mock 조회·메모리 원장만. */
-    @Test void preservesCapturedExplanationScopeWithoutClaimingDatabaseTotal() {
+    @Test void readsBeyondCapturedExplanationSampleWithoutMutatingResearch() {
         selectAnalysis();
-        var first = new Evidence("explanation-1", "APPROVED_EXPLANATION", "1", "과거 소명", "최초 포착 회신", Map.of());
-        var second = new Evidence("explanation-2", "APPROVED_EXPLANATION", "1", "과거 소명", "둘째 포착 회신", Map.of());
-        when(research.find("5")).thenReturn(new Research("5", 2, now, List.of(first, second), null));
-        var observation = call("approved_explanations", Map.of("organizationId", "1", "offset", 1, "limit", 1));
+        var current = new Evidence("explanation-81", "APPROVED_EXPLANATION", "1", "현재 수락 소명", "표본 밖 회신", Map.of());
+        when(research.loadApprovedExplanations(snapshot(), "1", 80, 1))
+                .thenReturn(new DecisionResearchStore.ExplanationPage(81, List.of(current)));
+        var observation = call("approved_explanations", Map.of("organizationId", "1", "offset", 80, "limit", 1));
         assertThat(observation.status()).isEqualTo("SUCCESS"); var data = observation.data();
-        assertThat(data.path("total").longValue()).isEqualTo(2); assertThat(data.path("returned").intValue()).isEqualTo(1);
+        assertThat(data.path("total").longValue()).isEqualTo(81); assertThat(data.path("returned").intValue()).isEqualTo(1);
         assertThat(data.path("hasMore").booleanValue()).isFalse(); assertThat(data.path("nextOffset").isNull()).isTrue();
-        assertThat(data.path("sourceTotalKnown").booleanValue()).isFalse(); assertThat(data.path("truncated").booleanValue()).isTrue();
-        assertThat(data.path("totalScope").textValue()).isEqualTo("CAPTURED_EVIDENCE");
-        assertThat(data.at("/items/0/text").textValue()).isEqualTo("둘째 포착 회신");
-        verify(research, never()).loadApprovedExplanations(any(), any(), anyInt(), anyInt());
-        verify(research, never()).capture(any()); verify(research, never()).save(any(), anyInt(), any());
+        assertThat(data.path("sourceTotalKnown").booleanValue()).isTrue(); assertThat(data.path("truncated").booleanValue()).isFalse();
+        assertThat(data.path("totalScope").textValue()).isEqualTo("FIXED_SUBMISSIONS");
+        assertThat(data.at("/items/0/text").textValue()).isEqualTo("표본 밖 회신");
+        verify(research).loadApprovedExplanations(snapshot(), "1", 80, 1);
+        verify(research, never()).find(any());verify(research, never()).capture(any()); verify(research, never()).save(any(), anyInt(), any());
     }
 
     /** 목적: 페이지 이동으로 조직 권한이나 조회 상한을 우회하지 못하게 검증한다.

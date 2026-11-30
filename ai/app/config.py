@@ -87,6 +87,9 @@ class Settings:
     ai_timeout_seconds: float = 30.0
     ai_max_retries: int = 0
     ai_daily_call_limit: int = 30
+    assistant_max_model_calls: int = 16
+    assistant_max_tool_calls: int = 32
+    assistant_max_seconds: float = 180.0
     ai_review_max_rounds: int = 2               # PDF 박스 확인 루프의 재질문 상한(0 이면 루프를 끈다)
     # 아래 경로 값은 기존 호출부의 메모리 캐시·사용량 그룹 식별자이며 파일을 만들지 않는다.
     ai_cache_dir: Path = REPO_ROOT / "ai" / ".cache"
@@ -154,6 +157,9 @@ def get_settings() -> Settings:
         ai_timeout_seconds=float(_read("AI_TIMEOUT_SECONDS", "30")[0]),
         ai_max_retries=int(_read("AI_MAX_RETRIES", "0")[0]),
         ai_daily_call_limit=_daily_call_limit(),
+        assistant_max_model_calls=max(4, min(32, int(_read("AI_ASSISTANT_MAX_MODEL_CALLS", "16")[0]))),
+        assistant_max_tool_calls=max(8, min(64, int(_read("AI_ASSISTANT_MAX_TOOL_CALLS", "32")[0]))),
+        assistant_max_seconds=max(30.0, min(480.0, float(_read("AI_ASSISTANT_MAX_SECONDS", "180")[0]))),
         ai_review_max_rounds=max(0, min(5, int(_read("AI_REVIEW_MAX_ROUNDS", "2")[0]))),
         ai_cache_dir=_path(_read("AI_CACHE_DIR", "ai/.cache")[0]),
         output_dir=_path(_read("OUTPUT_DIR", "ai/output")[0]),

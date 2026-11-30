@@ -120,6 +120,152 @@ class ClaimTrackingScenarioTests(unittest.TestCase):
         self.assertTrue({91, 101, 111, 102, 121} <= set(tracks[0]["evidenceIds"]))
         self.assertEqual(tracks[0]["cumulative"], "0")
 
+    def test_comparison_requires_original_evidence_and_recovers_explicit_plan_level(self) -> None:
+        """명시 계획 수준은 읽고 비교 근거 없는 이연이나 위조 인용은 계획으로 추측하지 않는다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError: 비교 기준·인용 불일치.
+        Side Effects: 원문과 모델 대역 사전만 메모리에서 검사한다.
+        """
+        explicit = "집중호우 복구비가 일시 발생했고 8월부터 월 계획 수준으로 정상화될 예정입니다."
+        recovered = tracking.comparison_evidence({"comparedTo": "불명"}, explicit)
+        self.assertEqual(recovered["comparedTo"], "PLAN")
+        self.assertEqual(recovered["comparisonQuote"], "계획 수준")
+        self.assertIn(recovered["comparisonQuote"], explicit)
+        unspecified = "OTT-2024-05-A: 정산 15억원이 6월로 이연됐습니다."
+        self.assertEqual(tracking.comparison_evidence({"comparedTo": "PLAN", "comparisonQuote": "계획 대비"}, unspecified)["comparedTo"], "불명")
+        ambiguous = "계획 대비와 이전 전망 대비 금액을 각각 확인합니다."
+        self.assertEqual(tracking.comparison_evidence({"comparedTo": "PLAN"}, ambiguous)["comparedTo"], "불명")
+        selected = tracking.comparison_evidence({"comparedTo": "PREVIOUS", "comparisonQuote": "이전 전망 대비"}, ambiguous)
+        self.assertEqual(selected["comparedTo"], "PREVIOUS")
+        self.assertEqual(selected["comparisonSource"], "VERIFIED_QUOTE")
+
+    def test_explicit_plan_amount_comparison_preserves_units_and_rejects_ambiguous_basis(self) -> None:
+        """계획 금액과 실적 금액 사이의 대비 표현만 인정하고 과거·추정·복합 기준은 임의 선택하지 않는다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError: 명시 인용 또는 비교 기준 오류.
+        Side Effects: 메모리 원문 검증만 실행한다.
+        """
+        for phrase in ("계획 100억원 대비 82억원", "계획 1,000만원 대비 820만원", "계획 100.5억 원 대비 82.25억 원"):
+            text = "9월 매출은 " + phrase + "입니다. 정산은 10월로 넘어갑니다."
+            checked = tracking.comparison_evidence({"comparedTo": "불명"}, text)
+            self.assertEqual(checked["comparedTo"], "PLAN")
+            self.assertEqual(checked["comparisonQuote"], phrase)
+            self.assertIn(checked["comparisonQuote"], text)
+        phrase = "계획 100억원 대비 82억원"
+        for prefix in ("전년 ", "전년의  ", "추정 ", "이전 ", "지난해 ", "전망 "):
+            text = prefix + phrase + "입니다. 정산은 10월 예정입니다."
+            for raw in ({}, {"comparedTo": "PLAN", "comparisonQuote": phrase}):
+                self.assertEqual(tracking.comparison_evidence(raw, text)["comparedTo"], "불명")
+        for text in ("매출 100억원 대비 82억원입니다.", "계획 100개 대비 82개입니다.",
+                     "계획 100억원과 추정 82억원을 제시합니다.",
+                     "계획 100억원 대비 82억원이며 이전 전망 대비 감소했습니다."):
+            self.assertEqual(tracking.comparison_evidence({}, text)["comparedTo"], "불명")
+
+    def test_current_cache_and_carried_unknown_are_revalidated_from_explicit_source(self) -> None:
+        """같은 버전의 불명 캐시·승계 주장을 원문으로 재검증하고 캐시 입력과 최초 주장 이력은 보존한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError: 재검증·상태·원본 불변성 오류.
+        Side Effects: 합성 조회·모델 대역만 실행하며 실제 모델이나 DB를 호출하지 않는다.
+        """
+        store, ai = scenario_fixture()
+        text = "OTT-2026-09-A. 9월 매출은 계획 100억원 대비 82억원입니다. 정산 18억원이 10월로 이연됐습니다."
+        for rows in store.exps.values():
+            for row in rows:
+                if row["id"] == 91:
+                    row["text"] = text
+        first = tracking.run(1, {}, [], store, ai)
+        cache = deepcopy(first["facts"])
+        cache["91"]["fact"].update(comparedTo="불명", comparisonQuote=None, comparisonSource="UNSPECIFIED")
+        before = deepcopy(cache)
+        extract = Mock(side_effect=AssertionError("현재 버전 재사용에 추출 모델을 호출하면 안 됩니다."))
+        no_extract = tracking.Ai(extract=extract, embed=ai.embed, compare=ai.compare, explain=ai.explain)
+        replay = tracking.run(1, cache, [], store, no_extract)
+        extract.assert_not_called()
+        self.assertEqual(cache, before)
+        self.assertEqual(replay["tracks"][0]["status"], "WAITING")
+        self.assertEqual(replay["facts"]["91"]["fact"]["comparisonQuote"], "계획 100억원 대비 82억원")
+        carried = deepcopy(first["tracks"])
+        carried[0]["claim"].update(comparedTo="불명", comparisonQuote=None, comparisonSource="UNSPECIFIED")
+        carried[0]["originClaim"] = deepcopy(carried[0]["claim"])
+        before_tracks = deepcopy(carried)
+        final = tracking.run(5, cache, carried, store, ai)
+        self.assertEqual(carried, before_tracks)
+        original = next(track for track in final["tracks"] if track["originExplanationId"] == 91)
+        self.assertEqual(original["claim"]["comparedTo"], "PLAN")
+        self.assertEqual(original["originClaim"]["comparedTo"], "불명")
+        self.assertEqual(original["status"], "REFLECTED")
+        self.assertEqual(original["balance"]["remainingGapWon"], "0")
+
+    def test_target_month_uncertainty_cannot_be_hidden_by_earlier_same_reply(self) -> None:
+        """일부 반영 회신이 있어도 최종 반영 월의 동일 건 근거가 없으면 완료하지 않는다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError: 거짓 완료 또는 불확실성 근거 소실.
+        Side Effects: 합성 조회·모델 대역만 호출한다.
+        """
+        store, ai = scenario_fixture()
+        original_compare = ai.compare
+
+        def compare(pairs: list[dict]) -> list[dict]:
+            """최종 반영 회신만 판단 보류하고 실제 이유를 반환한다. Args: pairs 원문 쌍. Returns: 모의 비교. Raises: 없음. Side Effects: 없음."""
+            results = original_compare(pairs)
+            for pair, result in zip(pairs, results):
+                if pair["b"]["id"] == "121":
+                    result.update(result="unsure", verified=True, commonCause="정산 건", reason="대상 계약 식별이 부족합니다.",
+                                  missingInfo="최종 반영 명세의 계약 번호", issues=[])
+            return results
+
+        ai.compare = compare
+        cache, tracks = {}, []
+        for mid in range(1, 6):
+            response = tracking.run(mid, cache, tracks, store, ai)
+            cache.update(response["facts"])
+            tracks = response["tracks"]
+        origin = next(track for track in tracks if track["trackKey"] == "claim:91")
+        self.assertEqual(origin["status"], "OPPOSITE_OBSERVED")
+        self.assertEqual(origin["balance"]["remainingGapWon"], "0")
+        self.assertEqual(origin["balance"]["progress"], "UNVERIFIED")
+        final = next(row for row in origin["followups"] if row["explanationId"] == 121)
+        self.assertEqual(final["reason"], "대상 계약 식별이 부족합니다.")
+        self.assertEqual(final["missingInfo"], "최종 반영 명세의 계약 번호")
+        self.assertEqual(final["commonCause"], "정산 건")
+        self.assertTrue(final["quoteA"])
+
+    def test_legacy_comparison_is_revalidated_without_overwriting_origin_history(self) -> None:
+        """옛 추적의 계획 판단도 원문으로 재검증하고 최초 추출 이력은 보존한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError: 원문 없는 계획 강제 또는 입력 변경.
+        Side Effects: 합성 메모리만 사용한다.
+        """
+        store, ai = scenario_fixture()
+        first = tracking.run(1, {}, [], store, ai)["tracks"][0]
+        first["originText"] = "OTT-2026-09-A. 정산 18억원이 10월로 이연됐습니다."
+        first["claim"]["comparisonQuote"] = None
+        before = deepcopy(first)
+        result = tracking.run(2, {}, [first], store, ai)["tracks"][0]
+        self.assertEqual(result["claim"]["comparedTo"], "불명")
+        self.assertEqual(result["status"], "NEEDS_REVIEW")
+        self.assertEqual(result["originClaim"], before["originClaim"])
+        self.assertEqual(first, before)
+
+    def test_old_cache_is_reextracted_and_missing_id_never_becomes_none(self) -> None:
+        """엄격 ID 계약 이전 캐시는 다시 읽고 누락 결과를 NONE 주장으로 저장하지 않는다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError: 캐시 우회 또는 누락 ID 수락.
+        Side Effects: 합성 메모리와 모의 추출만 사용한다.
+        """
+        store, ai = scenario_fixture()
+        first = tracking.run(1, {}, [], store, ai)
+        cache = deepcopy(first["facts"])
+        for entry in cache.values():
+            entry["version"] = "track-extract/3"
+        ai.extract = Mock(wraps=ai.extract)
+        refreshed = tracking.run(1, cache, [], store, ai)
+        ai.extract.assert_called_once()
+        self.assertTrue(all(entry["version"] == "track-extract/4" for entry in refreshed["facts"].values()))
+        ai.extract = Mock(return_value={})
+        with self.assertRaisesRegex(ValueError, "소명 ID"):
+            tracking.run(1, {}, [], store, ai)
+
     def test_older_id_future_month_is_never_read_as_confirmed(self) -> None:
         """이전 ID의 미래 월 실적은 월·연도 경계 모두 현재 마스터의 추정과 구분한다.
 
@@ -175,6 +321,8 @@ class ClaimTrackingScenarioTests(unittest.TestCase):
         for basis in ("PREVIOUS", "불명"):
             track = deepcopy(first)
             track["claim"]["comparedTo"] = basis
+            track["originText"] = "이전 전망 대비 정산이 다음 달로 이연됐습니다." if basis == "PREVIOUS" else "정산이 다음 달로 이연됐습니다."
+            track["claim"]["comparisonQuote"] = None
             result = tracking.run(2, {}, [track], store, ai)["tracks"][0]
             self.assertEqual(result["status"], "NEEDS_REVIEW")
             self.assertIsNone(result["balance"]["remainingGapWon"])

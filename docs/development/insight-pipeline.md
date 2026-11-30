@@ -1,6 +1,7 @@
 # 전사 소명 인사이트 파이프라인 설계 (초안)
 
-상태: 제안. 이 파일은 **새 문서**이고 기존 파일을 바꾸지 않는다. 백엔드·AI·프론트가 같은 계약으로 연결하기 위한 기준이다.
+상태: 초기 제안과 이후 구현 기록을 함께 보존한다. 4~5절의 분류 기반 규칙은 초기 설계이며,
+현재 소명 주장 추적 구현·제한은 아래 「소명 주장 추적」 절과 [과거 이력 문서](history-dataset.md)를 따른다.
 프론트 화면은 `frontend/src/insight-demo/`에 있고 백엔드 조회 API(`/api/v1/insight`)만 읽는다. (폴더 이름을 `data`로 쓰면 루트 `.gitignore`의 `Data/` 규칙에 걸려 커밋에서 빠지므로 `source/`를 쓴다.)
 
 ## 1. 원칙
@@ -24,7 +25,7 @@ report_item.id ──┼─ review_item.id (year, month, scenario, comparison �
 - 월간 표시(칩)는 `review_item.id`(항목)와 `organization.id`로 붙인다. 화면의 이름 매칭(`row.name`)은 임시 폴백이고 항목 ID가 확정되면 제거한다.
 
 ## 3. 신규 DB 표 (구현됨: `backend/src/main/resources/db/migration/V20261127_1500__insight_pipeline.sql`)
-- `insight_explanation_fact`: 소명 1건의 가공 결과(원문 해시, 정리 문장, 임베딩 `REAL[]`, 사실 JSON, 가공 버전). **분석 작업이 채운다(미구현).**
+- `insight_explanation_fact`: 소명 1건의 가공 결과(원문 해시, 정리 문장, 임베딩 `REAL[]`, 사실 JSON, 가공 버전). 분석 작업이 채운다.
 - `insight_signal`: 공식 신호(master_id, signal_type, group_key, status, title, 기간, months_count, impact, trend_json, org_rows_json, ai_explanation, superseded_by). UNIQUE(master_id, signal_type, group_key)로 재실행 멱등.
 - `insight_signal_evidence`: 신호 ↔ 근거(소명 ID, 검토 항목 ID, 조직 ID, 월, 인용, 질문 초안, Gap 안내 문장).
 - 추가만 했다: 기존 표·뷰·API 변경 없음, `CREATE EXTENSION`/`vector` 타입 없음. 조직별 열람은 경영기획팀(PLANNER)만 허용.
@@ -37,8 +38,8 @@ report_item.id ──┼─ review_item.id (year, month, scenario, comparison �
 | 백엔드 조회 API 4개 `/api/v1/insight/{summary, signals, signals/{id}, monthly-marks}` | **완료, 로컬 호출 확인** | `domain/insight/**`. 저장된 값을 그대로 읽음(계산 없음) |
 | AI 내부 API 4개 `/v1/insight/{embed, extract, compare, explain}` | **완료, 실제 호출 확인** | `ai/app/insight/**`, `ai/app/api/insight.py`. 검증 실패 시 unsure/기본 문장 |
 | 프론트 연결 | 완료 | 실제 API만 사용. 기간(2m~11m·year) 선택 지원. 로컬에서 확인 |
-| **분석 작업(배치)** | **미구현 — 백엔드팀이 이어서** | 아래 4절 단계: 소명 수락 가공 큐, master 발행 시 분석 큐, 후보 좁히기, 숫자 계산, AI 호출(위 AI API), 신호 저장 |
-| 신호 판정 규칙(3종) | 미구현 | 5절 기준 |
+| **분석 작업(배치)** | 구현 | `InsightRunService` 실행 큐 → `/v1/insight/track` → 결과·캐시 저장. 마스터 감지는 30초 주기이며 수동·과거 backfill 지원 |
+| 신호 판정 규칙 | 이연·정상화 주장 추적 구현 | 현재 상태·숫자 계약은 아래 구현 절. 초기 5절의 3종 규칙 전체 구현을 뜻하지 않음 |
 | 상세행 키, 칩 2종/4종, 미제출 master 규칙 | 미확인 | 9절 |
 
 ## 4. 파이프라인
@@ -78,6 +79,10 @@ r = 이후 달 차이 / 소명 달 차이. 이후 달 값은 실적이 있는 �
 | GET `/signals?masterId=` | `[{ id, signalType, status, title, tags[], orgSummary, impact{kind, amountWon}, monthsCount }]` |
 | GET `/signals/{id}` | 상세: `relatedOrgs[{organizationId,name}], itemPath, period{from,to}, companyImpact, trend{months[],rows[]}, aiExplanation, orgRows[], evidences[{organizationId, reviewItemId, explanationId, month, quote}]` |
 | GET `/monthly-marks?organizationId=&requestId=` | `[{ reviewItemId, chip{kind,label}, card{title, evidences[], guide, signal{id,count}|null}, questionDraft, gapNote{confirmText, signalCount, signalId}|null }]` |
+| POST `/runs?masterId=` | 지정 확정본의 새 수동 실행. 기존 완료 여부로 생략하지 않으며 원래 결과를 보존 |
+| POST `/backfill?fromYear=&toYear=` | `{fromYear,toYear,selectedMasters,queuedRuns[],skippedMasters}`. 연월별 최신 확정본 중 완료·진행 중 분석이 없는 기준만 업무 월 순서로 예약 |
+| GET `/runs?offset=0&limit=50` | 실행 ID 내림차순 배열. offset ≥ 0, limit 1~200. 반환 수가 limit보다 작으면 마지막 페이지 |
+| GET `/runs/{id}` | 실행 상태·처리 건수·오류·시작/완료 시각. QUEUED·RUNNING·DONE·FAILED |
 - 금액은 원 단위 문자열. 문장은 백엔드가 저장한 값 그대로 내려준다(프론트는 서식만).
 - 현재 목업은 `itemKey`(항목 이름)로 매칭한다 → 실연동에서는 `reviewItemId`로 교체한다(프론트 `markOf` 한 곳만 수정).
 - 태그: 사유 유형 칩은 사람이 분류한 값(`explanation_classification`)만 표시. **칩을 2종(이연/일시적)만 보일지, 보고서 분류 4종을 항상 보일지는 결정 필요**(목업은 2종).
@@ -89,6 +94,11 @@ r = 이후 달 차이 / 소명 달 차이. 이후 달 값은 실적이 있는 �
 | POST `/v1/insight/extract` | `{explanations[{id,text,org,item,month}]}` → `{facts[{id, metric, direction, timeframe, promise{type,targetMonth}, quote}]}` |
 | POST `/v1/insight/compare` | `{pairs[{a:{id,text,...}, b:{...}}]}` → `{results[{aId,bId,result: same|different|unsure, commonCause, quoteA, quoteB, missingInfo}]}` |
 | POST `/v1/insight/explain` | `{signal facts(코드가 계산한 숫자)+근거 인용}` → `{explanation, questionDraft}` |
+| POST `/v1/insight/track` | `{masterId, knowledgeAt, cache, openTracks}` → 검증한 추적 결과·가공 캐시. `knowledgeAt`은 시간대가 있는 실행 시작 시각이며 결과는 백엔드가 저장 |
+
+`/track`의 주장 추출은 최대 20개 원문을 한 배치로 처리한다. 추론을 포함한 기본 출력 한도 4,000 토큰에서 종료된 경우에만 배치를 절반씩 나눠 다시 호출한다. 한 항목도 길이 한도에 걸리면 8,000 토큰으로 한 번만 재시도한다. JSON 형식·ID 계약·네트워크 실패에는 이 분할 재시도를 적용하지 않는다. 입력 ID마다 하나의 결과가 있어야 하며 누락·중복·추가 ID, 없는 주장 유형은 전체 실패로 처리한다. 앞쪽 배치만 성공했어도 부분 결과를 완료 캐시로 반환하지 않는다. 배치 N개 기준 최대 호출은 `3N-1`회로 유한하다.
+
+확정 마스터 부재만 HTTP 404다. 단일 항목의 최종 출력 한도는 HTTP 502 `INSIGHT_OUTPUT_LIMIT`, 완료 JSON·추출·비교·설명 검증 오류는 HTTP 502 `INSIGHT_MODEL_RESULT_INVALID`로 구분한다. 오류 응답에 소명 원문·ID·원시 모델 응답은 넣지 않는다. 모델 사용 불가는 기존 HTTP 503이며, 재실행·결과 저장은 백엔드가 관리한다.
 - AI 쪽 필수 검증: 인용이 입력 원문의 부분 문자열인지, `same`이면 `commonCause`가 비어 있지 않은지, 지표·방향이 서로 모순이면 `different`/`unsure`.
 - 모델은 추론 모델(`gpt-6-luna`)이며 `max_completion_tokens`·`reasoning_effort=none`로 호출한다(이미 `ai/app/services/llm.py`가 처리).
 
@@ -127,11 +137,13 @@ backend 저장: insight_explanation_fact(소명 id별 추출·임베딩 캐시) 
 - 추출 대상: 그 마스터 구성(master_source)의 최신 수락 소명 중 시점 표현(다음 달·N월·이연·정상화·일시적·늦어져 등)이 있는 것만 AI 로 보낸다. 인용이 원문에 없거나 대상 월을 정할 수 없으면 주장으로 확정하지 않는다. 사람 분류는 참고(태그 강조)만.
 - 재사용: 원문 해시·가공 버전(track-extract/1)·임베딩 모델이 같으면 다시 부르지 않는다.
 - 후속 회신: 직전 마감 추적 건마다 같은 조직·항목 소명을 임베딩 코사인 Top-3 로 좁히고 compare 로 같은 건인지 확인한다(코사인만으로 확정하지 않음, 후보·유사도·판정은 track_json.followups 에 남김).
-- 수치: master_source → financial_line → financial_value 로 **버전 고정** 조회(그 월의 실행 시점 최신 seq). 계획은 request_target.confirmed_plan_submission_id. `report.gap` 행 유무를 0으로 보지 않는다. 상태: CONFIRMED · MISSING(확정 자료 없음) · UNCONFIRMED(추정 참고).
+- 수치: master_source → financial_line → financial_value 로 **버전 고정** 조회(그 월의 실행 시점 최신 seq). 계획은 master_source.plan_submission_id의 고정 제출본이다. `report.gap` 행 유무를 0으로 보지 않는다. 상태: CONFIRMED · MISSING(확정 자료 없음) · UNCONFIRMED(추정 참고).
 - 상태: WAITING(대상 월 미확정) · NEEDS_REVIEW(자료 누락·기준 불명) · OPPOSITE_OBSERVED(반대 방향 관찰, 같은 건 확인 필요) · NOT_REFLECTED · PARTIAL · REFLECTED · NORMALIZED · NOT_NORMALIZED. Gap 기준(gap_threshold)은 판정이 아니라 '기준 미만' 표시와 누계 상쇄·정상화 확인에 쓴다.
 - 재실행: 같은 마스터를 다시 돌리면 그 마스터의 이전 결과를 새 결과로 바꾼다(중복 없음). v.02 가 나오면 그 월이 기간에 걸친 건을 다시 계산한다(수동/자동 실행).
 
-### 로컬 비파괴 실행
+### 명시적 분석 실행과 상태 조회
+
+아래 POST는 기존 재무·소명을 보존하면서 분석 실행과 파생 결과를 저장한다. 읽기 전용 검증 명령이 아니다.
 ```bash
 TOKEN=$(curl -s -X POST localhost:8080/api/v1/dev/sessions -H 'Content-Type: application/json' -d '{"email":"kim.plan@sk.com"}' | python3 -c 'import json,sys;print(json.load(sys.stdin)["token"])')
 curl -s -X POST "localhost:8080/api/v1/insight/runs?masterId=22" -H "Authorization: Bearer $TOKEN"   # 9월 마감
@@ -147,7 +159,11 @@ curl -s "localhost:8080/api/v1/insight/runs" -H "Authorization: Bearer $TOKEN"  
 
 ### 분할 이연과 재확정 추적 보완
 
-추출 버전 `track-extract/2`는 후속 회신의 일부 반영·남은 부분의 새 예정 월을 읽는다. 현재 실적 소명 중 최신
+`계획 100억원 대비 82억원`처럼 두 금액과 단위 사이에 비교 표현이 있는 승인 원문도 명시 계획 비교로 인정한다. 이 경우 실제 원문 구절을 `comparisonQuote`로 보존한다. 전년·이전·추정·전망 등의 계획 수식어가 붙은 표현, 계획이 없는 금액 비교, 단위 없는 수량 비교는 이 보완 규칙으로 PLAN에 승격하지 않는다. 계획과 이전 전망이 함께 언급되면 특정 기준을 뒷받침하는 유효 인용 없이는 불명으로 남긴다.
+
+같은 `track-extract/4` 캐시를 재사용할 때도 `comparison_evidence`를 승인 원문에 다시 적용한다. 달라진 비교 근거만 정상 `facts` 결과에 반환해 backend의 기존 저장 경로로 반영하고 입력 캐시·최초 `originClaim`은 수정하지 않는다. 승계된 추적의 비교 근거도 `originText`로 재검증하므로 명시 구절 누락을 고치기 위해 과거 모든 달을 다시 모델 추출할 필요는 없다. 동일 입력의 검증 출처는 멱등적으로 유지한다. 숫자 상쇄나 같은 건 검증이 없는 완료를 만들어 내지는 않는다.
+
+추출 버전 `track-extract/4`는 후속 회신의 일부 반영·남은 부분의 새 예정 월과 원문 비교 근거를 읽는다. 현재 실적 소명 중 최신
 회차가 `ACCEPTED`인 원문만 사용한다. 원문 비교가 `same`이고 인용 검증을 통과한 후속 주장만 기존 약속의
 `targetMonth`를 갱신한다. 최초 약속은 `originClaim`, 변경 근거는 `targetMonthChanges`에 남긴다. 이전 실행에서
 확인한 `followups/evidenceIds`도 이어받으므로 새 회신이 없다고 같은 건 확인을 잃지 않는다. 동일 건 후속 회신을
@@ -162,10 +178,34 @@ curl -s "localhost:8080/api/v1/insight/runs" -H "Authorization: Bearer $TOKEN"  
 새 대상 월이 미확정이면서 당월의 같은 건 회신과 반대 방향 차이로 부분 반영을 확인하면 `PARTIAL`이다.
 다음 마감에서 추가 반영이 없으면 `WAITING`으로 표시하되 `balance.progress=PARTIAL`과 남은 계획 차이를 보존한다.
 대상 월 확정 후에는 해당 실행 시점까지 최신 확정 버전의 누계로 판정한다. `REFLECTED`의 기존 기준은 동일 건
-회신과 반대 방향 차이 및 Gap 기준 안의 누계이며, 정확히 영인 정산 잔액의 증명과 같지 않다.
+회신과 반대 방향 차이 및 Gap 기준 안의 누계이며, 정확히 영인 정산 잔액의 증명과 같지 않다. 완료 판정에는
+**대상 반영 월의** 검증된 `same` 회신이 필요하다. 이전 달의 일부 반영만 같은 건으로 확인되었고 대상 월은
+`unsure/different`이면 누계가 영이어도 `OPPOSITE_OBSERVED`, `balance.progress=UNVERIFIED`로 남긴다.
 
-확정 실적의 시간 상한은 마스터 생성 ID뿐 아니라 **분석 마스터의 연월**이다. 생성 ID 순서가 마감 월 순서를
-뜻하지 않으므로, 새 9월 마스터보다 ID가 작은 기존 10월 마스터가 있어도 9월 분석에서 10월 실적을 읽지 않는다.
+`comparedTo`에는 `comparisonQuote/comparisonSource`를 함께 남긴다. 모델의 PLAN/PREVIOUS 응답만 믿지 않고
+원문 인용과 명시 비교 표현을 확인한다. “계획 대비”, “계획 수준으로 정상화”, 계획 금액과 실적 금액의 명시 비교는
+실제 구절로 근거를 남길 수 있다. 단순 이연·증가·감소와 Gap 행의 존재만으로 PLAN을 채우지 않는다. 두 비교 기준이
+함께 있고 어느 것을 뜻하는지 유효 인용이 없으면 불명이다. 버전 2의 근거 없는 비교 판단·놓친 계획 수준 표현을
+재사용하지 않기 위해 버전 3에서 비교 검증을 추가했다. 최종 버전 4는 모델 추출의 입력 ID와 출력 ID가 정확히
+일치하는 계약까지 적용한다. 누락 ID를 NONE으로 바꿔 저장했을 수 있는 버전 3 이전 캐시를 재사용하지 않는다.
+승계된 추적도 `originText`로 비교 근거를 다시 검증한다. 최초
+`originClaim`은 당시 추출 이력으로 보존한다. `followups`는 `quoteA/quote/commonCause/reason/missingInfo/issues`를
+보존하여 같은 건 판단을 보류한 이유와 인용 검증 오류를 구분한다.
+
+원 소명과 현재 회신 사이의 일부 반영·잔여 일정 변경은 `continuityEvidence`로 비교 모델에 제공한다.
+이미 `same`이고 검증을 통과한 이전 회신 중 같은 조직·항목, 원 기준월 이후이면서 현재 비교 대상월 이전의
+회신만 사용한다. 현재 마스터 원문에 없으면 승인·수락·업무기간·지식시각을 제한한 읽기 조회로 원문을 다시
+확인하고, 저장된 인용이 실제 본문에 있는지 대조한다. 중간 회신도 지시가 아닌 업무 자료다. 모델은 A/B 본문
+인용과 함께 `continuityCitations`의 원 ID·정확한 인용을 제시해야 하며, 없는 ID·변형 인용이나 필요한 중간
+인용 누락은 `unsure`로 낮춘다. 중간 `same` 자체가 현재 회신의 동일성이나 정산 완료를 보장하지 않는다.
+
+승인된 제출본의 소명을 직접 고쳐 분석 상태를 맞추지 않는다. 현재 소명 요청·회신·판단 API는 `PENDING` 제출본과
+판단 전 회차에 한정되므로, 승인 후 비교 기준 보강은 정식 후속 확인 이력 기능이 필요하다. 기존 원문이 비교 기준을
+말하지 않으면 `NEEDS_REVIEW`를 유지한다.
+
+확정 실적의 시간 상한은 **분석 마스터의 업무 연월·같은 월 seq·실행 시작 시각 knowledgeAt**이다.
+마스터 생성 ID를 시간 상한으로 쓰지 않으므로, 뒤늦게 넣은 과거 월의 큰 ID는 허용하고
+새 9월 마스터보다 ID가 작은 기존 10월 마스터가 있어도 9월 분석에서 10월 실적을 읽지 않는다.
 기준월 이후는 `UNCONFIRMED`이며 같은 실행 마스터의 `ESTIMATE`와 고정 계획만 참고한다. 이 추정은 확정 누계와
 반영 판정에 포함하지 않는다. 11월 발행 이후 만들어진 10월 수정본도 10월까지만 실적을 다시 계산한다.
 `test_older_id_future_month_is_never_read_as_confirmed`는 월·연도 경계의 미래 실적 조회 차단과 대기·잔여 차이를,
@@ -178,13 +218,29 @@ curl -s "localhost:8080/api/v1/insight/runs" -H "Authorization: Bearer $TOKEN"  
 실제 RDS 적재 완료를 의미하지 않는 모의 조회·모델 시험이다.
 
 백엔드 `V20261130_1100`은 실행별 신호를 추가 저장하고 기존 신호·근거를 삭제하지 않은 채 `superseded_by`로
-후속 결과에 연결한다. 이어받는 자료는 현재 마스터 이하·현재 실행 이전의 추적 ID별 최신 전체 JSON이며,
+후속 결과에 연결한다. 이어받는 자료는 기준 업무 월·같은 월 seq 이내이며 실행 시작 시각까지 완료된
+추적 ID별 최신 전체 JSON이다. 과거 분석이 나중에 생성돼도 미래 업무 월의 결과를 대체하지 않는다.
 같은 마스터 재실행과 수정 월이 추적 기간에 걸친 완료 건도 다시 확인한다.
 
-`V20261130_1200`은 `master_source.plan_submission_id`에 기존 요청의 계획 원천을 먼저 고정한다. 이후 새 마스터는
+`V20261130_1300`은 `master_source.plan_submission_id`에 기존 요청의 계획 원천을 먼저 고정한다. 이후 새 마스터는
 발행 시점의 계획 제출본을 저장한다. Home·보고서 원천 뷰·`PgTrackStore.plan`은 이 고정 필드를 읽고, null을 현재
 요청의 계획으로 대체하지 않는다. 적용 순서는 기존 계획 백필 완료 → 새 계획으로 요청 포인터 변경 → 새 마스터
-발행이다. 이 문서의 코드 계약과 운영 DB 적용·실모델 검증 결과는 구분한다.
+발행이다. 예전 1200 번호 충돌의 정정 이력은 [마이그레이션 문서](migration-version-reconciliation.md)에 남긴다.
+이 문서의 코드 계약과 운영 DB 적용·실모델 검증 결과는 구분한다.
+
+과거 자료 최초 분석은 `POST /api/v1/insight/backfill`을 명시적으로 호출한다. 2000~2100년 중
+연속 최대 5년을 허용하고 트랜잭션 잠금으로 동시 backfill의 중복 예약을 막는다. DONE·QUEUED·RUNNING은
+생략하며 FAILED는 다시 예약할 수 있다. 화면의 최신 완료 기준은 업무 연도·월·seq로 고르므로
+과거 분석을 늦게 추가해도 현재 기준을 되돌리지 않는다. 저장된 이전 실행은 자동으로 수정하지 않으므로
+과거 분석 완료 후 현재 기준에 그 근거를 반영하려면 해당 master를 수동 재분석한다.
+
+추적 상태 승계는 먼저 업무 연월·같은 월 seq·실행 시작 시각으로 허용 후보를 제한한 뒤, 그 안에서 가장 최근
+계산 완료된 `run.finished_at`을 우선한다. 동일 시각의 run ID는 결정적인 순서를 위한 보조 값이며 업무 시간을
+뜻하지 않는다. 이렇게 해야 다시 계산한 이전 월의 동일 건 근거가 오래된 동월 실행으로 되돌아가지 않는다.
+현재 `PgTrackStore.explanations`는 선택 master의 활성 실적 소명을 읽으므로, 최신 master 한 번의 재분석만으로
+건너뛴 모든 중간 월 회신을 다시 수집하지 않는다. 역사 데이터를 복원할 때에는 필요한 월을 업무 순서대로
+재분석하고 마지막에 현재 master를 실행한다. 비교 근거가 없는 기존 원문은 재실행해도 임의로 확정하지 않는다.
+요청·응답 세부 계약은 [인사이트 분석 API](../api/insight-analysis.yaml)를 따른다.
 
 ### 합성 제출 원천의 오프라인 파서 검증
 

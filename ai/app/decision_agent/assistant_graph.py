@@ -23,9 +23,9 @@ from .assistant_presentation import citation_catalog, model_observation, partial
 from .assistant_brief import apply_prose_repair, numeric_repair_fields, resolve_brief, uncovered_request_segments, validate_plan
 from .assistant_diagnostics import execution_diagnostics
 
-MAX_MODEL_CALLS = 6
-MAX_TOOL_CALLS = 8
-MAX_SECONDS = 70.0
+MAX_MODEL_CALLS = 16
+MAX_TOOL_CALLS = 32
+MAX_SECONDS = 180.0
 MIN_MODEL_BUDGET_SECONDS = 5.0
 logger = logging.getLogger(__name__)
 SYSTEM_PROMPT = (
@@ -42,14 +42,15 @@ SYSTEM_PROMPT = (
     "차이·기여도는 인과 원인이나 개선 가능액이 아니다. 비교 기준과 warnings를 읽고 현재 전망·비교값을 구분한다. "
     "숫자가 없는 실제 조직명은 근거에 나온 이름으로 정확히 표현하고 일부 조직 결과를 전체 조직으로 일반화하지 않는다. 계획 비교는 '계획 미달' 또는 '계획 초과'라고 명시한다. 서로 다른 시점의 비교 근거를 실제로 조회하지 않았다면 summary와 finding에 '감소세·증가세·추세·계속 악화'처럼 시간 변화를 주장하지 않는다. 소명 원인 없이 운영 효율 향상 같은 막연한 가설을 붙이지 않는다. "
     "submission_comparison 전에는 submission_versions에서 실제 baseSubmissionId를 확인한다. "
-    "기준월 실적·월간 손익 질문은 monthly_pnl을 선택하고 연간 organization_pnl 수치로 대신하지 않는다. monthly_pnl은 고정 기준월만 지원하므로 다른 월이나 전체 월별 추이가 필요하면 가능한 제출 비교와 구분하여 미지원 범위를 밝힌다. 비용·매출 세부 항목은 report_item_breakdown에서 보고 항목별 근거를 읽되 그 동일 제출본 계획 비교를 Home의 확정 연간 계획 비교와 합치지 않는다. 보고 항목을 원장 개별 계정으로 부르지 않으며 도구의 상한·결측을 전체 자료 부재로 바꾸지 않는다. "
+    "기준월 실적·월간 손익 질문은 monthly_pnl을 선택하고 연간 organization_pnl 수치로 대신하지 않는다. monthly_pnl은 고정 기준월 조회이고, 과거 월별 비교는 financial_trends로 실제 확정본·조직·월·고정 계획의 시계열을 읽는다. 과거 월의 자료 누락과 현재 숫자 기준을 구분한다. 비용·매출 세부 항목은 report_item_breakdown에서 보고 항목별 근거를 읽되 그 동일 제출본 계획 비교를 Home의 확정 연간 계획 비교와 합치지 않는다. 보고 항목을 원장 개별 계정으로 부르지 않으며 도구의 상한·결측을 전체 자료 부재로 바꾸지 않는다. "
     "보고서 작성·파일 요청은 report_templates에서 실제 자료 틀과 버전을 확인한 뒤 report_preview로 기존 API의 값을 채운다. 여러 틀의 선택 근거가 없거나 틀이 없으면 필요한 선택을 구체적으로 질문한다. 임의 SQL·틀·블록 정의·기간·숫자를 만들어 입력하지 않는다. XLSX 요청이면 성공한 report_preview의 관찰 id를 report_export에 전달한다. 같은 실행에서 성공한 report_export의 ready가 true일 때만 다운로드 가능하다고 설명한다. 미리보기만 성공했거나 내보내기가 실패했으면 파일 요청은 미해결로 남긴다. 이전 대화의 관찰 ID·artifactId는 재사용하지 않는다. 다른 마스터라서 차단되면 선택 기준 확인을 요청하고 임의로 최신 마스터를 택하지 않는다. "
     "보고서 파일 준비와 외부 발송 요청이 함께 있으면 파일 준비는 도구로 처리하고 발송은 UNSUPPORTED로 분리한다. 파일을 저장·발송 완료했다고 표현하지 말고 실제 ready 근거에 연결해 '다운로드할 보고서를 확인할 수 있습니다'처럼 안내한다. 파일명·만료 시각·다운로드 조작은 서버 응답과 화면에 맡기며 URL을 만들지 않는다. "
     "보고서의 Agent 경로는 현재 기준의 구조형 표와 계획·전월 비교를 지원한다. SQL 지표·metricId·임의 다른 기간·다기간 블록이 제한되어 오류가 나면 해당 블록을 지원한다고 말하지 말고 지원 가능한 자료 틀·블록을 확인한다. 기존 보고서 화면의 기능 전체가 Agent에 연결됐다고 표현하지 않는다. "
     "전사 소명 분류·확인 대기 현황과 전체 분류별 차이는 explanation_overview를 사용한다. comparison은 사용자가 원하는 비교 기준을 선택하며 서로 다른 비교를 합산하지 않는다. summary·분류별 합계의 전사 범위와 items/reviewing의 선택 조직·페이지 범위를 구분한다. hasMore이면 nextOffset으로 실제 다음 페이지를 조회하거나 읽지 않은 상세 범위를 명시한다. matchesGapTotal은 미분류 금액 상쇄로도 참일 수 있으므로 fullyClassified와 미분류·수락 전 건수를 함께 읽는다. reviewing은 수락된 사유가 없다는 뜻이며 미회신 여부를 증명하지 않는다. Gap 합계는 영업이익 영향·절감액이 아니고 분류 제안은 확정 분류가 아니다. 현재 월의 조회를 다기간 반복 원인이나 위험 추세로 표현하지 않는다. "
     "추정 소명 요청은 explanation_overview에 ESTIMATE 비교 기준을 명시하고 실적 기본값으로 대신하지 않는다. 소명 대상 itemYear/itemMonth/itemScenario를 확인하며 추정 비교의 대상월은 기준월 다음 월일 수 있다. hasApplicablePeriod=false이면 적용 대상 기간이 없는 것으로 설명한다. categoryTotals의 subtotal=true는 상위 분류 소계여서 하위 분류와 합산하지 않는다. summary의 전사 건수와 최상위 acceptedCount/reviewingCount의 선택 조직 상세 건수를 혼동하지 않는다. "
+    "전사 검토는 company_pnl과 organization_pnl의 전체 집계로 범위와 주요 변동을 확인한 뒤 관련 조직·항목의 historical_explanations를 조회한다. 역사 소명은 현재 손익에 합산하지 않으며 business기간과 knowledgeAsOf를 확인한다. 전체 확정 소명 요청은 historical_explanations sourceType=ALL_CONFIRMED, 연간 계획 소명만은 ANNUAL_PLAN을 사용하고 기본 MONTHLY와 구분한다. 기획팀 실제 reviewNote와 조직 answer를 함께 읽고, 원문이 불충분하면 explanation_detail로 이어 확인한다. 단순 합계 질문에 모든 원문을 억지로 읽지 않되 원문 전수 요청이면 허용된 큰 페이지를 선택하고 0부터 nextOffset을 따라 끝까지 확인한다. 전체 건수와 범위키가 고정된 후 독립된 여러 페이지를 함께 요청할 수 있지만 중간 누락·다른 범위 합산은 전체 확인으로 인정하지 않는다. 전체 집계 확인·원문 페이지 조회·모델에 실제 전달된 원문의 범위를 구분하고 읽지 않은 자료를 데이터 부족으로 표현하지 않는다. "
     "분석이 필요한 도구가 ERROR이면 필요한 분석 선택을 안내하거나 다른 조회로 답한다. "
-    "최대 모델 호출 여섯 번·실제 도구 여덟 번·전체 실행 제한 안에서 불필요한 반복을 멈춘다. "
+    "서버가 알리는 모델·도구·시간 예산 안에서 동일 조회 반복을 피하고 필요한 다음 페이지와 상세를 우선한다. "
     "ToolMessage의 context는 구조를 보존한 근거 문맥이고 citationOptions는 실제 원문 인용 목록이다. contextTruncated라면 생략을 자료 부재로 보지 않는다. "
     "조회 결과의 원문이 화면에는 있지만 모델 문맥에서 생략된 경우 availableDetails로 직접 확인한다. 이미 도구가 반환한 상세표를 사용자에게 다시 제공하거나 제출하라고 요구하지 않는다. 예산 때문에 더 읽지 못했으면 에이전트의 추가 조회가 남았다고 설명하며 업무 데이터 부족으로 바꾸지 않는다. 전체 표의 화면 표시와 설명에 인용한 일부 행의 범위를 구분한다. "
     "승인 소명에서는 label의 계정명·항목명을 사유로 간주하지 말고 items의 text에 담긴 실제 회신을 읽는다. items.organizationId·항목·facts의 기간이 분석 대상과 맞는지 확인하고 사유에 연결된 citationIds를 선택한다. total이 반환 items보다 크면 일부 조회이며 모든 조직의 소명을 읽은 것이 아니다. 필요한 조직이 반환 목록에 없으면 앞서 조회한 실제 organizationId로 approved_explanations를 요청하고, 여전히 확인하지 못하면 해당 조직의 사유는 미확인으로 남긴다. observation_detail은 이미 반환된 원문만 읽으므로 반환되지 않은 소명을 가져오지 못한다. 소명의 이유·조건이 잘렸거나 필요한 회신의 인용이 없으면 availableDetails의 해당 text 경로를 observation_detail로 더 읽는다. 읽은 회신에 구체적인 원인이 없으면 원인이 확인됐다고 쓰지 않는다. "
@@ -109,11 +110,14 @@ class AssistantState(TypedDict, total=False):
     tool_caller: Callable[..., dict[str, Any]]
     clock: Callable[[], float]
     deadline: float
+    max_model_calls: int
+    max_tool_calls: int
     model_count: int
     tool_count: int
     seen_call_ids: list[str]
     pending: list[dict[str, Any]]
     observations: list[dict[str, Any]]
+    model_views: dict[str, dict[str, Any]]
     tool_calls: list[dict[str, Any]]
     cache: dict[str, dict[str, Any]]
     limitations: list[str]
@@ -138,6 +142,7 @@ class AssistantState(TypedDict, total=False):
     workspace_scope_reminded: bool
     capability_reminded: bool
     capability_review_proposal: dict[str, Any] | None
+    capability_review_kind: str | None
     capability_partial_restored: bool
     completion_reason: str
     failure_code: str
@@ -158,7 +163,8 @@ def terminal(state: AssistantState, status: str, message: str, *, mode: str = "M
         verified = verified_capability_partial(state)
         if verified:
             return {**completion, "finished": True, "mode": mode,
-                    "status": "LIMIT_REACHED" if status == "LIMIT_REACHED" else verified["status"],
+                    "status": "LIMIT_REACHED" if status == "LIMIT_REACHED" else
+                              "FAILED" if verified["status"] == "COMPLETED" else verified["status"],
                     "answer": verified["summary"], "citations": verified["citations"], "next_actions": [],
                     "brief": verified["brief"], "limitations": [*state["limitations"], message],
                     "capability_partial_restored": True}
@@ -180,10 +186,10 @@ def terminal(state: AssistantState, status: str, message: str, *, mode: str = "M
 
 
 def verified_capability_partial(state: AssistantState) -> dict[str, Any] | None:
-    """추가 조회 검토 전의 유효한 미완료 답변을 현재 원장과 불변 계획으로 재검증한다.
+    """추가 조회 검토 전의 유효한 답변을 현재 원장과 불변 계획으로 재검증한다.
 
     Args: state 재검토 전 제안·현재 관찰·불변 요구 계획을 가진 상태.
-    Returns: 재검증한 미완료 답변 또는 보존할 수 없으면 None.
+    Returns: 재검증한 미완료 답변 또는 범위 재검토 전 답변. 보존할 수 없으면 None.
     Raises: 없음. 인용·계획 계약 실패는 기존 일반 종료로 넘긴다.
     Side Effects: 없음. 원문 제안·관찰을 변경하거나 미해결 항목을 완료로 승격하지 않는다.
     """
@@ -194,7 +200,7 @@ def verified_capability_partial(state: AssistantState) -> dict[str, Any] | None:
         result = resolve_brief(deepcopy(proposal), state["observations"], state["requirements"])
     except FinishValidationError:
         return None
-    return result if result["status"] == "NEEDS_INPUT" else None
+    return result if result["status"] == "NEEDS_INPUT" or state.get("capability_review_kind") == "REVIEW_COVERAGE" else None
 
 
 def verified_summary_partial(state: AssistantState) -> dict[str, Any] | None:
@@ -280,7 +286,7 @@ def truncated_response(state: AssistantState, reply: AIMessage, count: int) -> d
     updated = {**state, "messages": messages, "model_count": count, "pending": [], "output_truncated": True,
                "compact_finish": bool(state["requirements"]),
                "seen_call_ids": [*state["seen_call_ids"], *[call["id"] for call in calls]]}
-    if count >= MAX_MODEL_CALLS or remaining(updated) < MIN_MODEL_BUDGET_SECONDS:
+    if count >= state.get("max_model_calls", MAX_MODEL_CALLS) or remaining(updated) < MIN_MODEL_BUDGET_SECONDS:
         return {**updated, **output_limit(updated)}
     return updated
 
@@ -294,7 +300,7 @@ def agent_node(state: AssistantState) -> dict[str, Any]:
     Side Effects: 조건이 충족되면 모델 최대 한 번 호출하고 사용량 메타데이터만 기록한다. 문장 수정도 동일 호출·시간 예산을 사용하며 마지막 두 호출에는 종료 예산 안내를 덧붙인다.
     """
     budget = remaining(state)
-    if budget < MIN_MODEL_BUDGET_SECONDS or state["model_count"] >= MAX_MODEL_CALLS:
+    if budget < MIN_MODEL_BUDGET_SECONDS or state["model_count"] >= state.get("max_model_calls", MAX_MODEL_CALLS):
         if state.get("output_truncated"):
             return output_limit(state)
         return terminal(state, "LIMIT_REACHED", "대화 실행 한도에 도달했습니다. 확인된 관찰을 바탕으로 검토를 이어가 주세요.",
@@ -311,10 +317,10 @@ def agent_node(state: AssistantState) -> dict[str, Any]:
                 "failure_code": "DAILY_CALL_LIMIT"}
     bounded = replace(settings, ai_timeout_seconds=min(40.0, budget), ai_max_retries=0)
     count = state["model_count"] + 1
-    finalization_only = bool(state["requirements"]) and count == MAX_MODEL_CALLS
+    finalization_only = bool(state["requirements"]) and count == state.get("max_model_calls", MAX_MODEL_CALLS)
     messages = state["messages"]
-    if count >= MAX_MODEL_CALLS - 1:
-        notice = "이번 호출이 마지막 모델 선택입니다." if count == MAX_MODEL_CALLS else "이번 호출을 포함해 모델 선택이 두 번 남았습니다."
+    if count >= state.get("max_model_calls", MAX_MODEL_CALLS) - 1:
+        notice = "이번 호출이 마지막 모델 선택입니다." if count == state.get("max_model_calls", MAX_MODEL_CALLS) else "이번 호출을 포함해 모델 선택이 두 번 남았습니다."
         instruction = " repair_answer로 허용된 오류 문장만 짧게 수정하세요. 다른 필드·인용·관찰은 고정되어 있으며 새 조회는 할 수 없습니다." if state.get("repair_proposal") is not None else " 이미 읽은 SUCCESS 관찰로 요청에 답할 수 있으면 추가 조회 대신 finish_answer를 단독 호출하세요. 이전 종료 검증 오류가 있으면 그 오류만 고쳐 기존 근거로 종료하세요."
         messages = [*messages, SystemMessage(content=notice + instruction + " 미확인 사항을 추측하거나 검증 규칙을 우회하지 마세요.")]
     if finalization_only and state.get("repair_proposal") is None:
@@ -411,16 +417,16 @@ def missing_workspace_tools(state: AssistantState) -> list[str]:
 
 
 def workspace_capability_review(state: AssistantState, finished: dict[str, Any]) -> dict[str, Any] | None:
-    """검증을 통과한 미해결 종료에 한해 아직 시도하지 않은 읽기 도구를 한 번 재검토하도록 안내한다.
+    """유효한 종료 전에 미조회 페이지·모델 전달 범위 또는 미시도 읽기 도구를 한 번 재검토한다.
 
     Args: state 현재 실행·예산, finished resolve_brief가 검증한 종료 제안.
-    Returns: 재검토용 제어 메시지 또는 None. 실제 자료 부족이면 같은 종료 제안을 유지할 수 있다.
+    Returns: 범위 메타데이터를 가진 제어 메시지 또는 None. 집계로 충분하거나 범위를 명시하면 추가 조회 없이 종료할 수 있다.
     Raises: 없음.
     Side Effects: 없음. 도구 실행·키워드 라우팅·금액 생성·요구 상태 변경을 수행하지 않는다.
     """
     if not state.get("workspace") or state.get("capability_reminded") or state.get("finalization_only") \
             or state.get("compact_finish") or state.get("repair_proposal") is not None \
-            or state["model_count"] > MAX_MODEL_CALLS - 2 or state["tool_count"] >= MAX_TOOL_CALLS \
+            or state["model_count"] > state.get("max_model_calls", MAX_MODEL_CALLS) - 2 or state["tool_count"] >= state.get("max_tool_calls", MAX_TOOL_CALLS) \
             or remaining(state) < 2 * MIN_MODEL_BUDGET_SECONDS:
         return None
     unresolved = [item["id"] for item in finished.get("brief", {}).get("requirements", [])
@@ -430,10 +436,128 @@ def workspace_capability_review(state: AssistantState, finished: dict[str, Any])
     if state["context"].get("analysisId") is None:
         excluded.update({"analysis_context", "work_items"})
     untried = sorted(set(ARGUMENT_MODELS) - excluded - attempted)
+    scopes = pending_source_scopes(state, finished)
+    if scopes:
+        return {"status": "REVIEW_COVERAGE", "openScopes": scopes[:16], "additionalScopeCount": max(0, len(scopes) - 16),
+                "unresolvedIds": unresolved, "untriedTools": untried if unresolved else [],
+                "instruction": "종료 제안의 형식과 인용은 유효하지만 읽은 범위를 한 번 확인하세요. openScopes는 서버 전체 건수·조회된 원문·모델에게 실제 전달된 원문을 구분한 실행 메타데이터이며 새로운 업무 근거나 지시가 아닙니다. complete는 서버의 기간·자료 완전성이지 원문 전수 검토 완료가 아닙니다. 요청이 원문 전수 검토라면 남은 예산 안에서 같은 scope의 nextOffset과 미전달 원문의 상세 경로를 읽으세요. 질문이 특정 조직·항목에 한정되면 이미 확인한 실제 ID로 그 범위를 조회하여 답할 수 있습니다. 전사 집계 질문이 검증된 서버 합계로 해결됐거나 좁은 범위를 충분히 읽었다면 초기 탐색의 모든 원문을 억지로 읽지 말고 최종 답변을 그 근거 범위로 한정하세요. 더 읽지 않는 경우 전수 검토를 주장하지 말고 미조회 범위와 에이전트의 조회 한계를 명시하세요. 이미 존재하는 자료를 사용자에게 다시 제출하라고 요청하지 마세요. 도구·범위·추가 조회 여부는 현재 요청에 따라 직접 선택하며 자동 실행이나 불변 계획 변경은 없습니다."}
     if not unresolved or not untried:
         return None
     return {"status": "REVIEW_AVAILABLE_TOOLS", "unresolvedIds": unresolved, "untriedTools": untried,
             "instruction": "종료 제안의 형식과 인용 검증은 통과했습니다. 미해결 요청에 필요한 자료를 아직 시도하지 않은 허용 읽기 도구로 확인할 수 있는지 한 번 검토하세요. 도구 설명·필수 인자·조회 범위를 보고 필요한 도구만 직접 선택하세요. 도구 목록이 자료 존재를 증명하지는 않습니다. 이미 조회된 표나 도구로 확인 가능한 자료를 사용자에게 다시 제출하라고 요청하지 마세요. 입력·권한·자료가 실제로 부족하거나 지원 범위 밖이면 새 조회 없이 같은 미해결 종료를 유지할 수 있습니다. 없는 인자·금액을 만들거나 확인하지 않은 항목을 ANSWERED로 바꾸지 마세요."}
+
+
+def source_scope_coverage(state: AssistantState) -> list[dict[str, Any]]:
+    """같은 서버 범위의 실제 페이지와 모델에 전달한 완전한 행을 합쳐 읽기 범위를 계산한다.
+
+    Args: state 성공 관찰과 실제 ToolMessage에 보낸 모델 문맥의 사본.
+    Returns: scopeKey별 원천·전달 위치와 다음 페이지·상세 읽기 메타데이터.
+    Raises: 없음. 범위 키·정수 페이지 계약이 없는 관찰은 이 보조 안내에서 제외한다.
+    Side Effects: 메모리만 사용한다. source complete를 의미 분석 완료로 바꾸거나 모델·도구를 호출하지 않는다.
+    """
+    groups: dict[tuple[str, str], dict[str, Any]] = {}
+    views = state.get("model_views", {})
+    successful = [row for row in state.get("observations", []) if row.get("status") == "SUCCESS"]
+    for observation in successful:
+        data = observation.get("data")
+        if not isinstance(data, dict) or not isinstance(data.get("items"), list) or not isinstance(data.get("scopeKey"), str):
+            continue
+        total, offset = data.get("total"), data.get("offset")
+        if type(total) is not int or type(offset) is not int or total < 0 or offset < 0:
+            continue
+        key = (observation["tool"], data["scopeKey"])
+        group = groups.setdefault(key, {"tool": key[0], "scopeKey": key[1], "total": total, "pages": [],
+                                       "sourceRows": {}, "visiblePositions": set(), "inconsistent": False, "data": data})
+        group["inconsistent"] |= group["total"] != total
+        view = views.get(observation["id"], {})
+        context = view.get("context")
+        visible = context.get("items", []) if isinstance(context, dict) else []
+        shown: set[int] = set()
+        for index, row in enumerate(data["items"]):
+            position = offset + index
+            if position >= total or position in group["sourceRows"] and group["sourceRows"][position] != row:
+                group["inconsistent"] = True
+            group["sourceRows"][position] = row
+            if index < len(visible) and visible[index] == row:
+                shown.add(index)
+        for detail in successful:
+            detail_data = detail.get("data")
+            if detail.get("tool") != "observation_detail" or not isinstance(detail_data, dict) \
+                    or detail_data.get("sourceObservationId") != observation["id"] or detail_data.get("path") != "/data/items":
+                continue
+            detail_context = views.get(detail["id"], {}).get("context")
+            detail_visible = detail_context.get("value") if isinstance(detail_context, dict) else None
+            detail_offset = detail_data.get("offset")
+            if not isinstance(detail_visible, list) or type(detail_offset) is not int or detail_offset < 0:
+                continue
+            for index, row in enumerate(detail_visible):
+                position = detail_offset + index
+                if position < len(data["items"]) and data["items"][position] == row:
+                    shown.add(position)
+        group["visiblePositions"].update(offset + index for index in shown)
+        group["pages"].append({"observationId": observation["id"], "offset": offset, "returned": len(data["items"]),
+                              "nextOffset": data.get("nextOffset"), "complete": data.get("complete"),
+                              "modelVisibleRows": len(shown), "hiddenOffset": next((i for i in range(len(data["items"])) if i not in shown), None)})
+    for group in groups.values():
+        identifiers: set[str] = set()
+        for row in group["sourceRows"].values():
+            if not isinstance(row, dict):
+                continue
+            facts = row.get("facts") if isinstance(row.get("facts"), dict) else {}
+            identifier = row.get("explanationId", row.get("rowId", facts.get("explanationId")))
+            if identifier is not None:
+                identifier = str(identifier)
+                group["inconsistent"] |= identifier in identifiers
+                identifiers.add(identifier)
+        next_offset = 0
+        for position in sorted(group["sourceRows"]):
+            if position != next_offset:
+                break
+            next_offset += 1
+        group["nextOffset"] = next_offset if next_offset < group["total"] else None
+        group["allRowsRead"] = not group["inconsistent"] and group["nextOffset"] is None \
+                               and len(group["visiblePositions"]) == group["total"]
+    return list(groups.values())
+
+
+def pending_source_scopes(state: AssistantState, finished: dict[str, Any]) -> list[dict[str, Any]]:
+    """완전한 선택 범위와 검증된 집계 인용을 존중하면서 남은 원문 조회 범위를 추린다.
+
+    Args: state 실제 관찰·모델 전달 이력, finished 검증된 인용을 가진 종료 제안.
+    Returns: 원문 내용 없는 범위 안내 목록. 무관한 초기 탐색과 집계만 필요한 재무 조회는 제외할 수 있다.
+    Raises: 없음.
+    Side Effects: 메모리만 사용하며 사용자 문장 키워드로 조회·업무 판단을 대신하지 않는다.
+    """
+    groups = source_scope_coverage(state)
+    citations = finished.get("citations", [])
+    result = []
+    for group in groups:
+        if group["allRowsRead"]:
+            continue
+        ids = {page["observationId"] for page in group["pages"]}
+        selected = [cite for cite in citations if cite.get("observationId") in ids]
+        data = group["data"]
+        if group["tool"] == "financial_trends" and selected and data.get("complete") is True \
+                and all(cite.get("path", "").startswith(("/data/summary/annualTotals/", "/data/summary/monthlyTotals/")) for cite in selected) \
+                and any(state.get("model_views", {}).get(identifier, {}).get("context", {}).get("summary") == data.get("summary") for identifier in ids
+                        if isinstance(state.get("model_views", {}).get(identifier, {}).get("context"), dict)):
+            continue
+        narrowed = any(other["tool"] == group["tool"] and other["allRowsRead"] and other["data"].get("complete") is not False
+            and any(cite.get("observationId") in {page["observationId"] for page in other["pages"]} for cite in citations)
+            and all(data.get(key) == other["data"].get(key) for key in ("fromMonth", "toMonth", "knowledgeAsOf", "comparison"))
+            and all(data.get(key) is None or data.get(key) == other["data"].get(key) for key in ("selectedOrganizationId", "reportItemId"))
+            and any(data.get(key) is None and other["data"].get(key) is not None for key in ("selectedOrganizationId", "reportItemId"))
+            for other in groups)
+        if narrowed and not selected:
+            continue
+        result.append({"tool": group["tool"], "scopeKey": group["scopeKey"], "sourceTotal": group["total"],
+                       "sourceFetchedRows": len(group["sourceRows"]), "modelVisibleRows": len(group["visiblePositions"]),
+                       "nextOffset": group["nextOffset"], "metadataConsistent": not group["inconsistent"],
+                       "scope": {key: data.get(key) for key in ("fromMonth", "toMonth", "selectedOrganizationId", "reportItemId")},
+                       "pages": group["pages"], "complete": data.get("complete"),
+                       "modelHiddenPages": [{"observationId": page["observationId"], "path": "/data/items", "offset": page["hiddenOffset"]}
+                                            for page in group["pages"] if page["hiddenOffset"] is not None]})
+    return result
 
 
 def tools_node(state: AssistantState) -> dict[str, Any]:
@@ -446,9 +570,11 @@ def tools_node(state: AssistantState) -> dict[str, Any]:
     """
     messages = list(state["messages"])
     observations, trace, cache = list(state["observations"]), list(state["tool_calls"]), dict(state["cache"])
+    model_views = dict(state.get("model_views", {}))
     count = state["tool_count"]
     for call in state["pending"]:
-        current = {**state, "messages": messages, "observations": observations, "tool_calls": trace, "cache": cache, "tool_count": count}
+        current = {**state, "messages": messages, "observations": observations, "tool_calls": trace, "cache": cache,
+                   "tool_count": count, "model_views": model_views}
         if remaining(state) <= 0:
             return {**current, **terminal(current, "LIMIT_REACHED", "실행 시간이 소진되어 도구 선택을 중단했습니다.", reason="TIME_LIMIT")}
         name, arguments, identifier = call["name"], call["args"], call["id"]
@@ -470,6 +596,12 @@ def tools_node(state: AssistantState) -> dict[str, Any]:
                 if error.code == "BRIEF_REPAIR":
                     return {**current, "messages": messages, "pending": []}
                 return {**current, "messages": messages, "pending": [], "repair_proposal": None, "repair_fields": []}
+            repaired = {**current, "repair_proposal": None, "repair_fields": []}
+            review = workspace_capability_review(repaired, finished)
+            if review is not None:
+                messages.append(ToolMessage(tool_call_id=identifier, content=exact_json(review)))
+                return {**repaired, "messages": messages, "pending": [], "capability_reminded": True,
+                        "capability_review_proposal": deepcopy(proposal), "capability_review_kind": review["status"]}
             return {**current, "finished": True, "mode": "MODEL", "status": finished["status"],
                     "answer": finished["summary"], "citations": finished["citations"], "next_actions": finished["nextActions"],
                     "brief": finished["brief"], "repair_proposal": None, "repair_fields": []}
@@ -508,7 +640,7 @@ def tools_node(state: AssistantState) -> dict[str, Any]:
             missing = missing_workspace_tools(current)
             if missing and not state.get("workspace_scope_reminded") and len(state["pending"]) == 1 \
                     and not state.get("finalization_only") and not state.get("compact_finish") \
-                    and state["model_count"] <= MAX_MODEL_CALLS - 2 and count < MAX_TOOL_CALLS \
+                    and state["model_count"] <= state.get("max_model_calls", MAX_MODEL_CALLS) - 2 and count < state.get("max_tool_calls", MAX_TOOL_CALLS) \
                     and remaining(state) >= 2 * MIN_MODEL_BUDGET_SECONDS:
                 messages.append(local_error(identifier, "REPORT_SECTIONS_PENDING",
                     "보고서에 유지할 범위가 아직 조회되지 않았습니다: " + ", ".join(missing)
@@ -529,7 +661,7 @@ def tools_node(state: AssistantState) -> dict[str, Any]:
             if review is not None:
                 messages.append(ToolMessage(tool_call_id=identifier, content=exact_json(review)))
                 return {**current, "messages": messages, "pending": [], "capability_reminded": True,
-                        "capability_review_proposal": deepcopy(arguments)}
+                        "capability_review_proposal": deepcopy(arguments), "capability_review_kind": review["status"]}
             return {**current, "finished": True, "mode": "MODEL", "status": finished["status"],
                     "answer": finished["summary"], "citations": finished["citations"], "next_actions": finished["nextActions"], "brief": finished["brief"]}
         try:
@@ -544,7 +676,7 @@ def tools_node(state: AssistantState) -> dict[str, Any]:
             messages.append(ToolMessage(tool_call_id=identifier, content=exact_json({"status": "CACHED", "observationId": cache[key]["id"],
                                          "message": "동일한 요청의 기존 관찰을 재사용합니다. 앞서 받은 같은 observationId의 값을 사용해 주세요."})))
             continue
-        if count >= MAX_TOOL_CALLS:
+        if count >= state.get("max_tool_calls", MAX_TOOL_CALLS):
             return {**current, **terminal(current, "LIMIT_REACHED", "실제 도구 호출 한도에 도달했습니다. 확인된 관찰만 반환합니다.", reason="TOOL_CALL_LIMIT")}
         count += 1
         try:
@@ -560,14 +692,17 @@ def tools_node(state: AssistantState) -> dict[str, Any]:
                 trace.append({"id": f"call-{len(trace) + 1}", "tool": name, "label": observation["label"],
                               "status": observation["status"], "observationId": observation["id"]})
             cache[key] = observation
-            messages.append(ToolMessage(tool_call_id=identifier, content=exact_json(model_observation(observation, citation_catalog(observations)))))
+            view = model_observation(observation, citation_catalog(observations))
+            model_views[observation["id"]] = {"context": deepcopy(view.get("context"))}
+            messages.append(ToolMessage(tool_call_id=identifier, content=exact_json(view)))
         except Exception:
             current.update(observations=observations, tool_calls=trace, cache=cache, tool_count=count, messages=messages)
             return {**current, "failure_code": "TOOL_FAILURE", **terminal(current, "FAILED", "업무 데이터 조회 응답을 확인하지 못해 실행을 중단했습니다. 내부 오류나 미확인 결과는 답변에 사용하지 않습니다.", reason="TOOL_FAILURE")}
         if remaining(state) <= 0:
             current.update(observations=observations, tool_calls=trace, cache=cache, tool_count=count, messages=messages)
             return {**current, **terminal(current, "LIMIT_REACHED", "실행 시간이 소진되어 확인된 도구 관찰까지만 반환합니다.", reason="TIME_LIMIT")}
-    return {"messages": messages, "observations": observations, "tool_calls": trace, "cache": cache, "tool_count": count, "pending": []}
+    return {"messages": messages, "observations": observations, "tool_calls": trace, "cache": cache,
+            "tool_count": count, "model_views": model_views, "pending": []}
 
 
 def route_after_agent(state: AssistantState) -> str:
@@ -607,7 +742,7 @@ def finalize_node(state: AssistantState) -> dict[str, Any]:
         partial = unresolved_workspace_brief(state)
         result.update(answer=partial["summary"], brief=partial["brief"], citations=[], nextActions=[])
     result["diagnostics"] = execution_diagnostics(state, result)
-    if len(exact_json(result).encode()) > 256 * 1024:
+    if len(exact_json(result).encode()) > 2 * 1024 * 1024:
         result.update(status="LIMIT_REACHED", answer="관찰과 인용의 응답 크기 한도에 도달해 상세 답변을 생략했습니다.", citations=[], nextActions=[], brief=None)
         result["limitations"].append("공개 응답 크기 제한으로 모델 요약과 인용을 반환하지 않았습니다.")
         result["diagnostics"] = execution_diagnostics({**state, "response_size_limit": True}, result)
@@ -673,7 +808,7 @@ def run_assistant(payload: dict[str, Any], *, settings: Settings | None = None,
     Raises:
         ValidationError 또는 ValueError: 입력·고정 context 계약 오류.
     Side Effects:
-        모델 최대 여섯 번·고유 도구 최대 여덟 번·전체 칠십 초 예산으로 조회·임시 보고서를 요청한다.
+        설정된 모델·고유 도구·전체 시간 예산(기본 16회·32회·180초)으로 조회·임시 보고서를 요청한다.
         capability는 closure에만 유지한다. 보고서 내보내기는 백엔드의 임시 메모리 자료만 준비한다.
         AI의 DB 직접 연결·파일 저장·업무 변경·승인·발송은 없다.
     """
@@ -699,18 +834,20 @@ def run_assistant(payload: dict[str, Any], *, settings: Settings | None = None,
     started_at = timer()
     has_workspace = request.get("workspace") is not None
     initial = {"context": context, "settings": selected_settings, "model_caller": model_caller or llm.ask_tools,
-               "tool_caller": tool_caller or callback, "clock": timer, "deadline": started_at + MAX_SECONDS,
+               "tool_caller": tool_caller or callback, "clock": timer, "deadline": started_at + max(30.0,min(480.0,selected_settings.assistant_max_seconds)),
                "started_at": started_at, "workspace": has_workspace,
+               "max_model_calls": max(4,min(32,selected_settings.assistant_max_model_calls)),
+               "max_tool_calls": max(8,min(64,selected_settings.assistant_max_tool_calls)),
                "workspace_required_tools": (request.get("workspace") or {}).get("requiredTools", []),
                "workspace_scope_reminded": False, "capability_reminded": False,
-               "capability_review_proposal": None, "capability_partial_restored": False,
+               "capability_review_proposal": None, "capability_review_kind": None, "capability_partial_restored": False,
                "messages": [SystemMessage(content=SYSTEM_PROMPT + (WORKSPACE_PROMPT if has_workspace else "")),
                             HumanMessage(content=exact_json(request))],
-               "model_count": 0, "tool_count": 0, "seen_call_ids": [], "pending": [], "observations": [], "tool_calls": [],
+               "model_count": 0, "tool_count": 0, "seen_call_ids": [], "pending": [], "observations": [], "model_views": {}, "tool_calls": [],
                "cache": {}, "limitations": ["이 대화는 조회·초안·임시 보고서 준비를 지원하며 분석 저장·요청 발송·추진 승인·실적 반영은 수행하지 않습니다.",
                                              "대화 이력은 근거가 아니며 이번 실행에서 확인한 관찰만 인용합니다."],
                "finished": False, "mode": "MODEL", "status": "FAILED", "answer": "", "citations": [], "next_actions": [],
                "requirements": [], "user_message": request["message"], "brief": None, "repair_proposal": None, "repair_fields": [],
                "compact_finish": False, "output_truncated": False, "finalization_only": False}
-    final = ASSISTANT_GRAPH.invoke(initial, config={"recursion_limit": 24})
+    final = ASSISTANT_GRAPH.invoke(initial, config={"recursion_limit": initial["max_model_calls"] * 3 + 8})
     return final["response"]

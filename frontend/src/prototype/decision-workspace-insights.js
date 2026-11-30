@@ -1,6 +1,7 @@
 import { successfulObservations } from './decision-conversation-api.js'
+import { historicalScope, historicalExplanationRows } from './decision-history-report.js'
 
-const TYPES = new Set(['scenario_simulate', 'explanation_detail', 'explanation_trends', 'workflow_status'])
+const TYPES = new Set(['scenario_simulate', 'explanation_detail', 'explanation_trends', 'historical_explanations', 'workflow_status'])
 
 /** 같은 실행·같은 기준에서 성공한 심층 분석 자료만 반환한다.
  * Args: response 검증된 Agent 응답. Returns: 도구별 관찰 배열. Raises: 없음. Side Effects: 없음.
@@ -13,8 +14,9 @@ export function workspaceInsights(response) {
     if (observation.tool === 'scenario_simulate' && (data.saved !== false || data.assumptionStatus !== 'UNVERIFIED' || data.unit !== 'KRW' || !data.result || !Array.isArray(data.candidates))) continue
     if (observation.tool === 'explanation_detail' && !data.selectedExplanation) continue
     if (observation.tool === 'explanation_trends' && (!Array.isArray(data.periods) || !Array.isArray(data.repetitions))) continue
+    if (observation.tool === 'historical_explanations' && !historicalScope(observation, response.context)) continue
     if (observation.tool === 'workflow_status' && (data.scope !== 'LIVE_MONTHLY_WORKFLOW' || data.executed !== false || !Array.isArray(data.organizations))) continue
-    result.push(observation)
+    result.push({ ...observation, explanationRows: historicalExplanationRows(observation, response.context) })
   }
   return result
 }

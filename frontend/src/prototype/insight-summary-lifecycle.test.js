@@ -1,12 +1,35 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { effectScope, nextTick, ref } from 'vue'
-import { useInsightSummary } from '../insight-demo/source/use-insight.js'
+import { useInsightSummary, useMonthlyMarks } from '../insight-demo/source/use-insight.js'
+import { source } from '../insight-demo/source/insight-source.js'
 
 /** Vue watcher와 응답 마이크로태스크를 파일·타이머 없이 처리한다.
  * Args: 없음. Returns: Promise<void>. Raises: 없음. Side Effects: 메모리 작업 대기.
  */
 async function flush() { await nextTick(); await Promise.resolve(); await nextTick() }
+
+/** 같은 조직에서 마감 월만 바꿀 때 이전 월 표시가 남지 않는지 확인한다.
+ * Args: 없음. Returns: Promise<void>. Raises: 검증 실패. Side Effects: 메모리 API 대역과 watcher만 만들고 복구한다.
+ */
+test('monthly marks reload for a different request of the same organization', async function monthlyScope() {
+  const previous = source.monthlyMarks, calls = [], org = ref({ id: '2', requestId: '10' }), scope = effectScope()
+  let result
+  /** 조회 요청별 합성 표시를 제공한다. Args: value 조직 범위. Returns: 합성 표시 Promise. Raises: 없음. Side Effects: 호출 범위 기록. */
+  async function load(value) { calls.push(value.requestId); return [{ reviewItemId: value.requestId, questionDraft: value.requestId }] }
+  /** 현재 조직·요청 범위를 읽는다. Args: 없음. Returns: 조직 범위. Raises: 없음. Side Effects: 없음. */
+  function getOrg() { return org.value }
+  try {
+    source.monthlyMarks = load
+    scope.run(() => { result = useMonthlyMarks(getOrg) })
+    await flush()
+    assert.ok(result.markOf({ id: '10' }))
+    org.value = { id: '2', requestId: '11' }; await flush()
+    assert.deepEqual(calls, ['10', '11'])
+    assert.equal(result.markOf({ id: '10' }), null)
+    assert.ok(result.markOf({ id: '11' }))
+  } finally { scope.stop(); source.monthlyMarks = previous }
+})
 
 /** Agent 등 비관련 화면 진입·새로고침은 API를 호출하지 않고 인사이트 진입 시만 읽는다.
  * Args: 없음. Returns: Promise<void>. Raises: 검증 실패. Side Effects: 메모리 watcher만 생성·정리.

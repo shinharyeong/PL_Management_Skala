@@ -38,7 +38,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class InsightRunService {
 
-    static final String EXTRACT_VERSION = "track-extract/1";
+    static final String EXTRACT_VERSION = "track-extract/4";
     private static final Set<String> FINAL = Set.of("REFLECTED", "NORMALIZED");
     private static final Map<String, String> LABEL = Map.of(
             "WAITING", "대상 월 확정 전이라 확인 대기", "NEEDS_REVIEW", "확인 필요", "OPPOSITE_OBSERVED", "반대 방향 차이 관찰 · 같은 건인지 확인 필요",
@@ -77,6 +77,38 @@ public class InsightRunService {
         return run(user, runId);
     }
 
+    /** 목적: 지정 연도의 월별 최신 확정본 중 아직 완료 분석이 없는 기준을 업무 시간 순서대로 등록한다.
+     * Args: user 기획팀, fromYear 시작 연도, toYear 종료 연도.
+     * Returns: 선택 기준 수·새 실행 ID·완료 또는 진행 중이라 건너뛴 수.
+     * Raises: 권한·연도 범위·DB 오류. Side Effects: 요청한 범위에 한해 분석 큐와 AI 작업을 생성한다. 자동 발송은 없다. */
+    public Map<String, Object> backfill(AuthenticatedUser user, int fromYear, int toYear) {
+        user.requireRole(UserRole.PLANNER);
+        if (fromYear < 2000 || toYear > 2100 || toYear < fromYear || toYear - fromYear > 4)
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "과거 분석 범위는 2000~2100년 중 최대 5년입니다.");
+        return tx.execute(transaction -> {
+            // 동시 backfill 요청의 존재 검사와 예약을 같은 트랜잭션으로 직렬화한다.
+            jdbc.execute("SELECT pg_advisory_xact_lock(hashtext('insight-backfill'))");
+            List<Long> masters = jdbc.queryForList("""
+                SELECT id FROM (
+                    SELECT DISTINCT ON(p.year,q.month) m.id,p.year,q.month,m.seq
+                    FROM master_version m JOIN submission_request q ON q.id=m.request_id
+                    JOIN annual_plan p ON p.id=q.annual_plan_id
+                    WHERE q.type='MONTHLY_ACTUAL' AND p.year BETWEEN ? AND ?
+                    ORDER BY p.year,q.month,m.seq DESC,m.id DESC
+                ) latest ORDER BY year,month
+                """, Long.class, fromYear, toYear);
+            List<Long> runs = new ArrayList<>();
+            for (Long masterId : masters) {
+                Integer existing = jdbc.queryForObject("SELECT count(*) FROM insight_analysis_run WHERE master_id=? "
+                        + "AND status IN('DONE','QUEUED','RUNNING')", Integer.class, masterId);
+                if (existing != null && existing > 0) continue;
+                runs.add(enqueue(masterId, "BACKFILL", user.id()));
+            }
+            return Map.of("fromYear", fromYear, "toYear", toYear, "selectedMasters", masters.size(),
+                    "queuedRuns", runs, "skippedMasters", masters.size() - runs.size());
+        });
+    }
+
     public Map<String, Object> run(AuthenticatedUser user, long runId) {
         user.requireRole(UserRole.PLANNER);
         List<Map<String, Object>> rows = jdbc.queryForList("SELECT id, master_id, trigger_kind, status, input_sha256, explanation_count, candidate_count, "
@@ -85,10 +117,22 @@ public class InsightRunService {
         return rows.get(0);
     }
 
+    /** 목적: 기존 내부 호출에 분석 이력 기본 페이지를 제공한다.
+     * Args: user 기획팀. Returns: 최대50개 실행. Raises: 권한 오류. Side Effects: 읽기 조회만. */
     public List<Map<String, Object>> runs(AuthenticatedUser user) {
+        return runs(user, 0, 50);
+    }
+
+    /** 목적: 과거 분석 24개월 이상도 다음 페이지로 읽고 기존 배열 응답을 유지한다.
+     * Args: user 기획팀, offset 시작 위치, limit 1~200.
+     * Returns: 최신 실행부터의 읽기 전용 목록. Raises: 권한·잘못된 페이지 범위.
+     * Side Effects: DB SELECT만 수행한다. */
+    public List<Map<String, Object>> runs(AuthenticatedUser user, int offset, int limit) {
         user.requireRole(UserRole.PLANNER);
+        if (offset < 0 || limit < 1 || limit > 200)
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "offset은 0 이상, limit은 1~200입니다.");
         return jdbc.queryForList("SELECT id, master_id, trigger_kind, status, explanation_count, candidate_count, track_count, error, created_at, finished_at "
-                + "FROM insight_analysis_run ORDER BY id DESC LIMIT 20");
+                + "FROM insight_analysis_run ORDER BY id DESC LIMIT ? OFFSET ?", limit, offset);
     }
 
     long enqueue(long masterId, String trigger, Long userId) {
@@ -139,6 +183,8 @@ public class InsightRunService {
         try {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("masterId", masterId);
+            body.put("knowledgeAt", jdbc.queryForObject("SELECT to_char(started_at AT TIME ZONE 'UTC', "
+                    + "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM insight_analysis_run WHERE id=?", String.class, runId));
             body.put("cache", cache(masterId));
             body.put("openTracks", openTracks(masterId, runId));
             JsonNode result = ai.track(body);
@@ -168,24 +214,39 @@ public class InsightRunService {
         return out;
     }
 
-    /** 목적: 실행 시점까지의 주장별 마지막 판정과 후속 근거를 승계한다. 완료 건도 수정 확정 월이 추적 기간에 속하면 재검증한다.
+    /** 목적: 허용 업무 기간 안에서 가장 최근 계산 완료된 주장 상태를 승계한다. 완료 건도 수정 확정 월이 추적 기간에 속하면 재검증한다.
      * Args: masterId 재분석 기준본, runId 현재 실행. Returns: 원문과 기존 추적 JSON 전체를 포함한 주장 목록.
-     * Raises: JDBC 조회 오류. Side Effects: 읽기만 수행하며 이후 기준본·실행 결과를 섞지 않는다. */
+     * Raises: JDBC 조회 오류. Side Effects: 읽기만 수행하며 이후 기준본·실행 결과를 섞지 않는다.
+     * 업무 연월·seq로 후보를 제한한 뒤 finished_at으로 재계산 신선도를 판단한다. 중간 월 회신 복원에는 월순 재분석이 필요하다. */
     private List<JsonNode> openTracks(long masterId, long runId) {
         String month = jdbc.queryForObject("SELECT to_char(make_date(p.year, r.month, 1), 'YYYY-MM') FROM master_version mv JOIN submission_request r ON r.id = mv.request_id "
                 + "JOIN annual_plan p ON p.id = r.annual_plan_id WHERE mv.id = ?", String.class, masterId);
         List<JsonNode> out = new ArrayList<>();
         for (Map<String, Object> row : jdbc.queryForList("""
-                WITH latest AS (
+                WITH basis AS (
+                    SELECT make_date(bp.year,bq.month,1) AS period,bm.seq,br.started_at AS knowledge_at
+                    FROM master_version bm JOIN submission_request bq ON bq.id=bm.request_id
+                    JOIN annual_plan bp ON bp.id=bq.annual_plan_id
+                    JOIN insight_analysis_run br ON br.master_id=bm.id AND br.id=?
+                    WHERE bm.id=?
+                ), latest AS (
                     SELECT DISTINCT ON (s.group_key) s.status, s.track_json
                       FROM insight_signal s JOIN insight_analysis_run r ON r.id = s.run_id
-                     WHERE r.status = 'DONE' AND s.master_id <= ? AND r.id < ? AND s.window_key = 'track'
-                     ORDER BY s.group_key, s.master_id DESC, r.id DESC, s.id DESC
+                      JOIN master_version sm ON sm.id=s.master_id
+                      JOIN submission_request sq ON sq.id=sm.request_id
+                      JOIN annual_plan sp ON sp.id=sq.annual_plan_id
+                      CROSS JOIN basis b
+                     WHERE r.status = 'DONE' AND r.id < ? AND s.window_key = 'track'
+                       AND r.finished_at<=b.knowledge_at AND sm.created_at<=b.knowledge_at
+                       AND s.first_month<=b.period
+                       AND (make_date(sp.year,sq.month,1)<b.period
+                            OR (make_date(sp.year,sq.month,1)=b.period AND sm.seq<=b.seq))
+                     ORDER BY s.group_key, r.finished_at DESC,r.id DESC,sp.year DESC,sq.month DESC,sm.seq DESC,s.id DESC
                 )
                 SELECT s.status, s.track_json, re.answer, f.embedding FROM latest s
                   JOIN review_explanation re ON re.id = (s.track_json->>'originExplanationId')::bigint
                   LEFT JOIN insight_explanation_fact f ON f.explanation_id = re.id
-                """, masterId, runId)) {
+                """, runId, masterId, runId)) {
             ObjectNode t = (ObjectNode) json(String.valueOf(row.get("track_json")));
             if (t == null) continue;
             boolean inRange = t.path("firstMonth").asText("").compareTo(month) <= 0 && t.path("lastMonth").asText("").compareTo(month) >= 0;
@@ -245,10 +306,16 @@ public class InsightRunService {
                     runId, track.toString());
             // 과거 판정과 근거를 보존하고 같은 주장에 대한 다음 결과만 연결한다.
             jdbc.update("""
-                    UPDATE insight_signal SET superseded_by = ?
-                     WHERE window_key = 'track' AND group_key = ? AND superseded_by IS NULL
-                       AND master_id <= ? AND run_id < ? AND id <> ?
-                    """, signalId, t.path("trackKey").asText(), masterId, runId, signalId);
+                    UPDATE insight_signal old SET superseded_by = ?
+                    FROM master_version om JOIN submission_request oq ON oq.id=om.request_id
+                    JOIN annual_plan op ON op.id=oq.annual_plan_id,
+                    master_version bm JOIN submission_request bq ON bq.id=bm.request_id
+                    JOIN annual_plan bp ON bp.id=bq.annual_plan_id
+                    WHERE old.master_id=om.id AND bm.id=? AND old.window_key='track'
+                      AND old.group_key=? AND old.superseded_by IS NULL AND old.run_id<? AND old.id<>?
+                      AND ((op.year,oq.month)<(bp.year,bq.month)
+                           OR ((op.year,oq.month)=(bp.year,bq.month) AND om.seq<=bm.seq))
+                    """, signalId, masterId, t.path("trackKey").asText(), runId, signalId);
             Map<Long, JsonNode> follow = new HashMap<>();
             t.path("followups").forEach(f -> follow.put(f.path("explanationId").asLong(), f));
             long origin = t.path("originExplanationId").asLong();

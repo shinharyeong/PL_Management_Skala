@@ -445,7 +445,36 @@ APPROVE 기록에는 최신 계산에서 같은 REVIEWED 후보가 포함되어�
 운영 DB는 허용된 조회만 사용한다. 단위·mock·대역 검증과 실제 DB 통합 검증을 구분하며,
 실제 DB migration 및 업무 흐름 통합은 아직 검증하지 않았다. 실행 결과는 개발 문서에 기록한다.
 
+## 11-2. 전사 소명 인사이트의 과거 분석·실행 이력
+
+기획팀(`PLANNER`) 전용이며 상세 계약은 [insight-analysis.yaml](insight-analysis.yaml),
+추적 판정·시간 범위는 [인사이트 개발 문서](../development/insight-pipeline.md)를 따른다.
+
+| 메서드 | 경로 | 동작 |
+| --- | --- | --- |
+| POST | `/insight/backfill?fromYear=2024&toYear=2025` | 연월별 최신 확정본의 최초 분석 예약. DONE·QUEUED·RUNNING이 있는 기준본은 건너뛰고 FAILED는 재시도 가능 |
+| GET | `/insight/runs?offset=0&limit=50` | 실행 ID 내림차순 배열. offset은 0 이상, limit은 1~200. 이전 20건 고정 한도를 제거 |
+| GET | `/insight/runs/{id}` | QUEUED·RUNNING·DONE·FAILED, 처리 건수·오류·시작/완료 시각 |
+| POST | `/insight/runs?masterId=` | 기존 결과를 보존하며 지정 기준본의 새 MANUAL 분석 생성 |
+
+backfill은 2000~2100년 중 연속 최대 5년을 받고 트랜잭션 잠금으로 동시 중복 예약을 막는다.
+`{fromYear,toYear,selectedMasters,queuedRuns,skippedMasters}`는 예약 결과이며 분석 완료가 아니다.
+인사이트 실행 API는 기존 분석 큐 계약을 사용하며 공통 `Idempotency-Key`를 요구하지 않는다.
+원본 재무·소명을 바꾸지는 않지만 AI 호출과 파생 분석 결과 저장이 발생한다.
+
+백엔드는 실행 시작 시각을 `knowledgeAt`으로 AI에 전달한다. 숫자·추적 승계는 이 시각까지
+존재하는 기준 업무 연월과 같은 월의 선택 seq까지만 읽는다. 과거 월의 늦게 생성된 마스터 ID는
+읽을 수 있고 미래 업무 월은 읽지 않는다. 과거 분석을 나중에 추가해도 화면의 최신 기준은
+업무 연도·월·seq로 고르므로 2026년에서 2024년으로 되돌아가지 않는다.
+저장된 이전 분석은 자동 수정되지 않으며, 새 과거 근거를 최신 보고서에 반영하려면 해당
+최신 기준본을 수동 재분석한다.
+
 ## 12. backend ↔ report-ai 내부 API (클러스터 내부)
+
+`POST /v1/insight/track`은 `masterId`, `knowledgeAt`(시간대를 포함한 ISO-8601 시각),
+`cache`, `openTracks`를 받아 읽기 전용 조회·AI 추출·비교·계산 결과를 돌려준다.
+기존 내부 토큰을 요구하며 결과와 가공 캐시는 백엔드만 저장한다. 이전 내부 호출과의 호환을
+위해 `knowledgeAt` 생략 시 AI 조회 객체를 생성한 UTC 시각을 사용하지만 현재 백엔드는 항상 실행 시작 시각을 보낸다.
 
 `POST /v1/decision-agent/compose`는 Spring이 보낸 고정 `snapshot`, `candidates`,
 `result`와 분석 맥락으로 `mode`, `summary`, `decisionRequests`, `limitations`,

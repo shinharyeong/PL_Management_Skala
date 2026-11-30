@@ -10,12 +10,14 @@ from pydantic import ValidationError
 from .assistant_core import FinishValidationError, exact_json, validate_finish
 from .assistant_models import FinishSelection
 
-MAX_OPTIONS_PER_OBSERVATION = 48
+MAX_OPTIONS_PER_OBSERVATION = 128
 MAX_OPTION_TEXT = 480
-MAX_MODEL_VIEW_BYTES = 12 * 1024
-MAX_REPORT_ITEM_ROWS = 20
-MAX_REPORT_ITEM_CONTEXT_BYTES = 6500
+MAX_MODEL_VIEW_BYTES = 48 * 1024
+MAX_REPORT_ITEM_ROWS = 200
+MAX_REPORT_ITEM_CONTEXT_BYTES = 24 * 1024
 MAX_EXPLANATION_EXCERPT = 180
+PAGED_TOOLS = frozenset({"approved_explanations", "historical_explanations", "explanation_trends",
+                         "explanation_overview", "explanation_detail", "financial_trends"})
 RESULT_TEXT = "선택 기준의 조회 결과를 근거와 함께 정리했습니다. 지표·조직·비교 기준과 업무 시스템의 판단은 아래 조회 결과에서 확인해 주세요."
 NEEDS_INPUT_TEXT = "추가로 확인할 기준이나 자료가 필요합니다. 현재 조회한 근거를 먼저 확인해 주세요."
 PARTIAL_TEXT = "답변을 끝까지 완성하지 못해 현재 확인한 자료만 부분 결과로 표시합니다. 아래 근거는 실제로 조회한 범위이며 요청 전체를 확인한 결과는 아닙니다."
@@ -79,7 +81,7 @@ def projected_data(observation: dict[str, Any]) -> dict[str, Any] | list[Any] | 
         return data
     if observation["tool"] == "report_item_breakdown" and isinstance(data.get("items"), list):
         result = {key: data[key] for key in ("period", "year", "baseMonth", "unit", "comparison", "availableCount",
-                                           "sourceLimit", "sourceLimitMayApply", "hasMore", "limit") if key in data}
+                                           "sourceLimit", "sourceLimitMayApply", "hasMore", "limit", "offset", "nextOffset", "total", "returned", "complete", "scopeKey") if key in data}
         result["items"] = []
         for item in data["items"]:
             if not isinstance(item, dict):
@@ -93,8 +95,10 @@ def projected_data(observation: dict[str, Any]) -> dict[str, Any] | list[Any] | 
         return result
     if observation["tool"] == "observation_detail":
         return {"value": data.get("value")}
+    if observation["tool"] in {"historical_explanations", "financial_trends"}:
+        return data
     if observation["tool"] == "approved_explanations" and isinstance(data.get("items"), list):
-        result = {key: data[key] for key in ("year", "baseMonth", "total", "returned", "offset", "hasMore",
+        result = {key: data[key] for key in ("year", "baseMonth", "total", "returned", "offset", "limit", "hasMore", "scopeKey", "complete",
                                            "nextOffset", "totalScope", "sourceTotalKnown") if key in data}
         result["items"] = []
         for item in data["items"]:
@@ -126,7 +130,7 @@ def projected_data(observation: dict[str, Any]) -> dict[str, Any] | list[Any] | 
                                          "evidence", "comparisonRows", "roundCount", "comparisonRowCount", "evidenceCount",
                                          "offset", "limit", "nextOffset") if key in data}
     if observation["tool"] == "explanation_trends":
-        return {key: data[key] for key in ("complete", "comparison", "scope", "selectedOrganizationId", "reportItemId",
+        return {key: data[key] for key in ("total", "returned", "hasMore", "scopeKey", "knowledgeAsOf", "complete", "comparison", "scope", "selectedOrganizationId", "reportItemId",
                                          "items", "periods", "repetitions", "repetitionCount", "loadedCount",
                                          "offset", "limit", "nextOffset") if key in data}
     if observation["tool"] == "workflow_status":
@@ -196,7 +200,9 @@ def citation_catalog(observations: list[dict[str, Any]]) -> list[dict[str, str]]
         projected = projected_data(observation)
         if observation["tool"] == "report_item_breakdown" and isinstance(projected, dict):
             scalars = report_item_scalars(projected)
-        elif observation["tool"] == "approved_explanations" and isinstance(projected, dict):
+        elif observation["tool"] == "financial_trends" and isinstance(projected, dict):
+            scalars = financial_trend_scalars(projected)
+        elif observation["tool"] in {"approved_explanations", "historical_explanations", "explanation_trends"} and isinstance(projected, dict):
             scalars = explanation_scalars(projected)
         else:
             scalars = walk_scalars(projected)
@@ -231,12 +237,16 @@ def explanation_scalars(data: dict[str, Any]) -> Iterator[tuple[str, Any, str]]:
     Side Effects: 없음. 미조회 소명이나 검토 의견을 생성하지 않는다.
     """
     selected = set()
-    for index, row in enumerate(data.get("items", [])[:12]):
+    for index, row in enumerate(data.get("items", [])):
         if not isinstance(row, dict):
             continue
         facts = row.get("facts") if isinstance(row.get("facts"), dict) else {}
-        for suffix, value, label in (("text", row.get("text"), "조직 소명 원문"),
-                                     ("facts/reviewNote", facts.get("reviewNote"), "기록된 검토 의견")):
+        answer_field = "text" if "text" in row else "answer"
+        review_field = "facts/reviewNote" if "facts" in row else "reviewNote"
+        inherited = row.get("inheritedReview") if isinstance(row.get("inheritedReview"), dict) else {}
+        for suffix, value, label in ((answer_field, row.get(answer_field), "조직 소명 원문"),
+                                     (review_field, facts.get("reviewNote") if "facts" in row else row.get("reviewNote"), "기록된 검토 의견"),
+                                     ("inheritedReview/reviewNote", inherited.get("reviewNote"), "이전 소명의 검토 의견")):
             if isinstance(value, str) and value.strip():
                 path = f"/data/items/{index}/{suffix}"
                 selected.add(path)
@@ -258,7 +268,7 @@ def explanation_options(observation: dict[str, Any], options: list[dict[str, Any
     if observation.get("status") != "SUCCESS" or not isinstance(data, dict):
         return []
     tool, sources = observation.get("tool"), []
-    if tool in {"approved_explanations", "explanation_overview"}:
+    if tool in {"approved_explanations", "explanation_overview", "historical_explanations", "explanation_trends"}:
         for index, row in enumerate(data.get("items", []) if isinstance(data.get("items"), list) else []):
             if not isinstance(row, dict):
                 continue
@@ -275,9 +285,13 @@ def explanation_options(observation: dict[str, Any], options: list[dict[str, Any
                 organization = row.get("organization") if isinstance(row.get("organization"), dict) else {}
                 sources.append({"id": identifier, "answer": answer,
                     "label": row.get("label") or organization.get("name"),
+                    "sourceMasterType": row.get("sourceMasterType"), "sourceYear": row.get("sourceYear"),
+                    "sourceMasterIds": row.get("sourceMasterIds"), "sourceMasterSeqs": row.get("sourceMasterSeqs"),
                     "answerPath": f"{prefix}/text" if tool == "approved_explanations" else f"{prefix}/answer",
                     "reviewPath": f"{prefix}/facts/reviewNote" if tool == "approved_explanations" else f"{prefix}/reviewNote",
                     "reviewProvided": "reviewNote" in review_source, "reviewNote": review_source.get("reviewNote"),
+                    "inheritedReview": row.get("inheritedReview") if tool == "historical_explanations" else None,
+                    "inheritedReviewPath": f"{prefix}/inheritedReview/reviewNote",
                     "reviewerName": review_source.get("reviewerName"), "reviewerRole": review_source.get("reviewerRole")})
     elif tool == "explanation_detail" and isinstance(data.get("selectedExplanation"), dict):
         selected = data["selectedExplanation"]
@@ -292,19 +306,69 @@ def explanation_options(observation: dict[str, Any], options: list[dict[str, Any
     for source in sources:
         answers = [item["id"] for item in options if item["sourceField"] == source["answerPath"]]
         reviews = [item["id"] for item in options if item["sourceField"] == source["reviewPath"]]
-        if answers or reviews:
+        inherited = source.get("inheritedReview")
+        inherited = inherited if isinstance(inherited, dict) and isinstance(inherited.get("sourceExplanationId"), str) \
+            and inherited["sourceExplanationId"].strip() and inherited["sourceExplanationId"] != source["id"] else {}
+        inherited_note = inherited.get("reviewNote")
+        inherited_present = isinstance(inherited_note, str) and bool(inherited_note.strip())
+        inherited_citations = [item["id"] for item in options if item["sourceField"] == source.get("inheritedReviewPath")] if inherited_present else []
+        if answers or reviews or inherited_citations:
             review = source["reviewNote"]
             present = isinstance(review, str) and bool(review.strip())
             result.append({"explanationId": source["id"], "answerCitationIds": answers, "reviewCitationIds": reviews,
                 "sourceLabel": source["label"][:MAX_EXPLANATION_EXCERPT] if isinstance(source["label"], str) else None,
+                "sourceMasterType": source.get("sourceMasterType"), "sourceYear": source.get("sourceYear"),
+                "sourceMasterIds": source.get("sourceMasterIds"), "sourceMasterSeqs": source.get("sourceMasterSeqs"),
                 "answerExcerpt": source["answer"][:MAX_EXPLANATION_EXCERPT],
                 "answerExcerptTruncated": len(source["answer"]) > MAX_EXPLANATION_EXCERPT,
                 "reviewNoteState": "PRESENT" if present else "EMPTY" if source["reviewProvided"] else "NOT_PROVIDED",
                 "reviewNoteExcerpt": review[:MAX_EXPLANATION_EXCERPT] if present else None,
                 "reviewNoteExcerptTruncated": present and len(review) > MAX_EXPLANATION_EXCERPT,
                 "reviewNoteCitationAvailable": bool(reviews),
-                "reviewerName": source["reviewerName"], "reviewerRole": source["reviewerRole"]})
-    return result[:12]
+                "reviewerName": source["reviewerName"], "reviewerRole": source["reviewerRole"],
+                "inheritedReview": {"sourceExplanationId": inherited["sourceExplanationId"],
+                    "reviewNoteExcerpt": inherited_note[:MAX_EXPLANATION_EXCERPT],
+                    "reviewNoteExcerptTruncated": len(inherited_note) > MAX_EXPLANATION_EXCERPT,
+                    "reviewCitationIds": inherited_citations, "reviewerName": inherited.get("reviewerName"),
+                    "reviewedAt": inherited.get("reviewedAt"),
+                    "attribution": "이전 소명에 남긴 검토 의견이며 현재 회차의 새 검토 의견이 아닙니다."} if inherited_present else None})
+    return result[:100]
+
+
+def financial_trend_scalars(data: dict[str, Any]) -> Iterator[tuple[str, Any, str]]:
+    """긴 기간 메타데이터가 월별 손익의 인용을 가리지 않도록 실제 금액을 먼저 제공한다.
+
+    Args: data 월별 재무 페이지 원문.
+    Returns: 조직·월별 손익 원문 경로를 우선한 scalar 반복자.
+    Raises: 없음.
+    Side Effects: 없음. 금액 계산·누락 월 보간을 하지 않는다.
+    """
+    selected = set()
+    summary = data.get("summary", {})
+    if isinstance(summary, dict):
+        for grouping in ("annualTotals", "monthlyTotals"):
+            rows = summary.get(grouping, [])
+            if not isinstance(rows, list):
+                continue
+            for field in ("actualProfitWon", "planProfitWon", "profitDifferenceWon", "year", "month", "fullPeriodCoverage"):
+                for index, row in enumerate(rows):
+                    if not isinstance(row, dict) or field not in row:
+                        continue
+                    path = f"/data/summary/{grouping}/{index}/{field}"
+                    selected.add(path)
+                    label = f"전체 조회 범위 {row.get('year', '')}-{row.get('month', '')} {field}"
+                    yield from walk_scalars(row[field], path, (label,))
+    for field in ("profitDifferenceWon", "actualProfitWon", "planProfitWon"):
+        for index, row in enumerate(data.get("items", [])):
+            if not isinstance(row, dict) or field not in row:
+                continue
+            path = f"/data/items/{index}/{field}"
+            selected.add(path)
+            label = f"{row.get('organizationName', '')} {row.get('year', '')}-{row.get('month', '')} {field}"
+            yield from walk_scalars(row[field], path, (label,))
+    for path, value, label in walk_scalars(data):
+        if path not in selected:
+            yield path, value, label
 
 
 def report_item_scalars(data: dict[str, Any]) -> Iterator[tuple[str, Any, str]]:
@@ -315,7 +379,7 @@ def report_item_scalars(data: dict[str, Any]) -> Iterator[tuple[str, Any, str]]:
     Raises: 없음.
     Side Effects: 없음. 합계·순위·새 판단을 만들거나 행 인덱스를 변경하지 않는다.
     """
-    for key in ("period", "comparison", "availableCount", "sourceLimitMayApply", "hasMore"):
+    for key in ("period", "comparison", "total", "returned", "offset", "limit", "nextOffset", "complete", "scopeKey", "availableCount", "sourceLimitMayApply", "hasMore"):
         if key in data:
             yield from walk_scalars(data[key], f"/data/{key}", (FIELD_LABELS.get(key, key),))
     rows = data.get("items")
@@ -338,7 +402,7 @@ def report_item_scalars(data: dict[str, Any]) -> Iterator[tuple[str, Any, str]]:
             selected.add(path)
             yield from walk_scalars(row["label"], path, ("조직·보고 항목",))
     for path, value, label in walk_scalars(data):
-        if path not in selected and path not in {f"/data/{key}" for key in ("period", "comparison", "availableCount", "sourceLimitMayApply", "hasMore")}:
+        if path not in selected and path not in {f"/data/{key}" for key in ("period", "comparison", "total", "returned", "offset", "limit", "nextOffset", "complete", "scopeKey", "availableCount", "sourceLimitMayApply", "hasMore")}:
             yield path, value, label
 
 
@@ -392,13 +456,14 @@ def model_observation(observation: dict[str, Any], catalog: list[dict[str, str]]
     options = [{"id": item["id"], "label": item["label"], "sourceField": item["path"], "value": item["quote"]}
                for item in catalog if item["observationId"] == observation["id"]]
     item_view = observation["tool"] == "report_item_breakdown" and isinstance(observation["data"], dict) and isinstance(observation["data"].get("items"), list)
-    budget = {"remaining": MAX_REPORT_ITEM_CONTEXT_BYTES if item_view else 3400, "truncated": False}
+    page_view = observation["tool"] in PAGED_TOOLS and isinstance(observation["data"], dict)
+    budget = {"remaining": MAX_REPORT_ITEM_CONTEXT_BYTES if item_view or page_view else 6500, "truncated": False}
     projected = projected_data(observation)
     if observation["tool"] == "observation_detail" and isinstance(projected, dict) and isinstance(projected.get("value"), str):
         page = projected["value"]
         projected = {"value": page[:MAX_OPTION_TEXT]}
         budget["truncated"] = len(page) > MAX_OPTION_TEXT
-    context = report_item_context(projected, budget) if item_view else context_preview(projected, budget)
+    context = report_item_context(projected, budget) if item_view else page_context(projected, budget) if page_view else context_preview(projected, budget)
     if observation["tool"] != "observation_detail" and projected != observation["data"]:
         budget["truncated"] = True
     result = {"id": observation["id"], "tool": observation["tool"], "label": observation["label"][:200], "status": observation["status"],
@@ -411,11 +476,14 @@ def model_observation(observation: dict[str, Any], catalog: list[dict[str, str]]
             "finishInstruction": "각 finding의 citationIds에 실제 근거를 연결하고 사실·해석·가설을 구분하세요. 문장에 새 금액·비율을 쓰지 말고, 해석의 한계와 아직 답하지 못한 질문을 명시하세요."}
     result["explanationOptions"] = explanation_options(observation, options)
     if result["explanationOptions"]:
-        result["finishInstruction"] += " explanationOptions는 소명 ID별 현재 원문 묶음입니다. 선택 ID의 answerExcerpt와 reviewNoteState·reviewNoteExcerpt를 함께 확인하세요. PRESENT는 단순 확인 문구도 실제 기록이 있음을 뜻하며 구체적인 판단 근거가 충분하다는 뜻은 아닙니다. EMPTY는 반환된 필드가 비어 있고 NOT_PROVIDED는 그 조회가 필드를 제공하지 않은 상태입니다. 인용 후보가 없거나 발췌가 잘렸다는 이유로 기록이 없다고 쓰지 마세요."
+        result["finishInstruction"] += " explanationOptions는 소명 ID별 현재 원문 묶음입니다. 선택 ID의 answerExcerpt와 reviewNoteState·reviewNoteExcerpt를 함께 확인하세요. PRESENT는 단순 확인 문구도 실제 기록이 있음을 뜻하며 구체적인 판단 근거가 충분하다는 뜻은 아닙니다. EMPTY는 반환된 필드가 비어 있고 NOT_PROVIDED는 그 조회가 필드를 제공하지 않은 상태입니다. inheritedReview는 명시된 원 소명의 이전 검토 의견이며 현재 회차에서 새로 판단한 의견이 아닙니다. 현재 reviewNoteState가 EMPTY여도 inheritedReview가 있으면 이전 검토 기록을 구분해 설명하세요. 인용 후보가 없거나 발췌가 잘렸다는 이유로 기록이 없다고 쓰지 마세요."
     if item_view:
         result["modelRowCoverage"] = report_item_coverage(observation, context)
         result["modelView"] += " 항목 표는 중복 설명 필드를 생략하므로 contextTruncated만으로 행 누락을 판단하지 마세요. modelRowCoverage에서 원천 페이지와 실제 전달 행을 구분하세요."
         result["finishInstruction"] += " 보고서 표에는 성공 관찰의 원문 행이 표시됩니다. 모델이 인용한 행 수와 표의 행 수는 다릅니다. 표 작성과 모든 행의 의미 분석을 구분하고, 추가 해석에 필요한 원문은 상세 도구로 읽으세요. 이미 조회된 표를 사용자에게 다시 제출하라고 요청하지 마세요."
+    if page_view:
+        result["modelRowCoverage"] = page_coverage(observation, projected, context)
+        result["finishInstruction"] += " modelRowCoverage는 원문 페이지와 실제 전달된 행의 범위입니다. total 집계 확인과 모든 원문 검토는 다릅니다. 미전달 원문은 상세 조회하고 다음 페이지는 nextOffset으로 읽으세요. 필요한 일부 근거만 검토했다면 전체 원문을 읽었다고 말하지 마세요."
     while options and len(exact_json(result).encode()) > MAX_MODEL_VIEW_BYTES:
         options.pop()
         result["explanationOptions"] = explanation_options(observation, options)
@@ -428,8 +496,73 @@ def model_observation(observation: dict[str, Any], catalog: list[dict[str, str]]
         if item_view:
             result["modelRowCoverage"] = report_item_coverage(observation, None)
             result["availableDetails"] = available_details(observation, None)[:4]
+        if page_view:
+            result["modelRowCoverage"] = page_coverage(observation, projected, None)
     result["hasBusinessOptions"] = any(item["sourceField"].startswith("/data/") for item in options)
     return result
+
+
+def page_context(projected: dict[str, Any], budget: dict[str, Any]) -> dict[str, Any]:
+    """페이지형 관찰의 원문 행을 네 행으로 자르지 않고 바이트 예산 안에서 완전한 행으로 전달한다.
+
+    Args: projected 경로를 유지한 관찰, budget 남은 바이트와 잘림 여부.
+    Returns: 전체 집계 메타데이터와 전달 가능한 완전한 원문 행.
+    Raises: 없음.
+    Side Effects: budget만 갱신하며 원문을 바꾸지 않는다.
+    """
+    arrays = {key: value for key, value in projected.items()
+              if key in {"items", "reviewing", "rounds", "comparisonRows", "evidence"} and isinstance(value, list)}
+    priority = ("total", "returned", "offset", "limit", "hasMore", "nextOffset", "complete", "truncated",
+                "fromMonth", "toMonth", "knowledgeAsOf", "scopeKey", "summary", "periods")
+    metadata = {key: projected[key] for key in priority if key in projected and key not in arrays}
+    metadata.update({key: value for key, value in projected.items() if key not in arrays and key not in metadata})
+    size = len(exact_json(metadata).encode())
+    if size <= budget["remaining"] - 1024:
+        result = dict(metadata)
+        budget["remaining"] -= size
+    else:
+        result = {}
+        for key, value in metadata.items():
+            size = len(exact_json(value).encode()) + len(key.encode()) + 5
+            if size <= budget["remaining"]:
+                result[key] = value
+                budget["remaining"] -= size
+            else:
+                result[key] = context_preview(value, budget)
+                budget["truncated"] = True
+    for key, rows in arrays.items():
+        result[key] = []
+        for row in rows:
+            size = len(exact_json(row).encode()) + 2
+            if size > budget["remaining"]:
+                break
+            result[key].append(row)
+            budget["remaining"] -= size
+        budget["truncated"] = budget["truncated"] or len(result[key]) < len(rows)
+    return result
+
+
+def page_coverage(observation: dict[str, Any], projected: dict[str, Any], context: Any) -> dict[str, Any]:
+    """서버 조회 범위와 모델에게 완전히 전달한 원문 행을 분리해 보여준다.
+
+    Args: observation 원장, projected 모델용 필드 투영, context 실제 전달 문맥 또는 None.
+    Returns: 전체 건수·다음 페이지와 배열별 원천/전달 건수.
+    Raises: 없음.
+    Side Effects: 메모리 비교만 하며 의미 분석 완료를 판정하지 않는다.
+    """
+    data = observation["data"]
+    arrays = {}
+    for key in ("items", "reviewing", "rounds", "comparisonRows", "evidence"):
+        rows = projected.get(key)
+        if not isinstance(rows, list):
+            continue
+        visible = context.get(key, []) if isinstance(context, dict) else []
+        complete = sum(index < len(visible) and row == visible[index] for index, row in enumerate(rows))
+        arrays[key] = {"sourceReturnedRows": len(rows), "modelCompleteRows": complete,
+                       "allReturnedRowsVisible": complete == len(rows)}
+    return {"sourceTotal": data.get("total", data.get("loadedCount")), "sourceOffset": data.get("offset"),
+            "sourceHasMore": data.get("hasMore", data.get("nextOffset") is not None), "arrays": arrays,
+            "meaning": "전체 집계·서버 원문 조회·모델에게 전달된 원문은 서로 다른 범위이며 의미 분석 완료를 뜻하지 않습니다."}
 
 
 def context_preview(value: Any, budget: dict[str, Any], depth: int = 0) -> Any:
@@ -507,6 +640,19 @@ def available_details(observation: dict[str, Any], context: Any = None) -> list[
                 visit(child, path + "/" + str(index), depth + 1)
 
     visit(data, "/data", 0)
+    if observation["tool"] in PAGED_TOOLS and isinstance(data, dict):
+        priority = []
+        for key in ("items", "reviewing", "rounds", "comparisonRows", "evidence"):
+            rows = data.get(key)
+            if not isinstance(rows, list):
+                continue
+            visible = context.get(key, []) if isinstance(context, dict) else []
+            offset = len(visible) if len(visible) < len(rows) else 0
+            priority.append({"observationId": observation["id"], "path": "/data/" + key,
+                             "offset": offset, "limit": min(10, max(1, len(rows) - offset)),
+                             "total": len(rows), "type": "ARRAY"})
+        preferred = {item["path"] for item in priority}
+        result = [*priority, *[item for item in result if item["path"] not in preferred]][:16]
     if observation["tool"] == "report_item_breakdown" and isinstance(data, dict) and isinstance(data.get("items"), list):
         result = [detail for detail in result if detail["path"] in ("/data", "/data/items")]
         visible = context.get("items", []) if isinstance(context, dict) else []

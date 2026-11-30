@@ -143,6 +143,40 @@ class DecisionWorkspaceCoverageTest {
         assertThat(section(mixed,"explanation_overview").status()).isEqualTo("PARTIAL");
     }
 
+    /** 목적: 승인·역사 소명과 재무 상세의 끝 페이지 표시만 믿지 않고 모든 위치와 ID를 검사한다. Args: 없음. Returns: 없음. Raises: 단언 실패. Side Effects: 메모리만. */
+    @Test
+    void genericPagesRequireEveryRowAndClearEarlierHasMore() {
+        for (String tool : List.of("approved_explanations","historical_explanations","explanation_trends","financial_trends","report_item_breakdown")) {
+            var first=dataPage(0,4,"scope-a",List.of("1","2"));
+            var last=dataPage(2,4,"scope-a",List.of("3","4"));
+            Report initial=compose(List.of(observation("first",tool,first)),1,null);
+            assertThat(section(initial,tool).status()).as(tool).isEqualTo("PARTIAL");
+            Report complete=compose(List.of(observation("first",tool,first),observation("last",tool,last)),2,initial);
+            assertThat(section(complete,tool).status()).as(tool).isEqualTo("READY");
+            assertThat(section(compose(List.of(observation("last",tool,last)),3,complete),tool).status()).isEqualTo("PARTIAL");
+            var duplicate=dataPage(2,4,"scope-a",List.of("1","2"));
+            assertThat(section(compose(List.of(observation("first",tool,first),observation("dup",tool,duplicate)),4,complete),tool).status()).isEqualTo("PARTIAL");
+            last.put("scopeKey","scope-b");
+            assertThat(section(compose(List.of(observation("first",tool,first),observation("other",tool,last)),5,complete),tool).status()).isEqualTo("PARTIAL");
+        }
+    }
+
+    /** 목적: 원천 월 누락을 모든 상세 페이지 확인만으로 해소하지 않는다. Args: 없음. Returns: 없음. Raises: 단언 실패. Side Effects: 메모리만. */
+    @Test
+    void missingHistoricalSourceRemainsPartialAfterReadingAllRows() {
+        var page=dataPage(0,1,"history",List.of("1")); page.put("complete",false);
+        assertThat(section(compose(List.of(observation("history","historical_explanations",page)),1,null),"historical_explanations").status()).isEqualTo("PARTIAL");
+    }
+
+    /** 목적: 동일 범위의 안정 ID 페이지를 합성한다. Args: offset 위치, total 전체, scope 범위키, ids 실제 행 ID. Returns: 합성 페이지. Raises: 없음. Side Effects: 메모리만. */
+    private com.fasterxml.jackson.databind.node.ObjectNode dataPage(int offset,int total,String scope,List<String> ids) {
+        var page=mapper.createObjectNode().put("offset",offset).put("limit",2).put("total",total).put("scopeKey",scope).put("complete",true)
+                .put("hasMore",offset+ids.size()<total).put("truncated",false);
+        if (offset+ids.size()<total) page.put("nextOffset",offset+ids.size()); else page.putNull("nextOffset");
+        var rows=page.putArray("items"); for (String id : ids) rows.addObject().put("explanationId",id);
+        return page;
+    }
+
     /** 목적: 요약 파일에서 정확한 금액과 서로 다른 계획 기준을 보존하고 제공되지 않은 계획을 역산하지 않는다. Args: 없음. Returns: 없음. Raises: XLSX 읽기 오류 또는 단언 실패. Side Effects: 메모리 파일만 생성한다. */
     @Test
     void exportSummarizesNumbersWithoutDerivingPlanOrChangingCostSigns() throws Exception {

@@ -153,7 +153,7 @@ class AssistantIssueTests(unittest.TestCase):
         available = {item["id"] for item in view["citationOptions"]}
         for option in view["explanationOptions"]:
             self.assertTrue(set(option["answerCitationIds"] + option["reviewCitationIds"]) <= available)
-        self.assertLessEqual(len(exact_json(view).encode()), 12 * 1024)
+        self.assertLessEqual(len(exact_json(view).encode()), 48 * 1024)
         for item in view["citationOptions"]:
             value = pointer_scalar(observations[1], item["sourceField"])
             self.assertEqual(item["value"], value[:480] if isinstance(value, str) else exact_json(value))
@@ -234,7 +234,7 @@ class AssistantIssueTests(unittest.TestCase):
         for identifier, index in (("2433", 0), ("2434", 1)):
             for citation in options[identifier]["answerCitationIds"] + options[identifier]["reviewCitationIds"]:
                 self.assertTrue(paths[citation].startswith(f"/data/items/{index}/"))
-        self.assertLessEqual(len(exact_json(view).encode()), 12 * 1024)
+        self.assertLessEqual(len(exact_json(view).encode()), 48 * 1024)
         self.assertEqual(observations, before)
 
     def test_long_note_or_missing_citation_does_not_become_an_absent_record(self) -> None:
@@ -252,7 +252,7 @@ class AssistantIssueTests(unittest.TestCase):
         self.assertEqual(option["reviewNoteState"], "PRESENT")
         self.assertTrue(option["reviewNoteExcerptTruncated"])
         self.assertTrue(note.startswith(option["reviewNoteExcerpt"]))
-        self.assertLessEqual(len(exact_json(view).encode()), 12 * 1024)
+        self.assertLessEqual(len(exact_json(view).encode()), 48 * 1024)
         answer_only = [item for item in view["citationOptions"] if item["sourceField"].endswith("/text")]
         without_review = explanation_options(observations[1], answer_only)[0]
         self.assertEqual(without_review["reviewNoteState"], "PRESENT")

@@ -69,6 +69,24 @@ class DecisionAssistantIssueTest {
         assertThat(DecisionIssueEvidence.matching("991",List.of(new Citation("overview","/data/items/0/answer","회신 원문")),evidence)).isNotNull();
     }
 
+    /** 목적: 이전 검토 기록은 원 소명 ID와 본문을 인용할 때만 별도 근거로 연결한다.
+     * Args: 없음. Returns: 없음. Raises: 단언 오류. Side Effects: 합성 메모리만. */
+    @Test void preservesInheritedReviewWithoutInventingCurrentReview() {
+        ObjectNode data=mapper.createObjectNode();
+        ObjectNode item=data.putArray("items").addObject().put("explanationId","991").put("answer","상속된 회신 원문").putNull("reviewNote");
+        ObjectNode inherited=item.putObject("inheritedReview").put("sourceExplanationId","881").put("reviewNote","이전 계약 검토 기록");
+        var observation=observation("history","historical_explanations",data);
+        var citation=new Citation("history","/data/items/0/inheritedReview/reviewNote","이전 계약 검토 기록");
+        var found=DecisionIssueEvidence.matching("991",List.of(citation),DecisionIssueEvidence.sources(List.of(observation)));
+        assertThat(found).isNotNull();assertThat(found.reviewNote()).isNull();
+        assertThat(found.inheritedReview().path("sourceExplanationId").asText()).isEqualTo("881");
+        assertThat(DecisionIssueEvidence.matching("881",List.of(citation),DecisionIssueEvidence.sources(List.of(observation)))).isNull();
+        inherited.put("sourceExplanationId","991");
+        assertThat(DecisionIssueEvidence.matching("991",List.of(citation),DecisionIssueEvidence.sources(List.of(observation)))).isNull();
+        inherited.put("sourceExplanationId","881");item.put("answer","");
+        assertThat(DecisionIssueEvidence.sources(List.of(observation))).isEmpty();
+    }
+
     /** 목적: 실제 검토 기록과 AI 기획 초안을 첫 XLSX 시트에 논점별로 구분해 보존한다.
      * Args: 없음. Returns: 없음. Raises: 단언·XLSX 오류. Side Effects: 메모리 통합문서만. */
     @Test void exportsIssueChainWithDistinctOpinionAttribution() throws Exception {

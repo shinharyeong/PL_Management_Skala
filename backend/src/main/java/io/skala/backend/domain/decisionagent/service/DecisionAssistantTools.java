@@ -37,6 +37,7 @@ public class DecisionAssistantTools {
             Map.entry("report_templates", "보고서 자료 틀 조회"), Map.entry("report_preview", "보고서 미리보기"),
             Map.entry("report_export", "XLSX 보고서 준비"), Map.entry("explanation_overview", "전사 소명 분류·검토 현황"),
             Map.entry("explanation_detail", "소명 원문·이력·원천 근거"), Map.entry("explanation_trends", "월별 소명·분류 반복 조회"),
+            Map.entry("historical_explanations", "과거 소명·기획팀 검토 이력"), Map.entry("financial_trends", "월별 조직 손익 비교"),
             Map.entry("workflow_status", "제출·요청·회신 업무 현황"), Map.entry("scenario_simulate", "가정 시나리오 계산"));
     private final HomePnlQueryService home;
     private final ArchiveQueryService archive;
@@ -79,7 +80,7 @@ public class DecisionAssistantTools {
         Set<String> allowed = switch (tool) {
             case "profit_drivers" -> Set.of("limit");
             case "organization_pnl", "submission_versions", "monthly_pnl" -> Set.of("organizationId");
-            case "report_item_breakdown" -> Set.of("organizationId", "reportItemId", "limit");
+            case "report_item_breakdown" -> Set.of("organizationId", "reportItemId", "offset", "limit");
             case "approved_explanations" -> Set.of("organizationId", "offset", "limit");
             case "submission_comparison" -> Set.of("organizationId", "baseSubmissionId");
             case "scenario_preview" -> Set.of("candidateIds");
@@ -140,13 +141,14 @@ public class DecisionAssistantTools {
         if (tool.equals("approved_explanations")) boundedInteger(args, "offset", 0, 0, 10000);
         if (tool.equals("report_item_breakdown")) {
             if (args.has("reportItemId")) identifier(args.get("reportItemId"), true);
-            boundedInteger(args, "limit", 20, 1, 50);
+            boundedInteger(args, "offset", 0, 0, 1000000);
+            boundedInteger(args, "limit", 50, 1, 200);
         }
         if (tool.equals("submission_versions") || tool.equals("submission_comparison")) identifier(args.get("organizationId"), true);
         if (tool.equals("submission_comparison")) identifier(args.get("baseSubmissionId"), true);
         if (tool.equals("profit_drivers") || tool.equals("approved_explanations")) {
-            int fallback = tool.equals("profit_drivers") ? 5 : 10;
-            int max = tool.equals("profit_drivers") ? 10 : 20;
+            int fallback = tool.equals("profit_drivers") ? 5 : 50;
+            int max = tool.equals("profit_drivers") ? 10 : 100;
             if (args.has("limit") && (!args.get("limit").isIntegralNumber() || !args.get("limit").canConvertToInt()
                     || args.get("limit").intValue() < 1 || args.get("limit").intValue() > max)) throw new IllegalArgumentException("조회 상한이 잘못되었습니다.");
             if (!args.has("limit")) args.put("limit", fallback);
@@ -200,6 +202,8 @@ public class DecisionAssistantTools {
             case "explanation_overview" -> explanationOverview.overview(run, args);
             case "explanation_detail" -> business.detail(run, args);
             case "explanation_trends" -> business.trends(run, args);
+            case "historical_explanations" -> business.history(run, args);
+            case "financial_trends" -> business.financialTrends(run, args);
             case "workflow_status" -> business.workflow(run, args);
             case "scenario_simulate" -> business.simulate(run, args);
             default -> throw new ToolFailure("허용되지 않은 도구입니다.");
@@ -327,17 +331,21 @@ public class DecisionAssistantTools {
      * Raises: 기존 근거 조회 오류. Side Effects: DB 읽기만; 조사 원장·업무 상태 변경 없음. */
     private ToolValue reportItems(DecisionAssistantGateway.Run run, String org, JsonNode args) {
         String reportItemId = args.has("reportItemId") ? args.get("reportItemId").textValue() : null;
-        int limit = args.get("limit").intValue();
-        var page = businessRead.pnlItems(run.snapshot, org, reportItemId, limit);
+        int offset = args.get("offset").intValue(), limit = args.get("limit").intValue();
+        var page = businessRead.pnlItems(run.snapshot, org, reportItemId, offset, limit);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("period", "YEAR"); data.put("year", run.snapshot.year()); data.put("baseMonth", run.snapshot.baseMonth()); data.put("unit", "KRW");
         data.put("comparison", "SAME_SUBMISSION_PLAN_VS_ANNUAL_OUTLOOK"); data.put("capturedAt", null);
         data.put("availableCount", page.total()); data.put("sourceLimit", null); data.put("sourceLimitMayApply", false);
-        data.put("limit", limit); data.put("items", page.items()); data.put("hasMore", page.total() > page.items().size());
+        boolean hasMore = offset + page.items().size() < page.total();
+        data.put("total", page.total()); data.put("returned", page.items().size()); data.put("offset", offset);
+        data.put("limit", limit); data.put("items", page.items()); data.put("hasMore", hasMore);
+        data.put("nextOffset", hasMore ? offset + page.items().size() : null); data.put("complete", true); data.put("truncated", false);
+        data.put("scopeKey", "pnl:" + run.snapshot.masterId() + ":" + org + ":" + reportItemId);
         return value(data, "고정 제출본의 연간 전망과 동일 제출본 계획을 조직·항목 범위에서 현재 조회",
                 List.of("조직과 보고 항목(report_item) 단위 집계이며 원천 계정(account_item)·전표별 상세가 아닙니다.",
                         "계획은 동일 제출본의 PLAN입니다. HOME의 확정 연간 계획 비교와 다른 기준이므로 직접 혼합하지 않습니다. 계획이 불완전하면 차이는 null입니다.",
-                        "조직·항목 필터를 전체 집계에 적용한 뒤 표시 상한을 적용했습니다. hasMore이면 항목을 지정해 범위를 좁혀 조회해야 합니다.",
+                        "조직·항목 필터를 전체 집계에 적용했습니다. hasMore이면 같은 조건과 nextOffset으로 이어 읽을 수 있습니다.",
                         "차이와 이익 영향은 개선 가능액이나 인과 원인을 입증하지 않습니다."));
     }
 
@@ -377,33 +385,23 @@ public class DecisionAssistantTools {
      * Args: run 실행, org 선택 조직, offset 시작 위치, limit 상한. Returns: 범위·건수·이어읽기 위치와 소명 근거.
      * Raises: 조회 오류. Side Effects: DB 읽기만 수행하며 research 생성·수정 없음. */
     private ToolValue explanations(DecisionAssistantGateway.Run run, String org, int offset, int limit) {
-        var saved = run.analysis == null ? null : research.find(run.analysis.id());
-        long total;
-        List<Evidence> items;
-        if (saved == null) {
-            var page = research.loadApprovedExplanations(run.snapshot, org, offset, limit);
-            total = page.total(); items = page.items();
-        } else {
-            var selected = saved.evidence().stream().filter(item -> item.kind().equals("APPROVED_EXPLANATION")
-                    && (org == null || item.organizationId().equals(org))).toList();
-            total = selected.size(); items = selected.stream().skip(offset).limit(limit).toList();
-        }
+        var page = research.loadApprovedExplanations(run.snapshot, org, offset, limit);
+        long total = page.total();
+        List<Evidence> items = page.items();
         boolean hasMore = offset + (long) items.size() < total;
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("capturedAt", saved == null ? null : saved.capturedAt());
+        data.put("capturedAt", null);
         data.put("organizationId", org); data.put("year", run.snapshot.year()); data.put("baseMonth", run.snapshot.baseMonth());
-        // 작은 LongNode는 HTTP 왕복에서 IntNode가 되어 원장 비교가 실패하므로 공개 페이지 건수의 정수 범위를 고정한다.
         data.put("total", Math.toIntExact(total)); data.put("returned", items.size()); data.put("offset", offset); data.put("limit", limit);
         data.put("hasMore", hasMore); data.put("nextOffset", hasMore ? offset + items.size() : null);
-        data.put("totalScope", saved == null ? "FIXED_SUBMISSIONS" : "CAPTURED_EVIDENCE");
-        data.put("sourceTotalKnown", saved == null); data.put("truncated", saved != null || offset > 0 || hasMore);
+        data.put("totalScope", "FIXED_SUBMISSIONS"); data.put("scopeKey", "approved:" + run.snapshot.masterId() + ":" + org);
+        data.put("sourceTotalKnown", true); data.put("truncated", false); data.put("complete", true);
         data.put("items", items);
         List<String> warnings = new ArrayList<>();
         warnings.add("소명 승인은 과거 설명의 검토 기록이며 새로운 개선안의 검증이나 추진 승인이 아닙니다.");
         warnings.add("기간은 고정 제출본의 누적 실적·잔여 추정입니다. 비활성 검토 항목의 과거 수락 소명도 포함되며 현재 검토 대상 여부는 facts.active로 구분합니다.");
-        if (saved != null) warnings.add("total은 최초 조사에 저장된 최대 50개 표본 중 선택 범위의 건수이며 DB 전체 건수가 아닙니다. 표본에 없는 조직·항목을 소명 없음으로 판단하지 않습니다.");
-        else if (offset > 0 || hasMore) warnings.add("선택 조직·기간 전체 건수는 total이며 items는 현재 페이지입니다. hasMore이면 nextOffset으로 이어 조회할 수 있습니다.");
-        return value(data, saved == null ? "고정 제출본의 누적 실적·잔여 추정에 대해 현재 승인된 소명" : "선택 분석에 최초 포착하여 저장한 승인 소명 표본", warnings);
+        warnings.add("전체 건수는 total이고 items는 현재 페이지입니다. hasMore이면 같은 조건과 nextOffset으로 이어 읽습니다. 최초 저장 조사 표본은 조회 범위를 제한하지 않습니다.");
+        return value(data, "고정 제출본의 누적 실적·잔여 추정에 대해 현재 승인된 소명 전체 페이지", warnings);
     }
 
     /** 목적: 고정 마스터 발행 이전 승인 버전만 공개한다. Args: run 실행, org 조직. Returns: 파일 없는 승인 목록. Raises: 조회 오류. Side Effects: DB 읽기. */

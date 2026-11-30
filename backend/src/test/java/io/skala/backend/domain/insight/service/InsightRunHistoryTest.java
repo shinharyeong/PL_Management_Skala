@@ -9,11 +9,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
+import io.skala.backend.global.security.AuthenticatedUser;
+import io.skala.backend.domain.user.value.UserRole;
 import org.junit.jupiter.api.Test;
 import org.mockito.invocation.Invocation;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.TransactionStatus;
 
 /** 실행별 이력·재확정 승계의 DB 경계를 DB 연결 없이 검증한다. */
 class InsightRunHistoryTest {
@@ -24,8 +28,29 @@ class InsightRunHistoryTest {
                 && invocation.getArgument(0, String.class).startsWith("INSERT INTO insight_signal")) return nextSignal.incrementAndGet();
         return RETURNS_DEFAULTS.answer(invocation);
     });
-    private final InsightRunService service = new InsightRunService(jdbc, mapper, mock(InsightAiClient.class),
-            mock(TransactionTemplate.class), false);
+    private final TransactionTemplate tx = mock(TransactionTemplate.class, invocation -> {
+        if (invocation.getMethod().getName().equals("execute"))
+            return ((TransactionCallback<?>) invocation.getArgument(0)).doInTransaction(mock(TransactionStatus.class));
+        return RETURNS_DEFAULTS.answer(invocation);
+    });
+    private final InsightRunService service = new InsightRunService(jdbc, mapper, mock(InsightAiClient.class), tx, false);
+
+    /** 목적: 과거 분석 재요청이 완료·진행 중 기준을 중복 실행하지 않도록 검사한다.
+     * Args: 없음. Returns: 없음. Raises: 검사 오류. Side Effects: 메모리 JDBC·예약 대역만 사용한다. */
+    @Test void backfillQueuesOnlyUnprocessedMasters() {
+        var tested = spy(service);
+        when(jdbc.queryForList(contains("latest ORDER BY year,month"), eq(Long.class), eq(2024), eq(2025)))
+                .thenReturn(List.of(40L, 41L));
+        when(jdbc.queryForObject(contains("status IN('DONE','QUEUED','RUNNING')"), eq(Integer.class), eq(40L))).thenReturn(1);
+        when(jdbc.queryForObject(contains("status IN('DONE','QUEUED','RUNNING')"), eq(Integer.class), eq(41L))).thenReturn(0);
+        doReturn(100L).when(tested).enqueue(41L, "BACKFILL", 1L);
+        var result = tested.backfill(new AuthenticatedUser(1L, UserRole.PLANNER, null), 2024, 2025);
+        assertThat(result.get("selectedMasters")).isEqualTo(2);
+        assertThat(result.get("queuedRuns")).isEqualTo(List.of(100L));
+        assertThat(result.get("skippedMasters")).isEqualTo(1);
+        verify(tested, never()).enqueue(eq(40L), anyString(), any());
+        verify(jdbc).execute("SELECT pg_advisory_xact_lock(hashtext('insight-backfill'))");
+    }
 
     /** 목적: 동일 master 재실행이 이전 결과·근거를 삭제하지 않고 다음 signal을 연결하는지 검증한다.
      * Args: 없음. Returns: 없음. Raises: JSON·검사 오류. Side Effects: 메모리 JDBC 대역 호출만. */
@@ -44,7 +69,8 @@ class InsightRunHistoryTest {
         assertThat(replacements).hasSize(2);
         assertThat(replacements.get(0).getArgument(1, Long.class)).isEqualTo(101L);
         assertThat(replacements.get(1).getArgument(1, Long.class)).isEqualTo(102L);
-        assertThat(replacements.get(1).getArgument(0, String.class)).contains("master_id <= ?", "run_id < ?", "superseded_by IS NULL");
+        assertThat(replacements.get(1).getArgument(0, String.class)).contains("old.run_id<?", "old.superseded_by IS NULL",
+                "(op.year,oq.month)<(bp.year,bq.month)", "om.seq<=bm.seq").doesNotContain("master_id <= ?");
     }
 
     /** 목적: 재실행 결과가 0건이어도 이전 판정 행을 지우지 않는지 검증한다.
@@ -60,7 +86,7 @@ class InsightRunHistoryTest {
     @Test void revisedMonthCarriesLatestClaimAndItsAccumulatedEvidence() throws Exception {
         when(jdbc.queryForObject(contains("to_char"), eq(String.class), eq(4L))).thenReturn("2026-10");
         JsonNode track = result("PARTIAL").path("tracks").get(0);
-        when(jdbc.queryForList(startsWith("WITH latest"), eq(4L), eq(12L))).thenReturn(List.of(
+        when(jdbc.queryForList(startsWith("WITH basis"), eq(12L), eq(4L), eq(12L))).thenReturn(List.of(
                 Map.of("status", "PARTIAL", "track_json", track.toString(), "answer", "9월 정산 18억 이연")));
         List<JsonNode> carried = ReflectionTestUtils.invokeMethod(service, "openTracks", 4L, 12L);
         assertThat(carried).hasSize(1);
@@ -69,15 +95,39 @@ class InsightRunHistoryTest {
         assertThat(carried.getFirst().path("evidenceIds").size()).isEqualTo(2);
         assertThat(carried.getFirst().path("claim").path("targetMonth").asText()).isEqualTo("2026-12");
         String query = mockingDetails(jdbc).getInvocations().stream().map(call -> call.getArgument(0, String.class))
-                .filter(sql -> sql.startsWith("WITH latest")).findFirst().orElseThrow();
-        assertThat(query).contains("DISTINCT ON (s.group_key)", "s.master_id <= ?", "r.id < ?", "s.master_id DESC, r.id DESC");
+                .filter(sql -> sql.startsWith("WITH basis")).findFirst().orElseThrow();
+        assertThat(query).contains("DISTINCT ON (s.group_key)", "r.id < ?", "s.first_month<=b.period",
+                "make_date(sp.year,sq.month,1)<b.period", "sm.seq<=b.seq", "r.finished_at<=b.knowledge_at",
+                "ORDER BY s.group_key, r.finished_at DESC,r.id DESC,sp.year DESC,sq.month DESC,sm.seq DESC").doesNotContain("s.master_id <=");
+    }
+
+    /** 목적: 이전 월의 재분석 근거를 오래된 동월 결과로 되돌리지 않도록 계산 완료시각 우선 계약을 검사한다.
+     * Args: 없음. Returns: 없음. Raises: JSON·단언 오류. Side Effects: 메모리 JDBC 대역만 사용한다. */
+    @Test void freshEarlierMonthEvidenceWinsOverStaleCurrentMonthSnapshot() throws Exception {
+        when(jdbc.queryForObject(contains("to_char"),eq(String.class),eq(40L))).thenReturn("2024-09");
+        JsonNode fresh=mapper.readTree("""
+                {"trackKey":"claim:3221","originExplanationId":3221,"firstMonth":"2024-05","lastMonth":"2024-08",
+                 "claim":{"baseMonth":"2024-05","targetMonth":"2024-08"},"evidenceIds":[3221,3293],
+                 "followups":[{"explanationId":3293,"month":"2024-08","result":"same","verified":true,
+                 "reason":"재분석에서 원문 연결을 확인했습니다."}]}
+                """);
+        when(jdbc.queryForList(startsWith("WITH basis"),eq(26L),eq(40L),eq(26L))).thenReturn(List.of(
+                Map.of("status","NEEDS_REVIEW","track_json",fresh.toString(),"answer","원 소명")));
+        List<JsonNode> carried=ReflectionTestUtils.invokeMethod(service,"openTracks",40L,26L);
+        assertThat(carried.getFirst().path("followups").get(0).path("result").asText()).isEqualTo("same");
+        assertThat(carried.getFirst().path("followups").get(0).path("reason").asText()).contains("재분석");
+        String query=mockingDetails(jdbc).getInvocations().stream().map(call->call.getArgument(0,String.class))
+                .filter(sql->sql.startsWith("WITH basis")).findFirst().orElseThrow();
+        assertThat(query).contains("ORDER BY s.group_key, r.finished_at DESC,r.id DESC,")
+                .contains("r.finished_at<=b.knowledge_at","make_date(sp.year,sq.month,1)<b.period","sm.seq<=b.seq")
+                .doesNotContain("ORDER BY s.group_key, sp.year DESC");
     }
 
     /** 목적: 이미 완료된 건은 관련 월 수정 확정에서만 다시 넘기는지 검증한다.
      * Args: 없음. Returns: 없음. Raises: JSON·검사 오류. Side Effects: 메모리 JDBC 대역 호출만. */
     @Test void completedClaimIsRecheckedOnlyInsideItsPeriod() throws Exception {
         when(jdbc.queryForObject(contains("to_char"), eq(String.class), eq(4L))).thenReturn("2026-10", "2027-01");
-        when(jdbc.queryForList(startsWith("WITH latest"), eq(4L), eq(12L))).thenReturn(List.of(
+        when(jdbc.queryForList(startsWith("WITH basis"), eq(12L), eq(4L), eq(12L))).thenReturn(List.of(
                 Map.of("status", "REFLECTED", "track_json", result("REFLECTED").path("tracks").get(0).toString(), "answer", "정산 완료")));
         List<JsonNode> revision = ReflectionTestUtils.invokeMethod(service, "openTracks", 4L, 12L);
         List<JsonNode> later = ReflectionTestUtils.invokeMethod(service, "openTracks", 4L, 12L);

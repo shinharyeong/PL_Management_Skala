@@ -5,11 +5,13 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /** 모델이 제출한 추적·관찰·인용을 실제 capability 원장과 다시 대조한다. */
 @Component
 @RequiredArgsConstructor
+@Slf4j
 public class DecisionAssistantResponseValidator {
     private static final Set<String> FIELDS = Set.of("mode", "status", "answer", "context", "toolCalls", "observations", "citations", "nextActions", "limitations");
     private static final Set<String> ACTIONS = Set.of("OPEN_DISCOVERY", "OPEN_SCENARIOS", "OPEN_WORKFLOW");
@@ -27,7 +29,7 @@ public class DecisionAssistantResponseValidator {
         if (proposed != null && proposed.has("brief")) fields.add("brief");
         if (proposed != null && proposed.has("diagnostics")) fields.add("diagnostics");
         exactFields(proposed, fields);
-        if (json.size(proposed) > 256 * 1024 || !json.tree(run.context).equals(proposed.get("context"))
+        if (json.size(proposed) > 2 * 1024 * 1024 || !json.tree(run.context).equals(proposed.get("context"))
                 || !json.tree(run.observations).equals(proposed.get("observations")) || !json.tree(run.calls()).equals(proposed.get("toolCalls")))
             throw new IllegalArgumentException("실제 조회 기록과 응답이 다릅니다.");
         String mode = text(proposed.get("mode"), 20); String status = text(proposed.get("status"), 30);
@@ -69,7 +71,7 @@ public class DecisionAssistantResponseValidator {
         if (status.equals("FAILED") || mode.equals("UNAVAILABLE")) limitations.add("모델 답변을 완료하지 못했습니다. 실제로 읽은 자료만 남겼습니다.");
         Diagnostics diagnostics = proposed.hasNonNull("diagnostics") ? diagnostics(proposed.get("diagnostics"),run,brief,citations.size()) : null;
         Response response = new Response(mode, status, answer, run.context, run.calls(), List.copyOf(run.observations), List.copyOf(citations), List.copyOf(actions), List.copyOf(limitations), brief,diagnostics);
-        if (json.size(response) > 256 * 1024) throw new IllegalArgumentException("공개 응답 크기 한도를 초과했습니다.");
+        if (json.size(response) > 2 * 1024 * 1024) throw new IllegalArgumentException("공개 응답 크기 한도를 초과했습니다.");
         return response;
     }
 
@@ -95,7 +97,7 @@ public class DecisionAssistantResponseValidator {
         Map<String,Integer> actual = Map.of("toolCalls",run.calls().size(),"plannedRequirements",planned,"answeredRequirements",answered,
                 "unresolvedRequirements",planned-answered,"successfulObservations",successful,"failedObservations",run.observations.size()-successful,"citationCount",citationCount);
         for (var entry : actual.entrySet()) if (integer(node.get(entry.getKey()),1000) != entry.getValue()) throw new IllegalArgumentException("진단과 원장이 다릅니다.");
-        int calls = integer(node.get("modelCalls"),6), elapsed = integer(node.get("elapsedMs"),180000);
+        int calls = integer(node.get("modelCalls"),32), elapsed = integer(node.get("elapsedMs"),480000);
         List<String> codes = new ArrayList<>();
         for (JsonNode value : array(node.get("validationCodes"),12)) {
             String code = text(value,60);
@@ -108,9 +110,12 @@ public class DecisionAssistantResponseValidator {
         return new Diagnostics(calls,run.calls().size(),elapsed,planned,answered,planned-answered,successful,run.observations.size()-successful,citationCount,List.copyOf(codes),reason,"NOT_PERFORMED");
     }
 
-    /** 목적: 진단 정수의 형식과 범위를 제한한다. Args: node 값, max 상한. Returns: 검증 정수. Raises: IllegalArgumentException 범위 오류. Side Effects: 없음. */
+    /** 목적: 진단 정수의 형식과 범위를 제한한다. Args: node 값, max 상한. Returns: 검증 정수. Raises: IllegalArgumentException 범위 오류. Side Effects: 실패 시 값·원문 없는 고정 코드만 기록한다. */
     private int integer(JsonNode node, int max) {
-        if (node == null || !node.isIntegralNumber() || !node.canConvertToInt() || node.intValue()<0 || node.intValue()>max) throw new IllegalArgumentException("진단 정수 범위가 잘못되었습니다.");
+        if (node == null || !node.isIntegralNumber() || !node.canConvertToInt() || node.intValue()<0 || node.intValue()>max) {
+            log.warn("decision_assistant validation_rejected code=VALIDATION_DIAGNOSTICS_LIMIT");
+            throw new IllegalArgumentException("진단 정수 범위가 잘못되었습니다.");
+        }
         return node.intValue();
     }
 

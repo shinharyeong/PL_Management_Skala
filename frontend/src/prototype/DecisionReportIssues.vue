@@ -26,6 +26,8 @@ function openSource(id) { if (id) emit('source', id) }
           <div class="report-issue__organization">
             <span class="report-issue__label">조직 소명</span><h5>{{ explanation.label }}</h5>
             <p class="report-issue__period">{{ explanation.year }}년 {{ explanation.month }}월 · {{ explanation.comparisonLabel }}</p>
+            <p v-if="explanation.provenanceLabel" class="report-issue__period">{{ explanation.provenanceLabel }}</p>
+            <p v-if="typeof explanation.isLatestSubmission === 'boolean'" class="report-issue__period">{{ explanation.isLatestSubmission ? '해당 기간의 최신 확정 제출본' : '이전 수정본의 소명 이력' }}<span v-if="explanation.submissionSeq != null"> · 제출 {{ explanation.submissionSeq }}차</span></p>
             <p v-if="explanation.active === false" class="report-issue__period">현재 검토 대상에서 제외된 이력</p>
             <blockquote>{{ explanation.answer }}</blockquote>
             <PButton label="회신 원문" text size="small" @click="openSource(explanation.sourceObservationId)" />
@@ -34,6 +36,7 @@ function openSource(id) { if (id) emit('source', id) }
             <span class="report-issue__label">{{ reviewLabel(explanation) }}</span>
             <template v-if="explanation.reviewNote"><p>{{ explanation.reviewNote }}</p><small v-if="explanation.reviewerName">기록 작성자 · {{ explanation.reviewerName }}</small></template>
             <p v-else class="report-issue__missing">이 회신에 연결된 검토 의견은 확인되지 않았습니다.</p>
+            <template v-if="explanation.inheritedReview"><span class="report-issue__label">이전 소명 검토 의견</span><p>{{ explanation.inheritedReview.reviewNote }}</p><small>원소명 {{ explanation.inheritedReview.sourceExplanationId }}<template v-if="explanation.inheritedReview.reviewedAt"> · {{ explanation.inheritedReview.reviewedAt }}</template><template v-if="explanation.inheritedReview.reviewerName"> · {{ explanation.inheritedReview.reviewerName }}</template></small></template>
           </div>
         </section>
         <p class="report-issue__scope">조직 회신은 표시된 기간과 비교 기준의 설명입니다. 연간 차이 전체의 원인이나 검증된 개선 효과로 확정하지 않습니다.</p>

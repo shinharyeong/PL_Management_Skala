@@ -19,8 +19,8 @@ SCHEMA_DOC = """테이블/뷰(PostgreSQL). 금액 컬럼은 모두 원 단위이
 - v_op(version, org_code, org_name, year, month, scenario, revenue_won, cost_won, op_won)  -- 조직·월별 매출, 영업비용, 영업이익(= 매출 − 영업비용)
 - gap(version, gap_id, gap_type('ITEM_GAP'), org_code, org_name, item, year, month, scenario, basis('PLAN'|'PREVIOUS'), previous_won, current_won, diff_won, rate_percent, status('NEEDS_REVIEW'|'SELECTED'|'IN_PROGRESS'|'RE_REVIEW'|'ACCEPTED'|'EXCLUDED'), explanation_status('수락'|'검토중'|'없음'))
     항목×월×구분 단위의 Gap 이고 임계값을 넘은 것만 있다. previous_won 은 비교 기준(계획 또는 직전 제출본) 금액이다. 임계값 숫자는 없다.
-- explanation(version, explanation_id, gap_key, gap_id, org_code, org_name, kind, item, year, month, scenario, link_type, status('수락'|'검토중'), verdict, rounds, answer, src)
-    소명 회차마다 한 행이다. answer 는 수락된 소명의 원문만 있고 나머지는 NULL 이다. gap_key 는 소명이 붙은 검토 항목이다.
+- explanation(version, explanation_id, gap_key, gap_id, org_code, org_name, kind, item, year, month, scenario, link_type, status('수락'|'검토중'), verdict, rounds, answer, src, review_item_id, submission_id, review_note, reviewer_name, reviewed_at)
+    소명 회차마다 한 행이다. answer 는 수락된 조직 회신, review_note 는 그 회신에 대한 기획팀 검토 의견이며 서로 구분한다. 미수락이면 두 원문 모두 NULL 이다. 검토 의견은 새로운 개선안 추진 승인이나 실현 보증이 아니다. gap_key 는 소명이 붙은 검토 항목이고 review_item_id/submission_id는 원천 식별자다.
     link_type 'GAP' 은 임계값을 넘은 항목의 소명이다. 하나의 gap_key에 PLAN/PREVIOUS 비교가 함께 있을 수 있으므로 gap.gap_id = explanation.gap_key || '-' || gap.basis 로 연결한다. explanation.gap_id는 그중 첫 비교만 가리킨다. 'CHANGE' 는 변경 확인 단계의 소명이고 gap_id 가 NULL 이다.
 - dim_version(version, kind('master'|'provisional'|'annual'), label, year, month, source), dim_org(org_code, org_name)
     version 은 월마다 하나다: master-YYYY-MM(확정) 또는 provisional-YYYY-MM(master 가 없는 달의 조직별 최신 승인본, 잠정).

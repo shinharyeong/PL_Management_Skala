@@ -22,7 +22,7 @@ class AssistantPlanningBudgetTests(unittest.TestCase):
         Side Effects: 테스트 프로세스의 메모리 사용량만 초기화한다.
         """
         graph.CallLog.clear()
-        self.settings = Settings(openai_api_key="synthetic-key", ai_daily_call_limit=1000)
+        self.settings = Settings(openai_api_key="synthetic-key", ai_daily_call_limit=1000, assistant_max_model_calls=6, assistant_max_tool_calls=8, assistant_max_seconds=70.0)
 
     def test_short_request_quote_enum_preserves_literal_full_request_and_distinct_plan(self) -> None:
         """짧은 복합 요청의 원문을 그대로 선택하되 모델이 서로 다른 요구를 구분한다.
