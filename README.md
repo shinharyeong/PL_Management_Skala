@@ -16,6 +16,8 @@
 
 Docker Desktop과 저장소 루트의 로컬 `.env`를 준비한 뒤 실행합니다. 필수 변수·포트·비밀값·DB 볼륨은 [로컬 실행 환경](docs/development/local-environment.md)을 따릅니다.
 
+기존 RDS의 확정 자료를 로컬에서 확인하려면 [RDS·로컬 DB 동기화](docs/development/local-database-sync.md)의 백업·빈 대상 복원·전수 대사 절차를 따릅니다. 기존 PostgreSQL 16/17 볼륨은 18에 직접 연결하지 않습니다.
+
 ```bash
 bash scripts/dev-up.sh
 # http://localhost:5173

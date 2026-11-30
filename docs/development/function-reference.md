@@ -967,7 +967,7 @@ HTML 이스케이프와 기준 변경·조회 중 이전 숫자/출처/brief 숨
 | `ApplyScenarioMigrations.require/env/verifyCatalog` | 필수 설정·17개 SQL → allowlist와 SHA-256 검사. 불일치 즉시 중단, 파일 읽기만 |
 | `ApplyScenarioMigrations.verifyHistory/verifyScenarioSchema/verifyFlyway` | 최초 적재의 기존 12개→17개 이력·schema 대사 구현을 역사 기록으로 보존. 현재 main은 오프라인 외 모드를 거부하고 이 함수들을 호출하지 않음. 현재 RDS 이력 정정·최신 migration 실행 도구가 아님 |
 | `ApplyScenarioMigrations.configuration/main` | 명시 `--offline-check` → 최초 카탈로그 해시·Flyway API 구성만 확인하고 DB 연결 없이 반환. 직접 Java 호출에서도 나머지 모드를 환경·DB 접근 전에 거부. 계획 1300 재번호화와 RDS 정정은 [별도 절차](migration-version-reconciliation.md) 참조 |
-| `run_runtime.environments/main` | 기존 dotenv·명시 PID·선택 `--read-only` → 기본 backend 쓰기/AI 읽기 또는 별도 포트의 양쪽 DB 읽기 환경, 루프백 서버 수명 관리. 키는 메모리만, 자동 schema/인사이트/기한 작업 비활성. 실제 시작 때 승인 경로 jar·로그·storage와 프로세스 생성. `--check`는 환경 검사만 수행 |
+| `run_runtime.database_values/environments/main` | 기존 dotenv·명시 PID·선택 `--read-only`, `--local-db` → 기본 backend 쓰기/AI 읽기 또는 별도 포트의 양쪽 DB 읽기 환경, 루프백 서버 수명 관리. 기본은 RDS 터널 25432·SSL require, 로컬 선택은 ROOT/.env의 POSTGRES_DB/USER/PASSWORD·15432·SSL disable. 키는 메모리만, 자동 schema/인사이트/기한 작업 비활성. 실제 시작 때 승인 경로 jar·로그·storage와 프로세스 생성. `--check`는 비밀 없는 DB 대상과 환경 검사만 수행 |
 | `seed_scenario.call/connect/session/context` | 명시 API 요청·기존 SSL 터널·계정 → HTTP/DB 연결과 메모리 인증. 접속·권한 오류 전파. 직접 DB 쓰기는 `connect(False)`를 선택한 승인 기반 준비 함수만 |
 | `seed_scenario.snapshot/checkpoint/provision` | 기존 행·시나리오 조직 → 원본 행 해시, manifest, 신규 조직/담당자/request_target. 기존 코드·이름 충돌 및 계획 snapshot 누락 시 중단 |
 | `seed_scenario.request_for/multipart/org_items` | 기간·조직·파일 또는 검토 응답 → 기존/신규 요청·파일 본문·검토 항목 목록. 없는 요청만 생성, 원본 파일 내용은 메모리로 전달 |
@@ -1095,7 +1095,7 @@ HTML 이스케이프와 기준 변경·조회 중 이전 숫자/출처/brief 숨
 | `history_model.explanation/review_note` | 같은 합성 사건·마감 시점 → 별도 조직 답변/분류 키와 경영기획 검토 의견. 이연·일부 반영·대기·완료·반복/일회성 원인을 구분하고 합성 표식을 유지. 실제 담당자가 작성한 자료로 바꾸지 않음. 메모리 문자열만 반환. |
 | `history_model.workbook_bytes/annual_summary` | 연도·조직·마감월 → 결정적인 XLSX bytes / 연도별 전사 계획·실적 손익 요약. 기존 workbook 생성기와 안정 ZIP 처리를 재사용하고 원천 단위·계획/실적/잔여 추정 구분 유지. 범위·템플릿 오류 전파, 디스크·DB 쓰기 없음. |
 | `seed_history.state/checkpoint` | 승인 작업의 기존 manifest / key·비밀 없는 값 → 동일 label의 영수증 읽기 / 원자적 영수증 갱신. 다른 label·파일 오류 거부. checkpoint만 `/private/tmp/pl-agent-verification/history-2024-2025/manifest.json` 및 임시 치환 파일을 생성·변경. |
-| `seed_history.preserved_snapshot/preflight` | 기존 RDS → 원본 업무 테이블 행 해시·조직 매핑·계획 snapshot·기존 요청·대기 제출 충돌 확인. 관련 없는 미완료 제출, 잘못된 조직 또는 계획 snapshot 누락은 적재 전에 중단. 읽기 전용 SELECT와 메모리 계산만 수행. |
+| `seed_history.preserved_snapshot/preflight` | 기존 RDS → 원본 업무 테이블 행 해시·실제 비교 열 목록 / 조직 매핑·계획 snapshot·기존 요청·대기 제출 충돌. 기본 snapshot은 모든 열을 보호한다. `exclude_review_reflected=True`는 검증기가 정확한 1500 감사로 허용한 경우만 review_item의 새 reflected_at 하나를 제외한다. 읽기 전용 SELECT와 메모리 계산만 수행. |
 | `seed_history.prepare/request_for` | 검증된 범위·기획 인증·연월 → 기존 이력 snapshot·빠진 request_target 신규 행 / 기존 요청 재사용 또는 없는 요청만 업무 API 생성. 기존 요청의 메시지·기한·원본을 수정하지 않으며 닫힌 요청·선택 해제 대상은 중단. 최초 영수증과 승인 범위 DB/API 신규 행을 생성. |
 | `seed_history.freeze_plan_targets` | 해당 연도 합성 승인 연간계획 10건 → 새 월간 제출을 위한 request_target.plan_submission_id 선택. 해시·승인·조직이 일치하지 않으면 중단. 해당 요청의 계획 FK만 변경하며 이미 발행된 master_source의 고정 계획은 변경하지 않음. |
 | `seed_history.source_filename/complete_submission` | 연도·조직·마감월·인증·저장소 → 업무 파일명 계약, XLSX 업로드·실제 파싱·회신·검토·승인·분류 후 submission ID. 같은 SHA의 승인본은 재사용하며 관련 없는 PENDING·반려본·다른 바이트 충돌은 중단. 승인된 새 파일·API 이력·저장 객체·영수증만 생성하고 기존 원본을 반려하거나 덮어쓰지 않음. |
@@ -1104,12 +1104,38 @@ HTML 이스케이프와 기준 변경·조회 중 이전 숫자/출처/brief 숨
 | `seed_history.run_phase/main` | `--apply --year`와 plan/월/all → 연간계획 선행 확인, 10개 조직 순차 처리, 발행 master와 원천 ID 일치 대사, 파일 동기화·checkpoint. 세션은 finally에서 폐기. 기본 실행은 사전 조회만 수행하며 apply는 승인된 API/DB/파일 변경을 수행. 실패를 완료로 기록하지 않음. |
 | `verify_history.require/expected_cells/verify_parser` | 명시 검증 조건 / 모델 연도·조직·마감월 → 오류 또는 원 단위 예상 셀 / 실제 파서의 전체 셀·조직·보고 항목·단위·통제합계 대사. 오류는 비밀 없는 코드로 종료. XLSX는 메모리 stdin, 파서는 캐시 없이 자식 프로세스로 실행하며 DB·출력 파일·모델 호출 없음. |
 | `verify_history.verify_database/main` | 완료 manifest와 선택 연도 → 승인된 제출 상태·원본 SHA·모든 금액·계획 snapshot·10개 조직 소명·기존 행 해시 보존·최신 2026 기준 유지 검사. 누락·금액 불일치·원본 변경은 실패. 기존 파일 읽기와 DB SELECT만 수행하고 요약은 콘솔에 출력. Agent의 원문 의미 검토 완료나 화면 성공을 대신하지 않음. |
-| `migrate_history_runtime.catalog/inspect` | 검토한 19개 migration 목록·SHA / RDS 이력·업무 행 → 고정 카탈로그 검증·스키마/뷰·보존 해시 snapshot. 목록·바이트·DB 오류는 중단. 파일 읽기와 SELECT만 수행. |
-| `migrate_history_runtime.reconcile` | 사전 감사 기록 → 검토된 기존 계획 snapshot migration 한 행의 version/script만 1200→1300으로 정정. 원본 checksum·성공 상태·열·잠금 후 실제 이력을 다시 대조하며 조건이 다르면 중단. 정정 대상 이력 외 업무 행·계획·소명은 수정하지 않음. |
-| `migrate_history_runtime.main/MigrateHistoryRuntime.main` | 명시 `--apply`·고정 카탈로그·기존 SSL 터널 설정 → 감사 JSON·필요한 두 migration만 Flyway 검증/적용·사후 보존 대사. Java는 pending allowlist·target 20261130.1400·cleanDisabled·validateOnMigrate를 유지. 예기치 않은 migration·해시·개수·원본 변경은 실패. 기본 Python 실행은 읽기 확인만 수행하며 적용 결과는 비밀 없는 코드만 출력. |
-| `V20261130_1400__report_explanation_review_context.sql` | `report.explanation` 뷰의 기존 공개 범위를 유지하면서 수락된 소명의 review_note/reviewer_name/reviewed_at을 별도 열로 제공. 회신 answer와 기획 검토 의견을 구분하며 원본 소명·재무값을 수정하지 않음. |
-| `run_runtime.environments/main(readonly=True/--read-only)` | 기존 dotenv·로컬 SSL 터널 → backend 18082/AI 18083의 DB 읽기 전용 검증 프로세스. 기본 적재용 18080/18000과 분리하고 자동 DDL/Flyway·인사이트·알림 작업을 중지. `--check`는 파일 생성 없이 환경 확인, 실제 시작은 승인된 scenario-2026 임시 경로의 jar·로그·cache/output·storage와 자식 프로세스를 사용. DB 변경 권한을 새로 만들지 않음. |
+| `migrate_history_runtime.catalog/migration_contract` | 검토한 21개 SQL → 이름·SHA·버전·description·줄 구분자를 제외한 Flyway CRC32 계약. 목록·바이트 오류는 DB 접근 전에 중단. 소스 파일 읽기만 수행. |
+| `migrate_history_runtime.row_fingerprint/inspect` | 정렬된 DB JSON / 기존 RDS → 원문 없는 건수·SHA, 단일 읽기 snapshot의 이력·스키마·뷰·보존 원본·reflected_at 기대 해시. `review_item` 기존 열과 새 승인 시각은 분리하며 DB·파일 쓰기 없음. |
+| `migrate_history_runtime.migration_plan` | 사전 감사 기록·고정 카탈로그 → 1400 검토뷰 rename 여부와 정확한 pending. 검토된 19개 시작·정정19개·답안지20개·완료21개 상태만 허용하며 이력·스키마 불일치는 실패. 읽기만 수행. |
+| `migrate_history_runtime.reconcile` | 사전 감사 기록·카탈로그 → 기존 검토뷰 migration 한 행의 version/script만 1400→1600으로 정정. 모든 checksum·성공 상태·스키마 및 잠금 후 이력을 재대조하며 조건이 다르면 rollback. 원본 checksum·설치 메타데이터·업무 데이터는 수정하지 않음. |
+| `migrate_history_runtime.verify_result` | 사전/사후 감사 기록·카탈로그 → 기존 9개 영역·뷰·이력 보존, 정확한 승인 시각 backfill·답안지 테이블 비변경, 21개 완료 상태 대사. 허용 범위를 벗어난 변경은 실패. 소스 읽기 외 부작용 없음. |
+| `migrate_history_runtime.main/MigrateHistoryRuntime.main` | 명시 `--apply`·고정 카탈로그·기존 SSL 터널 → 독립 감사 JSON·단일 이력 정정·공유 1400/1500만 실제 Flyway 적용. Java target 20261130.1600·pending allowlist·cleanDisabled·validateOnMigrate 유지. 원본 보존과 reflected_at 기대값을 분리 검사. 기본 실행은 읽기만 하며 비밀 없는 코드 출력. |
+| `V20261130_1600__report_explanation_review_context.sql` | `report.explanation`의 수락 소명 review_note/reviewer_name/reviewed_at을 별도 제공. 옛 1400과 SQL 바이트·checksum 동일. 공유 1400 답안지 칸과 번호를 분리하며 원본 소명·재무값은 수정하지 않음. |
+| `verify_history.validate_reflection_projection/preservation_snapshot` | 옛 manifest·이행 전후 감사·현재 DB → 정확한 1500 성공 checksum, 기존 열·새 열 해시 불변 조건을 모두 확인한 경우만 한 열 제외 비교 사본. 새 열을 이미 포함한 snapshot·불명 감사·다른 변경은 거부한다. 옛 해시 부분집합 검사와 새 열 검증을 모두 유지하며 manifest·DB 쓰기 없음. |
+| `test_migrate_history_runtime.snapshot/completed`, `MigrationIntegrationTests` | 소스 계약과 합성 이력 → 초기·재개·완료 및 checksum/순서/스키마/원본/backfill/옛 snapshot 투영 오류 13개 회귀. 파일·DB·네트워크 변경 없이 메모리와 소스 읽기만 사용. |
+| `run_runtime.database_values(local_db=False)` | `backend/.env`의 기존 RDS 루프백 25432·SSL require를 기본으로 검증한다. `local_db=True`이면 ROOT/.env의 POSTGRES_DB/USER/PASSWORD로 127.0.0.1:15432·SSL disable 접속 설정을 만든다. 누락·빈 로컬 키 또는 허용되지 않은 RDS 터널은 예외로 중단한다. dotenv 읽기만 하며 DB 접속·파일 생성·비밀 출력은 없다. |
+| `run_runtime.environments/main(readonly=True/--read-only, local_db=False/--local-db)` | 선택한 DB → backend 18082/AI 18083의 DB 읽기 전용 검증 프로세스. 기본 적재용 18080/18000과 분리하고 자동 DDL/Flyway·인사이트·알림 작업을 중지한다. AI는 모든 조합에서 읽기 전용이다. `--check`는 DB 종류·호스트·포트·이름을 비밀 없이 출력하고 파일은 생성하지 않는다. 실제 시작은 승인된 scenario-2026 임시 경로의 jar·로그·cache/output·storage와 자식 프로세스를 사용한다. DB 변경 권한을 새로 만들지 않는다. |
 
 `DecisionIssueEvidence.period`는 원문 대상 연월·구분과 연간 계획의 sourceYear·master ID·차수를 내보내기 라벨에 함께 보존한다. 입력은 현재 실행의 원문 JSON이며 금액·상태 계산과 외부 부작용은 없다. `AssistantHistoryCoverageTests.test_annual_plan_source_selection_and_provenance_reach_model` 및 `DecisionBusinessToolsTest.keepsAnnualPlanSourceScopeAndCoverageSeparate`는 선택·scopeKey·연간 coverage·원천의 모델 전달을 검증한다. `DecisionHistoricalReadStoreTest.readsAnnualConfirmedPlanWithoutMonthlySequenceOrCoverage`는 연간 권한·PLAN·지식시각 SQL과 월별 seq 배제를 검사한다.
 
 `ClaimTrackingScenarioTests.test_explicit_plan_amount_comparison_preserves_units_and_rejects_ambiguous_basis`는 금액·단위가 포함된 명시 비교와 과거·추정·복합 기준 경계를 검사한다. `test_current_cache_and_carried_unknown_are_revalidated_from_explicit_source`는 현재 v4 캐시를 모델 재추출 없이 재검증하고 최초 주장·입력 객체를 보존하면서 최종 월의 동일건·숫자 근거로 상태를 다시 판단하는 경로를 검증한다. 실제 DB·모델·파일 생성 없이 합성 대역으로 실행한다.
+
+### RDS·로컬 DB 동기화
+
+실행 절차와 보존 경계는 [로컬 DB 동기화](local-database-sync.md)에 기록한다. 정의 파일은 `scripts/sync-rds-local.py`이며 실행 시에만 dotenv·DB·Docker를 사용한다.
+
+| 함수 | 입력·출력·호출 관계·예외와 부작용 |
+| --- | --- |
+| `configuration(local_env)` | 기존 backend/.env와 로컬 POSTGRES_* → 비밀값을 메모리에만 가진 source/target dict. RDS는 25432/p1_2, 로컬은 15432/skala_demo/skala로 제한하고 불일치·누락 시 중단. 설정 파일 읽기만 수행. |
+| `connection(settings)` | 검증된 연결값 → UTC·정밀 float 출력·읽기 전용 REPEATABLE READ psycopg 연결. 호출자가 닫으며 DB 오류를 전파하고 쓰기를 수행하지 않음. |
+| `summary(conn)` | 읽기 연결 → DB명·서버 버전·인코딩/locale·애플리케이션 스키마·확장 버전·관계 수. 원문·비밀번호 없이 SELECT 결과만 반환. |
+| `require_empty(conn)` | 로컬 읽기 연결 → 기존 업무 관계·함수·사용자 타입·비기본 스키마가 있으면 LOCAL_DATABASE_NOT_EMPTY. 삭제나 초기화를 하지 않고 복원을 차단. |
+| `sequence_states(conn)` | 읽기 연결 → public/report sequence의 last_value·is_called. nextval/setval을 호출하지 않으며 MVCC snapshot 대상이 아니라 전후 변화 검사에 사용. |
+| `schema_catalog(conn)` | 읽기 연결 → 열·제약·인덱스·뷰·sequence 정의·업무 함수·트리거·enum·확장 버전. 환경별 소유자·ACL·OID는 제외, SELECT만 수행. |
+| `fingerprint(conn)` | 읽기 snapshot → 각 일반 테이블·materialized view의 행 수와 C 정렬 JSON 텍스트 SHA256, schema catalog, sequence 상태. 확장 소유 테이블은 제외하며 미지원 스키마는 실패. 서버 커서로 전체 행을 읽되 원문 출력·파일 생성 없음. |
+| `compare(expected, actual)` | 두 fingerprint → 전수 일치 또는 DATABASE_MISMATCH:영역 오류. 행 수가 같아도 값 해시가 달라지면 실패하며 부작용 없음. |
+| `docker_tool(settings, command, input_file, output_file)` | 제한된 연결·pg_dump/pg_restore 인자·승인 파일 스트림 → 일회성 PG18 도구 실행. 비밀번호는 Docker 환경으로 전달하고 stderr의 업무 원문은 출력하지 않음. pg_restore는 15432만 허용. 네트워크·컨테이너를 사용하며 restore만 로컬 DB 쓰기. |
+| `write_json(path, value)` | 승인 WORK 직속 경로·비밀 없는 감사 자료 → O_EXCL 0600 JSON. 기존 파일·허용 경로 밖은 실패. 명시한 파일 생성·flush/fsync만 수행. |
+| `apply(source, target)` | 검증된 연결 → 빈 PG18 대상·동일 인코딩/locale 확인, RDS snapshot export, custom dump·전수 해시·sequence 동시쓰기 검사, single-transaction 복원, 전수 대사 후 verification.json. RDS 읽기와 승인 WORK의 dump/manifest/verification 생성 및 빈 로컬 DB 쓰기. 기존 파일·DB는 덮어쓰거나 삭제하지 않음. |
+| `verify(source, target, current=False)` | 연결·현재 RDS 대사 선택 → 저장 snapshot 또는 현재 RDS와 로컬 전체 대사. 불일치·동시 sequence 변경은 실패. 기존 manifest와 DB 읽기만 수행. |
+| `main()` | CLI --check/--apply/--verify/--verify-current·--local-env → 해당 단일 모드. 기본은 읽기 점검이며 --apply만 파일 생성·복원을 수행. 설정·파일·DB 오류를 전파. |

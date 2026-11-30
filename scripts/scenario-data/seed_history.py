@@ -48,16 +48,25 @@ def checkpoint(key: str, value: object) -> None:
     temporary.replace(WORK / "manifest.json")
 
 
-def preserved_snapshot() -> dict:
+def preserved_snapshot(*, exclude_review_reflected: bool = False) -> dict:
     """기존 업무 원본의 ID별 행 해시를 메모리에서 수집한다.
 
-    Args: 없음. Returns: 테이블별 원본 행 해시. Raises: DB 오류. Side Effects: 읽기 전용 SELECT만.
+    Args: exclude_review_reflected: 검증기가 정확한 1500 이행 감사로 허용한 경우만 새 열 하나를 제외한다.
+    Returns: 테이블별 원본 행 해시와 실제 비교 열 목록.
+    Raises: DB 오류.
+    Side Effects: 읽기 전용 SELECT만. 기본 새 적재 snapshot은 reflected_at을 포함한 모든 열을 보호한다.
     """
     result = {}
     with api.connect() as db:
+        db.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
         for table in PRESERVED:
-            rows = db.execute(f"SELECT to_jsonb(t)::text AS value FROM {table} t ORDER BY to_jsonb(t)::text").fetchall()
-            result[table] = {"count": len(rows), "hashes": [hashlib.sha256(r["value"].encode()).hexdigest() for r in rows]}
+            expression = "(to_jsonb(t)-'reflected_at')" if table == 'review_item' and exclude_review_reflected else 'to_jsonb(t)'
+            rows = db.execute(f"SELECT {expression}::text AS value FROM {table} t ORDER BY {expression}::text").fetchall()
+            columns = [r['column_name'] for r in db.execute("SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema='public' AND table_name=%s ORDER BY ordinal_position", (table,)).fetchall()
+                if not (table == 'review_item' and exclude_review_reflected and r['column_name'] == 'reflected_at')]
+            result[table] = {"count": len(rows), "hashes": [hashlib.sha256(r["value"].encode()).hexdigest() for r in rows],
+                             "columns": columns}
     return result
 
 

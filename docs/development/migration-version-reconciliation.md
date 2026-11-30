@@ -1,8 +1,34 @@
-# 계획 snapshot migration 번호 정정 절차
+# 공유 develop과 시나리오 migration 번호 정정
 
-PR #138 작성 당시에는 실행하지 않은 운영 조치 계획이었다. **2026-11-30 사용자가 승인한 Agent 개선과 2024·2025 시나리오 적재 과정에서 아래 특정 RDS의 번호 정정을 실행했다.** `migrate_history_runtime.py`가 검토한 17개 성공 이력·원본 SQL 해시·스키마를 검사한 뒤 계획 이력의 version/script만 1300으로 정정했다. 실제 Flyway로 master Excel 1200과 검토 의견 공개 뷰 1400을 적용해 현재 성공 이력은 19개다. 기존 `financial_line`, `financial_value`, `review_explanation`, `master_source`의 건수·행 집계 SHA가 전후 일치했다. 감사 기록은 승인된 `/private/tmp/pl-agent-verification/history-2024-2025/migration-before.json`과 `migration-after.json`에 보존한다.
+PR #138 작성 당시에는 실행하지 않은 운영 조치 계획이었다. **2026-11-30 사용자가 승인한 Agent 개선과 2024·2025 시나리오 적재 과정에서 특정 RDS의 첫 번째 번호 정정을 실행했다.** 당시 `migrate_history_runtime.py`는 17개 성공 이력·원본 SQL 해시·스키마를 검사한 뒤 계획 이력의 version/script만 1300으로 정정했다. 실제 Flyway로 master Excel 1200과 검토 의견 공개 뷰 1400을 적용해 성공 이력 19개가 됐다. 기존 `financial_line`, `financial_value`, `review_explanation`, `master_source`의 건수·행 집계 SHA가 전후 일치했다. 당시 감사 기록은 승인된 `/private/tmp/pl-agent-verification/history-2024-2025/migration-before.json`과 `migration-after.json`에 보존한다.
 
-아래는 당시 검토한 18개 카탈로그 기준의 상세 절차다. 다른 DB에 그대로 실행하지 않으며 현재 카탈로그에는 1400도 포함된다. 재실행 시 현재 이력·예상 pending을 다시 확인한다. 이력 번호 정정과 검토 의견 뷰 확장은 원본 재무값·소명 답변을 변경하지 않는다.
+이후 PR #139가 공유 develop에 답안지 칸 1400과 승인 항목 시각 1500을 추가했다. 최신 카탈로그는 **21개**이며 우리 검토 의견 뷰를 **1600**으로 재번호화한다. SQL 본문은 변경하지 않는다. 현재 실행기는 아래 19→21개 통합 절차만 담당한다. 뒤의 17→18개 상세 절차는 첫 번째 정정의 역사 기록이며 현재 DB에 다시 실행하지 않는다.
+
+## 최신 develop 통합: 검토 의견 뷰 1400 → 1600
+
+| 구분 | 고정 값 |
+| --- | --- |
+| 기존 검토뷰 script / version | `V20261130_1400__report_explanation_review_context.sql` / `20261130.1400` |
+| 새 검토뷰 script / version | `V20261130_1600__report_explanation_review_context.sql` / `20261130.1600` |
+| 검토뷰 SHA-256 / Flyway checksum | `01389c4c95626d5218758cb2845c9cd4603a935a1a39b087f172752cd4db8f4b` / `850574338` |
+| 공유 1400 답안지 칸 SQL SHA-256 | `630aa71c0b7aa80e35988f0338d76261c43b3141eeec26293b6b78896413ef14` |
+| 공유 1500 승인 항목 시각 SQL SHA-256 | `9b4f6932ca3bf904746947351dc89a43b5f1451eaf9c066f09c249600f3bb194` |
+
+`scripts/scenario-data/migrate_history_runtime.py`는 카탈로그 21개 파일의 SHA를 먼저 확인한다. DB에 적용된 각 script·version·description·checksum·성공 상태를 고정 SQL과 대조하고, master 파일 열·계획 snapshot·검토뷰 열 및 두 신규 스키마의 실제 존재 상태를 확인한다. 검토뷰가 옛 1400인 19개 상태, 식별자 정정 뒤 19개 상태, 답안지 칸까지 적용한 20개 상태, 모두 적용된 21개 상태만 허용한다. 새 빈 DB나 옛 17개 DB는 일반 Flyway 또는 별도로 검토한 절차를 사용한다.
+
+1. 업무 쓰기와 자동 migration 실행자를 멈추고 승인된 경로에 사전 감사 기록을 남긴다.
+2. `python -B scripts/scenario-data/migrate_history_runtime.py`로 읽기 점검한다. 최초 통합이면 `rename=true`, pending은 공유 1400·1500 두 건이어야 한다.
+3. 승인된 실행자가 같은 명령에 `--apply`를 추가한다. 이력 테이블 잠금 뒤 전체 이력을 다시 대조하고 **검토뷰 한 행의 version/script만** 바꾼다. description·checksum·설치 순번·시각 등 다른 필드는 보존한다.
+4. Java 실행기가 `target=20261130.1600`, `outOfOrder=true`, `cleanDisabled=true`로 실제 Flyway validate·migrate를 실행한다. pending은 공유 1400·1500의 부분집합만 허용하며 검토뷰를 다시 적용하지 않는다.
+5. 성공 이력 21개와 기존 이력 불변을 검사한다. 원본 9개 영역은 행 건수·SHA로 대조한다. `review_item`은 새 `reflected_at`만 제외한 모든 기존 열을 비교하고, 새 열은 migration과 같은 승인 상태·현재 회차·제출 승인 시각에서 구한 기대 해시와 별도로 대조한다. 새 `report_answer_cell`은 빈 상태여야 하며 재실행 시 기존 내용은 보존돼야 한다.
+
+감사 파일은 `migration-integration-before.json`과 `migration-integration-after.json`이며 첫 번째 정정 기록을 덮어쓰지 않는다. 도중 실패하면 실제 적용 이력과 스키마를 다시 읽고 검토된 재개 상태인지 확인한다. 일괄 `repair`, checksum 덮어쓰기, 성공 행 삭제·재삽입은 하지 않는다. 개발 저장소가 바뀌거나 카탈로그 밖 migration이 보이면 중단한다.
+
+1500은 금액·조직 회신을 수정하지 않지만, 기존 검토 항목에 **승인 당시 반영 여부를 나타내는 시각**을 추가한다. 전체 JSON 행 해시는 새 열 때문에 달라지므로 이 변경을 원본 손상 또는 값 불변으로 뭉뚱그려 판단하지 않는다. `reflected_at`은 아카이브 엑셀의 승인 항목 표시 기준이며, 확정 원천의 과거 수락 소명·승계 이력을 조회하는 Agent Tool에 전역 필터로 적용하지 않는다.
+
+`verify_history.py`의 옛 manifest 검사는 이행 전 새 열 부재·이행 후 정확 backfill·현재 checksum 및 값 일치가 모두 증명된 경우에만 새 열 하나를 제외한다. 옛 원본 해시 검사는 다시 수행하며 감사 파일 부재나 다른 값 변경을 무시하지 않는다. 새 snapshot은 열 목록까지 기록하므로 이미 `reflected_at`을 보호하던 snapshot에서 해당 열을 사후에 제외할 수 없다. 이 정합·재개·거부·원본 보존 경로는 DB를 만들지 않는 13개 회귀 테스트로 검증한다.
+
+## 첫 번째 정정의 역사 기록: 계획 snapshot 1200 → 1300
 
 ## 충돌과 저장소의 정리
 

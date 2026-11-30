@@ -72,6 +72,8 @@ Gap이 0인 대기·정상화 월에는 자동 소명 항목이 없을 수 있�
 
 최초 실행 전에 9개 원본 테이블의 전체 행 해시를 `manifest.json`에 저장한다. 최종 검증은 새 행이 늘어나는 것을 허용하되 기존 행 해시가 모두 남아 있는지 검사한다. 계획·소명·원본 금액 삭제나 수정은 허용하지 않는다.
 
+최신 1500 migration은 `review_item.reflected_at` 열을 추가하므로 이전 전체 행 JSON과 바이트가 달라진다. 새 snapshot은 비교 열 목록을 함께 저장하고 모든 열을 기본 보호한다. 옛 manifest는 수정하지 않는다. 옛 review_item 해시만 불일치하면 검증기는 정확한 1500 성공 checksum과 이행 전·후 감사 기록을 대조한다. 감사에서 새 열 부재·정확한 승인 시각 backfill이 확인되고 현재 기존 열·새 열 해시도 그 감사와 같을 때에만 `reflected_at` 하나를 제외한 옛 행 해시를 다시 비교한다. 이후 다른 review_item 변경이 생기면 이 제한된 이행 증거로 면제하지 않고 중단한다. 나머지 테이블·열 검사는 완화하지 않으며 적용 여부는 `originalRowsProjection`으로 출력한다.
+
 - 작업 산출물: `/private/tmp/pl-agent-verification/history-2024-2025/`의 원천 XLSX, 영수증 JSON, 마이그레이션 감사 JSON.
 - 실행 파일 저장소: `/private/tmp/pl-agent-verification/scenario-2026/storage`를 기존 런타임과 공유한다.
 - 운영 저장소: 기존 `p1-2` 네임스페이스 backend의 `/data/storage`. 소스 해시를 확인한 신규 객체만 복사하며 기존 객체는 덮어쓰지 않는다.
@@ -103,7 +105,7 @@ PYTHONDONTWRITEBYTECODE=1 /private/tmp/pl-agent-verification/venv/bin/python -B 
 
 `--phase plan` 또는 `--phase 1` … `--phase 12`로 특정 단계만 재개할 수 있다. 재실행에 필요한 원본 XLSX와 영수증을 임의로 삭제하거나 합성 모델 상수를 적재 중에 바꾸지 않는다.
 
-필요한 스키마는 `migrate_history_runtime.py`와 `MigrateHistoryRuntime.java`가 검토된 19개 Flyway 파일의 정확한 해시·이력을 확인한다. 기존 계획 snapshot의 1200 번호 충돌은 검토한 단일 이력 행만 1300으로 정정하며, 추가 적용 대상은 마스터 XLSX 객체 열과 보고서 소명의 기획 검토 정보 뷰다. 원본 행 해시를 적용 전후 대조하므로 적재나 업무 변경과 동시에 마이그레이션을 실행하지 않는다. 이 절차는 반복적인 일반 스키마 변경 도구가 아니다.
+최초 적재 때 계획 snapshot의 1200 번호 충돌을 1300으로 정정하고 19개 migration을 검증·적용했다. 이후 최신 develop 통합에서는 `migrate_history_runtime.py`와 `MigrateHistoryRuntime.java`가 고정된 **21개** SQL과 기존 19~21개 이력만 검사한다. 검토 정보 뷰의 옛 1400을 본문 변경 없이 1600으로 정정하고, 공유 1400 답안지 칸 테이블·1500 승인 항목 시각을 적용한다. 1500의 `review_item.reflected_at` backfill은 별도 기대 해시로 검사하며 기존 열·금액·소명·확정 원천은 보존한다. 자세한 조건은 [migration 정정 절차](migration-version-reconciliation.md)를 따른다. 적재·업무 변경과 동시에 실행하지 않으며 일반적인 임의 DB 업그레이드 도구로 사용하지 않는다.
 
 ## 인사이트 최초 분석과 시간 기준
 

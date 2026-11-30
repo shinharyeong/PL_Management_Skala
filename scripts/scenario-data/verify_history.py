@@ -12,6 +12,7 @@ import subprocess
 import sys
 
 import history_model as model
+import migrate_history_runtime as migration
 import seed_history as seed
 import seed_scenario as api
 
@@ -76,6 +77,50 @@ def verify_parser(year: int, code: str, close: int) -> dict:
     return {"year": year, "code": code, "close": close, "cells": len(actual), "sha256": hashlib.sha256(payload).hexdigest()}
 
 
+def validate_reflection_projection(original: dict, before: dict, after: dict, current: dict, directory: Path) -> None:
+    """정확한 1500 적용 감사가 있을 때만 옛 review_item 해시의 새 열 제외를 허용한다.
+
+    Args: original 옛 manifest의 review_item metadata, before/after migration 감사, current 현재 DB 감사, directory 고정 SQL.
+    Returns: 없음.
+    Raises: ValueError: 감사·스키마·checksum·기존 값 또는 새 열 값 불일치.
+    Side Effects: SQL 파일 읽기만. 원래 manifest와 DB를 변경하지 않으며 임의 열 제외를 허용하지 않는다.
+    """
+    require('reflected_at' not in original.get('columns', []), 'ORIGINAL_SNAPSHOT_INCLUDED_REFLECTED_AT')
+    require(before['reviewColumns'] == [] and before['actualReflections'] is None,
+            'MIGRATION_AUDIT_NOT_PRE_REFLECTION')
+    require(migration.migration_plan(before, directory)['pending'] == [migration.ANSWER_CELLS, migration.REFLECTED],
+            'MIGRATION_AUDIT_NOT_REVIEWED_19_STATE')
+    migration.verify_result(before, after, directory)
+    require(migration.migration_plan(current, directory) == {'rename': False, 'pending': []},
+            'CURRENT_MIGRATION_NOT_VALIDATED')
+    require(current['totals']['review_item_without_reflected_at'] == before['totals']['review_item_without_reflected_at'],
+            'REVIEW_ORIGINAL_COLUMNS_CHANGED_AFTER_MIGRATION')
+    require(current['actualReflections'] == after['actualReflections'], 'REFLECTED_VALUES_CHANGED_AFTER_MIGRATION')
+
+
+def preservation_snapshot(receipt: dict) -> tuple[dict, dict]:
+    """기본 전체 행 해시를 유지하고 검토된 새 열 이행에서만 감사 기반 비교 사본을 만든다.
+
+    Args: receipt: 같은 합성 작업의 기존 영수증.
+    Returns: 현재 비교 snapshot과 적용한 한 열 projection 근거 요약.
+    Raises: ValueError/OSError/DB 오류: 원본 불일치 또는 이행 증거 부재.
+    Side Effects: 기존 감사 JSON·DB SELECT만 읽고 원 영수증을 수정하지 않는다.
+    """
+    current = seed.preserved_snapshot()
+    old_review = receipt['before']['review_item']
+    if not Counter(old_review['hashes']) - Counter(current['review_item']['hashes']):
+        return current, {}
+    before = json.loads((seed.WORK / 'migration-integration-before.json').read_text())
+    after = json.loads((seed.WORK / 'migration-integration-after.json').read_text())
+    validate_reflection_projection(old_review, before, after, migration.inspect(), migration.catalog())
+    projected = seed.preserved_snapshot(exclude_review_reflected=True)
+    require(not Counter(old_review['hashes']) - Counter(projected['review_item']['hashes']),
+            'ORIGINAL_REVIEW_ROWS_CHANGED_BEYOND_REFLECTED_AT')
+    current['review_item'] = projected['review_item']
+    return current, {'review_item': {'excludedNewColumn': 'reflected_at', 'migration': '20261130.1500',
+                                    'evidence': 'validated before/after audit and unchanged current reflection values'}}
+
+
 def verify_database(years: tuple[int, ...]) -> dict:
     """완료 영수증의 제출본·모든 금액·계획 snapshot·소명 및 기존 행 보존을 검증한다.
 
@@ -85,7 +130,7 @@ def verify_database(years: tuple[int, ...]) -> dict:
     """
     receipt = seed.state()
     require("before" in receipt, "MISSING_BEFORE_SNAPSHOT")
-    current = seed.preserved_snapshot()
+    current, projection = preservation_snapshot(receipt)
     for table, before in receipt["before"].items():
         missing = Counter(before["hashes"]) - Counter(current[table]["hashes"])
         require(not missing, "ORIGINAL_ROW_CHANGED", {"table": table, "missing": sum(missing.values())})
@@ -135,6 +180,7 @@ def verify_database(years: tuple[int, ...]) -> dict:
         require(latest["year"] == 2026 and latest["month"] == 12, "LATEST_2026_BASIS_CHANGED", latest)
     return {"status": "PASSED", "years": list(years), "submissions": len(verified), "financialCells": sum(r["cells"] for r in verified),
             "explanations": explanation_counts, "latestFinancialBasis": latest, "originalRowsPreserved": {k: v["count"] for k, v in receipt["before"].items()},
+            "originalRowsProjection": projection,
             "annualTotals": {str(y): model.annual_summary(y) for y in years},
             "limits": ["AI가 모든 소명을 읽었는지와 화면 결과는 별도 API·모델 검증 대상입니다.", "합성 데이터이며 실제 ERP 전표·계약 증빙이 아닙니다."]}
 

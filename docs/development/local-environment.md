@@ -10,10 +10,12 @@
 | --- | --- | --- |
 | `frontend` | `http://127.0.0.1:5173` | nginx. `/api`는 백엔드로 전달, Vue 경로 새로고침은 `index.html` |
 | `backend` | `http://127.0.0.1:8080` | `local` 프로필: 체험 계정·조직 시드(`db/local`), 인증코드는 로그로 확인. 업로드 원본·제출 양식은 볼륨 `backend_data`의 `/data` |
-| `ai` | `http://127.0.0.1:8000` | 조회 DB는 같은 PostgreSQL의 `ai` 스키마 |
-| `postgres` | `127.0.0.1:15432` | PostgreSQL 17, 볼륨 `postgres_data`. DBeaver 등 DB 도구로 접속(아래) |
+| `ai` | `http://127.0.0.1:8000` | 조회 DB는 같은 PostgreSQL의 `report` 스키마 |
+| `postgres` | `127.0.0.1:15432` | PostgreSQL 18·vector 0.8.2, 볼륨 `postgres18_data`. DBeaver 등 DB 도구로 접속(아래) |
 
 모든 포트는 `127.0.0.1`에만 열린다. 컨테이너끼리는 `postgres:5432`, `backend:8080`, `ai:8000`으로 부른다.
+
+PostgreSQL 18의 데이터 경로는 `/var/lib/postgresql`이며 UTF8·`en_US.UTF-8`로 초기화한다. 구형 `postgres_data` 볼륨은 보존하지만 새 버전에 직접 연결하지 않는다. 기존 RDS 자료를 가져오는 경우에는 [동기화 절차](local-database-sync.md)에 따라 빈 대상에 복원하고 검증한다. DB 복원 없이 새 Compose를 시작하면 새 볼륨을 초기화하므로 기존 자료가 자동 이동하지 않는다.
 
 ## 설정(.env)
 
