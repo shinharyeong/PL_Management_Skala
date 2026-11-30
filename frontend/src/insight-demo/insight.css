@@ -100,3 +100,10 @@
 .insight-mnote{font-size:12px;color:var(--muted)}.insight-mnote.late{color:var(--recheck);font-weight:700}.insight-mnote.ok{color:var(--approved);font-weight:700}
 .insight-evidence{border:1px solid var(--line);border-radius:12px;padding:10px 14px}.insight-evidence>summary{cursor:pointer;font-weight:700;font-size:14px}
 .insight-evidence[open]>summary{margin-bottom:10px}
+.insight-filter{display:grid;grid-template-columns:repeat(4,auto);justify-content:start;gap:4px}
+.insight-filter button{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:999px;padding:3px 8px;font-size:12px;cursor:pointer;white-space:nowrap}
+.insight-filter button b{color:var(--text)}
+.insight-filter button.on{border-color:transparent;font-weight:700;color:var(--text)}
+.insight-filter button.on.st-all{background:var(--accent);color:#fff}.insight-filter button.on.st-all b{color:#fff}
+.insight-filter button.on.st-mute{background:var(--canvas);border-color:var(--muted)}
+.insight-filter button.on.st-wait{background:var(--review-bg);color:var(--review)}.insight-filter button.on.st-bad{background:var(--recheck-bg);color:var(--recheck)}

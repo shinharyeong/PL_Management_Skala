@@ -50,9 +50,17 @@ const tagCounts = computed(() => TAGS.map(t => ({ ...t, n: shown.value.filter(s 
 const shown = computed(() => (signals.value || []).filter(s => stage(s.status) !== 'DONE'))
 const doneCount = computed(() => (signals.value || []).length - shown.value.length)
 const countOf = key => shown.value.filter(s => stage(s.status) === key).length
+/** 상태 필터: 전체 → 확인 대기 · 일부만 반영 · 미반영. 고르면 그 상태만 목록에 남는다(저장된 결과를 거르기만 함). */
+const statusFilter = ref('ALL')
+const listed = computed(() => (statusFilter.value === 'ALL' ? shown.value : shown.value.filter(s => stage(s.status) === statusFilter.value)))
+const FILTERS = [{ key: 'ALL', label: '전체' }, { key: 'WAITING', label: '확인 대기' }, { key: 'PARTIAL', label: '일부만 반영' }, { key: 'OVERDUE', label: '미반영' }]
+const pickFilter = key => {
+  statusFilter.value = key
+  if (!listed.value.some(s => s.id === currentId.value) && listed.value[0]) openSignal(listed.value[0].id)
+}
 
 async function load() {
-  listError.value = ''; signals.value = null; detail.value = null; currentId.value = null; detailError.value = ''
+  statusFilter.value = 'ALL'; listError.value = ''; signals.value = null; detail.value = null; currentId.value = null; detailError.value = ''
   const mine = period.value
   try { const list = await source.signals(mine); if (mine !== period.value) return; signals.value = list } catch (cause) { listError.value = cause?.message || '불러오지 못했습니다.'; return }
   const wanted = pendingSignalId.value
@@ -135,8 +143,11 @@ const evidence = computed(() => {
       <section class="card insight-list" aria-label="추적 건">
         <header class="insight-list-head">
           <h2>추적 건 <b>{{ shown.length }}</b>
-            <span class="insight-count st-mute">확인 대기 {{ countOf('WAITING') }}</span><span class="insight-count st-wait">일부만 반영 {{ countOf('PARTIAL') }}</span><span class="insight-count st-bad">미반영 {{ countOf('OVERDUE') }}</span>
-            <button type="button" class="insight-help" :aria-expanded="showHelp" aria-label="상태 설명" @click="showHelp = !showHelp">i</button></h2>
+                        <button type="button" class="insight-help" :aria-expanded="showHelp" aria-label="상태 설명" @click="showHelp = !showHelp">i</button></h2>
+          <div class="insight-filter" role="group" aria-label="상태로 거르기">
+            <button v-for="f in FILTERS" :key="f.key" type="button" :class="['st-' + (f.key === 'ALL' ? 'all' : STAGE[f.key].tone), { on: statusFilter === f.key }]" :aria-pressed="statusFilter === f.key"
+              @click="pickFilter(f.key)">{{ f.label }} <b>{{ f.key === 'ALL' ? shown.length : countOf(f.key) }}</b></button>
+          </div>
           <div v-if="showHelp" class="insight-helpbox" role="note">
             <p><b>확인 대기</b> 아직 판단할 수 없어요. 약속한 달이 확정 전이거나, 들어온 금액이 그 약속분인지 확인이 필요하거나, 확정 자료가 없을 때예요.</p>
             <p><b>일부만 반영</b> 약속한 달이 지났고, 약속한 금액 중 일부만 들어왔어요.</p>
@@ -146,7 +157,8 @@ const evidence = computed(() => {
           <div class="insight-tagcount" aria-label="분류별 건수"><span v-for="t in tagCounts" :key="t.type" class="insight-chip sm" :class="[reasonChipClass(t.type), { dim: !t.n }]">{{ t.name }} {{ t.n }}</span></div>
         </header>
         <p v-if="!shown.length" class="muted">확인할 건이 없어요. 모두 반영됐어요.</p>
-        <button v-for="signal in shown" :key="signal.id" type="button" class="insight-signal" :class="{ active: signal.id === currentId }" :aria-pressed="signal.id === currentId" @click="openSignal(signal.id)">
+        <p v-else-if="!listed.length" class="muted">이 상태인 건이 없어요.</p>
+        <button v-for="signal in listed" :key="signal.id" type="button" class="insight-signal" :class="{ active: signal.id === currentId }" :aria-pressed="signal.id === currentId" @click="openSignal(signal.id)">
           <span class="insight-srow"><span class="insight-status" :class="'st-' + STAGE[stage(signal.status)].tone">{{ STAGE[stage(signal.status)].label }}</span>
             <small v-if="DETAIL[signal.status]">{{ DETAIL[signal.status] }}</small>
             <b>{{ signal.impact ? formatEok(signal.impact.amountWon, { sign: true }) : '' }}</b></span>
