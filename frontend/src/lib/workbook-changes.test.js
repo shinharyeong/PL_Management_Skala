@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildChangeMap, changeCounts, answerLayout, columnPixels, detectUnit, matchUnit, mergeLayout, rowLabel, reasonIndex, splitSource, tooltipLines, visibleSize, wonText } from './workbook-changes.js'
+import { buildChangeMap, changeCounts, answerLayout, explanationClipboard, explanationLabel, explanationRowFor, explanationRows, columnPixels, detectUnit, matchUnit, mergeLayout, rowLabel, reasonIndex, splitSource, tooltipLines, visibleSize, wonText } from './workbook-changes.js'
 
 const review = { groups: [
   { group: 'REVENUE', months: [{ month: 11, scenario: 'ACTUAL', items: [
@@ -170,4 +170,62 @@ test('서버가 준 reflected(제출본 승인 때 승인됨)를 소명 판단�
   // 2번은 승인 뒤에 소명이 수락됐어도 승인 순간에는 승인됨이 아니었으므로 빠진다.
   const details = new Map([['1', { explanations: [] }], ['2', { explanations: [{ verdict: 'ACCEPTED' }] }]])
   assert.deepEqual([...buildChangeMap(review, null, details, { acceptedOnly: true }).keys()], ['매출_세부!AB7'])
+})
+
+const rawHistory = { dates: [
+  { changedAt: '2026-11-26T07:49:55Z', state: 'EXPLAINED', items: [
+    { no: 1, code: 'R1', name: '제휴상품', month: 11, scenario: 'ACTUAL', explanation: '처음 사유\n둘째 줄' },
+    { no: 2, code: 'R1', name: '제휴상품', month: 12, scenario: 'ESTIMATE', explanation: '추정 사유' },
+    { no: 3, code: 'R2', name: '빈 소명', month: 11, scenario: 'ACTUAL', explanation: '  ' },
+  ] },
+  { changedAt: '2026-11-27T01:00:00Z', state: 'RE_EXPLAINED', items: [
+    { no: 1, code: 'R1', name: '제휴상품', month: 11, scenario: 'ACTUAL', explanation: '보완한 사유' },
+  ] },
+] }
+
+test('소명 원문 행은 이력 순서대로, 소명이 있는 항목만, 재소명도 따로 남긴다', () => {
+  const rows = explanationRows(rawHistory)
+  assert.deepEqual(rows.map(r => r.explanation), ['처음 사유\n둘째 줄', '추정 사유', '보완한 사유'])
+  assert.equal(new Set(rows.map(r => r.key)).size, 3)
+  assert.equal(explanationLabel(rows[1]), '제휴상품 · 12월 추정')
+  assert.deepEqual(explanationRows(null), [])
+})
+
+test('여러 근거 칸이 있어도 원문 행은 복제되지 않는다', () => {
+  const review = { groups: [{ months: [{ month: 11, scenario: 'ACTUAL', items: [
+    { reviewItemId: '9', name: '제휴상품', answerCell: '답안지!V8', sourceCell: '매출_세부!AB5', reflected: true },
+  ] }] }] }
+  const details = new Map([['9', { rows: [{ sourceCell: '매출_세부!AB5' }, { sourceCell: '매출_세부!AB6' }, { sourceCell: '매출_세부!AB7' }],
+    explanations: [{ round: 1, answer: '처음 사유\n둘째 줄', answeredAt: '2026-11-26T07:40:00Z' }] }]])
+  const changes = buildChangeMap(review, rawHistory, details, { acceptedOnly: true })
+  assert.equal(changes.size, 4)
+  assert.equal(changes.get('답안지!V8').reviewItemId, '9')
+  assert.equal(explanationRows(rawHistory).length, 3)
+})
+
+test('칸의 최신 소명 회차·원문이 하나로 맞을 때만 원문 행을 잇는다', () => {
+  const rows = explanationRows(rawHistory)
+  const change = { kind: 'answer', name: '제휴상품', month: 11, scenario: 'ACTUAL', reason: '보완한 사유' }
+  // 재소명(2회차, 같은 KST 날짜) → 재소명 행
+  assert.equal(explanationRowFor(rows, change, { explanations: [{ round: 1, answer: '처음 사유\n둘째 줄' }, { round: 2, answer: '보완한 사유', answeredAt: '2026-11-27T00:30:00Z' }] }), rows[2].key)
+  // 1회차 소명 → 1회차 행(같은 항목의 다른 구분과 섞이지 않는다)
+  assert.equal(explanationRowFor(rows, { ...change, reason: '' }, { explanations: [{ round: 1, answer: '처음 사유\n둘째 줄' }] }), rows[0].key)
+  // 회차 날짜가 다르면 잇지 않는다
+  assert.equal(explanationRowFor(rows, change, { explanations: [{ round: 2, answer: '보완한 사유', answeredAt: '2026-11-29T00:30:00Z' }] }), null)
+  // 이름만 같고 원문이 다르면 잇지 않는다
+  assert.equal(explanationRowFor(rows, { ...change, reason: '다른 사유' }), null)
+  // 후보가 여러 개면 강조하지 않는다
+  const twice = explanationRows({ dates: [rawHistory.dates[0], { ...rawHistory.dates[0], changedAt: '2026-11-28T00:00:00Z' }] })
+  assert.equal(explanationRowFor(twice, { ...change, reason: '추정 사유', month: 12, scenario: 'ESTIMATE' }), null)
+  // 근거 칸은 직접 잇지 않는다(답안지 칸으로 바꿔 부른다)
+  assert.equal(explanationRowFor(rows, { ...change, kind: 'source' }), null)
+})
+
+test('복사 글은 제목행 포함 3열이고 원문의 탭·줄바꿈이 열·행을 밀지 않는다', () => {
+  const { text, html } = explanationClipboard([['변경 일자', '변경 항목', '소명 사유'], ['2026. 11. 26. 16:49', '제휴상품 · 11월 실적', '첫줄\r\n둘째\t칸 "인용" <b>']])
+  const lines = text.split('\r\n')
+  assert.equal(lines.length, 2)
+  assert.ok(lines.every(line => line.split('\t').length === 3))
+  assert.equal(lines[1].split('\t')[2], '"첫줄 둘째 칸 ""인용"" <b>"')
+  assert.ok(html.includes('&lt;b&gt;') && (html.match(/<tr>/g) || []).length === 2)
 })

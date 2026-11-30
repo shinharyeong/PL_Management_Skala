@@ -1,22 +1,27 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { usePrototypeStore } from '../prototype/live-store.js'
-import { answerLayout, buildChangeMap, changeCounts, columnPixels, detectUnit, matchUnit, mergeLayout, rowLabel, tooltipLines, visibleSize } from '../lib/workbook-changes.js'
+import { answerLayout, buildChangeMap, changeCounts, columnPixels, detectUnit, explanationClipboard, explanationLabel, explanationRowFor, explanationRows, matchUnit, mergeLayout, rowLabel, tooltipLines, visibleSize } from '../lib/workbook-changes.js'
 
 /** 아카이브 엑셀 보기: 제출 원본(또는 master 엑셀)을 시트 그대로 보여 주고, 제출본이면 이전 승인본 대비 바뀐 칸을 빨갛게 칠한다.
  * 칸에 마우스를 올리면 항목·이전값→현재값·소명 사유를 보여 준다. 서버 값은 표시만 하고 바꾸지 않는다.
  * Props: submissionId 제출본 ID(있으면 바뀐 칸·소명을 표시), fileUrl 엑셀 주소(없으면 제출 원본 주소),
- *   prepareUrl 받기 전에 POST로 파일을 만들어 두는 주소(master), fileName 파일명, changeHistory 그 버전의 change-history 응답. */
+ *   prepareUrl 받기 전에 POST로 파일을 만들어 두는 주소(master), fileName 파일명, changeHistory 그 버전의 change-history 응답,
+ *   formatDate 변경 일자 표시 함수(아카이브 목록과 같은 KST 형식).
+ * 조직 제출본(submissionId)이면 엑셀 아래에 그 제출본의 소명 원문 표를 펼쳐 두고, 강조된 칸을 누르면 연결된 원문 행을 강조한다. */
 const props = defineProps({
   submissionId: { type: [String, Number], default: null },
   fileUrl: { type: String, default: '' },
   prepareUrl: { type: String, default: '' },
   fileName: { type: String, default: '' },
   changeHistory: { type: Object, default: null },
+  formatDate: { type: Function, default: null },
 })
 const store = usePrototypeStore()
 const loading = ref(false), error = ref(''), workbook = ref(null), review = ref(null), details = ref(new Map()), active = ref('')
 const tip = ref(null), scroller = ref(null)
+// 소명 원문 표: 고른 칸('시트!셀'), 그 칸에 연결된 원문 행 키(특정 못 하면 null), 복사 안내 글.
+const picked = ref(''), pickedRow = ref(null), copyNote = ref(''), historyTable = ref(null)
 let XLSX = null, generation = 0
 onBeforeUnmount(() => generation++)
 
@@ -156,6 +161,7 @@ const grid = computed(() => {
 async function load() {
   const g = ++generation
   loading.value = true; error.value = ''; workbook.value = null; review.value = null; details.value = new Map(); tip.value = null
+  clearPick()
   try {
     XLSX ||= await import('xlsx')
     if (props.prepareUrl) await store.api(props.prepareUrl, { method: 'POST' })
@@ -216,6 +222,59 @@ watch(() => [active.value, part.value, workbook.value], async () => {
   box.scrollLeft = Math.max(0, td.offsetLeft - box.clientWidth / 2)
   box.scrollTop = Math.max(0, td.offsetTop - box.clientHeight / 2)
 })
+/** 소명 원문 표는 이 제출본의 변경 이력 전체(시트·묶음과 무관)를 서버 순서대로 보여 준다. 조직 제출본에만 쓴다. */
+const explanations = computed(() => props.submissionId ? explanationRows(props.changeHistory) : [])
+const showDate = value => (value ? (props.formatDate ? props.formatDate(value) : String(value)) : '—')
+function clearPick() { picked.value = ''; pickedRow.value = null; copyNote.value = '' }
+// 같은 뷰어에서 이력이 바뀌면(다시 불러옴) 이전 선택을 지운다.
+watch(() => props.changeHistory, clearPick)
+
+/** 강조된 칸을 누르거나 Enter·Space로 고르면, 연결된 소명 원문 행만 강조하고 보이게 옮긴다.
+ * 근거 칸은 그 답안지 칸의 소명으로 잇는다. 하나로 특정되지 않으면 강조하지 않고 전체 표를 그대로 둔다. */
+async function pick(event) {
+  if (!props.submissionId) return
+  const td = event.target.closest?.('td[data-addr]')
+  const own = td ? changes.value.get(`${active.value}!${td.dataset.addr}`) : null
+  if (!own) return
+  if (event.type === 'keydown') event.preventDefault()
+  const change = own.kind === 'source' ? changes.value.get(own.answerCell) : own
+  picked.value = `${active.value}!${td.dataset.addr}`
+  pickedRow.value = explanationRowFor(explanations.value, change, change ? details.value.get(String(change.reviewItemId)) || null : null)
+  if (!pickedRow.value) return
+  await nextTick()
+  const row = [...(historyTable.value?.querySelectorAll('tr[data-row]') || [])].find(tr => tr.dataset.row === pickedRow.value)
+  row?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+
+/** 원문 표를 제목행과 함께 복사한다(엑셀에 3열로 붙는다). 클립보드를 못 쓰면 표를 선택해 두고 직접 복사하게 안내한다. */
+async function copyExplanations() {
+  const { text, html } = explanationClipboard([['변경 일자', '변경 항목', '소명 사유'],
+    ...explanations.value.map(row => [showDate(row.changedAt), explanationLabel(row), row.explanation])])
+  let copied = false
+  try {
+    if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([html], { type: 'text/html' }) })])
+    } else await navigator.clipboard.writeText(text)
+    copied = true
+  } catch {
+    const field = document.createElement('textarea')
+    field.value = text
+    field.setAttribute('readonly', '')
+    field.style.cssText = 'position:fixed;left:-9999px;top:0'
+    document.body.append(field)
+    field.select()
+    try { copied = document.execCommand('copy') } catch { copied = false }
+    field.remove()
+  }
+  if (!copied && historyTable.value) {
+    const range = document.createRange()
+    range.selectNodeContents(historyTable.value)
+    const selection = window.getSelection()
+    selection?.removeAllRanges(); selection?.addRange(range)
+  }
+  copyNote.value = copied ? '소명 원문 표를 복사했어요. 엑셀에 붙여넣으면 3열로 들어갑니다.' : '복사하지 못했어요. 표를 선택해 두었으니 Ctrl+C(⌘C)로 복사해 주세요.'
+}
+
 /** 바뀐 칸 위에서만 말풍선을 띄운다(이벤트 위임). */
 function hover(event) {
   const td = event.target.closest?.('td[data-addr]')
@@ -230,7 +289,7 @@ function hover(event) {
   <section class="card wb-viewer" aria-label="제출본 엑셀 보기">
     <div class="wb-head">
       <h3>{{ fileName || '제출 원본' }}</h3>
-      <span class="muted wb-legend"><template v-if="unit">단위 {{ unit }}</template><template v-if="submissionId"><span><i class="wb-key wb-key-answer"></i>소명 칸</span><span><i class="wb-key wb-key-source"></i>근거 칸</span><span>칸에 마우스를 올리면 사유가 보입니다</span></template></span>
+      <span class="muted wb-legend"><template v-if="unit">단위 {{ unit }}</template><template v-if="submissionId"><span><i class="wb-key wb-key-answer"></i>소명 칸</span><span><i class="wb-key wb-key-source"></i>근거 칸</span><span>칸에 마우스를 올리면 사유가 보이고, 누르면 아래 소명 원문이 강조됩니다</span></template></span>
     </div>
     <p v-if="loading" class="muted" role="status">엑셀을 여는 중입니다…</p>
     <p v-else-if="error" class="error" role="alert">{{ error }}</p>
@@ -245,19 +304,40 @@ function hover(event) {
           {{ p.label }}<b v-if="partCounts[p.key]">{{ partCounts[p.key] }}</b>
         </button>
       </div>
-      <div ref="scroller" class="wb-scroll" tabindex="0" @mousemove="hover" @mouseleave="tip = null">
+      <div ref="scroller" class="wb-scroll" tabindex="0" @mousemove="hover" @mouseleave="tip = null" @click="pick" @keydown.enter="pick" @keydown.space="pick">
         <table class="wb-grid" :style="{ width: grid.width + 'px' }">
           <colgroup><col style="width:36px"><col v-if="grid.labelWidth" :style="{ width: grid.labelWidth + 'px' }"><col v-for="col in grid.cols" :key="col.letter" :style="{ width: col.width + 'px' }"></colgroup>
           <tbody>
             <tr v-for="row in grid.rows" :key="row.no" :class="{ 'wb-row-changed': row.changed, 'wb-frozen': row.top !== undefined }" :style="{ height: row.height + 'px', '--top': row.top !== undefined ? row.top + 'px' : undefined }">
               <th>{{ row.no }}</th>
-              <td v-for="cell in row.cells" :key="cell.addr" :rowspan="cell.rowspan > 1 ? cell.rowspan : undefined" :colspan="cell.colspan > 1 ? cell.colspan : undefined" :title="!cell.change && cell.text.length > 12 ? cell.text : undefined" :data-addr="cell.change ? cell.addr : undefined" :style="cell.left !== undefined ? { '--left': cell.left + 'px', paddingLeft: cell.label ? 6 + cell.depth * 10 + 'px' : undefined } : undefined" :class="{ 'wb-label': cell.label, 'wb-pin': cell.left !== undefined, 'wb-pin-edge': cell.edge, 'wb-num': cell.numeric, 'wb-merged': cell.merged, 'wb-wide': cell.merged && cell.colspan > 3, 'wb-multiline': cell.text.includes('\n'), 'wb-changed': cell.change && cell.change.kind !== 'source', 'wb-source': cell.change?.kind === 'source', 'wb-unanswered': cell.change && cell.change.kind !== 'source' && cell.change.answerState === 'UNANSWERED' }" :aria-label="cell.change ? `${cell.addr} 바뀐 칸, ${cell.change.name}` : undefined">{{ cell.text }}</td>
+              <td v-for="cell in row.cells" :key="cell.addr" :rowspan="cell.rowspan > 1 ? cell.rowspan : undefined" :colspan="cell.colspan > 1 ? cell.colspan : undefined" :title="!cell.change && cell.text.length > 12 ? cell.text : undefined" :data-addr="cell.change ? cell.addr : undefined" :tabindex="cell.change && submissionId ? 0 : undefined" :style="cell.left !== undefined ? { '--left': cell.left + 'px', paddingLeft: cell.label ? 6 + cell.depth * 10 + 'px' : undefined } : undefined" :class="{ 'wb-label': cell.label, 'wb-pin': cell.left !== undefined, 'wb-pin-edge': cell.edge, 'wb-num': cell.numeric, 'wb-merged': cell.merged, 'wb-wide': cell.merged && cell.colspan > 3, 'wb-multiline': cell.text.includes('\n'), 'wb-changed': cell.change && cell.change.kind !== 'source', 'wb-source': cell.change?.kind === 'source', 'wb-unanswered': cell.change && cell.change.kind !== 'source' && cell.change.answerState === 'UNANSWERED', 'wb-picked': cell.change && picked === `${active}!${cell.addr}` }" :aria-label="cell.change ? `${cell.addr} 바뀐 칸, ${cell.change.name}` : undefined">{{ cell.text }}</td>
             </tr>
           </tbody>
         </table>
       </div>
       <p v-if="grid.truncated" class="muted caption">시트가 커서 앞부분만 보여 줍니다. 바뀐 칸이 있는 위치까지는 모두 보입니다.</p>
     </template>
+    <section v-if="submissionId" class="wb-history" aria-labelledby="wb-history-title">
+      <div class="wb-history-head">
+        <div><h4 id="wb-history-title">소명 원문</h4><span v-if="changeHistory" class="muted">이 제출본 {{ explanations.length }}건</span></div>
+        <button type="button" class="wb-copy" :disabled="!explanations.length" @click="copyExplanations">원문 표 복사</button>
+      </div>
+      <p v-if="copyNote" class="muted wb-copy-note" role="status">{{ copyNote }}</p>
+      <p v-if="!changeHistory" class="muted" role="status">소명 원문을 불러오는 중입니다…</p>
+      <p v-else-if="!explanations.length" class="muted">이 제출본에 작성된 소명이 없습니다.</p>
+      <div v-else class="wb-history-scroll">
+        <table ref="historyTable" class="wb-history-table">
+          <thead><tr><th scope="col">변경 일자</th><th scope="col">변경 항목</th><th scope="col">소명 사유</th></tr></thead>
+          <tbody>
+            <tr v-for="row in explanations" :key="row.key" :data-row="row.key" :class="{ on: pickedRow === row.key }" :aria-current="pickedRow === row.key ? 'true' : undefined">
+              <td class="wb-history-date">{{ showDate(row.changedAt) }}</td>
+              <th scope="row">{{ explanationLabel(row) }}</th>
+              <td class="wb-history-text">{{ row.explanation }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
     <div v-if="tip" class="wb-tip" role="tooltip" :style="{ left: tip.x + 'px', top: tip.y + 'px' }">
       <strong>{{ active }}!{{ tip.addr }}</strong>
       <div v-for="line in tip.lines" :key="line.label"><span>{{ line.label }}</span>{{ line.text }}</div>
@@ -311,6 +391,27 @@ function hover(event) {
 .wb-grid td.wb-changed { background:#e5372a !important; color:#fff; font-weight:700; box-shadow:inset 0 0 0 2px #912018; cursor:help; }
 .wb-grid td.wb-source { background:#ffd9d4 !important; color:#912018; font-weight:600; box-shadow:inset 0 0 0 1px #f04438; cursor:help; }
 .wb-grid td.wb-unanswered { background:#f79009 !important; color:#fff; box-shadow:inset 0 0 0 2px #93370d; }
+.wb-grid td[tabindex] { cursor:pointer; }
+.wb-grid td[tabindex]:focus-visible { outline:2px solid #1d2939; outline-offset:-2px; }
+.wb-grid td.wb-picked { box-shadow:inset 0 0 0 3px #1d2939 !important; }
+.wb-history { display:flex; flex-direction:column; gap:6px; }
+.wb-history-head { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+.wb-history-head > div { display:flex; align-items:baseline; gap:8px; }
+.wb-history-head h4 { margin:0; font-size:14px; }
+.wb-history-head span { font-size:12px; }
+.wb-copy { border:1px solid var(--line); background:#fff; border-radius:6px; padding:4px 10px; font-size:12px; }
+.wb-copy-note { margin:0; font-size:12px; }
+.wb-history-scroll { overflow:auto; max-height:320px; border:1px solid var(--line); border-radius:6px; }
+.wb-history-table { width:100%; min-width:520px; border-collapse:collapse; font-size:12px; text-align:left; }
+.wb-history-table th, .wb-history-table td { padding:6px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+.wb-history-table thead th { position:sticky; top:0; z-index:1; background:#f6f7f9; color:#475467; font-weight:600; }
+.wb-history-table thead th:first-child { width:150px; }
+.wb-history-table thead th:nth-child(2) { width:200px; }
+.wb-history-table tbody th { font-weight:600; color:#344054; }
+.wb-history-date { white-space:nowrap; color:#475467; font-variant-numeric:tabular-nums; }
+.wb-history-text { white-space:pre-wrap; overflow-wrap:anywhere; }
+.wb-history-table tr.on { background:#eef4ff; }
+.wb-history-table tr.on th { box-shadow:inset 3px 0 #1d2939; }
 .wb-tip { position:fixed; z-index:50; max-width:320px; background:#1d2939; color:#fff; border-radius:8px; padding:10px 12px; font-size:12px; line-height:1.6; box-shadow:0 8px 24px #0004; pointer-events:none; white-space:pre-wrap; }
 .wb-tip strong { display:block; margin-bottom:4px; }
 .wb-tip span { display:inline-block; min-width:34px; color:#98a2b3; margin-right:6px; }
