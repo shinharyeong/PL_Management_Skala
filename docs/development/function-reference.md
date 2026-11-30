@@ -1,5 +1,53 @@
 # 프론트·이슈 수정 및 보고서 연결 함수 명세
 
+## 2026-11-30 핵심 논점과 소명·기획 검토 연결
+
+공개 `Brief.issues`는 모델이 직접 선정한 최대 세 논점이다. 각 논점은 현재 실행의 FACT·INTERPRETATION과 실제 소명 ID를 참조한다. UI가 조직 이름이나 금액 순위로 임의 논점을 만들지 않는다. AI 검토 초안은 실제 담당자의 검토 기록·결재와 구분한다. 상세 계약은 [Agent API](../api/decision-assistant.yaml), [AI 작업공간](../../ai/docs/agent-workspace.md), [프론트 표시 계약](agent-workspace-frontend.md)을 따른다.
+
+| 함수·계약 | 호출 관계·입출력·부작용·제약 |
+| --- | --- |
+| `ReportIssue/GroundedFinish/Brief` | 최대 세 논점의 제목·사실·해석·실제 소명 참조 계약. 생략한 issues는 빈 배열로 수용하고 Java의 기존 세 인자 Brief 생성자는 같은 기본값 유지. |
+| `assistant_brief.explanation_body_paths/resolve_issues` | `resolve_brief → resolve_issues`; 성공한 현재 관찰의 승인된 조직 회신과 검토 메모 본문 인용을 논점에 연결. 잘못된 종류·중복·다른 소명·메타데이터 인용은 검증 오류. DB·파일 접근 없음. |
+| `assistant_brief.prose_field` | 숫자 표현 수정의 `issues.N.title` 위치만 허용. 수정으로 논점 참조·원문·증빙을 바꾸지 않음. |
+| `assistant_presentation.explanation_scalars/explanation_options` | 관찰 원문의 회신·기록 의견·검토자 역할과 실제 소명 ID/본문 citation ID를 모델 문맥에 전달. ID별 원문 발췌와 `PRESENT/EMPTY/NOT_PROVIDED`, 발췌 잘림·인용 가용성을 분리해 제공. 바이트 예산과 원문 경로 유지, 없는 의견 생성 없음. |
+| `DecisionIssueEvidence.sources/add/matching` | 승인 소명·현황·선택 상세의 실제 본문을 현재 관찰에서 추출하고 해당 본문 인용과 일치하는 소명만 반환. 빈 회신·미수락 상세·ID/날짜 인용은 연결하지 않음. |
+| `DecisionAssistantBriefValidator.issues` | 공개 brief의 논점 개수·중복·FACT/INTERPRETATION 참조와 현재 원장 소명 인용을 검증. 불일치 시 계약 오류, 입력·DB 변경 없음. |
+| `DecisionResearchStore.loadApprovedExplanations` 검토 기록 | 기존 read-only 조회에서 `reviewNote/reviewerName/reviewerRole`을 함께 제공. 없는 기록은 null이며 실제 역할 확인 없이 기획팀 의견으로 해석하지 않음. |
+| `DecisionWorkspaceReport.issueSummary` | 검증 보고서 → XLSX 첫 시트의 논점·사실·조직 원문·기록 의견·AI 초안. 논점에서 사용한 사실은 중복 나열하지 않고 원장 시트를 보존. 파일 바이트는 메모리에서만 조립. |
+| `reportIssues(definitions, findings, observations, context)` | `analysisBrief → reportIssues → buildPreviewResult.issues`; 논점 제목·참조 중복·FACT/INTERPRETATION 종류와 동일 실행의 소명 본문 인용을 검사하고 표시 모델 반환. 실제 없는 소명·기획 의견을 만들지 않으며 잘못된 연결은 null 반환. |
+| `explanationRows/citesExplanation` | 승인 소명·소명 현황·선택 상세의 실제 회신/검토 메모 위치만 식별. ID·날짜만 인용한 연결이나 다른 기준 원장은 거부. 비교 기간·검토자 역할·과거 비활성 여부를 보존하고 다른 소명 내용을 합치지 않음. |
+| `references/text` (`decision-report-issues.js`) | 참조 목록의 상한·중복과 문자열 형식 검사. 입력 불변·외부 접근 없음. |
+| `DecisionPreviewReport.currentIssues` | 현재 READY/PARTIAL 보고서의 검증된 논점만 선택. 이전 기준/진행 중에는 숨기며 미편집 보고서는 기존 자료와 안내 유지. |
+| `DecisionPreviewReport.executiveSummary` 작업공간 | 현재 company_pnl 영업이익 전망과 계획 차이가 모두 있을 때 정밀 원값의 표시 반올림으로 숫자 결론 구성. 하나라도 미확인이면 첫 논점 제목, 그것도 없으면 기존 요약 사용. 원본 AI 요약은 분석 부록에 보존하며 기존 목표 화면은 유지. |
+| `DecisionReportIssues.reviewLabel/openSource` | 확인된 PLANNER 역할의 기록만 기획팀 명칭 사용. 논점의 원문 관찰 ID를 부모로 전달하며 요청·저장·승인을 실행하지 않음. |
+
+검증은 다른 조직의 소명 연결·메타데이터만의 인용·잘못된 설명 유형·이전 기준·없는 기록 의견을 거부하는 메모리 회귀와 실제 컴포넌트 렌더링을 포함한다.
+
+## 2026-11-30 보고서 숫자 표시와 재확인 범위
+
+상세 계약은 [보고서 작업공간](agent-report-workspace.md), [프론트 표시 계약](agent-workspace-frontend.md), [AI 작업공간 명세](../../ai/docs/agent-workspace.md)를 따른다. 최신 develop `cd007a1`의 PR #128·#129를 반영하며 기존 RDS는 읽기만 사용한다.
+
+| 함수·계약 | 호출 관계·입출력·부작용·제약 |
+| --- | --- |
+| `WorkspaceContext.requiredTools` / 호환 생성자 | `DecisionWorkspaceService.execute → ComposeRequest → AssistantRequest.workspace`; 기본 손익과 이전 검토 항목의 도구명만 전달. 과거 숫자·관찰 ID·임의 실행 인자를 넣지 않는다. |
+| `assistant_graph.missing_workspace_tools(state)` | `tools_node` 종료 전에 현재 관찰에 없는 도구명을 중복 제거. 오류 관찰은 이미 시도한 범위로 취급. DB·모델 호출 없음. |
+| `assistant_graph.workspace_capability_review(state, finished)` | 검증된 미해결 종료에 한해 남은 예산 안에서 미시도 읽기 도구를 한 번 재검토하도록 안내. 도구·답변 상태를 자동 선택하지 않으며 실제 자료 부족이면 같은 미해결 종료 유지. |
+| `assistant_graph.verified_capability_partial/terminal/output_limit` | 추가 검토 전의 유효한 미완료 제안을 현재 원장과 계획으로 재검증. 모델 장애에는 미완료 상태, 실제 한도에는 한도 상태를 유지하여 부분 설명·인용을 보존. 검증 실패한 제안은 복구하지 않음. |
+| `assistant_diagnostics.execution_diagnostics` | 복원한 미완료 답변에도 실제 모델 장애·시간·출력 한도 원인을 보존. 수치·인용·완료 개수는 최종 공개 응답 기준으로 계산하고 완료 판정을 승격하지 않음. |
+| `assistant_graph.tools_node/run_assistant` | 남은 예산이 충분하면 미조회 범위를 한 번만 안내. native 도구 검증을 유지하고 모델이 조회 순서를 선택. 예산 소진 시 과거 값 복사 없이 서버 sections에 미완료로 남김. |
+| `llm.ask_tools` | 업무 조회 단계에서 여러 native 호출 선택을 허용하고 계획·종료·수정은 단일 제어 호출을 유지. 실제 도구 실행은 기존 `tools_node`에서 순차 검증하며 6회 모델·8회 도구 상한을 바꾸지 않는다. |
+| `assistant_presentation.report_item_scalars/report_item_context/report_item_coverage` | 원문 경로를 유지한 항목 표를 최대 20행·바이트 예산 내에서 완전한 행 단위로 전달. 행별 이익 영향 인용을 고르게 배정하고 원천 페이지와 모델 행 생략을 구분. 초과 행은 다음 offset부터 상세 조회하며 원본·금액·의미 판정은 변경하지 않는다. |
+| `DecisionWorkspaceReport.compose/requiredTools/incomplete` | 현재 기준의 검증 원장으로 숫자와 조회 범위를 조립. 기본 손익·이전 항목 합집합을 유지하며 원본 인용은 이번 실행 ID만 사용. 범위·페이지·금액 누락은 완료와 구분. |
+| `DecisionWorkspaceReport.sections/section/sameBasis/limited/fullOrganizationScope/incompletePages/allExplanationPages/empty/message` | 원장 기준 일치, 전체/선택 조직, 소명 페이지 중복·누락·혼합, 영과 결측을 구분해 상태 판정. 상세 계약과 호출 관계는 작업공간 문서 참조. |
+| `DecisionWorkspaceReport.financeSummary/financeRow/amount/metricLabel/export` | 같은 보고서의 실제 전사·조직·항목·구성 금액을 XLSX 손익 요약으로 옮김. 원 단위 문자열·출처·비교 기준을 보존하고 역산·DB·디스크 쓰기 없음. |
+| `DecisionResearchStore.loadApprovedExplanations(snapshot, organizationId, offset, limit)` / `ExplanationPage` | 고정 제출본·연도·실적/추정 기간·조직을 먼저 적용하고 단일 SQL에서 전체 건수와 페이지 반환. 끝 페이지 이후에도 total 보존. 읽기 전용이며 다른 제출본으로 범위를 넓히지 않는다. |
+| `DecisionAssistantTools.explanations(run, org, offset, limit)` | 실시간 고정 제출본과 저장된 불변 조사 표본을 분리. `totalScope/sourceTotalKnown/hasMore/nextOffset`으로 전체량·반환량·표본 한계 표시. 저장 표본은 수정하지 않는다. |
+| `workspaceReport/workspaceSections` | 세션·기준·revision 및 현재 관찰 ID만 sections에 연결. READY/EMPTY에 성공 원문이 없거나 과거 ID·미래 revision이면 거절. 미재확인은 PARTIAL로 표시하며 과거 숫자 복사·재계산 없음. |
+| `financialReport` 및 숫자 본문 컴포넌트 | `buildPreviewResult → DecisionPreviewReport → DecisionFinanceReport`; 실제 도구의 정밀 금액을 카드·표·구성도로 표시. 전사 확정 계획과 동일 제출본 계획, 연간 전망과 월간 소명을 구분. 상세 함수 목록은 프론트 표시 계약 참조. |
+| `formatRoundedMoney` / `DecisionFinanceReport.exactTitle` / `DecisionPreviewReport.exactMoneyTitle` | 원 단위 정밀 문자열을 BigInt로 표시 반올림하여 본문은 소수 두 자리로 제공. 계산 원문은 변경하지 않고 title·출처·내보내기에는 정밀값 보존. 기존 `formatMoney` 계약은 유지. |
+| `useInsightSummary/loadActiveSummary/inactiveSummaryScope` / `PrototypeApp.insightSummaryScope` | 인사이트 화면의 기획 사용자 범위에서만 메뉴 요약을 조회. Agent 진입·새로고침의 무관한 요약 호출을 제거하고 화면 이탈 후 늦은 응답은 폐기. DB 쓰기 없음. |
+| `DecisionReportWorkspace.acceptSession/scrollReport` | 새 보고서 ID를 수락한 뒤 nextTick에 본문으로 화면 이동. 같은 문서의 폴링에는 반복 이동하지 않으며 입력 초점·데이터·조회는 바꾸지 않는다. |
+
 이 문서는 develop `5366fa8` 이후 이슈 #57·#62·#63 작업과 PR #96 반영 후 PrimeVue 전환의 함수·호출 관계를 관리한다.
 모든 기존 함수의 전수 목록은 아니다. 상세 입력·출력·예외·부작용은 정의 파일의 한국어
 docstring/JSDoc을 기준으로 한다.
@@ -799,3 +847,169 @@ HTML 이스케이프와 기준 변경·조회 중 이전 숫자/출처/brief 숨
 | `preview-server.cjs: readFixture/readBody` | 기존 검증 스크립트·HTTP 요청 → 메모리 fixture·크기 제한 JSON. 파일 읽기·본문 오류 가능. 브라우저 실행 코드·실제 DB 연결 없음 |
 | `previewResponse/previewHtml/previewLabels` | 합성 응답·기존 dist 문자열 → 고정 예시 안내·전역 합성 배너·합성 로그인·예시 문구. 원본 dist 파일은 변경하지 않음 |
 | `serve/main/failure` | 루프백 정적 파일·합성 API 요청 처리 / 5180 서버 시작 / 오류 콘솔 표시. CSP로 외부 연결 차단. 제품·DB·모델 호출 없이 메모리 예시만 사용 |
+
+## 단일 보고서 작업공간·심층 도구·품질 진단
+
+2026-11-30 변경은 [보고서 작업공간](agent-report-workspace.md), [업무 조회 도구](agent-business-tools.md),
+[AI 작업공간 계약](../../ai/docs/agent-workspace.md), [화면 작업공간](agent-workspace-frontend.md)의 함수별 명세·호출 관계를 함께 따른다.
+기존 `LiveDecisionAgentPanel`의 분석 저장·후보·실행 업무 함수는 `DecisionAdvancedWorkbench`로 이동했다.
+기본 진입점은 `LiveDecisionAgentPanel.openAdvanced/openWorkspace`가 보고서 화면과 기존 업무 화면을 전환한다.
+
+| 정의 | 입력·출력·호출 관계·예외와 부작용 |
+|---|---|
+| `DecisionWorkspaceController.basis/create/session/start/run/export/response` | 현재 인증 사용자·유효 요청 → 서비스 호출 및 no-store 응답. 기준 조회·세션 생성·실행 접수/복구·메모리 파일 준비. 권한/만료/충돌 예외 전파. 업무 DB 쓰기 없음 |
+| `DecisionWorkspaceService` 생성자·`State/Job` 생성자 | 의존성·기준·소유자·원요청 → 제한 작업자와 내부 메모리 상태. 네트워크·파일 생성 없음 |
+| `DecisionWorkspaceService.basis/create/session/run` | 선택 연도/마스터/세션/실행 → 최신 확정본 제안·고정 기준 세션·진행 상태. 활성 PLANNER·소유권·TTL 확인, 읽기만 |
+| `DecisionWorkspaceService.start/execute` | 메시지·revision·요청 키 → 중복 없는 비동기 Agent 실행. 동일 기준을 실행 전후 재검증하고 검증 결과만 보고서로 반영. 실패하면 이전 보고서 보존, 오류 코드·관찰 별도 유지 |
+| `DecisionWorkspaceService.historyText/previousInputs` | 직전 검증 응답 → 근거가 아닌 이전 대화 문맥·계산 입력. 결과 수치·인용 ID를 새 원장으로 재사용하지 않음. 가정 입력은 미확인 상태 유지, 최대 12KB |
+| `DecisionWorkspaceService.export` | 소유자·현재 revision → 동일 보고서의 메모리 XLSX 영수증. 진행 중/낡은 revision/권한 오류 거부, 사용자 클릭 시에만 파일 준비 |
+| `DecisionWorkspaceService.require/view/phase/expire/missing/close` | 상태·사용자·시각 → 권한·TTL 검사/DTO/진행 단계/공통 404/작업자 종료. 메모리 상태와 작업자만 변경 |
+| `DecisionWorkspaceReport.compose/export/sheet/row/flatten` | 검증 응답·기준 → 공통 보고서·XLSX. 질문별 상태·최종 판단·원문 인용·전체 JSON 경로·빈 컨테이너 보존, 모든 금융 문자열 정밀 유지. 과대 원장/셀은 명시 오류, 디스크 없음 |
+| `DecisionBaselineLoader.recent` | 인자 없음 → 기간·버전 내림차순 확정본 최대 100개. DB 읽기, 현재 연도를 추측하지 않음 |
+| `DecisionAssistantService.ask` 추가 오버로드 | 서버가 보관한 보고서 문맥 → 기존 읽기 Agent. 내부 전송 실패와 응답 검증 실패 진단을 구별, 활성 권한·기준 종료 검사 유지 |
+| `DecisionAssistantResponseValidator.diagnostics/integer/unavailable` | AI 진단+실제 원장+brief → 개수·범위·안전 코드 검증 또는 보존된 실패 관찰. 의미 검증 완료 주장을 거부, 원문 예외/비밀 미노출 |
+| `DecisionAssistantDtos.WorkspaceContext/ComposeRequest/Response` 호환 생성자 | 기존 인자 → optional 작업공간·진단 없는 계약. 메모리 초기화만, 기존 호출 호환 |
+| `DecisionWorkspaceTest`의 `prepare/create/request/response` 및 테스트 메서드 | 메모리 대역 → 권한·중복키·revision·실패 보존·기준 변경·만료·작업자 포화·XLSX 검증. 실제 DB·모델 호출 없음 |
+| `DecisionAssistantDiagnosticsTest.run` 및 테스트 메서드 | 합성 원장·진단 → 안전한 왕복/위조 완료 수·비밀 원문 코드·의미 검증 위장 거부. 메모리만 사용 |
+
+로컬 검증 프록시 `ReadOnlyPreview.proxy`는 추가로 workspace 세션 생성·실행·내보내기 POST만 허용한다.
+이는 위 서비스의 메모리 처리 경로이며 기존 업무 저장·발송·승인·삭제 차단은 유지한다.
+
+### 보고서 읽기 순서와 가독성
+
+| 정의 | 입력·출력·호출 관계·예외와 부작용 |
+|---|---|
+| `DecisionPreviewReport.executiveSummary` | 현재 검증 요약 또는 목표 판단 → 결론 첫 문장·나머지 설명. 계산·재요약·문장 생략·외부 부작용 없음 |
+| `DecisionPreviewReport.pendingRequirements/orderedFindings` | 검증 brief → 실제 추가 질문 및 사실 우선 카드 순서. 근거·한계·원문 보존, 원본 DTO 변경 없음 |
+| `DecisionPreviewReport.scopeIndicators` | 검증된 요구 항목·조회 수 → 답변 요청/읽은 수락 소명/출처 지표. 조회 소명 건수를 전사 합계·조직 커버리지로 바꾸지 않음 |
+| `DecisionPreviewReport.reportStatus` | 현재 state → 검토 결과·추가 확인 필요·진행 태그. 업무 상태 변경·추가 조회 없음 |
+
+핵심 본문은 16~17px로 표시하고, 원문·조회 조건·요청별 전체 상태를 펼침 영역으로 제공한다.
+미확인 사유·해석의 불확실성은 핵심 화면에 남긴다. 상세 설계는 [작업공간 화면 명세](agent-workspace-frontend.md)를 따른다.
+
+## 2026 합성 시나리오·소명 추적 이력·계획 snapshot
+
+실행 범위와 완료 판정은 [시나리오 데이터셋](scenario-dataset.md)을 따른다. 아래는 2026-11-30 소스 기준의 호출 관계다. 운영 적재·실제 모델·보고서 검증의 완료 범위와 PDF 검토 필요 사항은 해당 문서의 실행 결과를 따른다.
+
+| 정의 | 입력·출력·호출 관계·예외와 부작용 |
+|---|---|
+| `scenario_model.amount/explanation/review_note` | 조직·항목·월·수정 여부 → 천원 금액·합성 조직 회신/분류 키·별도 기획 의견. 잘못된 조직/항목/구분은 오류. 파일·DB·모델 부작용 없음 |
+| `scenario_model.workbook_bytes/scenario_split` | 계획/마감월·수정 여부 → 기존 `demo-data/workbook` 생성기로 XLSX 바이트. OTT 일반 매출/정산 원천 분리와 합계 보존. 메모리 모델 설정만 변경하고 파일 쓰기 없음 |
+| `scenario_model.stable_workbook` | 메모리 XLSX → ZIP 엔트리 시각을 고정한 바이트. 동일 원천의 SHA-256 재사용 판단을 안정화하며 파일·DB 쓰기 없음 |
+| `verify_parser.verify_one/main` | 합성 workbook → 실제 `excel_parser.service_bridge` stdin 호출 → 항목 경로·계정·단위·금액·통제합계 대사. 불일치 시 예외, DB·모델·출력 파일 없음 |
+| `apply_migrations.prepare_catalog/classpath/credentials/main` | 최초 17개 SQL의 역사 카탈로그와 로컬 캐시 → 오프라인 Java 검증기. 옛 plan 1200 파일명은 현재 1300의 동일 바이트로 매핑. main은 `--offline-check` 외에는 비밀 읽기·파일 생성·DB 접속 전에 거부하며 credentials는 현재 진입점에서 호출되지 않음 |
+| `ApplyScenarioMigrations.require/env/verifyCatalog` | 필수 설정·17개 SQL → allowlist와 SHA-256 검사. 불일치 즉시 중단, 파일 읽기만 |
+| `ApplyScenarioMigrations.verifyHistory/verifyScenarioSchema/verifyFlyway` | 최초 적재의 기존 12개→17개 이력·schema 대사 구현을 역사 기록으로 보존. 현재 main은 오프라인 외 모드를 거부하고 이 함수들을 호출하지 않음. 현재 RDS 이력 정정·최신 migration 실행 도구가 아님 |
+| `ApplyScenarioMigrations.configuration/main` | 명시 `--offline-check` → 최초 카탈로그 해시·Flyway API 구성만 확인하고 DB 연결 없이 반환. 직접 Java 호출에서도 나머지 모드를 환경·DB 접근 전에 거부. 계획 1300 재번호화와 RDS 정정은 [별도 절차](migration-version-reconciliation.md) 참조 |
+| `run_runtime.environments/main` | 기존 dotenv·명시 PID → backend 쓰기/AI 읽기 환경, 루프백 서버 수명 관리. 키는 메모리만, 자동 schema/인사이트/기한 작업 비활성. 실제 시작 때 승인 경로 jar·로그·storage와 프로세스 생성 |
+| `seed_scenario.call/connect/session/context` | 명시 API 요청·기존 SSL 터널·계정 → HTTP/DB 연결과 메모리 인증. 접속·권한 오류 전파. 직접 DB 쓰기는 `connect(False)`를 선택한 승인 기반 준비 함수만 |
+| `seed_scenario.snapshot/checkpoint/provision` | 기존 행·시나리오 조직 → 원본 행 해시, manifest, 신규 조직/담당자/request_target. 기존 코드·이름 충돌 및 계획 snapshot 누락 시 중단 |
+| `seed_scenario.request_for/multipart/org_items` | 기간·조직·파일 또는 검토 응답 → 기존/신규 요청·파일 본문·검토 항목 목록. 없는 요청만 생성, 원본 파일 내용은 메모리로 전달 |
+| `seed_scenario.complete_submission` | 조직·단계 → workbook 업로드 → 파싱·검증 → 회신·제출 → 수락·승인 → 분류. 동일 시나리오 승인본 재사용, 기존 PENDING은 대체 사유로 반려 이력 보존. 각 API·상태·금액·출처 확인이 완료 조건 |
+| `seed_scenario.reconcile_classifications` | 승인된 합성 제출본·기획 인증·조직·수정 여부 → 현재 수락 소명의 시나리오 분류 누락 복구. 원천 소명과 금액은 수정하지 않고 실제 분류 API만 호출하며 조회·변경 오류 전파 |
+| `seed_scenario.validate_pending_replacements` | 다른 PENDING 목록·요청·조직·월 → 사전 58건 영수증의 57·58번 중 원천 SHA/객체 키·현재 PENDING·2026년 11월·요청/조직이 모두 일치하는 ID만 반환. 전체 대상을 반려 API 전에 검사하며 새 업무 제출·영수증 누락·원천 변경은 중단. 파일 읽기와 읽기 전용 SELECT만 실행 |
+| `test_seed_scenario_replacements.replacement_fixture/PendingReplacementTests.invoke_guard` 및 테스트 메서드 | 메모리 영수증·DB/API/파일 대역 → 정확한 원본 대기 허용, 새 대기 혼합·원천/기간/조직/상태 이탈·영수증 부재와 적재 본 흐름의 쓰기 전 차단 검증. 실제 접속·모델·파일 생성 없음 |
+| `seed_scenario.sync_storage` | 승인된 local storage 객체 → 운영 `p1-2` backend PVC 신규 파일 + SHA-256 대사. 다른 객체 삭제 없음, 충돌/해시 불일치 중단 |
+| `seed_scenario.freeze_new_plans/main` | 새 연간 승인본과 phase → 새 master용 요청 계획 FK 선택·단계 적재·기준본 manifest. 기존 master_source 계획은 변경하지 않음, 실제 변경은 `--apply`만 |
+| `report_catalog.template_payloads/monthly_version_payload/metric_payloads` | 시나리오 접두사·현재 버전 → 틀 3개·월간 다음 버전·SQL 지표 2개 본문. API 입력 길이/형식 오류 외 부작용 없음 |
+| `report_catalog.classification_rules/classification_payload` | 명시적 시나리오와 실제 분류표 → assignable category ID 또는 생략. 키워드로 소명을 재판정하지 않으며 API 호출 없음 |
+| `seed_reports.encoded/definition_matches` | 요청·저장 정의 → 안정 JSON 또는 서버 ID를 제외한 정의 일치. 네트워크·파일 없음 |
+| `seed_reports.Api.__init__/call/pages` | 고정 18080 API·메모리 토큰 → 실제 JSON/바이너리·전체 커서 목록. 변경 요청 안정 멱등 키, 토큰 저장 없음. HTTP 오류 또는 커서 반복 시 중단 |
+| `seed_reports.Api.call(request_scope=...)` | 명시 재시도의 원문 없는 범위 → 기본 키와 구분되는 안정 멱등 키. seed discovery만 분석/조사 revision·이전 결과 해시로 사용하며 기존 일반 API 키·expectedRevision 의미 유지 |
+| `seed_reports.ensure_templates/ensure_metrics` | catalog + 기존 API 목록 → 빠진 SCN26 틀·버전·지표만 등록. 동일 이름/코드 충돌·기존 내용 변경 거부. 지표 SQL은 백엔드→report-ai sqlguard 검사 |
+| `seed_reports.validate_data/verify_reports` | 실제 틀·확정 연월 → `/report/data`와 `/report/export` → 출처·블록·SQL·XLSX 구조 검증. 셀별 전수 대사를 대신하지 않음 |
+| `seed_reports.save_result/verify_pdf/main` | 승인된 `--apply` 및 선택한 기존 PDF → 해시별 reports 결과·실제 PDF 작업. 덮어쓰기·가짜 성공 없음, PDF 미완료/실패를 실패로 기록하고 로그인 토큰은 영수증 제외 |
+| `seed_reports.validate_pdf_definition/ensure_pdf_template` | 실제 SUCCEEDED 작업 → 지원 블록·중복 ID·크기·실제 채우기 검사 → `sourcePdfJobId`로 네 번째 틀 등록. 원본 정의는 별도 해시 파일 보존, 저장 id/name 외 전체 정의 및 `needs_review` 일치. 현재 fill 미지원 `list`는 자동 변환 없이 중단 |
+| `ReportExportService.block/cell/containsWon/wonHeader` | 실제 `won`을 쓰는 블록 → XLSX의 금액 제목·카드 이름·명시 머리행과 metric_table/breakdown/explist 첫 행의 축약 통화 단위를 원으로 맞춤. 본문 소명·비율·won 없는 SQL 표의 단위는 유지하고 원본 JSON은 변경하지 않음 |
+| `ReportFilledExportTest.alignsOnlyMonetaryHeadersWithExportedWonValues` | 메모리 조회 결과 → 신규·관찰 재사용 XLSX의 실제 원 금액/머리글 대사. 소수 정밀도, 소명 6억원 원문, 비율·SQL 미확인 단위 보존 확인. DB·파일 출력 없음 |
+| `test_report_views._migration_scripts/_setup/_seed` | 실제 migration 소스·테스트 보고서 스키마 → 원래 버전 순서와 모든 후속 SQL의 격리 이름공간 유지. 확정 마스터 fixture는 `plan_submission_id`를 연간 승인본으로 명시하며 현재 요청 계획과 분리. 원본 SQL/checksum 수정 없음, `_setup/_seed` 실제 DB 실행은 승인된 테스트 환경에 한정 |
+| `ReportMigrationFixtureTests` 및 `test_views_follow_the_home_rules_on_the_real_backend_schema` | 메모리 대역의 migration 순서·스키마 치환·고정 계획 출처 검사와 CI PostgreSQL의 실제 뷰 대사. 현재 요청 계획을 비워도 확정 계획 금액이 유지되는지 확인. 로컬 3개 unittest는 소스 읽기·메모리만 사용하며 DB 통합 결과와 구분 |
+| `data_select._classify` | PDF 열 머리·숫자 여부·실적 열 존재 → 명시적 대비/比는 비교 차이, 단독 계획은 기존 원값/차이 규칙. 대비율은 금액으로 계산하지 않고 unknown. DB·모델 호출 없음 |
+| `ReportComparisonHeaderTests.pdf_block/fill` 및 테스트 메서드 | 실제 PDF와 같은 table 봉투 → 공개 `contract.data`·실제 Decimal 계산 → 계획/실적/차이 852/862/+10억원 구별 및 결측 보존. 순수 분류·DB 대역만 사용하며 원본 정의 변경 없음 |
+| `seed_agent.expected_financials/analysis_payload` | 순수 시나리오 모델 → 10개 조직·12개월 원 단위 매출/비용/이익 및 +50억원 목표. 동일 model에서 계산하며 천원을 1000배, 파일·DB·모델 호출 없음 |
+| `seed_agent.request_template_drafts` | 인자 없음 → 월간 마감·이연 확인·수정 재제출의 합성 미발송 문구. `request_template` 등록 API 미지원과 단일 제출 양식 다운로드만 제공되는 현 계약을 명시, 저장 없음 |
+| `seed_agent.validate_analysis/ensure_analysis` | 명시한 12월 master·모델 계산 → 같은 제목 분석 재사용 또는 DRAFT 한 건 생성 → 조직별 금액 전수 대사. 제목 중복·기준/보호 비용/revision 변경·단위/금액 불일치 시 discover 전에 중단 |
+| `seed_agent.ensure_research/grounded_hypotheses` | 고정 분석 → 기존 같은 revision 연구 또는 실제 discover 최대 한 번 → MODEL·조직·원문 인용·미확정 금액 가설 검사. TEMPLATE fallback을 실제 모델 완료로 보고하지 않음 |
+| `DiscoveryValidationError.__init__/discovery_graph.validation_details` | 가설·목표·스키마 오류 → 고정 검증 코드와 허용 필드 경로만 반환. 원문·금액·임의 추가 키는 진단 제외 |
+| `discovery_graph.call_model/reference_plan_node/hypothesis_node` | 모델 JSON 호출·선택·검증 → 토큰 한도/파싱/공급자 오류 구분, 1,500토큰 계획, 모든 단계 성공 시만 MODEL. 부분 성공은 TEMPLATE와 실제 steps로 보존 |
+| `seed_agent.ensure_research --retry-discovery` | 명시 재시도 → 기존 실패 응답을 해시별 감사 파일로 먼저 보존한 뒤 실제 discover 한 번. MODEL과 계획/읽기/제안 검증 모두 완료돼야 DRAFT 진행, 기본 자동 재시도 없음 |
+| `test_seed_agent_discovery.research` 및 테스트 메서드 | API/파일 대역 → 명시 재시도·실패 원문 보존 순서·부분 성공 거부·기존 성공 재사용 검사. DB·실모델·파일 쓰기 없음 |
+| `seed_agent.ensure_work_item/main` | 실제 저장 가설·미래 기한·`--apply` → DRAFT 한 건 및 reports 영수증. 같은 초안 재사용, revision/state 변경 거부. 기본 dry-run은 계산/콘솔만, issue·회신·검토·추진 승인·외부 발송 호출 없음 |
+| `InsightRunService.request/execute/openTracks/save` | master·run → 기준 이전 group별 최신 전체 track JSON 승계 → AI 분석 → 새 signal/evidence·이전 superseded 연결. 같은 master 재실행도 보존, 완료 건도 수정월이 기간에 속하면 재검증 |
+| `DefaultMasterPublisher.publishIfComplete/sameSources/contentSha256` | 조직별 승인본·현재 계획 ID → 새 master와 고정 plan_submission_id. 계획 변경도 구성 변경으로 판단, hash 계산 버전 `master-sources/2.0`, 이전 source 수정 없음 |
+| `PnlSnapshotLoader.load/sources` | 지정/최신 master 또는 잠정 요청 → 실적·계획 출처. 확정은 master_source 계획만, 잠정은 request_target 계획. null 고정 계획을 현재 계획으로 대체하지 않음 |
+| `HomePnlIntegrationTest.homePnlUsesMasterConfirmedPlanAndPreviousEstimate` | 계획 ID를 명시한 master fixture → HOME 월/연 손익·전월 추정·조직 기여도 대사. 확정 후 현재 요청 계획 FK를 해제해도 고정 계획 대비 값이 유지되는지 확인. TEST_DB_URL의 테스트 DB fixture 추가·변경과 MockMvc 호출 |
+| `ReportViewsIntegrationTest.reportViewsMatchHomeAndKeepReportRules` | 같은 확정 계획 fixture → report 뷰와 HOME의 실적·계획 값 대사. 현재 요청 계획 FK 변경 뒤에도 PLAN 매출·영업이익과 HOME 차이가 유지되는지 확인. TEST_DB_URL의 테스트 DB fixture 추가·변경과 MockMvc 호출 |
+| `tracking.validate_claim/judge_numbers/progress_balance/update_target` | 원문 주장·고정 월별 값·검증된 same 회신 → 상태·항목 전체 계획 차이 참고값·예정월 변경 이력. 최초 originClaim 유지, PLAN 외 비교·누락은 미검증, 거래별 정산 잔액 인증 없음 |
+| `tracking.month_rows` | 분석 마스터 연월·월 목록 → 기준월 이내의 고정 확정 실적과 계획, 이후 월은 같은 마스터 추정만 참고. ID가 작은 미래 월도 확정 조회 제외, 추정은 누계·반영 판정 제외 |
+| `normalize_metadata.expected_submissions/snapshot/fingerprint` | 최종 manifest·동결 XLSX·DB 조회 → 정확한 신규 61개 승인 원천과 급여 행, 변경 금지 원천·금액·비대상 지문. 기존 58건 대상 포함·범위/해시 이탈 거부 |
+| `normalize_metadata.encoded/write_once/normalized` | 감사 객체 → 안정 JSON·덮어쓰지 않는 mode600 전후 기록·cost_type 한 필드만 정규화한 예상 사본. 기존 감사 충돌·혼합 원본 상태 거부 |
+| `normalize_metadata.apply/main` | 명시 --apply → advisory/행 잠금·사전 감사 후 정확한 61행 cost_type만 정규화, 금액/원천/비대상 불변 확인 후 commit. 감사와 일치하는 재실행만 noop. 기본 실행 무접속·무쓰기 |
+| `test_normalize_metadata.fixture/NormalizeMetadataTests.execute_fake` 및 테스트 메서드 | 메모리 61행·DB/파일 대역 → 단일 필드 변경·범위·혼합 상태 차단·전후 감사·재실행 복구·금액 변경 실패 검증. 실제 DB·파일·모델 사용 없음 |
+| `tracking.run/reusable/followups` | master·캐시·승계 track → 추출·임베딩·동일 건 비교·수치 판정·설명. 기존 followups/evidenceIds 누적 유지, originClaim/targetMonthChanges/balance를 additive 반환 |
+| `PgTrackStore.explanations/plan` | 고정 master → 최신 수락 소명/당시 고정 계획. 읽기 전용 SQL, 계획 snapshot 컬럼 필수, 현재 request_target fallback 없음 |
+| `InsightTrackingSummary.currentStatus/currentBalance/currentChanges` | 서버 track → 상태·계약 범위가 확인된 잔여 차이·원문 예정월 변경 목록. 프론트 재판정·증빙 생성 없음 |
+| `InsightTrackingSummary.money/exactTitle` | 원 단위 십진 문자열 → 억원 2자리 표시와 원금액 설명. 표시 반올림만 하며 값 누락을 0으로 만들지 않음 |
+| `InsightRunHistoryTest` 테스트·`result`, `PnlPlanSnapshotTest` 테스트·`sourceRow`, `MasterPlanSnapshotTest` 테스트 | 메모리 JDBC 대역 → 재실행 보존·재확정 승계·null 계획 대체 금지·발행 snapshot/hash 검증. 신규 8개 단위 테스트, DB 연결 없음 |
+
+### 시나리오 적재 완료 후 읽기 전용 전수 대사
+
+`scripts/scenario-data/verify_dataset.py`는 기본 실행에서 접속하지 않는다. 전체 단계 완료 뒤
+`python -B scripts/scenario-data/verify_dataset.py --run`으로 읽기 전용 검증을 실행하며,
+`--write-result`를 추가할 때만 승인된 `/private/tmp/pl-agent-verification/scenario-2026/verify.json`에
+실제 결과를 기록한다. 적재 전 `original-submissions.json`은 원본 58건의 ID·상태·원천 해시·객체 키를 보관한다.
+
+| 정의 | 입력·출력·호출 관계·예외와 부작용 |
+|---|---|
+| `verify_dataset.require/read_receipts` | 조건·manifest·원본 제출 영수증 → 유효한 대사 입력. 식별자·7개 테이블·58건 계약 불일치는 오류. 파일 읽기만 |
+| `verify_dataset.verify_preservation` | 적재 전 rowHashes·원본 제출 영수증 + 현재 읽기 snapshot → 7개 테이블 전체 행의 multiset 보존·58건 해시/객체 키 대사. 기존 57·58번의 2026년 11월 PENDING→REJECTED와 명시 대체 사유만 허용. SELECT만 |
+| `verify_dataset.manifest_submission/expected_cells` | 조직·마감월·수정 여부 → 기록된 ID 및 원 단위 8항목×12월 기준값. 파일/DB 쓰기 없음, 미완료 단계와 잘못된 원천은 오류 |
+| `verify_dataset.submission_cells/compare_cells` | 실제 말단 재무 원천·독립 예상값 → 항목·기간·구분별 정확한 십진 금액 전수 대사. 말단이 아닌 행·다른 연도·누락·중복·금액 차이 거부 |
+| `verify_dataset.verify_submission/verify_plans` | 승인 제출 ID·새 연간 계획 → 조직·기간·고정 XLSX 해시·모든 금액·10조직×12월×8항목 검증. 원천 XLSX는 메모리 생성만 |
+| `verify_dataset.verify_master` | 8/9/10/11/10수정/12 단계 manifest → 각 확정본의 정확한 10조직 출처와 계획 snapshot, 월별 미디어 100/82/106/100/112/106억원 및 전망 합계. 현재 계획으로 과거 계획을 대체하지 않음 |
+| `verify_dataset.verify_report_views` | 검증된 제출 원천·확정본 → `report.report_source/fact/v_op/dim_version`의 연간·월별 최신 출처, 10조직·12월 coverage, 말단 합계와 영업이익 대사. 10월 뷰는 수정본, 최초 10월은 고정 master로 별도 검증 |
+| `verify_dataset.verify_dataset/write_result/main` | 완료 영수증·명시 실행 인자 → REPEATABLE READ·READ ONLY 단일 snapshot 검증 및 성공/실패 결과. 자동 보정·모델/API 호출 없음. 명시 저장 옵션만 승인된 verify.json 갱신 |
+
+보고서 HTTP와 DB coverage는 별도 계약이다. `POST /api/v1/report/data`는 `base:{year,month}`와
+`blocks`를 받아 해당 기준월의 최신 확정 출처를 읽는다. `source.version=master-2026-10`은
+고정 master ID가 아니므로 10월 수정 확정 뒤에는 112억원 원천을 가리킨다. 최초 106억원을
+검증하려면 이 검증기의 `master-10` snapshot 또는 고정 master를 지원하는 손익/Agent API를 사용해야 한다.
+기본 보고서 블록의 당월 수치가 12개월 데이터를 모두 합산했다는 뜻은 아니다.
+`report.fact`의 12개월 coverage 대사만으로 HTTP 블록·다운로드 셀·화면 가독성까지 통과했다고 표시하지 않는다.
+
+### 단일 소명 합성 증빙 XLSX
+
+| 정의 | 입력·출력·호출 관계·예외와 부작용 |
+|---|---|
+| `evidence_workbook.cell` | 문자열/원 단위 정수 → inline string/숫자 OOXML 셀. 원문을 수식으로 해석하지 않으며 메모리만 사용 |
+| `evidence_workbook.worksheet` | 조직·항목·2026년 월·수정 여부 → 단일 사례의 전체항목 계획/실적/차이, 조직 원문, 별도 합성 기획 의견, 단일 원인 명세. OTT는 원천에서 일반 매출과 분리한 당월 정산 반영액을 표시. 실제 ERP 증빙·거래 잔액 인증이 아님을 명시 |
+| `evidence_workbook.build` | 같은 입력 → 동일 SHA-256을 갖는 XLSX bytes. ZIP 시간·권한·순서 고정, MIME은 공개 상수 `CONTENT_TYPE`. 잘못된 조직·항목·월은 오류, 파일·DB·API 부작용 없음 |
+
+### 합성 시나리오 최종 브라우저 확인
+
+| 정의 | 입력·출력·호출 관계·예외와 부작용 |
+|---|---|
+| `verify_browser.allowsReadRequest` | 요청 메서드·URL·고정 로컬 origin → 허용 여부. 동일 origin의 GET/HEAD, 저장 없는 `/report/data`·`/report/export`의 POST만 허용. 다른 origin·변경 메서드 거부. 순수 함수이며 require로 불러와도 main 실행 없음 |
+| `verify_browser.main` | 고정 5174 로컬 화면·명시 개발 기획 계정 → 실제 인사이트 카드·OTT 반영 확인·남은 계획 차이의 표시 0/원금액 0·저장 틀 4종의 가시성 검사. JS 예외, API HTTP 오류와 네트워크 실패 수집. 서비스워커를 차단하고 업무 변경 요청을 중단. 개발 인증 세션만 메모리 생성, 승인된 browser-temp 및 스크린샷 두 개 생성 |
+
+이 검증은 2026 합성 시나리오의 특정 계정·포트·자료 틀 이름에 맞춘 최종 화면 점검이다.
+일반 운영 상태 검사나 모든 사용자 권한 테스트가 아니다. 결과 스크린샷은 승인 경로의
+`insight-live.png`, `report-templates-live.png`이며, 토큰은 sessionStorage에만 두고 결과에 기록하지 않는다.
+`report/data`·`report/export`의 POST 허용은 저장 없는 조회 계약을 따른다. 이 목록 확인 절차가
+실제로 두 POST를 호출하거나 보고서 내용·다운로드까지 검증했다는 뜻은 아니다.
+추가 검증 시에는 월간 틀의 최신 버전 2, 기간별 최초/수정 master 구분, 모바일 가로 넘침,
+틀을 연 뒤 원 단위 값과 XLSX 셀의 일치를 각각 확인한다.
+
+## 최신 인사이트 필터·타임라인 통합
+
+상세 표시 계약과 검증은 [소명 반영 확인 표시](insight-tracking-display.md)를 따른다.
+
+| 정의 | 입력·출력·호출 관계·예외와 부작용 |
+|---|---|
+| `insightStage/filteredInsightSignals` | 저장된 상태·필터 → 진행 목록 또는 완료 이력. 서버 판정 유지, 금액 재판단·삭제·모델 호출 없음 |
+| `selectedInsightSignal/insightMonthState` | 현재 표시 목록·기존 선택 또는 월별 자료 → 유효 선택/null 및 확정 상태만. 숨겨진 이전 상세·추정 거래 반영을 표시하지 않음 |
+| `groupInsightEvidence` | 저장 근거 → 동일 조직·전체 원문·분류로만 묶은 타임라인. 소명 ID·월·원문 보존, 다른 맥락의 끝 문장만 같다고 합치지 않음 |
+| `InsightPage.clearDetail/openSignal/load/dispose` | 목록·상세 요청 세대 → 현재 범위 응답만 표시. 빈 필터·기간 전환·이탈 뒤 늦은 응답 무효화, 오류는 현재 범위만 표시 |
+| `InsightPage.pickFilter/openPendingSignal` | 사용자 상태 필터·외부 지정 신호 ID → 같은 목록 안에서 상세 선택. 완료 ID는 완료 필터로 연결하며 GET만 실행 |
+| `InsightPage.lit/ym/ymFull/countOf/amount/amountTitle` | 분류·연월·필터·원금액 → 표현과 건수. BigInt 기반 표시 반올림·원값 title 보존, 금액 합산·기간 반영 판정 없음 |
+| `insight-presentation.test.signals` 및 테스트 함수 | 메모리 저장 결과 → 완료 접근·빈 선택·자료 상태·원문/조직 분리·중복 ID 보존 검증. API·DB·파일 출력 없음 |

@@ -37,7 +37,7 @@ Spring capability에 호출 사용자·고정 snapshot·선택 analysis와 실�
 모든 반환은 최대 256KiB, 과다 자료는 명시적으로 제한/오류 처리하고 자동 파일로 저장하지 않는다.
 관찰 원장은 누적 192KiB 예산에서 오류 응답 여유를 확보하며 초과 자료는 작은 ERROR 관찰로 바꾼다.
 같은 호출의 오류도 캐시·실제 호출 예산에 포함한다. 선택 인자는 생략하고 null을 보내지 않는다.
-기본 limit은 profit_drivers=5, approved_explanations=10, report_item_breakdown=20이며 candidateIds는 정렬·중복 거부한다.
+기본 limit은 profit_drivers=5, approved_explanations=10, report_item_breakdown=20이다. approved_explanations의 offset은 기본 0, 최대 10000이며 candidateIds는 정렬·중복 거부한다.
 금액·비율은 소수 JSON number 대신 정밀 문자열로 내보내고 원천 파일·URL·stateToken을 제거한다.
 `report_export`만 서버가 발급한 임시 XLSX 영수증을 반환하며 임의 URL·파일 경로를 받지 않는다.
 
@@ -61,7 +61,7 @@ Tool 실행만 read-only 트랜잭션이며 AI HTTP 대기 동안 DB 연결·트
 | monthly_pnl | {organizationId?:string} | 고정 기준월만 HomePnlQueryService.pnl/divisions MONTH로 조회. company와 organizations.total은 전사이며 organizations.columns/summary만 조직 필터. 연간 전망과 구분 |
 | report_item_breakdown | {organizationId?:string,reportItemId?:string,limit?:1..50} | 기존 저장 Research 또는 ResearchStore.loadEvidence의 PNL만 조직·보고 항목 필터. 동일 제출본 PLAN과 연간 전망 비교이며 확정 연간 계획·원천 계정 행과 구분 |
 | pnl_waterfall | {} | HomePnlQueryService.waterfall |
-| approved_explanations | {organizationId?:string,limit?:1..20} | 기존 고정 Research가 있으면 사용, 없으면 기존 ResearchStore의 읽기만 분리해 재사용. 최초 관찰 시점 명시 |
+| approved_explanations | {organizationId?:string,offset?:0..10000,limit?:1..20} | 기존 고정 Research는 불변 표본으로 유지. 미저장 조회는 고정 제출본·조직 조건을 LIMIT 전에 적용하고 실제 전체 건수와 페이지를 단일 SQL로 반환 |
 | submission_versions | {organizationId:string} | ArchiveQueryService.versions, APPROVED·asOf 이전으로 필터, 파일/URL 제외 |
 | submission_comparison | {organizationId:string,baseSubmissionId:string} | 목표는 고정 조직 제출본, base는 앞선 허용 버전 목록에 한정, VersionComparisonService.compare |
 | scenario_preview | {candidateIds?:string[]} | 선택 analysis의 저장 후보만 기존 DecisionScenarioCalculator로 계산, 저장 없음 |
@@ -198,6 +198,11 @@ mode=MODEL 또는 UNAVAILABLE. status=COMPLETED/NEEDS_INPUT/LIMIT_REACHED/FAILED
 Home 도구는 기존 DTO 필드를 유지하며 서버가 계산한 비교 요약을 추가한다. organization_pnl의 columns는 선택 조직으로 필터하지만
 `total`은 전사 합계라는 한계를 표시한다. `approved_explanations`의 미저장 직접 읽기는
 `data.capturedAt=null`이고 `basis.capturedAt`이 관찰 시점이며, 저장 Research는 포착 시각을 함께 반환한다.
+미저장 조회는 `totalScope=FIXED_SUBMISSIONS`, `sourceTotalKnown=true`로 실제 범위의 `total`을 반환한다.
+저장 Research는 `totalScope=CAPTURED_EVIDENCE`, `sourceTotalKnown=false`로 최대 50개 최초 표본의 건수만 반환하며
+표본에서 보이지 않는 조직·항목을 소명 없음으로 해석하지 않는다. `returned/offset/limit/hasMore/nextOffset`은 해당
+범위 안의 페이지이고, `truncated`는 페이지 밖 자료 또는 표본 한계를 표시한다. 현재 페이지가 비어도 실제 총수는
+0으로 바꾸지 않는다. `facts.reportItemId/year/month/scenario/active`로 원천 항목·기간·현재 검토 여부를 구분한다.
 제출 버전 목록은 기준월·APPROVED·master.asOf 이전이며 성공 관찰에 실제 반환된 ID만 비교에 사용할 수 있다.
 
 `review_request_draft.data`는 `{analysisId,expectedAnalysisRevision,sourceKind,sourceId,organizationId,

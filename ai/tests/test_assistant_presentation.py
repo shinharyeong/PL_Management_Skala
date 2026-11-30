@@ -80,7 +80,7 @@ class AssistantPresentationTests(unittest.TestCase):
                 resolve_selection(value, [observation])
             self.assertEqual(caught.exception.code, code)
         schema = next(item for item in tool_schemas([identifier]) if item["function"]["name"] == "finish_answer")
-        self.assertEqual(set(schema["function"]["parameters"]["properties"]), {"summary", "findings", "requirements", "nextActions"})
+        self.assertEqual(set(schema["function"]["parameters"]["properties"]), {"summary", "findings", "requirements", "issues", "nextActions"})
         self.assertEqual(schema["function"]["parameters"]["$defs"]["GroundedFinding"]["properties"]["citationIds"]["items"]["enum"], [identifier])
 
     def test_partial_response_uses_successful_current_sources_only(self) -> None:

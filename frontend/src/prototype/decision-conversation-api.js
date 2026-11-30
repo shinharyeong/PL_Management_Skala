@@ -1,6 +1,7 @@
 import { formatMoney } from '../lib/decimal-display.js'
 import { compare } from './exact-money.js'
 import { decimalText } from './decision-agent-api.js'
+import { reportIssues } from './decision-report-issues.js'
 const ACTIONS = { OPEN_DISCOVERY: { label: '근거 조사·제안 열기', tab: 'discovery' }, OPEN_SCENARIOS: { label: '시나리오 비교 열기', tab: 'scenarios' }, OPEN_WORKFLOW: { label: '조직 검토·실행 열기', tab: 'workflow' } }
 const HISTORY_TOOLS = new Set(['analysis_context', 'company_pnl', 'profit_drivers', 'organization_pnl', 'monthly_pnl', 'report_item_breakdown', 'pnl_waterfall', 'approved_explanations', 'submission_versions', 'submission_comparison', 'scenario_preview', 'work_items', 'review_request_draft', 'goal_preview', 'observation_detail', 'report_templates', 'report_preview', 'report_export', 'explanation_overview'])
 const MONEY_FIELDS = {
@@ -328,7 +329,9 @@ export function analysisBrief(response, requestMessage = null) {
   }
   const unresolved = requirements.filter(unansweredRequirement)
   if (response.status === 'COMPLETED' && unresolved.length) return null
-  return { summary: brief.summary, findings, requirements, unresolved, answeredCount: requirements.length - unresolved.length }
+  const issues = reportIssues(brief.issues, findings, observations, response.context)
+  if (issues === null) return null
+  return { summary: brief.summary, findings, requirements, issues, unresolved, answeredCount: requirements.length - unresolved.length }
 }
 
 /** 분석 계약의 실제 문자열 길이를 확인한다.

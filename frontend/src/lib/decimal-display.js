@@ -27,6 +27,23 @@ export function formatMoney(value, unit = 'KRW') {
   return negative + integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (fraction ? `.${fraction}` : '')
 }
 
+/** 보고서 본문용 금액만 지정 자릿수로 반올림해 표시한다.
+ * Args: value 원 단위 정밀 문자열, unit 표시 단위, fractionDigits 소수 자릿수(0~6).
+ * Returns: 구분자·고정 소수 자릿수 표시 문자열; 결측·잘못된 설정이면 —.
+ * Raises: 없음. Side Effects: 없음; 원값은 변경하지 않으며 절댓값의 중간값은 0에서 멀어지는 방향으로 반올림한다.
+ */
+export function formatRoundedMoney(value, unit = 'HUNDRED_MILLION', fractionDigits = 2) {
+  const parsed = parts(value), unitScale = { KRW: 0, THOUSAND: 3, MILLION: 6, HUNDRED_MILLION: 8 }[unit]
+  if (!parsed || unitScale == null || !Number.isInteger(fractionDigits) || fractionDigits < 0 || fractionDigits > 6) return '—'
+  const shift = parsed.scale + unitScale - fractionDigits, absolute = BigInt(parsed.digits)
+  const divisor = shift > 0 ? 10n ** BigInt(shift) : 1n
+  const rounded = shift > 0 ? (absolute + divisor / 2n) / divisor : absolute * 10n ** BigInt(-shift)
+  const digits = rounded.toString().padStart(fractionDigits + 1, '0')
+  const signed = `${parsed.negative && rounded !== 0n ? '-' : ''}${fractionDigits ? `${digits.slice(0, -fractionDigits)}.${digits.slice(-fractionDigits)}` : digits}`
+  const formatted = formatMoney(signed, 'KRW'), [integer, fraction = ''] = formatted.split('.')
+  return fractionDigits ? `${integer}.${fraction.padEnd(fractionDigits, '0')}` : formatted
+}
+
 /** 양수·음수·0을 포함한 십진 금액을 공통 세로 좌표로 환산한다.
  * Args: values 서버 금액 배열. Returns: 0선과 각 값의 위쪽 기준 백분율 위치.
  * Raises: 없음. Side Effects: 없음; 금액 비교는 BigInt, Number는 0~100의 차트 좌표에만 사용한다.

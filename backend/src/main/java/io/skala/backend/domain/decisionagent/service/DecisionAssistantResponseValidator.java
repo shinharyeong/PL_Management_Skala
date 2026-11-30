@@ -25,6 +25,7 @@ public class DecisionAssistantResponseValidator {
     Response validate(JsonNode proposed, DecisionAssistantGateway.Run run) {
         Set<String> fields = new HashSet<>(FIELDS);
         if (proposed != null && proposed.has("brief")) fields.add("brief");
+        if (proposed != null && proposed.has("diagnostics")) fields.add("diagnostics");
         exactFields(proposed, fields);
         if (json.size(proposed) > 256 * 1024 || !json.tree(run.context).equals(proposed.get("context"))
                 || !json.tree(run.observations).equals(proposed.get("observations")) || !json.tree(run.calls()).equals(proposed.get("toolCalls")))
@@ -66,15 +67,51 @@ public class DecisionAssistantResponseValidator {
         List<String> limitations = new ArrayList<>(LIMITATIONS);
         if (status.equals("LIMIT_REACHED")) limitations.add("이번 대화의 실행 한도에 도달했습니다. 조회한 근거를 확인하고 질문 범위를 좁혀 주세요.");
         if (status.equals("FAILED") || mode.equals("UNAVAILABLE")) limitations.add("모델 답변을 완료하지 못했습니다. 실제로 읽은 자료만 남겼습니다.");
-        Response response = new Response(mode, status, answer, run.context, run.calls(), List.copyOf(run.observations), List.copyOf(citations), List.copyOf(actions), List.copyOf(limitations), brief);
+        Diagnostics diagnostics = proposed.hasNonNull("diagnostics") ? diagnostics(proposed.get("diagnostics"),run,brief,citations.size()) : null;
+        Response response = new Response(mode, status, answer, run.context, run.calls(), List.copyOf(run.observations), List.copyOf(citations), List.copyOf(actions), List.copyOf(limitations), brief,diagnostics);
         if (json.size(response) > 256 * 1024) throw new IllegalArgumentException("공개 응답 크기 한도를 초과했습니다.");
         return response;
     }
 
     /** 목적: AI 실패 시 실제 관찰만 보존하고 추측 답변을 만들지 않는다. Args: run 실행. Returns: 실패 응답. Raises: 없음. Side Effects: 없음. */
     Response unavailable(DecisionAssistantGateway.Run run) {
+        return unavailable(run, "MODEL_UNAVAILABLE");
+    }
+
+    /** 목적: 전송 실패와 응답 검증 실패를 안전한 코드로 구분한다. Args: run 실제 원장, reason 고정 오류 코드. Returns: 추측 없는 실패 응답. Raises: 없음. Side Effects: 없음. */
+    Response unavailable(DecisionAssistantGateway.Run run, String reason) {
+        int successes = (int) run.observations.stream().filter(value -> value.status().equals("SUCCESS")).count();
         return new Response("UNAVAILABLE", "FAILED", "대화 답변을 안전하게 완료하지 못했습니다. 조회된 자료를 확인하거나 질문을 다시 입력해 주세요.",
-                run.context, run.calls(), List.copyOf(run.observations), List.of(), List.of(), LIMITATIONS);
+                run.context, run.calls(), List.copyOf(run.observations), List.of(), List.of(), LIMITATIONS, null,
+                new Diagnostics(0,run.calls().size(),0,0,0,0,successes,run.observations.size()-successes,0,List.of(reason),reason,"NOT_PERFORMED"));
+    }
+
+    /** 목적: 진단 수치를 실제 원장·검증된 질문 범위와 대조한다. Args: node AI 진단, run 원장, brief 검증 보고서, citationCount 인용 수. Returns: 제한된 진단. Raises: IllegalArgumentException 불일치. Side Effects: 없음; 의미 정확도를 보증하지 않는다. */
+    private Diagnostics diagnostics(JsonNode node, DecisionAssistantGateway.Run run, Brief brief, int citationCount) {
+        exactFields(node,Set.of("modelCalls","toolCalls","elapsedMs","plannedRequirements","answeredRequirements","unresolvedRequirements","successfulObservations","failedObservations","citationCount","validationCodes","completionReason","semanticValidation"));
+        int planned = brief == null ? 0 : brief.requirements().size();
+        int answered = brief == null ? 0 : (int) brief.requirements().stream().filter(value -> value.status().equals("ANSWERED")).count();
+        int successful = (int) run.observations.stream().filter(value -> value.status().equals("SUCCESS")).count();
+        Map<String,Integer> actual = Map.of("toolCalls",run.calls().size(),"plannedRequirements",planned,"answeredRequirements",answered,
+                "unresolvedRequirements",planned-answered,"successfulObservations",successful,"failedObservations",run.observations.size()-successful,"citationCount",citationCount);
+        for (var entry : actual.entrySet()) if (integer(node.get(entry.getKey()),1000) != entry.getValue()) throw new IllegalArgumentException("진단과 원장이 다릅니다.");
+        int calls = integer(node.get("modelCalls"),6), elapsed = integer(node.get("elapsedMs"),180000);
+        List<String> codes = new ArrayList<>();
+        for (JsonNode value : array(node.get("validationCodes"),12)) {
+            String code = text(value,60);
+            if (!code.matches("[A-Z_]{1,60}")) throw new IllegalArgumentException("진단 코드가 잘못되었습니다.");
+            codes.add(code);
+        }
+        String reason = text(node.get("completionReason"),60);
+        if (!Set.of("COMPLETED","NEEDS_INPUT","MODEL_UNAVAILABLE","MODEL_TIMEOUT","MODEL_OUTPUT_LIMIT","MODEL_CALL_LIMIT","TOOL_CALL_LIMIT","TIME_LIMIT","TOOL_FAILURE","VALIDATION_FAILED","RESPONSE_SIZE_LIMIT").contains(reason)
+                || !"NOT_PERFORMED".equals(text(node.get("semanticValidation"),30))) throw new IllegalArgumentException("진단 상태가 잘못되었습니다.");
+        return new Diagnostics(calls,run.calls().size(),elapsed,planned,answered,planned-answered,successful,run.observations.size()-successful,citationCount,List.copyOf(codes),reason,"NOT_PERFORMED");
+    }
+
+    /** 목적: 진단 정수의 형식과 범위를 제한한다. Args: node 값, max 상한. Returns: 검증 정수. Raises: IllegalArgumentException 범위 오류. Side Effects: 없음. */
+    private int integer(JsonNode node, int max) {
+        if (node == null || !node.isIntegralNumber() || !node.canConvertToInt() || node.intValue()<0 || node.intValue()>max) throw new IllegalArgumentException("진단 정수 범위가 잘못되었습니다.");
+        return node.intValue();
     }
 
     /** 목적: JSON 객체의 추가·누락 필드를 거부한다. Args: node 객체, expected 필드 집합. Returns: 없음. Raises: IllegalArgumentException 불일치. Side Effects: 없음. */

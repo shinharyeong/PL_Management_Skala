@@ -71,7 +71,8 @@ class AdaptiveProvider:
         """
         self.requests.append(kwargs)
         assert "tools" in kwargs and "response_format" not in kwargs
-        assert kwargs["parallel_tool_calls"] is False
+        control = len(kwargs["tools"]) == 1 and kwargs["tools"][0]["function"]["name"] in {"plan_analysis", "finish_answer", "repair_answer"}
+        assert kwargs["parallel_tool_calls"] is (not control)
         assert "synthetic-private-capability" not in json.dumps(kwargs, ensure_ascii=False)
         assert "synthetic-internal-token" not in json.dumps(kwargs, ensure_ascii=False)
         tool_messages = [message for message in kwargs["messages"] if message["role"] == "tool"]

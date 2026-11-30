@@ -59,6 +59,20 @@ class GoalValidationError(ValueError):
         super().__init__(GOAL_VALIDATION_MESSAGES[self.code])
 
 
+class DiscoveryValidationError(ValueError):
+    """가설 검증의 실패 종류와 스키마 위치만 보존한다."""
+
+    def __init__(self, code: str, field: str) -> None:
+        """내부에서 정한 오류 코드·필드 경로만 보관한다.
+
+        Args: code 고정 검증 코드, field 내부 스키마 필드·배열 인덱스.
+        Returns: 없음. Raises: 없음.
+        Side Effects: 없음. 원문·금액·모델 답변을 예외에 넣지 않는다.
+        """
+        self.code, self.field = code, field
+        super().__init__(code)
+
+
 def ambiguous_protection_request(prompt: str) -> bool:
     """명백한 감축 금지 명령과 취소·예외·조건부 요청을 구분한다.
 
@@ -272,7 +286,7 @@ def validate_references(value: Any, catalog: list[dict[str, Any]]) -> list[str]:
     selected = ReferenceSelection.model_validate(value).refIds
     allowed = {item["refId"] for item in catalog}
     if len(set(selected)) != len(selected) or any(ref not in allowed for ref in selected) or (allowed and not selected):
-        raise ValueError("읽기 대상으로 허용하지 않은 근거입니다.")
+        raise DiscoveryValidationError("INVALID_REFERENCE_SELECTION", "refIds")
     return selected
 
 
@@ -357,14 +371,18 @@ def validate_discovery_proposal(value: Any, payload: dict[str, Any], items: list
     for index, hypothesis in enumerate(proposal.hypotheses):
         refs = hypothesis.evidenceRefs
         if len(refs) != len(set(refs)) or any(ref not in evidence for ref in refs):
-            raise ValueError("실제로 읽지 않은 근거를 참조했습니다.")
+            raise DiscoveryValidationError("UNREAD_OR_DUPLICATE_REFERENCE", f"hypotheses.{index}.evidenceRefs")
         if any(evidence[ref]["organizationId"] != hypothesis.organizationId for ref in refs):
-            raise ValueError("가설의 조직과 근거 조직이 다릅니다.")
+            raise DiscoveryValidationError("ORGANIZATION_MISMATCH", f"hypotheses.{index}.organizationId")
         if not any(hypothesis.sourceQuote in evidence[ref]["text"] for ref in refs):
-            raise ValueError("가설의 인용이 원문에 없습니다.")
-        if any(_NUMERIC_CLAIM.search(text) or _ASSERTED_OUTCOME.search(text)
-               for text in [hypothesis.title, hypothesis.rationale, *hypothesis.questions]):
-            raise ValueError("검증되지 않은 숫자나 실현 확정은 가설 설명에 추가할 수 없습니다.")
+            raise DiscoveryValidationError("QUOTE_NOT_IN_SOURCE", f"hypotheses.{index}.sourceQuote")
+        prose = [("title", hypothesis.title), ("rationale", hypothesis.rationale)]
+        prose.extend((f"questions.{question_index}", question) for question_index, question in enumerate(hypothesis.questions))
+        for field, text in prose:
+            if _NUMERIC_CLAIM.search(text):
+                raise DiscoveryValidationError("HYPOTHESIS_NUMERIC_CLAIM", f"hypotheses.{index}.{field}")
+            if _ASSERTED_OUTCOME.search(text):
+                raise DiscoveryValidationError("HYPOTHESIS_ASSERTED_OUTCOME", f"hypotheses.{index}.{field}")
         data = hypothesis.model_dump()
         if hypothesis.category in payload["protectedCategories"]:
             data["questions"] = [*data["questions"][:4], "선택한 보호 조건을 침해하지 않는 대안인지 확인해 주세요."]

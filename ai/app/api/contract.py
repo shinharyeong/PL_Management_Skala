@@ -208,8 +208,8 @@ async def read_assistant_request(request: Request) -> AssistantRequest:
 async def decision_agent_assistant(req: AssistantRequest = Depends(read_assistant_request)) -> dict:
     """허용된 조회 도구를 동적으로 선택하는 대화형 실행 결과를 반환한다.
 
-    Args: req 검증된 질문·history·고정 context·단기 capability.
-    Returns: mode·status·answer·실제 toolCalls·관찰·검증된 인용.
+    Args: req 검증된 질문·history·고정 context·선택 workspace 편집 문맥·단기 capability.
+    Returns: mode·status·answer·실제 toolCalls·관찰·검증된 인용·원문 없는 실행 diagnostics.
     Raises: HTTPException: 고정 context 계약이 잘못되면 422.
     Side Effects: 제한된 모델·내부 도구 호출만 수행한다. DB 직접 접속·상태 변경은 없다.
     """

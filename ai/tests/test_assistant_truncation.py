@@ -169,10 +169,12 @@ class AssistantTruncationTests(unittest.TestCase):
         Args: 없음. Returns: 없음. Raises: AssertionError: 시간 경계에서 모델 호출.
         Side Effects: 합성 시계만 읽는다.
         """
-        timer = Mock(side_effect=[0.0, 65.1])
+        timer = Mock(side_effect=[0.0, 65.1, 65.1])
         model = Mock()
         result = graph.run_assistant(request_fixture(), settings=self.settings, model_caller=model, clock=timer)
         self.assertEqual(result["status"], "LIMIT_REACHED")
+        self.assertEqual(result["diagnostics"]["completionReason"], "TIME_LIMIT")
+        self.assertEqual(result["diagnostics"]["elapsedMs"], 65100)
         model.assert_not_called()
 
     def test_truncated_plan_retries_plan_without_accepting_partial_requirements(self) -> None:

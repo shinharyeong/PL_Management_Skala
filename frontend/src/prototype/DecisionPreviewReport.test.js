@@ -35,9 +35,9 @@ async function reportComponent() {
   return component
 }
 /** 검증 DTO를 실제 PrimeVue 컴포넌트의 HTML로 렌더링한다.
- * Args: result 보고서 DTO. Returns: HTML Promise. Raises: 렌더링 오류. Side Effects: 메모리 렌더링만 수행.
+ * Args: result 보고서 DTO, workspace 작업공간 표시 여부. Returns: HTML Promise. Raises: 렌더링 오류. Side Effects: 메모리 렌더링만 수행.
  */
-async function renderReport(result) { return renderToString(createSSRApp(await reportComponent(), { result, year: 2026, baselineLabel: '선택한 확정 기준' }).use(PrimeVue)) }
+async function renderReport(result, workspace = false) { return renderToString(createSSRApp(await reportComponent(), { result, workspace, year: 2026, baselineLabel: '선택한 확정 기준' }).use(PrimeVue)) }
 /** 상태별 테스트에 필요한 보고서 기본 구조를 만든다.
  * Args: overrides 바꿀 필드. Returns: 합성 DTO. Raises: 없음. Side Effects: 없음.
  */
@@ -217,4 +217,170 @@ test('empty report template catalog has an explicit report preparation state', a
   assert.ok(!html.includes('XLSX 다운로드') && !html.includes('목표 비교 자료를 추가로 확인해야 합니다'))
   const stale = await renderReport({ ...result, state: 'STALE', explanationCount: 19 })
   assert.ok(!stale.includes('자료 틀을 등록한 뒤') && !stale.includes('승인 소명 19건'))
+})
+
+/** 작업공간에서 사용할 합성 관찰을 보고서 표시 모델까지 연결한다.
+ * Args: tools 도구·반환값 목록. Returns: 표시 모델. Raises: 없음. Side Effects: 합성 메모리만 사용.
+ */
+function workspaceFinancialData(tools) {
+  const context = { masterId: '77', masterLabel: '합성 확정본', year: 2026, baseMonth: 10, analysisId: null, revision: null }
+  const observations = tools.map(([tool, data], index) => ({ id: `obs-${index}`, tool, label: `합성 ${tool}`, status: 'SUCCESS', basis: { ...context }, data }))
+  return buildPreviewResult({ phase: 'RESULT', source: 'CHAT', payload: { masterId: '77', analysisId: null, expectedRevision: null },
+    response: { mode: 'MODEL', status: 'COMPLETED', context, observations, limitations: [] } }, context)
+}
+
+/** 목표 없이 전사 손익을 조회하면 정밀 전망·차이를 접히지 않은 본문에 표시한다.
+ * Args: 없음. Returns: Promise<void>. Raises: 검증 실패. Side Effects: 메모리 SSR만 사용.
+ */
+test('workspace shows company financial metrics without requiring a target tool', async function companyInBody() {
+  const result = workspaceFinancialData([['company_pnl', { kpis: [{ key: 'OP', actual: '146092115000', vsPlanAmount: '-2069485000' }, { key: 'REVENUE', actual: '300000000000', vsPlanAmount: '0' }, { key: 'COST', actual: '153907885000', vsPlanAmount: '2069485000' }], rows: [] }]])
+  const html = await renderReport(result, true)
+  assert.match(html, /영업이익 전망/); assert.match(html, /1,460\.92115/); assert.match(html, /-20\.69485/)
+  assert.match(html, />1,460\.92<\/strong>/)
+  assert.match(html, /원금액 146,092,115,000원/)
+  assert.match(html, /소수 둘째 자리 반올림/)
+  assert.match(html, /1~10월 실적 \+ 11~12월 추정/)
+  assert.ok(html.indexOf('1,460.92115') < html.indexOf('report-appendix'))
+  assert.ok(!html.includes('목표까지 부족액') && !html.includes('경영 목표'))
+  assert.match(html, /조직별 계획 차이는 추가 조회가 필요합니다/)
+  const stale = await renderReport({ ...result, state: 'STALE' }, true)
+  assert.ok(!stale.includes('1,460.92115'))
+})
+
+/** 모델의 편집 안내는 부록에 원문으로 남기고 핵심 결론은 현재 전사 원금액으로 표시한다.
+ * Args: 없음. Returns: Promise<void>. Raises: 검증 실패. Side Effects: 합성 관찰·메모리 SSR만 사용.
+ */
+test('workspace leads with company amounts and preserves AI editorial summary only in its appendix', async function financialExecutive() {
+  const brief = { ...reportBrief(), summary: '미디어사업부를 먼저 배치해 보고서를 정리했습니다. 추가 검토가 필요합니다.' }
+  const result = { ...workspaceFinancialData([['company_pnl', { kpis: [{ key: 'OP', actual: '146092115000', vsPlanAmount: '-2069485000' }], rows: [] }]]), brief }
+  const html = await renderReport(result, true)
+  const conclusion = html.match(/<section class="executive-overview"[\s\S]*?<\/section>/)?.[0] || ''
+  assert.match(conclusion, /영업이익 전망 1,460\.92억 원 · 계획 대비 -20\.69억 원/)
+  assert.ok(!conclusion.includes('먼저 배치') && !conclusion.includes('추가 검토가 필요'))
+  assert.ok(html.indexOf('AI 종합 설명') > html.indexOf('report-analysis-appendix'))
+  assert.ok(html.includes(brief.summary))
+  assert.equal((html.match(/미디어사업부를 먼저 배치/g) || []).length, 1)
+  assert.ok(!/<details[^>]*report-analysis-appendix[^>]*\bopen(?:[\s=>])/.test(html))
+  const existing = await renderReport(result)
+  assert.ok(existing.includes(brief.summary) && !existing.includes('AI 종합 설명'))
+})
+
+/** 실제 0원 차이를 결측과 구별하고 양수 계획 차이의 부호도 원값대로 표시한다.
+ * Args: 없음. Returns: Promise<void>. Raises: 검증 실패. Side Effects: 합성 관찰·메모리 SSR만 사용.
+ */
+test('workspace executive distinguishes zero amounts from missing values and preserves positive signs', async function zeroExecutive() {
+  for (const [actual, difference, expected] of [['146092115000', '0', '영업이익 전망 1,460.92억 원 · 계획 대비 0.00억 원'], ['0', '100000000', '영업이익 전망 0.00억 원 · 계획 대비 +1.00억 원']]) {
+    const result = workspaceFinancialData([['company_pnl', { kpis: [{ key: 'OP', actual, vsPlanAmount: difference }], rows: [] }]])
+    const html = await renderReport(result, true)
+    const conclusion = html.match(/<section class="executive-overview"[\s\S]*?<\/section>/)?.[0] || ''
+    assert.ok(conclusion.includes(expected))
+  }
+})
+
+/** 전사 금액 누락·실패는 0원으로 보완하지 않고 논점 제목, 기존 요약 순서로 결론을 선택한다.
+ * Args: 없음. Returns: Promise<void>. Raises: 검증 실패. Side Effects: 합성 관찰·메모리 SSR만 사용.
+ */
+test('workspace executive falls back to the first issue then legacy summary when company amounts are missing', async function missingExecutive() {
+  const brief = reportBrief(), issue = { id: 'issue-one', title: '광고비의 연간 예산 조정 확인', facts: [brief.findings[0]], opinion: null, explanations: [], sourceObservationIds: ['obs-1'] }
+  for (const [actual, vsPlanAmount] of [[null, '-100000000'], ['100000000', null], ['invalid', '0']]) {
+    const result = { ...workspaceFinancialData([['company_pnl', { kpis: [{ key: 'OP', actual, vsPlanAmount }], rows: [] }]]), brief, issues: [issue] }
+    const html = await renderReport(result, true)
+    const conclusion = html.match(/<section class="executive-overview"[\s\S]*?<\/section>/)?.[0] || ''
+    assert.ok(conclusion.includes(issue.title) && !conclusion.includes('영업이익 전망') && !conclusion.includes(brief.summary))
+    const legacy = await renderReport({ ...result, issues: [] }, true)
+    assert.match(legacy, /<h3[^>]*>계획 차이는 확인했지만 개선 가능성은 추가 자료가 필요합니다\.<\/h3>/)
+  }
+  const failed = reportData({ state: 'PARTIAL', brief, issues: [issue], finance: { company: { status: 'FAILED', metrics: [{ key: 'OP', actualWon: '100000000', planDifferenceWon: '0' }] } } })
+  const failedHtml = await renderReport(failed, true)
+  assert.match(failedHtml, /<h3[^>]*>광고비의 연간 예산 조정 확인<\/h3>/)
+})
+
+/** 항목 비교와 월간 회신을 서로 다른 기준으로 부록에 보존하고 안전하게 이스케이프한다.
+ * Args: 없음. Returns: Promise<void>. Raises: 검증 실패. Side Effects: 메모리 SSR만 사용.
+ */
+test('workspace preserves detailed item numbers and monthly replies in the appendix with their distinct basis', async function detailInBody() {
+  const result = workspaceFinancialData([
+    ['report_item_breakdown', { period: 'YEAR', unit: 'KRW', year: 2026, baseMonth: 10, comparison: 'SAME_SUBMISSION_PLAN_VS_ANNUAL_OUTLOOK', availableCount: 1, hasMore: false, items: [{ refId: 'pnl-1-8', kind: 'PNL', organizationId: '1', label: '합성 조직 · 광고', facts: { reportItemId: '8', kind: 'COST', forecastWon: '1000000000', planWon: '900000000', varianceWon: '100000000', profitImpactWon: '-100000000', sourceSubmissionIds: ['53'], comparison: 'SAME_SUBMISSION_PLAN_VS_ANNUAL_OUTLOOK' } }] }],
+    ['approved_explanations', { items: [{ refId: 'explanation-88', kind: 'APPROVED_EXPLANATION', organizationId: '1', label: '합성 조직 · 광고', text: '<script>집행 시점 조정</script>', facts: { explanationId: '88', reportItemId: '8', submissionId: '53', year: 2026, month: 10, scenario: 'ACTUAL', active: false } }] }],
+  ])
+  const html = await renderReport(result, true)
+  assert.match(html, /차이를 만든 매출·비용 항목/); assert.match(html, /이익 영향/)
+  assert.match(html, /확정 연간 계획과 비교 기준이 다릅니다/)
+  assert.match(html, /연간 차이 전체의 원인이나 검증된 개선 효과로 해석하지 않습니다/)
+  assert.match(html, /현재 검토 대상에서 제외된 이력/)
+  assert.ok(html.indexOf('집행 시점 조정') > html.indexOf('report-analysis-appendix'))
+  assert.ok(!html.includes('<script>집행'))
+})
+
+/** 핵심 논점이 사실·조직 소명·실제 기록·AI 초안을 순서대로 보여주며 전체 표는 부록에 둔다.
+ * Args: 없음. Returns: Promise<void>. Raises: 검증 실패. Side Effects: 합성 DTO의 메모리 SSR만 사용.
+ */
+test('workspace presents linked issues before appendices and distinguishes planner records from AI drafts', async function editorialIssues() {
+  const brief = reportBrief()
+  const issue = { id: 'issue-one', title: '납품 일정과 손익 반영 시점 확인', facts: [brief.findings[0]], opinion: brief.findings[1],
+    explanations: [{ id: 'ex-1', label: '합성 조직 · 납품', organizationId: 'org-1', year: 2026, month: 10,
+      comparisonLabel: '실적 · 계획 대비', answer: '<script>조직 회신</script>납품 일정 변경', reviewNote: '<img src=x>회계 인식 시점 재확인',
+      reviewerName: '합성 검토자', reviewerRole: 'PLANNER', sourceObservationId: 'obs-2', active: false }], sourceObservationIds: ['obs-1', 'obs-2'] }
+  const html = await renderReport(reportData({ state: 'PARTIAL', brief, issues: [issue] }), true)
+  assert.ok(html.indexOf('핵심 논점과 기획 검토') < html.indexOf('report-analysis-appendix'))
+  const body = html.slice(html.indexOf('class="report-issues"'), html.indexOf('report-analysis-appendix'))
+  assert.ok(body.indexOf('해당 사업부는 계획에 미달합니다') < body.indexOf('조직 소명'))
+  assert.ok(body.indexOf('조직 소명') < body.indexOf('기획팀 기록 의견'))
+  assert.ok(body.indexOf('기획팀 기록 의견') < body.indexOf('AI 초안'))
+  assert.match(body, /기록 작성자 · 합성 검토자/)
+  assert.match(body, /2026년 10월 · 실적 · 계획 대비/)
+  assert.match(body, /현재 검토 대상에서 제외된 이력/)
+  assert.match(body, /검토 조건/)
+  assert.ok(!html.includes('<script>조직') && !html.includes('<img src=x>'))
+  assert.ok(html.indexOf('조직이 확인한 납품 일정은 언제인가요') > html.indexOf('검토 진행과 남은 확인'))
+  assert.ok(!html.includes('executive-next__question'))
+  assert.ok(!html.includes('논점별 편집 미완료'))
+})
+
+/** 기록·소명·초안의 결측을 과장하지 않고 이전 기준의 논점도 숨긴다.
+ * Args: 없음. Returns: Promise<void>. Raises: 검증 실패. Side Effects: 합성 DTO의 메모리 SSR만 사용.
+ */
+test('workspace missing issue evidence stays explicit and stale issues never appear', async function missingIssueEvidence() {
+  const brief = reportBrief(), issue = { id: 'issue-one', title: '아직 확인할 논점', facts: [brief.findings[0]], opinion: null, explanations: [], sourceObservationIds: ['obs-1'] }
+  const result = reportData({ state: 'PARTIAL', brief, issues: [issue] })
+  const html = await renderReport(result, true)
+  assert.match(html, /이 논점에 연결해 확인한 소명이 없습니다. 전체 소명이 없다는 뜻은 아닙니다/)
+  assert.match(html, /기획 검토 초안을 아직 작성하지 못했습니다/)
+  const noRecord = await renderReport({ ...result, issues: [{ ...issue, explanations: [{ id: 'ex-1', label: '조직 회신', year: 2026, month: 10, comparisonLabel: '실적', answer: '회신 원문', reviewNote: null, reviewerRole: null, sourceObservationId: 'obs-1' }] }] }, true)
+  assert.match(noRecord, /이 회신에 연결된 검토 의견은 확인되지 않았습니다/)
+  assert.ok(!noRecord.includes('기획팀 기록 의견'))
+  const legacy = await renderReport({ ...result, issues: [] }, true)
+  assert.match(legacy, /논점별 편집 미완료/)
+  assert.ok(legacy.includes(brief.findings[0].text))
+  for (const state of ['STALE', 'LOADING']) {
+    const hidden = await renderReport({ ...result, state }, true)
+    assert.ok(!hidden.includes('아직 확인할 논점') && !hidden.includes('기획 검토 초안'))
+  }
+})
+
+/** 이전 항목이 재조회되지 않았거나 현재 조회가 실패했을 때 빈 데이터로 위장하지 않는다.
+ * Args: 없음. Returns: Promise<void>. Raises: 검증 실패. Side Effects: 메모리 SSR만 사용.
+ */
+test('workspace keeps explicit unqueried failed and not rechecked section explanations', async function missingSectionStates() {
+  const result = reportData({ state: 'PARTIAL', sections: [{ tool: 'company_pnl', status: 'FAILED', message: '전사 손익 조회 실패: 연결 확인 필요' },
+    { tool: 'organization_pnl', status: 'UNQUERIED', message: '조직 손익은 이번 실행에서 조회하지 않았습니다.' },
+    { tool: 'report_item_breakdown', label: '항목 비교', status: 'NOT_RECHECKED', message: '이전 항목 비교를 이번 실행에서 다시 확인하지 못했습니다.' }] })
+  const html = await renderReport(result, true)
+  assert.match(html, /전사 손익 조회 실패: 연결 확인 필요/)
+  assert.match(html, /조직 손익은 이번 실행에서 조회하지 않았습니다/)
+  assert.match(html, /이전 항목 비교를 이번 실행에서 다시 확인하지 못했습니다/)
+  assert.ok(!html.includes('전망 0') && !html.includes('완료되었습니다'))
+})
+
+/** 기준월 도구의 금액을 전사 연간 전망과 구분된 표에 표시한다.
+ * Args: 없음. Returns: Promise<void>. Raises: 검증 실패. Side Effects: 메모리 SSR만 사용.
+ */
+test('workspace renders the selected month without promoting its amounts to annual KPI cards', async function monthlyBody() {
+  const result = workspaceFinancialData([['monthly_pnl', { period: 'MONTH', unit: 'KRW', year: 2026, month: 10, companyScope: 'ALL_MASTER_ORGANIZATIONS', selectedOrganizationId: '1', company: { kpis: [{ key: 'OP', actual: '12300000000', vsPlanAmount: '-100000000' }], rows: [] }, organizations: { summary: { scopeOrganizationCount: 1, rankedByOpPlanDifference: [{ organization: { id: '1', name: '선택 조직' }, actualWon: '100000000', planDifferenceWon: '-1000000' }] } } }]])
+  const html = await renderReport(result, true)
+  assert.match(html, /2026년 10월 실적/)
+  assert.match(html, /전체 마스터 조직 합계/)
+  assert.match(html, /선택 조직/)
+  assert.ok(html.indexOf('123') > html.indexOf('2026년 10월 실적'))
+  assert.equal(result.finance.company.metrics.length, 0)
 })

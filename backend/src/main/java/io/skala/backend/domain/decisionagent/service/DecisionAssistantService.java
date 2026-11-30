@@ -26,6 +26,11 @@ public class DecisionAssistantService {
 
     /** 목적: 고정 기준의 대화를 읽기 전용으로 실행한다. Args: actor 기획자, request 기준·선택 분석·질문. Returns: 실제 관찰로 검증한 답변. Raises: 권한/기준/버전 오류. Side Effects: DB 읽기, 내부 AI HTTP, 일시 메모리만. */
     public Response ask(AuthenticatedUser actor, Request request) {
+        return ask(actor, request, null);
+    }
+
+    /** 목적: 검증된 이전 보고서를 문맥으로만 전달하여 고정 기준에서 새 근거를 조회한다. Args: actor 사용자, request 질문, workspace 서버가 만든 문맥. Returns: 현재 원장으로 검증한 응답. Raises: 권한/기준 오류. Side Effects: 읽기 API·AI 호출과 단기 메모리만. */
+    public Response ask(AuthenticatedUser actor, Request request, WorkspaceContext workspace) {
         actor.requireRole(UserRole.PLANNER);
         if ((request.analysisId() == null) != (request.expectedRevision() == null))
             throw new BusinessException(ErrorCode.INVALID_REQUEST, "분석을 선택하면 예상 revision도 함께 전달해야 합니다.");
@@ -40,12 +45,14 @@ public class DecisionAssistantService {
             var run = gateway.require(token);
             tools.assertCurrent(run);
             JsonNode proposed = null;
-            try { proposed = ai.post("/v1/decision-agent/assistant", new ComposeRequest(request.message(), request.history(), run.context, token), actor.id()); }
-            catch (RuntimeException ignored) { }
+            boolean transportFailed = false;
+            try { proposed = ai.post("/v1/decision-agent/assistant", new ComposeRequest(request.message(), request.history(), run.context, token, workspace), actor.id()); }
+            catch (RuntimeException exception) { transportFailed = true; }
             tools.assertCurrent(run);
             synchronized (run) {
+                if (transportFailed) return validator.unavailable(run, "MODEL_UNAVAILABLE");
                 try { return validator.validate(proposed, run); }
-                catch (IllegalArgumentException exception) { return validator.unavailable(run); }
+                catch (IllegalArgumentException exception) { return validator.unavailable(run, "VALIDATION_FAILED"); }
             }
         } finally { gateway.revoke(token); }
     }

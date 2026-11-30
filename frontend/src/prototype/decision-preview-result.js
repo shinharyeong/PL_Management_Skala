@@ -2,6 +2,7 @@ import { analysisBrief, assistantExecutionSummary, assistantIncompleteReason, su
 import { decimalText } from './decision-agent-api.js'
 import { compare } from './exact-money.js'
 import { reportToolResults } from './decision-report-tools.js'
+import { financialReport } from './decision-finance-report.js'
 
 const DIRECTIONS = new Set(['INCREASE', 'DECREASE', 'UNCHANGED', 'MISSING'])
 const FAVORABILITY = new Set(['FAVORABLE', 'UNFAVORABLE', 'NEUTRAL', 'UNKNOWN'])
@@ -38,7 +39,12 @@ export function buildPreviewResult(execution, scope = {}) {
   result.context = { ...response.context }
   result.executionId = typeof execution.executionId === 'string' ? execution.executionId : ''
   result.toolResults = reportToolResults(observations, response.context)
+  result.finance = financialReport({ ...response, observations: candidates })
+  result.organizationStatus = observations.some(item => ['organization_pnl', 'profit_drivers'].includes(item.tool)) ? 'READY'
+    : candidates.some(item => ['organization_pnl', 'profit_drivers'].includes(item.tool) && item.basis?.masterId === response.context.masterId
+      && item.basis?.year === response.context.year && item.basis?.baseMonth === response.context.baseMonth && item.status !== 'SUCCESS') ? 'FAILED' : 'UNQUERIED'
   result.brief = brief
+  result.issues = brief?.issues || []
   result.status = response.status
   result.executionSummary = assistantExecutionSummary(response)
   result.incompleteReason = assistantIncompleteReason(response)
@@ -52,9 +58,11 @@ export function buildPreviewResult(execution, scope = {}) {
     if (observation.tool === 'goal_preview') result.goal = observedGoal(observation, response.context, execution)
     if (observation.tool === 'organization_pnl') {
       const organizations = observedOrganizations(observation)
-      result.organizations = organizations.rows
-      result.organizationCount = organizations.count
-      if (Array.isArray(observation.data?.summary?.rankedByOpPlanDifference)) result.organizationSource = 'organization_pnl'
+      if (result.organizationSource !== 'organization_pnl' || (organizations.count ?? organizations.rows.length) >= (result.organizationCount ?? result.organizations.length)) {
+        result.organizations = organizations.rows
+        result.organizationCount = organizations.count
+        if (Array.isArray(observation.data?.summary?.rankedByOpPlanDifference)) result.organizationSource = 'organization_pnl'
+      }
     }
     if (observation.tool === 'profit_drivers') {
       const differences = observedPlanDifferences(observation)
@@ -75,8 +83,8 @@ export function buildPreviewResult(execution, scope = {}) {
  * Raises: 없음. Side Effects: 없음.
  */
 function emptyResult(state, message) {
-  return { state, context: null, capturedAt: null, goal: null, organizations: [], organizationCount: null, organizationSource: null,
-    executionId: '', toolResults: null, explanationCount: null, warnings: [], message, sources: [], brief: null, status: null, executionSummary: null, incompleteReason: null }
+  return { state, context: null, capturedAt: null, goal: null, finance: null, organizations: [], organizationCount: null, organizationSource: null, organizationStatus: 'UNQUERIED',
+    executionId: '', toolResults: null, explanationCount: null, warnings: [], message, sources: [], brief: null, issues: [], status: null, executionSummary: null, incompleteReason: null }
 }
 
 /** 요청 또는 응답의 마스터·분석·revision이 현재 범위와 정확히 같은지 검사한다.
@@ -127,7 +135,7 @@ function observedGoal(observation, context, execution) {
     basis: data.basis, capturedAt: dateText(observation.basis?.capturedAt) }
 }
 
-/** 실제 조직 요약을 복사하고 계획 차이를 정밀 내림차순으로 정렬한다.
+/** 실제 조직 요약을 복사하고 계획 차이 절댓값이 큰 순으로 정렬한다.
  * Args: observation 성공 조직 조회. Returns: 상위 다섯 행과 전체 범위 수.
  * Raises: 없음. Side Effects: 없음; 원본 순위·금액·업무 판정을 변경하거나 새로 계산하지 않는다.
  */
@@ -193,14 +201,14 @@ function observedExplanationCount(observations) {
   return queried ? ids.size : null
 }
 
-/** 비교 자료가 있는 조직을 부호 유지 계획 차이 큰 순으로 비교한다.
+/** 비교 자료가 있는 조직을 계획 차이 절댓값이 큰 순으로 비교한다.
  * Args: left 왼쪽 행, right 오른쪽 행. Returns: 정렬 비교값.
  * Raises: 없음. Side Effects: 없음; 금액을 Number로 변환하지 않는다.
  */
 function byPlanDifference(left, right) {
   if (left.missing !== right.missing) return left.missing ? 1 : -1
   if (!left.missing) {
-    const difference = compare(right.planDifferenceWon, left.planDifferenceWon)
+    const difference = compare(right.planDifferenceWon.replace(/^-/, ''), left.planDifferenceWon.replace(/^-/, ''))
     if (difference) return difference
   }
   const a = left.code || left.id, b = right.code || right.id

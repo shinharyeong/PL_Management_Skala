@@ -39,6 +39,8 @@ class DecisionAssistantTest {
     private final DecisionAssistantJson json = new DecisionAssistantJson(mapper);
     private final DecisionReportTools reports = mock(DecisionReportTools.class);
     private final DecisionExplanationTools explanationOverview = mock(DecisionExplanationTools.class);
+    private final DecisionBusinessTools business = mock(DecisionBusinessTools.class);
+    private final DecisionBusinessReadStore businessRead = mock(DecisionBusinessReadStore.class);
     private final HomePnlQueryService home = mock(HomePnlQueryService.class);
     private final ArchiveQueryService archive = mock(ArchiveQueryService.class);
     private final VersionComparisonService comparison = mock(VersionComparisonService.class);
@@ -66,7 +68,7 @@ class DecisionAssistantTest {
         when(users.findById(7L)).thenReturn(Optional.of(user)); when(user.getRole()).thenReturn(UserRole.PLANNER); when(user.getActive()).thenReturn(true);
         when(baselines.load(3L)).thenReturn(snapshot());
         when(home.pnl(actor, "YEAR", 2026, 11, 3L)).thenReturn(new HomePnlResponse("READY", List.of(new HomePnlResponse.Kpi("OP", "-15000000000", null, "0")), List.of(), null));
-        tools = new DecisionAssistantTools(home, archive, comparison, calculator, workflow, research, discovery, baselines, analyses, submissions, users, json, reports, explanationOverview);
+        tools = new DecisionAssistantTools(home, archive, comparison, calculator, workflow, research, discovery, baselines, analyses, submissions, users, json, reports, explanationOverview, business, businessRead);
         gateway = new DecisionAssistantGateway(tools, json, clock); validator = new DecisionAssistantResponseValidator(json);
         token = gateway.grant(actor, snapshot(), null);
     }
@@ -171,7 +173,7 @@ class DecisionAssistantTest {
             assertThatThrownBy(() -> tools.normalize("monthly_pnl", json.tree(Map.of(key, "1")))).isInstanceOf(IllegalArgumentException.class);
     }
 
-    /** 목적: 항목 상세가 고정 조직·보고 항목만 공개하고 전역 상한·결측 계획·서로 다른 계획 기준을 보존한다. Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: mock 조회·메모리 원장만. */
+    /** 목적: 조직·항목 범위가 원천 쿼리에 전달되고 결측 계획·비교 기준·전체 건수가 보존된다. Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: mock 조회·메모리 원장만. */
     @Test
     void filtersReportItemEvidenceWithoutClaimingCompleteAccountCoverage() {
         List<Evidence> evidence = new ArrayList<>();
@@ -183,11 +185,14 @@ class DecisionAssistantTest {
             evidence.add(new Evidence("pnl-" + index, "PNL", index == 0 ? "99" : "1", "합성 항목", "계획 비교는 미확인입니다.", facts));
         }
         evidence.add(new Evidence("proof-1", "APPROVED_EXPLANATION", "1", "승인 소명", "별도 도구 자료", Map.of()));
-        when(research.loadEvidence(snapshot())).thenReturn(evidence);
+        when(businessRead.pnlItems(snapshot(), "1", null, 2)).thenReturn(new DecisionBusinessReadStore.PnlPage(99, evidence.subList(1, 3)));
+        when(businessRead.pnlItems(snapshot(), null, "7", 20)).thenReturn(new DecisionBusinessReadStore.PnlPage(1, List.of(evidence.get(6))));
         var data = call("report_item_breakdown", Map.of("organizationId", "1", "limit", 2)).data();
         assertThat(data.path("comparison").textValue()).isEqualTo("SAME_SUBMISSION_PLAN_VS_ANNUAL_OUTLOOK");
         assertThat(data.path("availableCount").intValue()).isEqualTo(99);
-        assertThat(data.path("sourceLimit").intValue()).isEqualTo(100); assertThat(data.path("sourceLimitMayApply").booleanValue()).isTrue();
+        assertThat(data.path("sourceLimit").isNull()).isTrue(); assertThat(data.path("sourceLimitMayApply").booleanValue()).isFalse();
+        assertThat(data.path("hasMore").booleanValue()).isTrue();
+        verify(businessRead).pnlItems(snapshot(), "1", null, 2);
         assertThat(data.path("items")).hasSize(2); assertThat(data.at("/items/0/facts/planWon").isNull()).isTrue();
         assertThat(data.at("/items/0/facts/forecastWon").textValue()).isEqualTo("70.123456");
         assertThat(data.toString()).doesNotContain("APPROVED_EXPLANATION", "pnl-0");
@@ -200,15 +205,15 @@ class DecisionAssistantTest {
         assertThatThrownBy(() -> tools.normalize("report_item_breakdown", json.tree(Map.of("reportItemId", "../1")))).isInstanceOf(IllegalArgumentException.class);
     }
 
-    /** 목적: 저장 분석의 최초 항목 근거가 있으면 현재 자료를 섞거나 조사 저장을 새로 수행하지 않는다. Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: mock 조회·메모리 원장만. */
+    /** 목적: 저장 분석에서도 전역 상한 근거 대신 고정 제출본의 범위 쿼리를 사용하고 새 조사 저장을 하지 않는다. Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: mock 조회·메모리 원장만. */
     @Test
-    void reusesCapturedReportItemEvidenceWithoutNewResearchWrite() {
+    void readsScopedFixedSourceWithoutNewResearchWrite() {
         selectAnalysis();
         var evidence = new Evidence("pnl-1-7", "PNL", "1", "합성 항목", "저장한 근거", Map.of("reportItemId", "7", "forecastWon", "80"));
-        when(research.find("5")).thenReturn(new Research("5", 2, now, List.of(evidence), null));
+        when(businessRead.pnlItems(snapshot(), null, null, 20)).thenReturn(new DecisionBusinessReadStore.PnlPage(1, List.of(evidence)));
         var data = call("report_item_breakdown", Map.of()).data();
         assertThat(data.at("/items/0/text").textValue()).isEqualTo("저장한 근거");
-        assertThat(data.path("capturedAt").isNull()).isFalse(); assertThat(data.path("sourceLimitMayApply").booleanValue()).isFalse();
+        assertThat(data.path("capturedAt").isNull()).isTrue(); assertThat(data.path("sourceLimitMayApply").booleanValue()).isFalse();
         verify(research, never()).loadEvidence(any()); verify(research, never()).capture(any());
     }
 
@@ -779,6 +784,89 @@ class DecisionAssistantTest {
         assertThatThrownBy(() -> tools.normalize("explanation_overview", json.tree(Map.of("comparison", "FREE")))).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> tools.normalize("explanation_overview", json.tree(Map.of("limit", 21)))).isInstanceOf(IllegalArgumentException.class);
         assertThat(tools.normalize("report_export", json.tree(Map.of("previewObservationId", "obs-3"))).path("previewObservationId").asText()).isEqualTo("obs-3");
+    }
+
+    /** 목적: 실제 고정 제출본 소명 총수와 페이지를 구분하고 다음 페이지도 같은 조직에 한정한다.
+     * Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: mock 조회·메모리 원장만. */
+    @Test void pagesApprovedExplanationsWithRealScopedTotal() {
+        var evidence = new Evidence("explanation-81", "APPROVED_EXPLANATION", "1", "승인 소명", "회신 원문", Map.of("explanationId", "81"));
+        when(research.loadApprovedExplanations(snapshot(), "1", 20, 20))
+                .thenReturn(new DecisionResearchStore.ExplanationPage(81, List.of(evidence)));
+        var observation = call("approved_explanations", Map.of("organizationId", "1", "offset", 20, "limit", 20));
+        assertThat(observation.status()).isEqualTo("SUCCESS"); var data = observation.data();
+        assertThat(data.path("total").longValue()).isEqualTo(81); assertThat(data.path("returned").intValue()).isEqualTo(1);
+        assertThat(data.path("offset").intValue()).isEqualTo(20); assertThat(data.path("nextOffset").intValue()).isEqualTo(21);
+        assertThat(data.path("hasMore").booleanValue()).isTrue(); assertThat(data.path("truncated").booleanValue()).isTrue();
+        assertThat(data.path("sourceTotalKnown").booleanValue()).isTrue();
+        assertThat(data.path("totalScope").textValue()).isEqualTo("FIXED_SUBMISSIONS");
+        assertThat(data.at("/items/0/text").textValue()).isEqualTo("회신 원문");
+        verify(research).loadApprovedExplanations(snapshot(), "1", 20, 20);
+        verify(research, never()).loadEvidence(any()); verify(research, never()).capture(any());
+    }
+
+    /** 목적: 저장된 조사 표본 건수를 DB 전체 소명 수로 오인하거나 최신 자료로 덮지 않는다.
+     * Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: mock 조회·메모리 원장만. */
+    @Test void preservesCapturedExplanationScopeWithoutClaimingDatabaseTotal() {
+        selectAnalysis();
+        var first = new Evidence("explanation-1", "APPROVED_EXPLANATION", "1", "과거 소명", "최초 포착 회신", Map.of());
+        var second = new Evidence("explanation-2", "APPROVED_EXPLANATION", "1", "과거 소명", "둘째 포착 회신", Map.of());
+        when(research.find("5")).thenReturn(new Research("5", 2, now, List.of(first, second), null));
+        var observation = call("approved_explanations", Map.of("organizationId", "1", "offset", 1, "limit", 1));
+        assertThat(observation.status()).isEqualTo("SUCCESS"); var data = observation.data();
+        assertThat(data.path("total").longValue()).isEqualTo(2); assertThat(data.path("returned").intValue()).isEqualTo(1);
+        assertThat(data.path("hasMore").booleanValue()).isFalse(); assertThat(data.path("nextOffset").isNull()).isTrue();
+        assertThat(data.path("sourceTotalKnown").booleanValue()).isFalse(); assertThat(data.path("truncated").booleanValue()).isTrue();
+        assertThat(data.path("totalScope").textValue()).isEqualTo("CAPTURED_EVIDENCE");
+        assertThat(data.at("/items/0/text").textValue()).isEqualTo("둘째 포착 회신");
+        verify(research, never()).loadApprovedExplanations(any(), any(), anyInt(), anyInt());
+        verify(research, never()).capture(any()); verify(research, never()).save(any(), anyInt(), any());
+    }
+
+    /** 목적: 페이지 이동으로 조직 권한이나 조회 상한을 우회하지 못하게 검증한다.
+     * Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: mock 조회·메모리 원장만. */
+    @Test void rejectsInvalidExplanationOffsetsAndOutsideOrganizations() {
+        assertThat(tools.normalize("approved_explanations", json.tree(Map.of())).path("offset").intValue()).isZero();
+        for (Object offset : List.of(-1, 10001, 1.5, "1"))
+            assertThatThrownBy(() -> tools.normalize("approved_explanations", json.tree(Map.of("offset", offset)))).isInstanceOf(IllegalArgumentException.class);
+        assertThat(call("approved_explanations", Map.of("organizationId", "99")).status()).isEqualTo("ERROR");
+        verify(research, never()).loadApprovedExplanations(any(), any(), anyInt(), anyInt());
+    }
+
+    /** 목적: 승인 소명 페이지의 건수가 HTTP JSON 왕복 후에도 실제 원장과 같고 조회 한도 종료의 미완료 보고서가 거부되지 않는지 검증한다. Args: 없음. Returns: 없음. Raises: 직렬화 오류 또는 단언 실패. Side Effects: 합성 소명과 메모리 원장만 사용하며 DB·모델은 호출하지 않는다. */
+    @Test
+    void acceptsApprovedExplanationLedgerAfterJsonRoundTripAtToolLimit() throws Exception {
+        String message="승인 소명도 이어서 확인해 줘";
+        token=gateway.grant(actor,snapshot(),null,message);
+        for (int index=0;index<8;index++) {
+            int offset=index*20;
+            var evidence=new Evidence("explanation-"+index,"APPROVED_EXPLANATION","1","합성 소명","검증용 설명",Map.of("explanationId",String.valueOf(index+1)));
+            when(research.loadApprovedExplanations(snapshot(),null,offset,20))
+                    .thenReturn(new DecisionResearchStore.ExplanationPage(175L,List.of(evidence)));
+            assertThat(call("approved_explanations",Map.of("offset",offset,"limit",20)).status()).isEqualTo("SUCCESS");
+        }
+        var run=gateway.require(token);
+        ObjectNode proposed=mapper.valueToTree(validator.unavailable(run));
+        String summary="시스템 안내: 이번 실행이 중단되어 검토를 마치지 못했습니다. 조회된 자료와 미완료 항목을 표시합니다.";
+        proposed.put("mode","MODEL").put("status","LIMIT_REACHED").put("answer",summary);
+        var brief=proposed.putObject("brief").put("summary",summary); brief.putArray("findings");
+        var requirement=brief.putArray("requirements").addObject().put("id","r1").put("requestQuote",message)
+                .put("question","승인 소명의 근거 확인").put("status","NEEDS_INPUT")
+                .put("missingInformation","실행이 중단되어 검토를 마치지 못했습니다. 자료가 없다는 판정은 아닙니다.")
+                .put("followUpQuestion","같은 기준으로 검토를 이어가 주세요.");
+        requirement.putArray("findingIds");
+        var diagnostic=(ObjectNode)proposed.get("diagnostics");
+        diagnostic.put("modelCalls",4).put("elapsedMs",5000).put("plannedRequirements",1)
+                .put("answeredRequirements",0).put("unresolvedRequirements",1).put("completionReason","TOOL_CALL_LIMIT");
+        diagnostic.putArray("validationCodes");
+        var wire=mapper.readTree(mapper.writeValueAsBytes(proposed));
+        Response result=validator.validate(wire,run);
+        assertThat(result.status()).isEqualTo("LIMIT_REACHED");
+        assertThat(result.observations()).hasSize(8);
+        assertThat(result.observations().getFirst().data().path("total").intValue()).isEqualTo(175);
+        assertThat(result.brief().requirements().getFirst().status()).isEqualTo("NEEDS_INPUT");
+        assertThat(result.diagnostics().completionReason()).isEqualTo("TOOL_CALL_LIMIT");
+        assertThat(result.diagnostics().toolCalls()).isEqualTo(8);
+        assertThat(result.diagnostics().successfulObservations()).isEqualTo(8);
     }
 
     /** 목적: 검증 경계 테스트에 사용할 현재 원장 자료만 메모리에서 교체한다. Args: data 합성 JSON. Returns: 없음. Raises: 없음. Side Effects: 테스트 실행의 첫 관찰만 교체. */
