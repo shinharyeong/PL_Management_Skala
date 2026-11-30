@@ -18,12 +18,13 @@ const TAGS = [
   { type: 'TEMPORARY', name: '일시적 효과' }, { type: 'OTHER', name: '기타 과추정 등' },
 ]
 const TAG_BY_NAME = Object.fromEntries(TAGS.map(t => [t.name, t.type]))
-/** 화면 상태는 두 가지뿐: 확인 대기(약속한 달이 아직 확정 전) · 미반영(약속한 달이 지났는데 아직 안 됨). 반영되면 목록에서 빠진다.
- * 미반영의 자세한 이유는 상태 아래 한 줄과 (i) 설명으로 보여 준다. */
+/** 화면 상태는 세 가지: 확인 대기(아직 판단할 수 없음) · 일부만 반영 · 미반영(하나도 안 들어옴). 반영이 확인되면 목록에서 빠진다.
+ * 확인 대기의 이유(약속한 달 확정 전 · 같은 건인지 확인 필요 · 자료 부족)는 상태 옆에 작게 보여 준다. */
 const DONE = ['REFLECTED', 'NORMALIZED']
-const stage = status => (DONE.includes(status) ? 'DONE' : status === 'WAITING' ? 'WAITING' : 'OVERDUE')
-const STAGE = { WAITING: { label: '확인 대기', tone: 'mute' }, OVERDUE: { label: '미반영', tone: 'bad' }, DONE: { label: '반영 완료', tone: 'ok' } }
-const DETAIL = { PARTIAL: '일부만 반영', NOT_REFLECTED: '반영 안 됨', NOT_NORMALIZED: '반영 안 됨(아직 정상화 안 됨)', OPPOSITE_OBSERVED: '같은 건인지 확인 필요', NEEDS_REVIEW: '자료 부족' }
+const stage = status => (DONE.includes(status) ? 'DONE' : status === 'PARTIAL' ? 'PARTIAL'
+  : ['NOT_REFLECTED', 'NOT_NORMALIZED'].includes(status) ? 'OVERDUE' : 'WAITING')
+const STAGE = { WAITING: { label: '확인 대기', tone: 'mute' }, PARTIAL: { label: '일부만 반영', tone: 'wait' }, OVERDUE: { label: '미반영', tone: 'bad' }, DONE: { label: '반영 완료', tone: 'ok' } }
+const DETAIL = { OPPOSITE_OBSERVED: '같은 건인지 확인 필요', NEEDS_REVIEW: '자료 부족', NOT_NORMALIZED: '정상화 안 됨' }
 const showHelp = ref(false)
 const CLAIM = { DEFERRAL: '다음 달 반영(이연)', NORMALIZE: '일시적 · 정상화', OFFSET: '다른 달에 상쇄', ONE_OFF: '일회성', NONE: '약속 없음' }
 const lit = chips => new Set((chips || []).map(c => c.type))
@@ -134,13 +135,12 @@ const evidence = computed(() => {
       <section class="card insight-list" aria-label="추적 건">
         <header class="insight-list-head">
           <h2>추적 건 <b>{{ shown.length }}</b>
-            <span class="insight-count st-mute">확인 대기 {{ countOf('WAITING') }}</span><span class="insight-count st-bad">미반영 {{ countOf('OVERDUE') }}</span>
+            <span class="insight-count st-mute">확인 대기 {{ countOf('WAITING') }}</span><span class="insight-count st-wait">일부만 반영 {{ countOf('PARTIAL') }}</span><span class="insight-count st-bad">미반영 {{ countOf('OVERDUE') }}</span>
             <button type="button" class="insight-help" :aria-expanded="showHelp" aria-label="상태 설명" @click="showHelp = !showHelp">i</button></h2>
           <div v-if="showHelp" class="insight-helpbox" role="note">
-            <p><b>확인 대기</b> 소명에서 약속한 달의 실적이 아직 확정 전이에요. 확정되면 자동으로 다시 확인해요.</p>
-            <p><b>미반영</b> 약속한 달이 지났는데 아직 반영되지 않았어요. 아래 이유가 함께 보여요.</p>
-            <ul><li>일부만 반영: 약속한 금액 중 일부만 들어왔어요</li><li>반영 안 됨: 약속한 달에 들어온 금액이 없어요</li>
-              <li>같은 건인지 확인 필요: 반대로 들어온 금액은 있지만 그 약속분인지 소명으로 확인되지 않았어요</li><li>자료 부족: 확정 자료에 그 항목 숫자가 없어요</li></ul>
+            <p><b>확인 대기</b> 아직 판단할 수 없어요. 약속한 달이 확정 전이거나, 들어온 금액이 그 약속분인지 확인이 필요하거나, 확정 자료가 없을 때예요.</p>
+            <p><b>일부만 반영</b> 약속한 달이 지났고, 약속한 금액 중 일부만 들어왔어요.</p>
+            <p><b>미반영</b> 약속한 달이 지났는데 들어온 금액이 없어요.</p>
             <p class="muted">반영이 확인된 건은 목록에서 빠져요{{ doneCount ? ` (이 기간 ${doneCount}건)` : '' }}.</p>
           </div>
           <div class="insight-tagcount" aria-label="분류별 건수"><span v-for="t in tagCounts" :key="t.type" class="insight-chip sm" :class="[reasonChipClass(t.type), { dim: !t.n }]">{{ t.name }} {{ t.n }}</span></div>
