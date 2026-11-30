@@ -110,29 +110,66 @@ public class DecisionResearchStore {
                             + " 이는 과거·전망 자료의 비교이며 개선 가능액이나 인과 원인의 확정이 아닙니다.";
                     return new Evidence("pnl-" + org + "-" + rs.getString("item_id"), "PNL", org, label, text, facts);
                 }));
-        evidence.addAll(query.query("""
-                SELECT s.organization_id,ri.id AS review_id,i.name AS item_name,ri.month,ri.scenario,
-                    acc.id AS explanation_id,acc.answer,acc.reviewed_at,ri.submission_id
-                FROM review_item ri JOIN submission s ON s.id=ri.submission_id
-                JOIN report_item i ON i.id=ri.report_item_id
-                JOIN LATERAL (SELECT re.id,re.answer,re.reviewed_at FROM review_explanation re
-                    WHERE re.review_item_id=ri.id AND re.verdict='ACCEPTED' AND re.answer IS NOT NULL
-                    ORDER BY re.round DESC LIMIT 1) acc ON true
-                WHERE ri.submission_id IN (:sources) AND ri.year=:year
-                  AND ((ri.scenario='ACTUAL' AND ri.month<=:month) OR (ri.scenario='ESTIMATE' AND ri.month>:month))
-                ORDER BY acc.reviewed_at DESC NULLS LAST,acc.id DESC LIMIT 50
+        evidence.addAll(loadApprovedExplanations(snapshot, null, 0, 50).items());
+        return List.copyOf(evidence);
+    }
+
+    /** 목적: 조직 조건을 먼저 적용하고 고정 제출본의 승인 소명을 전체 건수와 함께 페이지 조회한다.
+     * Args: snapshot 고정 기준, organizationId 허용된 선택 조직 또는 null, offset 시작 위치, limit 반환 상한.
+     * Returns: 해당 조직·기간 전체 건수와 페이지. 페이지가 비어도 전체 건수를 유지한다.
+     * Raises: DB 조회 오류. Side Effects: 단일 SQL로 DB 읽기만 수행하며 조사 근거를 저장하지 않는다. */
+    public ExplanationPage loadApprovedExplanations(Snapshot snapshot, String organizationId, int offset, int limit) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("sources", snapshot.sourceSubmissionIds().stream().map(Long::parseLong).toList());
+        params.put("year", snapshot.year()); params.put("month", snapshot.baseMonth());
+        params.put("organizationId", organizationId == null ? null : Long.valueOf(organizationId));
+        params.put("offset", offset); params.put("limit", limit);
+        Map<String, String> organizations = new LinkedHashMap<>();
+        snapshot.organizations().forEach(org -> organizations.put(org.id(), org.name()));
+        List<ExplanationRow> rows = new NamedParameterJdbcTemplate(jdbc).query("""
+                WITH filtered AS MATERIALIZED (
+                    SELECT s.organization_id,ri.id AS review_id,i.id AS item_id,i.name AS item_name,
+                        ri.year,ri.month,ri.scenario,ri.active,acc.id AS explanation_id,acc.answer,
+                        acc.reviewed_at,acc.review_note,reviewer.name AS reviewer_name,reviewer.role AS reviewer_role,ri.submission_id
+                    FROM review_item ri JOIN submission s ON s.id=ri.submission_id
+                    JOIN report_item i ON i.id=ri.report_item_id
+                    JOIN LATERAL (SELECT re.id,re.answer,re.reviewed_at,re.review_note,re.reviewed_by FROM review_explanation re
+                        WHERE re.review_item_id=ri.id AND re.verdict='ACCEPTED' AND re.answer IS NOT NULL
+                        ORDER BY re.round DESC LIMIT 1) acc ON true
+                    LEFT JOIN app_user reviewer ON reviewer.id=acc.reviewed_by
+                    WHERE ri.submission_id IN (:sources) AND ri.year=:year
+                      AND (CAST(:organizationId AS bigint) IS NULL OR s.organization_id=:organizationId)
+                      AND ((ri.scenario='ACTUAL' AND ri.month<=:month) OR (ri.scenario='ESTIMATE' AND ri.month>:month))
+                ), page AS (
+                    SELECT * FROM filtered ORDER BY reviewed_at DESC NULLS LAST,explanation_id DESC
+                    LIMIT :limit OFFSET :offset
+                )
+                SELECT totals.total,page.* FROM (SELECT count(*) AS total FROM filtered) totals
+                LEFT JOIN page ON true ORDER BY page.reviewed_at DESC NULLS LAST,page.explanation_id DESC
                 """, params, (rs, row) -> {
+                    long total = rs.getLong("total");
+                    String explanationId = rs.getString("explanation_id");
+                    if (explanationId == null) return new ExplanationRow(total, null);
                     String org = rs.getString("organization_id");
                     String label = organizations.get(org) + " · " + rs.getString("item_name") + " · " + rs.getInt("month") + "월 수락 소명";
                     Map<String, Object> facts = new LinkedHashMap<>();
                     facts.put("submissionId", rs.getString("submission_id")); facts.put("reviewItemId", rs.getString("review_id"));
-                    facts.put("explanationId", rs.getString("explanation_id")); facts.put("month", rs.getInt("month"));
-                    facts.put("scenario", rs.getString("scenario")); facts.put("reviewedAt", rs.getString("reviewed_at"));
-                    return new Evidence("explanation-" + rs.getString("explanation_id"), "APPROVED_EXPLANATION", org,
-                            label, rs.getString("answer"), facts);
-                }));
-        return List.copyOf(evidence);
+                    facts.put("reportItemId", rs.getString("item_id")); facts.put("year", rs.getInt("year"));
+                    facts.put("explanationId", explanationId); facts.put("month", rs.getInt("month"));
+                    facts.put("scenario", rs.getString("scenario")); facts.put("active", rs.getBoolean("active"));
+                    facts.put("reviewedAt", rs.getString("reviewed_at"));
+                    facts.put("reviewNote", rs.getString("review_note")); facts.put("reviewerName", rs.getString("reviewer_name"));
+                    facts.put("reviewerRole", rs.getString("reviewer_role"));
+                    return new ExplanationRow(total, new Evidence("explanation-" + explanationId, "APPROVED_EXPLANATION", org,
+                            label, rs.getString("answer"), facts));
+                });
+        return new ExplanationPage(rows.isEmpty() ? 0 : rows.getFirst().total(),
+                rows.stream().map(ExplanationRow::evidence).filter(java.util.Objects::nonNull).toList());
     }
+
+    /** 고정 제출본·조직·기간 전체 수와 해당 페이지. 저장된 조사 표본 수와 구분한다. */
+    public record ExplanationPage(long total, List<Evidence> items) { }
+    private record ExplanationRow(long total, Evidence evidence) { }
 
     /** 목적: 근거·가설을 JSON으로 변환한다. Args: value 저장 값. Returns: JSON 문자열. Raises: IllegalStateException 직렬화 오류. Side Effects: 없음. */
     private String encode(Object value) {

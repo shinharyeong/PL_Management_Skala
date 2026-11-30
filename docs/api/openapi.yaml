@@ -1299,6 +1299,20 @@ components:
             type: object
             additionalProperties: true
 paths:
+  /decision-agent/workspace/basis:
+    $ref: './decision-workspace.yaml#/paths/~1decision-agent~1workspace~1basis'
+  /decision-agent/workspace/sessions:
+    $ref: './decision-workspace.yaml#/paths/~1decision-agent~1workspace~1sessions'
+  /decision-agent/workspace/sessions/{id}:
+    $ref: './decision-workspace.yaml#/paths/~1decision-agent~1workspace~1sessions~1{id}'
+  /decision-agent/workspace/sessions/{id}/runs:
+    $ref: './decision-workspace.yaml#/paths/~1decision-agent~1workspace~1sessions~1{id}~1runs'
+  /decision-agent/workspace/runs/{id}:
+    $ref: './decision-workspace.yaml#/paths/~1decision-agent~1workspace~1runs~1{id}'
+  /decision-agent/workspace/sessions/{id}/export:
+    $ref: './decision-workspace.yaml#/paths/~1decision-agent~1workspace~1sessions~1{id}~1export'
+  /decision-agent/report-artifacts/{artifactId}:
+    $ref: './decision-assistant.yaml#/paths/~1decision-agent~1report-artifacts~1{artifactId}'
   /decision-agent/assistant:
     $ref: './decision-assistant.yaml#/paths/~1decision-agent~1assistant'
   /internal/decision-agent/tools/call:

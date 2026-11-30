@@ -130,7 +130,7 @@ class AssistantCoreGuardTests(unittest.TestCase):
             with self.subTest(name=name, args=args), self.assertRaises(ValueError):
                 normalize_arguments(name, args)
         self.assertEqual(normalize_arguments("profit_drivers", {}), {"limit": 5})
-        self.assertEqual(normalize_arguments("approved_explanations", {}), {"limit": 10})
+        self.assertEqual(normalize_arguments("approved_explanations", {}), {"limit": 10, "offset": 0})
 
     def test_history_cannot_inject_privileged_messages(self) -> None:
         """대화 history에서 system·tool 역할이나 추가 상태를 받아들이지 않는다.
@@ -597,6 +597,28 @@ class AssistantHttpGuardTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(history.status_code, 422)
             oversized = await client.post("/v1/decision-agent/assistant", content=b" " * (256 * 1024 + 1), headers=self.headers)
             self.assertEqual(oversized.status_code, 413)
+
+    async def test_workspace_context_and_diagnostics_cross_the_authenticated_http_boundary(self) -> None:
+        """실제 내부 API가 편집 문맥을 받고 원문 없는 실행 진단을 반환한다.
+
+        Args: 없음.
+        Returns: 없음.
+        Raises: AssertionError: 문맥 비호환·권한 주입·진단 누락.
+        Side Effects: 메모리 ASGI 요청만 수행하며 모델·업무 DB에 접근하지 않는다.
+        """
+        request = request_fixture()
+        request["workspace"] = {"reportTitle": "경영회의 검토", "previousSummary": "이전 보고서의 편집 문맥",
+                                "openQuestions": ["추가 소명 확인이 필요한가?"], "intent": "CONTINUE"}
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app), base_url="http://test") as client:
+            response = await client.post("/v1/decision-agent/assistant", json=request, headers=self.headers)
+            request["workspace"]["masterId"] = "900"
+            invalid = await client.post("/v1/decision-agent/assistant", json=request, headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["diagnostics"]["completionReason"], "MODEL_UNAVAILABLE")
+        self.assertEqual(response.json()["diagnostics"]["validationCodes"], ["MODEL_NOT_CONFIGURED"])
+        self.assertEqual(response.json()["diagnostics"]["semanticValidation"], "NOT_PERFORMED")
+        self.assertNotIn("이전 보고서의 편집 문맥", response.text)
+        self.assertEqual(invalid.status_code, 422)
 
 
 if __name__ == "__main__":

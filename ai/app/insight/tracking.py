@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+from copy import deepcopy
 import hashlib
 import json
 import math
@@ -17,7 +18,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Protocol
 
-EXTRACT_VERSION = "track-extract/1"
+EXTRACT_VERSION = "track-extract/2"
 CLAIM_TYPES = ("DEFERRAL", "NORMALIZE", "OFFSET", "ONE_OFF", "NONE")
 TRACKED = ("DEFERRAL", "NORMALIZE")          # 1차: 이연·정상화 주장 추적
 TOP_K = 3
@@ -78,6 +79,8 @@ EXTRACT_SYSTEM = (
     "claimType: DEFERRAL=매출·비용이 다른 달로 넘어감(늦어짐·밀림·이연·이월, 그 달에 반영 예정), NORMALIZE=일시적이라 이후 정상화·해소됨, "
     "OFFSET=다른 달·분기에 만회·상쇄·조정, ONE_OFF=일회성이라는 주장만 있음, NONE=시점에 대한 주장이 없음. "
     "baseMonth 는 그 소명이 설명하는 달이다. targetMonth 는 반영·정상화될 달로, 문장에 월이 적혀 있거나 '한 달 늦어져'·'다음 달'처럼 baseMonth 로 계산할 수 있을 때만 채운다. "
+    "후속 회신의 '일부 반영, 나머지는 다른 월 예정'도 DEFERRAL이며 targetMonth는 남은 부분의 새 예정 월이다. "
+    "comparedTo는 원문에 계획 비교가 있으면 PLAN, 이전 전망·제출본 비교면 PREVIOUS, 기준을 알 수 없으면 불명이다. "
     "대상(무슨 항목인지)이 모호하거나 주장이 없으면 claimType 은 NONE 이다."
 )
 
@@ -123,11 +126,19 @@ def _exceeded(diff: Decimal, plan: Decimal | None, thr: dict) -> bool:
 
 
 def month_rows(store: TrackStore, run_master: dict, org_id: int, item_id: int, months: list[str], thr: dict) -> list[dict]:
-    """월마다 확정 마스터(실행 마스터 이전 최신 버전)의 실적과 확정 계획을 읽는다. 상태: CONFIRMED · MISSING(확정 자료 누락) · UNCONFIRMED(확정 전, 추정 참고)."""
+    """분석 기준월 이내의 고정 실적만 읽고 이후 월은 같은 마스터의 추정으로 남긴다.
+
+    Args: store 읽기 계약, run_master 기준 마스터·연월, org_id 조직, item_id 항목, months 조회 월, thr Gap 기준.
+    Returns: CONFIRMED·MISSING·UNCONFIRMED 월별 값. 누계에는 기준월 이내 확정 실적 차이만 포함한다.
+    Raises: KeyError/ValueError: 기준 마스터 연월 또는 월 문자열이 잘못된 경우.
+    Side Effects: 읽기 조회만 수행한다. ID가 작아도 분석 기준월 이후 마스터의 실적은 조회하지 않는다.
+    """
     rows, cum = [], Decimal(0)
+    cutoff = _ym(run_master["year"], run_master["month"])
     for ym in months:
         y, m = _split(ym)
-        cm = store.confirmed_master(y, m, run_master["id"])
+        # 생성 ID는 마감 월 순서가 아니므로 미래 월의 기존 확정본을 현재 분석에 섞지 않는다.
+        cm = store.confirmed_master(y, m, run_master["id"]) if ym <= cutoff else None
         row = {"month": ym, "masterId": cm["id"] if cm else None, "masterSeq": cm["seq"] if cm else None}
         if not cm:
             est = store.amount(run_master["id"], org_id, item_id, y, m, "ESTIMATE")
@@ -150,14 +161,22 @@ def month_rows(store: TrackStore, run_master: dict, org_id: int, item_id: int, m
 
 
 def judge_numbers(claim: dict, rows: list[dict], follow_same: bool, thr: dict) -> tuple[str, str]:
-    """주장과 확정 수치로 상태를 정한다. (상태, 한 줄 설명)."""
+    """계획 비교 약속과 현재 확정 누계로 상태를 정하고 다른 비교 기준은 미검증으로 남긴다.
+
+    Args: claim 원문으로 확인한 약속, rows 월별 고정 수치, follow_same 검증된 동일 건 회신 존재, thr Gap 기준.
+    Returns: 추적 상태와 근거 설명. 거래별 정산 완료를 보증하지 않는다.
+    Raises: KeyError: 필수 약속·수치 필드가 없는 내부 계약 오류.
+    Side Effects: 없음. 원문과 확정 금액을 변경하지 않는다.
+    """
+    if claim.get("comparedTo") != "PLAN":
+        return "NEEDS_REVIEW", "이 추적은 확정 계획 비교만 지원합니다. 소명의 비교 기준을 확인해야 해요."
     by = {r["month"]: r for r in rows}
     base, target = by.get(claim["baseMonth"]), by.get(claim["targetMonth"])
-    if target is None or target["state"] == "UNCONFIRMED":
-        return "WAITING", f"대상 월({claim['targetMonth']})이 아직 확정되지 않아 확인 대기예요."
     if any(r["state"] == "MISSING" for r in rows):
         miss = next(r for r in rows if r["state"] == "MISSING")
         return "NEEDS_REVIEW", f"{miss['month']} 확정 {miss['missing']} 자료가 없어 확인이 필요해요."
+    if target is None or target["state"] == "UNCONFIRMED":
+        return "WAITING", f"대상 월({claim['targetMonth']})이 아직 확정되지 않아 확인 대기예요."
     base_diff = base["diff"] if base and base["state"] == "CONFIRMED" else None
     t_diff = target["diff"]
     if claim["claimType"] == "NORMALIZE":
@@ -170,11 +189,71 @@ def judge_numbers(claim: dict, rows: list[dict], follow_same: bool, thr: dict) -
     if t_diff != 0 and (t_diff > 0) != (base_diff > 0):
         if not follow_same:
             return "OPPOSITE_OBSERVED", "반대 방향 차이가 관찰됐어요. 같은 건이 반영된 것인지 확인이 필요해요."
-        cum = target.get("cumulative")
+        confirmed = [r for r in rows if r["state"] == "CONFIRMED"]
+        cum = confirmed[-1].get("cumulative") if confirmed else None
         if cum is not None and not _exceeded(cum, target["plan"], thr):
             return "REFLECTED", "후속 소명이 같은 건을 말하고, 누계 차이가 Gap 기준 안으로 상쇄됐어요."
         return "PARTIAL", "후속 소명이 같은 건을 말하지만 누계 차이가 아직 남아 있어요."
     return "NOT_REFLECTED", f"{claim['targetMonth']}에 반대 방향 반영이 보이지 않아요."
+
+
+def progress_balance(claim: dict, rows: list[dict], follow_same: bool) -> dict:
+    """항목 전체 계획 차이로 계산한 감소분·잔여 차이를 정산 잔액과 구분해 제공한다.
+
+    Args: claim 최초 기준 월·비교 기준, rows 현재 시점까지의 월별 관찰, follow_same 동일 건 회신 근거 존재.
+    Returns: 원 단위 문자열의 차이·감소분·잔여 차이와 범위. 누락·비지원 비교는 금액을 null로 둔다.
+    Raises: KeyError: 내부 월별 관찰의 필수 상태 누락.
+    Side Effects: 없음. 원문 금액이나 거래별 정산액을 추정하지 않는다.
+    """
+    result = {"originDifferenceWon": None, "cumulativeDifferenceWon": None, "offsetGapWon": None,
+              "remainingGapWon": None, "progress": "UNVERIFIED", "scope": "ITEM_PLAN_VARIANCE_REFERENCE",
+              "scopeNote": "조직·항목 전체 계획 차이의 누계이며, 단일 원인 가정의 참고 계산입니다. 정산 거래별 잔액이 아닙니다.",
+              "transactionAmountVerified": False}
+    base = next((r for r in rows if r["month"] == claim["baseMonth"]), None)
+    confirmed = [r for r in rows if r["state"] == "CONFIRMED"]
+    if claim.get("comparedTo") != "PLAN" or not base or base["state"] != "CONFIRMED" or not confirmed \
+            or any(r["state"] == "MISSING" for r in rows):
+        return result
+    original, cumulative = base["diff"], confirmed[-1]["cumulative"]
+    if original == 0:
+        return result
+    remaining = max(Decimal(0), cumulative if original > 0 else -cumulative)
+    offset = max(Decimal(0), min(abs(original), abs(original) - remaining))
+    progress = "UNREFLECTED"
+    if follow_same and offset > 0:
+        progress = "REFLECTED" if remaining == 0 else "PARTIAL"
+    result.update(originDifferenceWon=_jsonable(original), cumulativeDifferenceWon=_jsonable(cumulative),
+                  offsetGapWon=_jsonable(offset), remainingGapWon=_jsonable(remaining), progress=progress)
+    return result
+
+
+def update_target(track: dict, followups: list[dict], claims: dict[int, dict]) -> None:
+    """동일 건으로 검증된 후속 회신의 새 예정 월만 기존 약속에 반영한다.
+
+    Args: track 수정할 현재 실행의 추적 사본, followups 이번 조회의 비교 결과, claims 현재 원문 검증을 통과한 주장.
+    Returns: 없음. originClaim·claim·targetMonthChanges를 추적 사본에 유지한다.
+    Raises: KeyError: 내부 추적 계약에 claim이 없는 경우.
+    Side Effects: 메모리의 track만 수정한다. 최초 약속·이전 변경 이력을 덮어쓰지 않는다.
+    """
+    track.setdefault("originClaim", deepcopy(track["claim"]))
+    changes = track.setdefault("targetMonthChanges", [])
+    seen = {c.get("explanationId") for c in changes}
+    for followup in sorted(followups, key=lambda f: (f.get("month") or "", f["explanationId"])):
+        fact = claims.get(followup["explanationId"])
+        if followup.get("result") != "same" or not followup.get("verified") or not fact \
+                or fact.get("claimType") != track["claim"]["claimType"] or fact.get("issues") \
+                or fact.get("comparedTo") == "PREVIOUS" \
+                or not fact.get("targetMonth") or followup["explanationId"] in seen:
+            continue
+        if fact["baseMonth"] <= track["originClaim"]["baseMonth"]:
+            continue
+        if changes and fact["baseMonth"] < max(c["sourceMonth"] for c in changes):
+            continue
+        previous = track["claim"]["targetMonth"]
+        if fact["targetMonth"] != previous:
+            changes.append({"explanationId": followup["explanationId"], "sourceMonth": fact["baseMonth"],
+                            "previousTargetMonth": previous, "targetMonth": fact["targetMonth"], "quote": fact["quote"]})
+            track["claim"]["targetMonth"] = fact["targetMonth"]
 
 
 # ---------------------------------------------------------------- 실행
@@ -188,10 +267,24 @@ class Ai:
 
 
 def _candidates(explanations: list[dict]) -> list[dict]:
-    return [e for e in explanations if e.get("text") and _CANDIDATE.search(e["text"])]
+    """실적을 설명하는 시점 표현이 있는 회신만 추출 후보로 선택한다.
+
+    Args: explanations 고정 마스터에 연결된 회신.
+    Returns: ACTUAL에 해당하는 시점 표현이 있는 회신.
+    Raises: 없음.
+    Side Effects: 없음.
+    """
+    return [e for e in explanations if e.get("scenario") == "ACTUAL" and e.get("text") and _CANDIDATE.search(e["text"])]
 
 
 def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore, ai: Ai) -> dict:
+    """고정 마스터의 현재 주장과 기존 추적을 연결해 수치·약속 변경·근거 이력을 반환한다.
+
+    Args: master_id 실행 기준, cache 원문 해시별 추출·임베딩, open_tracks 이전 추적, store 읽기 계약, ai 모델 호출 계약.
+    Returns: 소명 가공 캐시와 추적 결과. 저장은 백엔드가 담당하며 추가 필드는 이전 JSON과 호환된다.
+    Raises: ValueError: 마스터 부재. DB·필수 모델 호출 오류는 호출자에게 전달한다.
+    Side Effects: 읽기 조회와 모델 호출만 한다. 입력 추적·캐시·업무 DB는 변경하지 않는다.
+    """
     master = store.master(master_id)
     if not master:
         raise ValueError(f"master 없음: {master_id}")
@@ -243,7 +336,7 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
     # 새 주장 → 추적 건(같은 조직·항목·같은 원문은 한 건으로 묶는다. 시작은 가장 이른 기준 월)
     tracks: dict[str, dict] = {}
     for t in open_tracks:
-        tracks[t["trackKey"]] = {**t, "evidenceIds": list(t.get("evidenceIds") or [t["originExplanationId"]]), "carried": True}
+        tracks[t["trackKey"]] = {**deepcopy(t), "evidenceIds": list(t.get("evidenceIds") or [t["originExplanationId"]]), "carried": True}
     used_as_followup: set[int] = set()
     new_groups: dict[tuple, list[dict]] = {}
     for eid, fact in claims.items():
@@ -253,7 +346,15 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
 
     # 이전 건의 후속 회신 찾기: 같은 조직·항목 → 코사인 Top-K → compare 로 같은 건 확인
     def followups(track: dict) -> list[dict]:
+        """같은 조직·항목의 이후 실적 회신을 검색하고 원문 비교 결과를 유지한다.
+
+        Args: track 기존 약속·누적 근거를 가진 현재 추적 사본.
+        Returns: 원문 인용·월·검증 상태를 가진 후속 후보 목록.
+        Raises: 필수 비교 모델 호출 오류를 전달한다.
+        Side Effects: 모델 비교 호출만 수행하며 입력 자료는 수정하지 않는다.
+        """
         pool = [e for e in exps if e["orgId"] == track["orgId"] and e["reportItemId"] == track["reportItemId"]
+                and e.get("scenario") == "ACTUAL" and e["month"] > track["claim"]["baseMonth"]
                 and e["id"] != track["originExplanationId"] and e["id"] not in track["evidenceIds"]]
         origin_vec = emb.get(track["originExplanationId"])
         scored = sorted(({"e": e, "sim": cosine(origin_vec, emb.get(e["id"]))} for e in pool),
@@ -308,13 +409,29 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
 
     results = []
     for tk, t in tracks.items():
+        if not t["carried"] and t["originExplanationId"] in used_as_followup:
+            continue
+        fresh = followups(t) if t["carried"] else []
+        update_target(t, fresh, claims)
         claim = t["claim"]
-        fol = followups(t) if t["carried"] else []
+        fol_by_id = {f["explanationId"]: f for f in t.get("followups", [])}
+        fol_by_id.update({f["explanationId"]: f for f in fresh})
+        fol = list(fol_by_id.values())
         same = [f for f in fol if f["result"] == "same" and f["verified"]]
+        used_as_followup.update(f["explanationId"] for f in same)
         end = max(claim["targetMonth"], _ym(master["year"], master["month"]))
         months = _months(claim["baseMonth"], end)
         rows = month_rows(store, master, t["orgId"], t["reportItemId"], months, thr)
         status, why = judge_numbers(claim, rows, bool(same), thr)
+        balance = progress_balance(claim, rows, bool(same))
+        current_row = next((r for r in rows if r["month"] == _ym(master["year"], master["month"])), None)
+        origin_row = next((r for r in rows if r["month"] == claim["baseMonth"]), None)
+        current_offset = current_row and origin_row and current_row["state"] == origin_row["state"] == "CONFIRMED" \
+            and current_row["diff"] != 0 and (current_row["diff"] > 0) != (origin_row["diff"] > 0)
+        if status == "WAITING" and current_offset and balance["progress"] == "PARTIAL" and any(
+                f["result"] == "same" and f["verified"] and f["month"] == _ym(master["year"], master["month"]) for f in fresh):
+            status = "PARTIAL"
+            why = f"같은 건의 후속 회신과 누계 차이 감소를 확인했지만, 새 대상 월({claim['targetMonth']})은 아직 확정되지 않았어요."
         confirmed = [r for r in rows if r["state"] == "CONFIRMED"]
         base_row = next((r for r in rows if r["month"] == claim["baseMonth"]), None)
         impact = base_row["diff"] if base_row and base_row["state"] == "CONFIRMED" else None   # 전사 영향은 확정 실적 차이만(추정은 표에서 참고로만)
@@ -322,6 +439,7 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
         evid = [{"id": str(i), "org": t["orgName"], "month": (by_id.get(i) or {}).get("month") or claim["baseMonth"],
                  "quote": (by_id.get(i) or {}).get("text") or (t["originText"] if i == t["originExplanationId"] else None)} for i in ev_ids]
         facts = {"주장": claim["claimType"], "기준월": claim["baseMonth"], "대상월": claim["targetMonth"], "상태": status, "판정": why,
+                 "계산범위": balance["scopeNote"], "남은계획차이": balance["remainingGapWon"],
                  "월별": [{"월": r["month"], "상태": r["state"], "차이": str(r["diff"]) if r.get("diff") is not None else None,
                           "누계": str(r["cumulative"]) if r.get("cumulative") is not None else None} for r in rows]}
         try:
@@ -336,6 +454,7 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
             "reportItemId": t["reportItemId"], "item": t["item"], "itemPath": t["itemPath"],
             "originExplanationId": t["originExplanationId"], "originReviewItemId": t.get("originReviewItemId"),
             "originMasterId": t.get("originMasterId"), "originText": t["originText"], "claim": claim,
+            "originClaim": t["originClaim"], "targetMonthChanges": t["targetMonthChanges"], "balance": balance,
             "evidenceIds": ev_ids, "followups": fol, "months": [_jsonable(r) for r in rows],
             "cumulative": _jsonable(confirmed[-1]["cumulative"]) if confirmed else None,
             "impactWon": _jsonable(impact), "firstMonth": months[0], "lastMonth": months[-1],
@@ -373,13 +492,20 @@ class PgTrackStore:
         return {"id": r[0], "seq": r[1], "requestId": r[2], "year": r[3], "month": r[4]} if r else None
 
     def explanations(self, master_id):
+        """고정 제출본의 실적 소명 중 최신 회차가 수락된 원문만 반환한다.
+
+        Args: master_id 고정 마스터 ID.
+        Returns: 조직·항목·회차가 연결된 최신 수락 실적 소명 목록.
+        Raises: DB 조회 오류를 전달한다.
+        Side Effects: SELECT만 실행한다. 최신 회차가 미수락이면 과거 수락 회차로 대체하지 않는다.
+        """
         rows = self.con.execute("""
             SELECT DISTINCT ON (ri.id) re.id, re.answer, ri.id, ri.report_item_id, ri.year, ri.month, ri.scenario, s.organization_id, o.name,
-                   coalesce(p.item, it.name), concat_ws(' › ', p.cat1, nullif(p.cat2, ''), p.item), k.name
+                   coalesce(p.item, it.name), concat_ws(' › ', p.cat1, nullif(p.cat2, ''), p.item), k.name, re.verdict
               FROM public.master_source ms
               JOIN public.submission s ON s.id = ms.submission_id
               JOIN public.organization o ON o.id = s.organization_id
-              JOIN public.review_item ri ON ri.submission_id = s.id AND ri.active
+              JOIN public.review_item ri ON ri.submission_id = s.id AND ri.active AND ri.scenario = 'ACTUAL'
               JOIN public.report_item it ON it.id = ri.report_item_id
               LEFT JOIN report.report_item_path p ON p.leaf_id = ri.report_item_id
               JOIN public.review_explanation re ON re.review_item_id = ri.id
@@ -389,7 +515,7 @@ class PgTrackStore:
              ORDER BY ri.id, re.round DESC""", (master_id,)).fetchall()
         return [{"id": r[0], "text": r[1] or "", "reviewItemId": r[2], "reportItemId": r[3], "month": _ym(r[4], r[5]), "scenario": r[6],
                  "orgId": r[7], "orgName": r[8], "item": r[9], "itemPath": r[10], "category": r[11]}
-                for r in rows if r[1]] if rows else []
+                for r in rows if r[1] and r[12] == "ACCEPTED"] if rows else []
 
     def confirmed_master(self, year, month, as_of_master_id):
         r = self._one("""SELECT mv.id, mv.seq FROM public.master_version mv JOIN public.submission_request r ON r.id = mv.request_id
@@ -410,11 +536,17 @@ class PgTrackStore:
         return {"value": Decimal(r[2])}
 
     def plan(self, master_id, org_id, report_item_id, year, month):
-        r = self._one("""SELECT count(fv.id), sum(fv.amount) FROM public.master_version mv
-                           JOIN public.request_target t ON t.request_id = mv.request_id AND t.organization_id = %s
-                           JOIN public.financial_line fl ON fl.submission_id = t.confirmed_plan_submission_id AND fl.report_item_id = %s
+        """마스터 발행 때 고정한 조직 계획 제출본으로 월별 계획을 읽는다.
+
+        Args: master_id 고정 마스터, org_id 조직, report_item_id 항목, year·month 계획 연월.
+        Returns: 확정 계획 금액 또는 계획 원천·값이 없으면 None인 value.
+        Raises: DB 조회 오류를 전달한다. plan_submission_id 마이그레이션이 필요하다.
+        Side Effects: SELECT만 수행하며 현재 요청의 계획 포인터로 과거 기준을 대체하지 않는다.
+        """
+        r = self._one("""SELECT count(fv.id), sum(fv.amount) FROM public.master_source ms
+                           JOIN public.financial_line fl ON fl.submission_id = ms.plan_submission_id AND fl.report_item_id = %s
                            LEFT JOIN public.financial_value fv ON fv.line_id = fl.id AND fv.year = %s AND fv.month = %s AND fv.scenario = 'PLAN'
-                          WHERE mv.id = %s""", (org_id, report_item_id, year, month, master_id))
+                          WHERE ms.master_id = %s AND ms.organization_id = %s""", (report_item_id, year, month, master_id, org_id))
         return {"value": Decimal(r[1])} if r and r[0] else {"value": None}
 
     def threshold(self, master_id):

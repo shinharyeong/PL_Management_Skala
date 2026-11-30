@@ -87,7 +87,12 @@ const aiMenuModel = computed(() => [
 ])
 watch(page,()=>aiMenu.value?.hide())
 const orgMenus = [{ id: 'org-requests', label: '요청함', icon: 'inbox' }, { id: 'org-improvements', label: '개선 검토·실행 과제' }, { id: 'org-history', label: '제출 이력 관리', icon: 'history' }]
-const insightSummary = useInsightSummary()
+/** 전사 인사이트 화면에서만 인증된 기획자의 배지 데이터를 요청한다.
+ * Args: 없음. Returns: 활성 사용자 ID 또는 null. Raises: 없음.
+ * Side Effects: 없음; Agent 등 다른 화면의 진입으로 인사이트 API를 호출하지 않는다.
+ */
+function insightSummaryScope() { return page.value === 'insights' && store.actor?.role === 'planner' ? store.actor.id : null }
+const insightSummary = useInsightSummary(insightSummaryScope)
 const menus = computed(() => store.actor?.role === 'org' ? orgMenus : plannerMenus)
 const menuModel = computed(() => menus.value.flatMap(menu => [
   { ...menu, label: copy.pages[menu.id] || menu.label, count: menu.id === 'notifications' ? store.unread : menu.id === 'insights' ? insightSummary.value?.signalCount : null },

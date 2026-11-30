@@ -18,7 +18,7 @@ final class DecisionAssistantBriefValidator {
     /** 목적: 검증된 인용에 연결한 설명과 질문별 완료 상태를 검사한다. Args: node brief JSON, citations 원장 검증을 통과한 전체 인용, sources 성공 원장, message 현재 질문, answer 최상위 답변, status 실제 실행 상태. Returns: 타입이 있는 보고 내용. Raises: IllegalArgumentException 필드·근거·상태 불일치. Side Effects: 없음. */
     Brief validate(JsonNode node, List<Citation> citations, Map<String, Observation> sources,
                    String message, String answer, String status) {
-        fields(node, Set.of("summary", "requirements", "findings"));
+        fields(node, node.has("issues") ? Set.of("summary", "requirements", "findings", "issues") : Set.of("summary", "requirements", "findings"));
         String summary = text(node.get("summary"), 1000);
         if (!summary.equals(answer) || message == null) throw new IllegalArgumentException("현재 질문의 설명 계약을 확인할 수 없습니다.");
         Set<Citation> allowed = new HashSet<>(citations), used = new HashSet<>();
@@ -68,7 +68,47 @@ final class DecisionAssistantBriefValidator {
         }
         if (status.equals("COMPLETED") && unresolved || status.equals("NEEDS_INPUT") && !unresolved)
             throw new IllegalArgumentException("전체 완료 상태와 요구 항목의 해결 여부가 다릅니다.");
-        return new Brief(summary, List.copyOf(requirements), List.copyOf(findings));
+        List<Issue> issues = node.has("issues") ? issues(node.get("issues"),findings,sources) : List.of();
+        return new Brief(summary, List.copyOf(requirements), List.copyOf(findings), issues);
+    }
+
+    /** 목적: 모델이 선정한 논점을 실제 사실·검토 초안·인용한 소명에만 연결한다.
+     * Args: node 논점 목록, findings 검증된 설명, sources 현재 성공 원장.
+     * Returns: 최대 세 개의 검증 논점. Raises: IllegalArgumentException 식별자·유형·본문 인용 불일치.
+     * Side Effects: 없음. 사실과 소명의 인과 관계나 기획팀의 실제 결정을 새로 판정하지 않는다. */
+    private List<Issue> issues(JsonNode node,List<Finding> findings,Map<String,Observation> sources) {
+        Map<String,Finding> byId=new HashMap<>(); findings.forEach(finding -> byId.put(finding.id(),finding));
+        List<DecisionIssueEvidence.Source> explanations=DecisionIssueEvidence.sources(sources.values());
+        List<Issue> result=new ArrayList<>(); Set<String> ids=new HashSet<>(),titles=new HashSet<>();
+        for (JsonNode item : array(node,3,false)) {
+            fields(item,Set.of("id","title","factFindingIds","opinionFindingId","explanationIds"));
+            String id=identifier(item.get("id")),title=text(item.get("title"),120);
+            if (!ids.add(id) || !titles.add(title.strip())) throw new IllegalArgumentException("논점 식별자와 제목은 중복할 수 없습니다.");
+            List<String> facts=new ArrayList<>(); List<Citation> refs=new ArrayList<>();
+            for (JsonNode ref : array(item.get("factFindingIds"),3,true)) {
+                String findingId=identifier(ref); Finding finding=byId.get(findingId);
+                if (finding==null || !"FACT".equals(finding.kind()) || facts.contains(findingId))
+                    throw new IllegalArgumentException("논점의 확인 사실은 실제 FACT 설명을 참조해야 합니다.");
+                facts.add(findingId); refs.addAll(finding.citations());
+            }
+            String opinion=optionalText(item.get("opinionFindingId"),100);
+            if (opinion!=null) {
+                Finding finding=byId.get(opinion);
+                if (finding==null || !"INTERPRETATION".equals(finding.kind()))
+                    throw new IllegalArgumentException("기획 검토 초안은 근거와 한계가 있는 해석이어야 합니다.");
+                refs.addAll(finding.citations());
+            }
+            prose(title,refs,sources);
+            List<String> explanationIds=new ArrayList<>();
+            for (JsonNode ref : array(item.get("explanationIds"),3,false)) {
+                String explanationId=identifier(ref);
+                if (explanationIds.contains(explanationId) || DecisionIssueEvidence.matching(explanationId,refs,explanations)==null)
+                    throw new IllegalArgumentException("관련 소명에는 현재 논점이 인용한 실제 회신 또는 검토 의견이 필요합니다.");
+                explanationIds.add(explanationId);
+            }
+            result.add(new Issue(id,title,List.copyOf(facts),opinion,List.copyOf(explanationIds)));
+        }
+        return List.copyOf(result);
     }
 
     /** 목적: 상세 조회의 위치·개수 같은 운반 메타데이터를 업무 근거로 인정하지 않는다. Args: citation 원장 검증 인용, sources 성공 관찰. Returns: 실제 업무 값의 인용 여부. Raises: 없음. Side Effects: 없음. */

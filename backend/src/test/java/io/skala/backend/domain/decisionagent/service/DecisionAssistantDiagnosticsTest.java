@@ -1,0 +1,55 @@
+package io.skala.backend.domain.decisionagent.service;
+
+import static org.assertj.core.api.Assertions.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.skala.backend.domain.decisionagent.dto.DecisionAgentDtos.Snapshot;
+import io.skala.backend.domain.user.value.UserRole;
+import io.skala.backend.global.security.AuthenticatedUser;
+import java.time.*;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** 추가 진단 필드가 성공률을 위조하거나 원문 오류·비밀을 내보내지 못하도록 검증한다. */
+class DecisionAssistantDiagnosticsTest {
+    private final ObjectMapper mapper=new ObjectMapper().registerModule(new JavaTimeModule()).disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+    private final DecisionAssistantResponseValidator validator=new DecisionAssistantResponseValidator(new DecisionAssistantJson(mapper));
+
+    /** 목적: 서버가 만든 안전한 실패 진단도 공개 계약을 만족하는지 검증한다. Args: 없음. Returns: 없음. Raises: 단언 오류. Side Effects: 메모리만. */
+    @Test
+    void acceptsConsistentDiagnosticsAndPreservesSafeReason() {
+        var run=run(); var response=validator.unavailable(run,"VALIDATION_FAILED");
+        assertThat(validator.validate(mapper.valueToTree(response),run).diagnostics().completionReason()).isEqualTo("VALIDATION_FAILED");
+    }
+
+    /** 목적: 원장과 다른 조회·인용·완료 개수를 거부한다. Args: 없음. Returns: 없음. Raises: 단언 오류. Side Effects: 메모리만. */
+    @Test
+    void rejectsInventedCoverageOrSourceCounts() {
+        for (String field : List.of("toolCalls","plannedRequirements","answeredRequirements","unresolvedRequirements","successfulObservations","failedObservations","citationCount")) {
+            var run=run(); ObjectNode response=mapper.valueToTree(validator.unavailable(run));
+            ((ObjectNode)response.get("diagnostics")).put(field,1);
+            assertThatThrownBy(() -> validator.validate(response,run)).isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    /** 목적: 실행 상한 초과·비밀 원문 코드·의미 검증 완료 위장을 차단한다. Args: 없음. Returns: 없음. Raises: 단언 오류. Side Effects: 메모리만. */
+    @Test
+    void rejectsUnboundedAndUnsafeDiagnosticValues() {
+        var run=run(); ObjectNode response=mapper.valueToTree(validator.unavailable(run));
+        ((ObjectNode)response.get("diagnostics")).put("modelCalls",7);
+        assertThatThrownBy(() -> validator.validate(response,run)).isInstanceOf(IllegalArgumentException.class);
+        ((ObjectNode)response.get("diagnostics")).put("modelCalls",1).put("semanticValidation","VERIFIED");
+        assertThatThrownBy(() -> validator.validate(response,run)).isInstanceOf(IllegalArgumentException.class);
+        ((ObjectNode)response.get("diagnostics")).put("semanticValidation","NOT_PERFORMED").putArray("validationCodes").add("request body or secret");
+        assertThatThrownBy(() -> validator.validate(response,run)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /** 목적: 원장이 비어 있는 합성 실행을 준비한다. Args: 없음. Returns: 메모리 실행. Raises: 없음. Side Effects: 없음. */
+    private DecisionAssistantGateway.Run run() {
+        var now=OffsetDateTime.parse("2026-11-30T00:00:00Z");
+        var snapshot=new Snapshot("3","master",2026,10,now,List.of(),List.of(),"0");
+        return new DecisionAssistantGateway.Run(new AuthenticatedUser(1L,UserRole.PLANNER,null),snapshot,null,now.toInstant().plusSeconds(180),"검토해 줘");
+    }
+}

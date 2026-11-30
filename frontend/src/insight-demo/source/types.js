@@ -64,6 +64,23 @@
  * @typedef {{orgName: string, month: string, text: string}} SignalEvidence
  *   근거가 된 소명(원문 인용).
  *
+ * @typedef {{
+ *   originDifferenceWon: string|null, cumulativeDifferenceWon: string|null,
+ *   offsetGapWon: string|null, remainingGapWon: string|null,
+ *   progress: 'PARTIAL'|'REFLECTED'|'UNREFLECTED'|'UNVERIFIED',
+ *   scope: 'ITEM_PLAN_VARIANCE_REFERENCE', scopeNote: string, transactionAmountVerified: boolean
+ * }} TrackingBalance
+ *   조직·항목 전체의 계획 차이 참고 계산. remainingGapWon은 남은 계획 차이이며 거래별 정산 잔액이 아니다.
+ *
+ * @typedef {{
+ *   claim: {baseMonth: string, targetMonth: string, quote: string, claimType: string, direction: string},
+ *   originClaim?: {baseMonth: string, targetMonth: string, quote: string},
+ *   targetMonthChanges?: {explanationId: string|number, sourceMonth: string, previousTargetMonth: string, targetMonth: string, quote: string}[],
+ *   balance?: TrackingBalance, statusReason: string, months: object[], versions: object[], followups: object[]
+ * }} SignalTrack
+ *   claim은 최신 예정월, originClaim은 최초 원문을 유지한다. months는 월별 금액과 확정 상태이며 당시 판정 이력이 아니다.
+ *   현재 신호 status=WAITING과 balance.progress=PARTIAL은 동시에 성립할 수 있다. 화면은 이를 다시 판정하지 않는다.
+ *
  * @typedef {SignalCard & {
  *   relatedOrgs: OrgRef[],
  *   itemPath: string,
@@ -72,7 +89,8 @@
  *   trend: {caption: string, months: string[], rows: TrendRow[]},
  *   aiExplanation: string,
  *   orgRows: SignalOrgRow[],
- *   evidences: SignalEvidence[]
+ *   evidences: SignalEvidence[],
+ *   track?: SignalTrack|null
  * }} SignalDetail
  *   aiExplanation 은 소명 글을 읽고 묶어 쓴 설명 문장이다. 판단·원인 추측 문장은 서버(AI)에서도 만들지 않는다.
  *

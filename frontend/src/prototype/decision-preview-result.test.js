@@ -203,10 +203,24 @@ test('organization projection sorts exact signed decimals and preserves full cou
   const run = execution([observation('orgs', 'organization_pnl', { summary: { scopeOrganizationCount: 7, rankedByOpPlanDifference: values } })])
   const before = JSON.stringify(run), result = buildPreviewResult(run, scope()), ids = []
   for (const row of result.organizations) ids.push(row.id)
-  assert.deepEqual(ids, ['high', 'low', 'small', 'tiny', 'zero'])
-  assert.equal(result.organizationCount, 7); assert.equal(result.organizations[0].planDifferenceWon, '9007199254740993.000002')
+  assert.deepEqual(ids, ['negative', 'high', 'low', 'small', 'tiny'])
+  assert.equal(result.organizationCount, 7); assert.equal(result.organizations[1].planDifferenceWon, '9007199254740993.000002')
   assert.equal(result.organizations[0].actualWon, '100.123456'); assert.equal(result.organizations[0].sourceObservationId, 'orgs')
   assert.equal(result.organizations[0].favorability, 'NEUTRAL'); assert.equal(JSON.stringify(run), before)
+})
+
+/** 조직 상세를 추가 조회해도 앞서 확인한 더 넓은 조직 비교가 사라지지 않는지 검사한다.
+ * Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: 합성 메모리만 사용.
+ */
+test('organization drilldown cannot replace a broader verified company comparison', function organizationScopeRetention() {
+  const full = observation('full', 'organization_pnl', { summary: { scopeOrganizationCount: 2, rankedByOpPlanDifference: [organization('1', '-2'), organization('2', '-18')] } })
+  const detail = observation('detail', 'organization_pnl', { summary: { scopeOrganizationCount: 1, rankedByOpPlanDifference: [organization('1', '-2')] } })
+  for (const observations of [[full, detail], [detail, full]]) {
+    const result = buildPreviewResult(execution(observations), scope())
+    assert.equal(result.organizationCount, 2)
+    assert.deepEqual(result.organizations.map(row => row.id), ['2', '1'])
+    assert.ok(result.organizations.every(row => row.sourceObservationId === 'full'))
+  }
 })
 
 /** 손익 차이만 조회한 경우 실제 비교액은 보이고 전망·전체 조직 수는 추정하지 않는다.
@@ -228,8 +242,8 @@ test('profit driver fallback preserves exact differences without inventing outlo
   assert.equal(result.organizationCount, null)
   const ids = []
   for (const row of result.organizations) ids.push(row.id)
-  assert.deepEqual(ids, ['smaller-shortfall', 'larger-shortfall', 'missing'])
-  assert.equal(result.organizations[0].planDifferenceWon, '-9007199254740993.000001')
+  assert.deepEqual(ids, ['larger-shortfall', 'smaller-shortfall', 'missing'])
+  assert.equal(result.organizations[0].planDifferenceWon, '-9007199254740993.000002')
   assert.equal(result.organizations[0].actualWon, null)
   assert.equal(result.organizations[0].direction, null)
   assert.equal(result.organizations[0].favorability, null)

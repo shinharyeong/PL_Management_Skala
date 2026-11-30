@@ -74,7 +74,9 @@ def extract(items: list[dict]) -> dict:
 
 _COMPARE_SYSTEM = (
     "두 소명 문장이 '같은 원인'인지 판단한다. 원인 추측은 하지 않고 문장에 적힌 내용만 쓴다. 지표(무엇이)와 방향(증가/감소)과 시점도 함께 비교한다. "
-    '주제만 같고 지표·방향이 다르면 different 또는 unsure 다. JSON 하나로 답한다: {"result":"same|different|unsure","commonCause":"같다면 두 문장이 공통으로 말하는 원인 구절, 아니면 빈 문자열",'
+    "주제만 같고 구체적인 건의 연결 근거가 없으면 different 또는 unsure다. 다만 이연·상쇄는 원래 월의 감소와 후속 월의 증가처럼 방향이 반대일 수 있다. "
+    "원문에 같은 정산·계약·검수 식별자와 그 건의 일부 반영·잔여 일정·완료가 명시되면 방향 반전만으로 다른 건이라 판단하지 않는다. 같은 식별자만 있고 설명이 모순되면 unsure다. "
+    'JSON 하나로 답한다: {"result":"same|different|unsure","commonCause":"같다면 두 문장이 공통으로 말하는 원인 구절, 아니면 빈 문자열",'
     '"quoteA":"A 에서 그대로 인용","quoteB":"B 에서 그대로 인용","reason":"한 문장","missingInfo":"판단에 부족한 정보 또는 빈 문자열"}'
 )
 

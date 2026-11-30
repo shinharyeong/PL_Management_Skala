@@ -29,7 +29,8 @@ def schema_issues(error: ValidationError) -> list[str]:
     Side Effects: 없음. 입력값·오류 원문·허용하지 않은 키 이름을 노출하지 않는다.
     """
     fields = {"summary", "requirements", "findings", "nextActions", "id", "requestQuote", "question",
-              "kind", "text", "citationIds", "uncertainty", "status", "findingIds", "missingInformation", "followUpQuestion", "updates", "path"}
+              "kind", "text", "citationIds", "uncertainty", "status", "findingIds", "missingInformation", "followUpQuestion", "updates", "path",
+              "issues", "title", "factFindingIds", "opinionFindingId", "explanationIds"}
     kinds = {"missing", "extra_forbidden", "string_type", "string_too_short", "string_too_long", "list_type",
              "too_short", "too_long", "literal_error", "model_type", "string_pattern_mismatch"}
     issues = []
@@ -142,11 +143,11 @@ def prose_field(value: dict[str, Any], path: str) -> tuple[dict[str, Any], str]:
     if path == "summary":
         parent, field = value, "summary"
     else:
-        match = re.fullmatch(r"(findings|requirements)\.(0|[1-9][0-9]?)\.([A-Za-z]+)", path)
+        match = re.fullmatch(r"(findings|requirements|issues)\.(0|[1-9][0-9]?)\.([A-Za-z]+)", path)
         if not match:
             raise ValueError("허용된 설명 경로가 아닙니다.")
         group, index, field = match.groups()
-        allowed = {"findings": {"text", "uncertainty"}, "requirements": {"missingInformation", "followUpQuestion"}}
+        allowed = {"findings": {"text", "uncertainty"}, "requirements": {"missingInformation", "followUpQuestion"}, "issues": {"title"}}
         items = value.get(group)
         if field not in allowed[group] or not isinstance(items, list) or int(index) >= len(items):
             raise ValueError("존재하는 설명 필드가 아닙니다.")
@@ -202,6 +203,85 @@ def apply_prose_repair(value: dict[str, Any], arguments: Any, paths: list[str]) 
         return result
     except ValueError:
         raise FinishValidationError("BRIEF_REPAIR", ["updates: invalid_target"]) from None
+
+
+def explanation_body_paths(observations: list[dict[str, Any]]) -> dict[str, set[tuple[str, str]]]:
+    """현재 성공한 소명 조회의 실제 회신·기록 의견 경로를 소명 ID별로 연결한다.
+
+    Args: observations 현재 실행의 성공·실패 원장.
+    Returns: 소명 ID마다 실제 원문이 있는 관찰 ID와 JSON 경로의 집합.
+    Raises: 없음.
+    Side Effects: 없음. 메타데이터·실패 관찰·빈 회신에 검토 의견만 있는 자료를 회신으로 인정하지 않는다.
+    """
+    result: dict[str, set[tuple[str, str]]] = {}
+    for observation in observations:
+        if observation.get("status") != "SUCCESS" or not isinstance(observation.get("data"), dict):
+            continue
+        data, tool = observation["data"], observation["tool"]
+        rows = data.get("items", []) if tool in {"approved_explanations", "explanation_overview"} else []
+        if not isinstance(rows, list):
+            rows = []
+        for index, row in enumerate(rows):
+            if not isinstance(row, dict):
+                continue
+            prefix = f"/data/items/{index}"
+            if tool == "approved_explanations":
+                facts = row.get("facts") if isinstance(row.get("facts"), dict) else {}
+                identifier = facts.get("explanationId")
+                fields = ((f"{prefix}/text", row.get("text")), (f"{prefix}/facts/reviewNote", facts.get("reviewNote")))
+                if row.get("kind") != "APPROVED_EXPLANATION":
+                    continue
+            else:
+                identifier = row.get("explanationId")
+                fields = ((f"{prefix}/answer", row.get("answer")), (f"{prefix}/reviewNote", row.get("reviewNote")))
+            answer = row.get("text") if tool == "approved_explanations" else row.get("answer")
+            if not isinstance(answer, str) or not answer.strip():
+                continue
+            if isinstance(identifier, str) and identifier.strip():
+                result.setdefault(identifier, set()).update((observation["id"], path) for path, text in fields if isinstance(text, str) and text.strip())
+        if tool == "explanation_detail" and isinstance(data.get("selectedExplanation"), dict):
+            selected = data["selectedExplanation"]
+            identifier = selected.get("id")
+            if isinstance(identifier, str) and identifier.strip() and selected.get("verdict") == "ACCEPTED" \
+                    and isinstance(selected.get("answer"), str) and selected["answer"].strip():
+                result.setdefault(identifier, set()).update((observation["id"], f"/data/selectedExplanation/{field}")
+                    for field in ("answer", "reviewNote") if isinstance(selected.get(field), str) and selected[field].strip())
+    return result
+
+
+def resolve_issues(issues: list[Any], findings: list[dict[str, Any]], observations: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """모델이 선정한 논점의 사실·검토 초안·소명 원문 연결을 검증한다.
+
+    Args: issues 형식 검증한 논점, findings 검증한 사실·해석, observations 현재 원장.
+    Returns: 실제 finding 및 소명 ID만 가진 논점 목록.
+    Raises: FinishValidationError: 중복·잘못된 종류·미관찰 소명·소명 본문 인용 부재.
+    Side Effects: 없음. 관련성이나 인과관계의 의미를 자동 확정하지 않는다.
+    """
+    indexed = {item["id"]: item for item in findings}
+    bodies = explanation_body_paths(observations)
+    identifiers, titles, result = set(), set(), []
+    for index, issue in enumerate(issues):
+        path = f"issues.{index}"
+        title = issue.title.strip()
+        if not issue.id.strip() or issue.id in identifiers or title in titles:
+            raise FinishValidationError("BRIEF_FINDING", [path])
+        identifiers.add(issue.id)
+        titles.add(title)
+        if len(set(issue.factFindingIds)) != len(issue.factFindingIds) or any(
+                identifier not in indexed or indexed[identifier]["kind"] != "FACT" for identifier in issue.factFindingIds):
+            raise FinishValidationError("BRIEF_FINDING", [f"{path}.factFindingIds"])
+        opinion = issue.opinionFindingId
+        if opinion is not None and (opinion not in indexed or indexed[opinion]["kind"] != "INTERPRETATION"):
+            raise FinishValidationError("BRIEF_FINDING", [f"{path}.opinionFindingId"])
+        selected = [*issue.factFindingIds, *([opinion] if opinion else [])]
+        citations = [citation for identifier in selected for citation in indexed[identifier]["citations"]]
+        cited_paths = {(citation["observationId"], citation["path"]) for citation in citations}
+        if len(set(issue.explanationIds)) != len(issue.explanationIds) or any(
+                not bodies.get(identifier, set()).intersection(cited_paths) for identifier in issue.explanationIds):
+            raise FinishValidationError("BRIEF_FINDING", [f"{path}.explanationIds"])
+        validate_prose(issue.title, citations, observations, f"{path}.title")
+        result.append(issue.model_dump())
+    return result
 
 
 def resolve_brief(value: Any, observations: list[dict[str, Any]], plan: list[dict[str, str]]) -> dict[str, Any]:
@@ -289,6 +369,7 @@ def resolve_brief(value: Any, observations: list[dict[str, Any]], plan: list[dic
     if numeric_fields:
         raise FinishValidationError("BRIEF_NUMERIC", numeric_fields, numeric_reasons)
     completed = bool(findings) and all(item["status"] == "ANSWERED" for item in requirements)
-    brief = {"summary": proposal.summary, "requirements": requirements, "findings": findings}
+    issues = resolve_issues(proposal.issues, findings, observations)
+    brief = {"summary": proposal.summary, "requirements": requirements, "findings": findings, "issues": issues}
     return {"summary": proposal.summary, "citations": citations, "nextActions": proposal.nextActions,
             "brief": brief, "status": "COMPLETED" if completed else "NEEDS_INPUT"}

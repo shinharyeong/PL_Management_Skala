@@ -66,7 +66,9 @@ public class InsightRunService {
         this.autoEnabled = autoEnabled;
     }
 
-    /** 수동 실행 등록(경영기획팀). 같은 마스터를 다시 돌리면 그 마스터의 이전 결과를 새 결과로 바꾼다(중복 없음). */
+    /** 목적: 경영기획팀의 수동 분석을 등록하고 실행별 결과 이력을 보존한다.
+     * Args: user 인증 사용자, masterId 확정 기준본. Returns: 등록한 실행 상태.
+     * Raises: 권한·기준본 오류. Side Effects: 실행 행 생성 및 비동기 분석 예약. */
     public Map<String, Object> request(AuthenticatedUser user, long masterId) {
         user.requireRole(UserRole.PLANNER);
         Integer exists = jdbc.queryForObject("SELECT count(*) FROM master_version WHERE id = ?", Integer.class, masterId);
@@ -127,6 +129,9 @@ public class InsightRunService {
         }
     }
 
+    /** 목적: 대기 실행을 한 번만 시작하고 고정 master의 캐시·이전 주장으로 분석한 뒤 결과를 저장한다.
+     * Args: runId 등록된 실행. Returns: 없음. Raises: 시작 SQL 오류; 분석·저장 오류는 실패 상태로 기록한다.
+     * Side Effects: DB 실행 상태·결과 변경 및 AI HTTP 호출. 비밀값을 오류 기록에서 가린다. */
     void execute(long runId) {
         Long masterId = jdbc.query("UPDATE insight_analysis_run SET status = 'RUNNING', started_at = now() WHERE id = ? AND status = 'QUEUED' RETURNING master_id",
                 (rs, i) -> rs.getLong(1), runId).stream().findFirst().orElse(null);
@@ -135,7 +140,7 @@ public class InsightRunService {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("masterId", masterId);
             body.put("cache", cache(masterId));
-            body.put("openTracks", openTracks(masterId));
+            body.put("openTracks", openTracks(masterId, runId));
             JsonNode result = ai.track(body);
             tx.executeWithoutResult(s -> save(runId, masterId, result));
         } catch (Exception e) {
@@ -163,17 +168,24 @@ public class InsightRunService {
         return out;
     }
 
-    /** 직전 마감(이 마스터보다 앞선 마스터의 가장 최근 완료 실행)의 추적 건 중 아직 끝나지 않은 건과, 이 마스터 월이 기간에 걸친 건. 원문은 소명 ID로 다시 읽는다. */
-    private List<JsonNode> openTracks(long masterId) {
+    /** 목적: 실행 시점까지의 주장별 마지막 판정과 후속 근거를 승계한다. 완료 건도 수정 확정 월이 추적 기간에 속하면 재검증한다.
+     * Args: masterId 재분석 기준본, runId 현재 실행. Returns: 원문과 기존 추적 JSON 전체를 포함한 주장 목록.
+     * Raises: JDBC 조회 오류. Side Effects: 읽기만 수행하며 이후 기준본·실행 결과를 섞지 않는다. */
+    private List<JsonNode> openTracks(long masterId, long runId) {
         String month = jdbc.queryForObject("SELECT to_char(make_date(p.year, r.month, 1), 'YYYY-MM') FROM master_version mv JOIN submission_request r ON r.id = mv.request_id "
                 + "JOIN annual_plan p ON p.id = r.annual_plan_id WHERE mv.id = ?", String.class, masterId);
-        Long prev = jdbc.query("SELECT id FROM insight_analysis_run WHERE status = 'DONE' AND master_id < ? ORDER BY master_id DESC, id DESC LIMIT 1",
-                (rs, i) -> rs.getLong(1), masterId).stream().findFirst().orElse(null);
-        if (prev == null) return List.of();
         List<JsonNode> out = new ArrayList<>();
-        for (Map<String, Object> row : jdbc.queryForList("SELECT s.status, s.track_json, re.answer, f.embedding FROM insight_signal s "
-                + "JOIN review_explanation re ON re.id = (s.track_json->>'originExplanationId')::bigint "
-                + "LEFT JOIN insight_explanation_fact f ON f.explanation_id = re.id WHERE s.run_id = ? AND s.window_key = 'track'", prev)) {
+        for (Map<String, Object> row : jdbc.queryForList("""
+                WITH latest AS (
+                    SELECT DISTINCT ON (s.group_key) s.status, s.track_json
+                      FROM insight_signal s JOIN insight_analysis_run r ON r.id = s.run_id
+                     WHERE r.status = 'DONE' AND s.master_id <= ? AND r.id < ? AND s.window_key = 'track'
+                     ORDER BY s.group_key, s.master_id DESC, r.id DESC, s.id DESC
+                )
+                SELECT s.status, s.track_json, re.answer, f.embedding FROM latest s
+                  JOIN review_explanation re ON re.id = (s.track_json->>'originExplanationId')::bigint
+                  LEFT JOIN insight_explanation_fact f ON f.explanation_id = re.id
+                """, masterId, runId)) {
             ObjectNode t = (ObjectNode) json(String.valueOf(row.get("track_json")));
             if (t == null) continue;
             boolean inRange = t.path("firstMonth").asText("").compareTo(month) <= 0 && t.path("lastMonth").asText("").compareTo(month) >= 0;
@@ -190,6 +202,9 @@ public class InsightRunService {
         return out;
     }
 
+    /** 목적: 분석 결과와 근거를 실행별로 추가하고 이전 판정의 후속 결과를 연결한다.
+     * Args: runId 현재 실행, masterId 고정 기준본, result AI·계산 결과. Returns: 없음.
+     * Raises: JSON 형식·JDBC 저장 오류. Side Effects: 캐시 갱신, 결과·근거 추가, 이전 결과 연결, 실행 완료 기록; 이전 결과는 삭제하지 않는다. */
     private void save(long runId, long masterId, JsonNode result) {
         JsonNode facts = result.path("facts");
         facts.fieldNames().forEachRemaining(id -> {
@@ -205,8 +220,6 @@ public class InsightRunService {
                     f.path("model").isMissingNode() || f.path("model").isNull() ? null : f.path("model").asText(),
                     f.path("fact").isMissingNode() || f.path("fact").isNull() ? null : f.path("fact").toString(), f.path("version").asText(EXTRACT_VERSION));
         });
-        // 같은 마스터를 다시 돌리면 그 마스터의 이전 추적 결과를 지우고 새로 쓴다(근거는 CASCADE).
-        jdbc.update("DELETE FROM insight_signal WHERE master_id = ? AND window_key = 'track'", masterId);
         int count = 0;
         for (JsonNode t : result.path("tracks")) {
             ObjectNode track = (ObjectNode) t.deepCopy();
@@ -230,6 +243,12 @@ public class InsightRunService {
                     t.path("months").size(), t.path("impactWon").isNull() || t.path("impactWon").isMissingNode() ? null : new java.math.BigDecimal(t.path("impactWon").asText()),
                     t.path("itemPath").asText(null), trend.toString(), orgRows.toString(), t.path("explanation").asText(), t.path("explanationSource").asText("rule"),
                     runId, track.toString());
+            // 과거 판정과 근거를 보존하고 같은 주장에 대한 다음 결과만 연결한다.
+            jdbc.update("""
+                    UPDATE insight_signal SET superseded_by = ?
+                     WHERE window_key = 'track' AND group_key = ? AND superseded_by IS NULL
+                       AND master_id <= ? AND run_id < ? AND id <> ?
+                    """, signalId, t.path("trackKey").asText(), masterId, runId, signalId);
             Map<Long, JsonNode> follow = new HashMap<>();
             t.path("followups").forEach(f -> follow.put(f.path("explanationId").asLong(), f));
             long origin = t.path("originExplanationId").asLong();

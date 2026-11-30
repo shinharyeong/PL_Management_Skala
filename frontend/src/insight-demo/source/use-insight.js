@@ -3,16 +3,35 @@ import { source } from './insight-source.js'
 
 /** 기존 화면(사이드바·월간 시트·Gap 상세)이 AI 인사이트 데이터를 받아 가는 곳. 모든 값은 source(mock 또는 실제 API)에서 온다. */
 
-const summary = ref(null)
-let summaryRequested = false
-/** 사이드바 배지용 요약({signalCount}). 한 번만 가져온다. 실패하면 배지를 그리지 않는다. */
-export function useInsightSummary() {
-  if (!summaryRequested) {
-    summaryRequested = true
-    source.summary().then(value => { summary.value = value }).catch(() => { summaryRequested = false })
+/** 관련 화면에서 인증된 사용자가 볼 때만 인사이트 배지 요약을 읽는다.
+ * Args: getScope 활성 사용자 식별자 또는 null을 반환하는 getter, loadSummary 실제 읽기 함수.
+ * Returns: 현재 사용자의 요약 ref. Raises: 요청 오류는 빈 배지로 처리한다.
+ * Side Effects: 활성 범위가 처음 생길 때만 조회하며 화면 이탈·사용자 변경 후 늦은 응답은 버린다.
+ */
+export function useInsightSummary(getScope = inactiveSummaryScope, loadSummary = source.summary) {
+  const summary = ref(null)
+  let ticket = 0, loadedScope = null
+  /** 현재 활성 사용자에게만 요약을 반영하고 늦게 도착한 이전 조회를 버린다.
+   * Args: scope 활성 사용자 또는 null. Returns: Promise<void>. Raises: 요청 오류는 내부 처리.
+   * Side Effects: 최초 활성 조회와 해당 사용자 ref 갱신만 수행한다.
+   */
+  async function loadActiveSummary(scope) {
+    const mine = ++ticket
+    if (!scope || (scope === loadedScope && summary.value)) return
+    summary.value = null
+    try {
+      const value = await loadSummary()
+      if (mine === ticket && getScope() === scope) { summary.value = value; loadedScope = scope }
+    } catch { /* 보조 배지 오류가 업무 화면을 막지 않는다. 다시 진입하면 재시도한다. */ }
   }
+  watch(getScope, loadActiveSummary, { immediate: true })
   return summary
 }
+
+/** 활성 화면이 명시되지 않은 호출에서는 자동 조회하지 않는다.
+ * Args: 없음. Returns: null. Raises: 없음. Side Effects: 없음.
+ */
+function inactiveSummaryScope() { return null }
 
 /** 월간 시트에서 열려는 신호 ID. 기존 라우터가 /insights/:id 를 모르므로 값만 넘기고 /insights 로 이동한다. */
 export const pendingSignalId = ref(null)

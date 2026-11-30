@@ -256,8 +256,9 @@ def ask_tools(settings: Settings, messages: list[BaseMessage], tools: list[dict[
     Side Effects:
         기존 SDK 전송 경로로 한 번 호출한다. 도구 실행은 수행하지 않는다.
         계획·종료·수정 중 단일 제어 함수만 허용된 단계는 함수 응답을 필수로 요청한다.
+        업무 조회 단계는 여러 native 호출 선택을 허용하며 실제 실행은 그래프의 순차 검증·예산을 따른다.
     """
     model = chat_model(settings, max_tokens=max_tokens, temperature=temperature, json_mode=False)
     control_only = len(tools) == 1 and tools[0].get("function", {}).get("name") in {
         "plan_analysis", "finish_answer", "repair_answer"}
-    return model.bind_tools(tools, tool_choice="required" if control_only else "auto", parallel_tool_calls=False).invoke(messages)
+    return model.bind_tools(tools, tool_choice="required" if control_only else "auto", parallel_tool_calls=not control_only).invoke(messages)

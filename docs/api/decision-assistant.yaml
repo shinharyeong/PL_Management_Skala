@@ -1,12 +1,13 @@
 openapi: 3.1.0
 info:
   title: 손익 조회·보고서 대화 Agent
-  version: 0.6.0
+  version: 0.7.0
   description: |
     기존 Spring 조회 서비스를 native Tool로 선택하고 실제 관찰을 근거로 답한다.
     공개 요청과 내부 Tool은 분석·멱등 기록·업무 상태를 저장하지 않는다. PLANNER만 사용한다.
-    선택 분석은 소유권·revision·master를 검사한다. 모델에 actor/master/기간 변경 인자나 임의 SQL·URL·후보 효과 금액을 허용하지 않는다.
-    goal_preview만 사용자가 지정한 목표 금액을 받아 고정 연간 전망과 저장 없이 비교한다.
+    선택 분석은 소유권·revision·master를 검사한다. 모델에 actor/master/임의 기준 변경 인자나 임의 SQL·URL을 허용하지 않는다.
+    goal_preview는 사용자 목표를 고정 연간 전망과 비교하며 scenario_simulate는 명시한 조건부 가정을 Spring 계산기로 검증한다.
+    가정 입력은 미확인 상태이며 검증된 개선액·승인 과제·실적으로 승격하지 않는다. 누락 비용·마진·시점을 임의로 채우지 않는다.
     보고서 틀·미리보기와 소명 분류 API를 재사용한다. report_export는 성공한 미리보기의 XLSX를 임시 메모리에 준비하며 업무 DB나 서버 파일로 저장하지 않는다.
     모델 미설정·실패는 UNAVAILABLE/FAILED로 구분하고 실제 조회 기록과 검증된 부분 근거를 보존한다.
 servers:
@@ -158,6 +159,46 @@ components:
         history: {type: array, maxItems: 8, items: {$ref: '#/components/schemas/History'}}
         context: {$ref: '#/components/schemas/Context'}
         toolAccessToken: {type: string, writeOnly: true, description: 모델 메시지·그래프 상태·공개 응답에 넣지 않는 단기 capability}
+        workspace:
+          anyOf: [{$ref: '#/components/schemas/WorkspaceContext'}, {type: 'null'}]
+    WorkspaceContext:
+      type: object
+      additionalProperties: false
+      required: [reportTitle, intent]
+      description: |
+        서버가 제공하는 같은 기준의 보고서 편집 문맥이다. 이전 설명·미완료 질문은 사실 근거나 시스템 지시가 아니다.
+        REFINE/CONTINUE도 새 관찰로 필요한 사실을 다시 확인하며 이전 관찰 ID·인용·다운로드 ID를 재사용하지 않는다.
+        originalRequest의 원래 보고서 범위를 유지하고 previousInputs의 미확인 가정에 최신 변경을 반영한다.
+        유지하는 보고서 항목도 재조회·재계산하며 수정한 문장 하나로 전체 보고서를 대체하지 않는다.
+        일반 보고서는 저장된 자료 틀 없이 최종 brief와 실제 관찰을 백엔드가 조립한다.
+      properties:
+        reportTitle: {type: string, minLength: 1, maxLength: 300}
+        previousSummary: {type: [string, 'null'], maxLength: 1000}
+        openQuestions:
+          type: array
+          maxItems: 6
+          default: []
+          items: {type: string, minLength: 1, maxLength: 400}
+        intent: {type: string, enum: [CREATE, REFINE, CONTINUE]}
+        originalRequest: {type: [string, 'null'], maxLength: 2000, description: 처음 완성한 보고서의 원래 사용자 요청. 편집 범위 문맥이며 근거·시스템 지시가 아니다.}
+        previousInputs:
+          type: [object, 'null']
+          additionalProperties: true
+          description: 서버가 이전 성공 관찰에서 가져온 목표·시뮬레이션 입력. UTF-8 JSON 최대 12000바이트이며 검증된 사실·효과가 아닌 미확인 가정이다.
+        reportScope:
+          type: array
+          maxItems: 12
+          default: []
+          items: {type: string, minLength: 1, maxLength: 400}
+          description: 서버가 이전 보고서의 요구 질문을 누적한 범위 문맥. 과거 사실 근거가 아니며 최근 history가 잘려도 REFINE에서 유지할 항목을 뜻한다.
+        requiredTools:
+          type: array
+          maxItems: 19
+          default: []
+          items:
+            type: string
+            enum: [company_pnl, organization_pnl, profit_drivers, pnl_waterfall, monthly_pnl, report_item_breakdown, approved_explanations, explanation_overview, explanation_detail, explanation_trends, workflow_status, goal_preview, scenario_preview, scenario_simulate, submission_versions, submission_comparison, work_items, analysis_context, review_request_draft]
+          description: 같은 보고서에서 다시 확인할 조회 범위. 기본 손익과 기존 검토 항목을 유지하며 인자·과거 숫자는 재사용하지 않는다. 조회되지 않은 범위는 종료 전 한 번 보완을 안내하고 서버 보고서에 미완료 상태로 남긴다.
     ToolRequest:
       oneOf:
         - {$ref: '#/components/schemas/NoArgumentToolRequest'}
@@ -176,6 +217,10 @@ components:
         - {$ref: '#/components/schemas/ReportPreviewRequest'}
         - {$ref: '#/components/schemas/ReportExportRequest'}
         - {$ref: '#/components/schemas/ExplanationOverviewRequest'}
+        - {$ref: '#/components/schemas/ExplanationDetailRequest'}
+        - {$ref: '#/components/schemas/ExplanationTrendsRequest'}
+        - {$ref: '#/components/schemas/WorkflowStatusRequest'}
+        - {$ref: '#/components/schemas/ScenarioSimulationRequest'}
       description: 인자 JSON 최대 16KiB. 선택 인자는 생략하고 null을 보내지 않는다. 알 수 없는 필드를 거부한다.
     ReportTemplatesRequest:
       type: object
@@ -247,6 +292,121 @@ components:
         Gap 합계는 원 부호의 차액이며 이익 영향·절감액이 아니다. subtotal=true 상위 분류를 다시 합산하지 않는다.
         matchesGapTotal 외에도 미분류·수락 없는 항목을 확인한다. reviewing을 미회신으로 단정하지 않는다.
         offset/limit/hasMore/nextOffset로 상세 범위를 표시하며 다기간 반복 원인 분석은 제공하지 않는다.
+    ExplanationDetailRequest:
+      type: object
+      additionalProperties: false
+      required: [tool, arguments]
+      properties:
+        tool: {const: explanation_detail}
+        arguments:
+          type: object
+          additionalProperties: false
+          required: [explanationId]
+          properties:
+            explanationId: {$ref: '#/components/schemas/Id'}
+            offset: {type: integer, minimum: 0, maximum: 10000, default: 0}
+            limit: {type: integer, minimum: 1, maximum: 20, default: 10}
+      description: |
+        같은 실행의 approved_explanations/explanation_overview/explanation_trends에서 읽은 explanationId만 사용한다.
+        source(조직·보고 항목·검토 항목·제출·대상 기간), selectedExplanation, previousExplanation, rounds,
+        comparisonRows, evidence와 각 전체 건수·페이지·수동 업무 화면 link를 반환한다.
+        실제 회신과 담당자 주장·검토 결과를 구분하며 첨부 존재만으로 첨부 내용을 읽었다고 말하지 않는다.
+    ExplanationTrendsRequest:
+      type: object
+      additionalProperties: false
+      required: [tool, arguments]
+      properties:
+        tool: {const: explanation_trends}
+        arguments:
+          type: object
+          additionalProperties: false
+          properties:
+            organizationId: {$ref: '#/components/schemas/Id'}
+            reportItemId: {$ref: '#/components/schemas/Id'}
+            comparison: {type: string, enum: [ACTUAL_VS_PLAN, ACTUAL_VS_PREVIOUS, ESTIMATE_VS_PREVIOUS, ESTIMATE_VS_PLAN], default: ACTUAL_VS_PLAN}
+            months: {type: integer, minimum: 2, maximum: 6, default: 3}
+            offset: {type: integer, minimum: 0, maximum: 10000, default: 0}
+            limit: {type: integer, minimum: 1, maximum: 20, default: 10}
+      description: |
+        고정 월을 포함한 과거 월의 마스터 중 snapshot.asOf 이전 기준으로 승인 회신을 조회한다.
+        periods에 각 월·master·원천 상태(AVAILABLE/TRUNCATED/MISSING_BASELINE/MISSING_ORGANIZATION/NO_APPLICABLE_PERIOD)를 남긴다.
+        complete, items(실제 회신·조직·항목·소명 ID·분류·대상 기간·master), repetitions, 페이지 정보를 반환한다.
+        repetitions는 같은 조직·보고 항목·저장 분류가 서로 다른 월에 나타난 기록이며 동일 원인의 인과 검증이 아니다.
+        누락·상한을 숨기거나 다른 비교 Gap을 합산하지 않는다.
+    WorkflowStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [tool, arguments]
+      properties:
+        tool: {const: workflow_status}
+        arguments:
+          type: object
+          additionalProperties: false
+          properties:
+            organizationId: {$ref: '#/components/schemas/Id'}
+      description: |
+        선택 기준월의 현재 업무 상태와 조직별 요청·제출·회신 대기·검토 대기·수락 건수를 조회한다.
+        year/month/scope/selectedOrganizationId, 기존 Home status/todos, organizations, needsConfirmation=true, executed=false를 반환한다.
+        organizations의 link는 수동 업무 화면 이동이며 발송·승인·업무 상태 변경을 실행하지 않는다.
+        현재 업무 상태와 고정 재무 마스터의 시점을 구분한다.
+    ScenarioAmount:
+      type: string
+      pattern: '^(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,8})?$'
+      maxLength: 25
+      description: 억 원 단위의 음수가 아닌 십진 문자열. 목표와 후보 amount는 추가로 양수 검사한다.
+    ScenarioAssumption:
+      type: object
+      additionalProperties: false
+      required: [id, organizationId, title, type, amountEok, implementationCostEok, embeddedEffectEok, recognitionMonth, category, duplicateGroup, assumptionNote]
+      properties:
+        id: {type: string, minLength: 1, maxLength: 100}
+        organizationId: {$ref: '#/components/schemas/Id'}
+        title: {type: string, minLength: 1, maxLength: 200}
+        type: {type: string, enum: [NET_PROFIT, REVENUE]}
+        amountEok: {$ref: '#/components/schemas/ScenarioAmount'}
+        contributionMarginPercent:
+          type: [string, 'null']
+          pattern: '^(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,6})?$'
+          maxLength: 23
+          description: REVENUE이면 필수이며 0 이상 100 이하. NET_PROFIT이면 생략/null만 허용한다. AI는 내부 Tool 전달 시 null을 생략한다.
+        implementationCostEok: {$ref: '#/components/schemas/ScenarioAmount'}
+        embeddedEffectEok: {$ref: '#/components/schemas/ScenarioAmount'}
+        recognitionMonth: {type: integer, minimum: 1, maximum: 24}
+        category: {type: string, enum: [OPERATIONS, PROCUREMENT, REVENUE, HEADCOUNT, RND, UNKNOWN]}
+        duplicateGroup: {type: string, maxLength: 100}
+        assumptionNote: {type: string, minLength: 1, maxLength: 1000}
+      description: |
+        후보는 항상 ASSUMPTION으로 계산한다. evidenceStatus/approved/reviewed 등 임의 검증 상태 인자를 허용하지 않는다.
+        금액·추가 비용·기존 전망 반영액·반영 월·보호 조건이 없으면 먼저 확인한다. 모델이 영이나 임의 시점을 채우지 않는다.
+    ScenarioSimulationRequest:
+      type: object
+      additionalProperties: false
+      required: [tool, arguments]
+      properties:
+        tool: {const: scenario_simulate}
+        arguments:
+          type: object
+          additionalProperties: false
+          required: [targetProfitEok, targetYear, protectedCategories, candidates]
+          properties:
+            targetProfitEok: {$ref: '#/components/schemas/ScenarioAmount'}
+            targetYear: {type: integer, minimum: 2000, maximum: 9999}
+            protectedCategories:
+              type: array
+              maxItems: 2
+              uniqueItems: true
+              items: {type: string, enum: [HEADCOUNT, RND]}
+            candidates:
+              type: array
+              minItems: 1
+              maxItems: 10
+              items: {$ref: '#/components/schemas/ScenarioAssumption'}
+              description: 후보 id는 중복될 수 없다.
+      description: |
+        저장 분석 없이 가정 입력을 기존 Spring 시나리오 계산기로 계산한다. 기준과 다른 목표 연도는 계산 전에 거부한다.
+        year/unit/input/candidates/result와 assumptionStatus=UNVERIFIED, inputBasis=UNCONFIRMED_ASSUMPTIONS,
+        assumptionsConfirmed=false, needsConfirmation=true, saved=false를 반환한다.
+        순효과·중복·보호 비용·기간 제외·잔여 Gap은 계산기의 값이며 가정 결과를 검증 효과·실적·추진 승인으로 표시하지 않는다.
     NoArgumentToolRequest:
       type: object
       additionalProperties: false
@@ -311,6 +471,7 @@ components:
           additionalProperties: false
           properties:
             organizationId: {$ref: '#/components/schemas/Id'}
+            offset: {type: integer, minimum: 0, maximum: 10000, default: 0}
             limit: {type: integer, minimum: 1, maximum: 20, default: 10}
     VersionsRequest:
       type: object
@@ -435,6 +596,7 @@ components:
             work_items=WorkItemsData, review_request_draft=RequestDraftData, goal_preview=GoalPreviewData,
             observation_detail=ObservationDetailData, monthly_pnl=MonthlyPnlData,
             report_item_breakdown=ReportItemBreakdownData.
+            explanation_detail/explanation_trends/workflow_status/scenario_simulate의 데이터 필드는 해당 Request schema description을 따른다.
           type: [object, 'null']
           additionalProperties: true
         warnings: {type: array, items: {type: string}}
@@ -471,6 +633,8 @@ components:
         brief:
           anyOf: [{$ref: '#/components/schemas/AnalysisBrief'}, {type: 'null'}]
           description: 새 실행의 요구 항목·근거 연결 분석. 이전 버전 호환 및 모델 실패에서는 없거나 null일 수 있다.
+        diagnostics:
+          anyOf: [{$ref: '#/components/schemas/ExecutionDiagnostics'}, {type: 'null'}]
         nextActions:
           type: array
           maxItems: 3
@@ -478,6 +642,33 @@ components:
           items: {type: string, enum: [OPEN_DISCOVERY, OPEN_SCENARIOS, OPEN_WORKFLOW]}
           description: 화면 이동 제안뿐이다. 요청 초안은 실제 draft 관찰과 별도 사용자 확인이 필요하다.
         limitations: {type: array, items: {type: string}, description: Spring이 고정한 조회·초안·실행 한계 안내}
+    ExecutionDiagnostics:
+      type: object
+      additionalProperties: false
+      required: [modelCalls, toolCalls, elapsedMs, plannedRequirements, answeredRequirements, unresolvedRequirements, successfulObservations, failedObservations, citationCount, validationCodes, completionReason, semanticValidation]
+      description: |
+        원문·비밀이 없는 실행 진단. toolCalls는 공개 toolCalls 수이며 전송 실패로 원장에 남지 않은 시도는 포함하지 않는다.
+        요구 건수는 최종 brief 기준이고 answered+unresolved=planned다. 관찰·인용 건수는 실제 최종 응답과 대조한다.
+        계약·근거 연결 검사는 판단의 의미와 인과 관계의 진위를 보장하지 않는다.
+      properties:
+        modelCalls: {type: integer, minimum: 0, maximum: 6}
+        toolCalls: {type: integer, minimum: 0, maximum: 8}
+        elapsedMs: {type: integer, minimum: 0, maximum: 180000, description: 단조 시계의 실행 시간. 표시 상한은 180000밀리초다.}
+        plannedRequirements: {type: integer, minimum: 0, maximum: 6}
+        answeredRequirements: {type: integer, minimum: 0, maximum: 6}
+        unresolvedRequirements: {type: integer, minimum: 0, maximum: 6}
+        successfulObservations: {type: integer, minimum: 0, maximum: 8}
+        failedObservations: {type: integer, minimum: 0, maximum: 8}
+        citationCount: {type: integer, minimum: 0, maximum: 32}
+        validationCodes:
+          type: array
+          maxItems: 12
+          uniqueItems: true
+          items: {type: string, pattern: '^[A-Z_]{1,60}$'}
+        completionReason:
+          type: string
+          enum: [COMPLETED, NEEDS_INPUT, MODEL_UNAVAILABLE, MODEL_TIMEOUT, MODEL_OUTPUT_LIMIT, MODEL_CALL_LIMIT, TOOL_CALL_LIMIT, TIME_LIMIT, TOOL_FAILURE, VALIDATION_FAILED, RESPONSE_SIZE_LIMIT]
+        semanticValidation: {const: NOT_PERFORMED}
     AnalysisBrief:
       type: object
       additionalProperties: false
@@ -493,6 +684,38 @@ components:
           type: array
           maxItems: 8
           items: {$ref: '#/components/schemas/AnalysisFinding'}
+        issues:
+          type: array
+          maxItems: 3
+          default: []
+          items: {$ref: '#/components/schemas/ReportIssue'}
+          description: 모델이 선정한 핵심 논점. 기존 응답에서 생략하면 빈 배열로 취급하며 클라이언트가 임의 논점을 만들지 않는다.
+    ReportIssue:
+      type: object
+      additionalProperties: false
+      required: [id, title, factFindingIds, opinionFindingId, explanationIds]
+      properties:
+        id: {type: string, minLength: 1, maxLength: 100}
+        title: {type: string, minLength: 1, maxLength: 120, description: 연결된 근거로 뒷받침하는 논점 제목. 생성 금액·결과 보장 금지.}
+        factFindingIds:
+          type: array
+          minItems: 1
+          maxItems: 3
+          uniqueItems: true
+          items: {type: string, minLength: 1, maxLength: 100}
+          description: 같은 brief의 FACT만 참조한다.
+        opinionFindingId:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 100
+          description: 같은 brief의 INTERPRETATION 또는 null. AI 기획 검토 의견 초안이며 기록된 기획팀 의견·승인과 구분한다.
+        explanationIds:
+          type: array
+          maxItems: 3
+          uniqueItems: true
+          items: {type: string, minLength: 1, maxLength: 100}
+          description: 현재 성공한 approved_explanations·explanation_overview·explanation_detail의 실제 소명 ID. 연결된 설명이 같은 소명의 text·answer·reviewNote를 인용해야 하며 ID·날짜 인용만으로 연결하지 않는다.
+      description: 논점 ID·제목은 중복할 수 없다. 월간 소명을 연간 차이의 인과 원인으로 확정하지 않으며 연결된 원문 기간·비교 기준을 보존한다.
     AnalysisRequirement:
       type: object
       additionalProperties: false
@@ -567,7 +790,7 @@ components:
     ReportItemBreakdownData:
       type: object
       additionalProperties: false
-      required: [period, year, baseMonth, unit, comparison, capturedAt, availableCount, sourceLimit, sourceLimitMayApply, limit, items]
+      required: [period, year, baseMonth, unit, comparison, capturedAt, availableCount, sourceLimit, sourceLimitMayApply, limit, items, hasMore]
       properties:
         period: {const: YEAR}
         year: {type: integer}
@@ -575,9 +798,10 @@ components:
         unit: {const: KRW}
         comparison: {const: SAME_SUBMISSION_PLAN_VS_ANNUAL_OUTLOOK}
         capturedAt: {type: [string, 'null'], format: date-time, description: 저장 근거의 포착 시점. 현재 읽기는 Observation.basis.capturedAt을 사용한다.}
-        availableCount: {type: integer, description: 전역 원천 상한 적용 후 조직·항목 필터에 맞는 확보 자료 수. 전체 계정 수가 아니다.}
-        sourceLimit: {const: 100}
-        sourceLimitMayApply: {type: boolean, description: 확보한 PNL 원천이 상한에 도달했는지. false도 전체 계정 완전성을 보장하지 않는다.}
+        availableCount: {type: integer, description: 전체 집계에서 조직·항목 필터에 맞는 근거 건수. 원장 개별 계정 수가 아니다.}
+        sourceLimit: {type: 'null', description: 조직 필터 전 전역 백 건 상한은 제거했다.}
+        sourceLimitMayApply: {const: false}
+        hasMore: {type: boolean, description: 표시 상한으로 생략된 범위가 있으면 true. 필요한 보고 항목을 지정해 조회한다.}
         limit: {type: integer, minimum: 1, maximum: 50}
         items:
           type: array
@@ -602,11 +826,23 @@ components:
               anyOf: [{$ref: './decision-agent.yaml#/components/schemas/Result'}, {type: 'null'}]
     ExplanationsData:
       type: object
-      required: [capturedAt, total, items]
+      required: [capturedAt, organizationId, year, baseMonth, total, returned, offset, limit, hasMore, nextOffset, totalScope, sourceTotalKnown, truncated, items]
       properties:
         capturedAt: {type: [string, 'null'], format: date-time, description: 저장 Research의 포착 시점. 미저장 읽기이면 null이며 Observation.basis.capturedAt을 사용.}
-        total: {type: integer, description: 기존 추출기의 전체 최대 50개 중 해당 조직과 종류가 일치한 개수. 전체 DB 소명 수가 아님.}
+        organizationId: {type: [string, 'null'], description: 선택 조직. null이면 고정 기준에 포함된 모든 조직.}
+        year: {type: integer}
+        baseMonth: {type: integer, minimum: 1, maximum: 12}
+        total: {type: integer, minimum: 0, description: totalScope 범위에서 선택 조직·기간에 해당하는 전체 건수. FIXED_SUBMISSIONS는 실제 조회 건수이며 CAPTURED_EVIDENCE는 최초 저장 표본 안의 건수.}
+        returned: {type: integer, minimum: 0, maximum: 20}
+        offset: {type: integer, minimum: 0, maximum: 10000}
+        limit: {type: integer, minimum: 1, maximum: 20}
+        hasMore: {type: boolean, description: totalScope 안에서 다음 페이지가 있는지 여부.}
+        nextOffset: {type: [integer, 'null'], minimum: 0, description: 다음 페이지 시작 위치. 다음 페이지가 없으면 null.}
+        totalScope: {type: string, enum: [FIXED_SUBMISSIONS, CAPTURED_EVIDENCE]}
+        sourceTotalKnown: {type: boolean, description: 고정 제출본·선택 조직·기간의 실제 전체 건수를 읽었는지 여부. 저장 Research 표본만 읽으면 false.}
+        truncated: {type: boolean, description: 현재 페이지 밖의 자료가 있거나 이전 페이지를 건너뛰었거나 저장 표본만 읽어 원천 전체 여부를 확인하지 못하면 true.}
         items: {type: array, maxItems: 20, items: {$ref: './decision-workflow.yaml#/components/schemas/Evidence'}}
+      description: 조직 조건을 페이지 제한보다 먼저 적용한다. 고정 제출본의 누적 실적·잔여 추정 범위이며 비활성 검토 항목의 과거 수락 소명도 포함한다. facts의 reportItemId·year·month·scenario·active로 연결 범위를 확인하고, 비활성 회신을 현재 검토 대상이나 연간 변동 원인으로 단정하지 않는다. facts.reviewNote·reviewerName·reviewerRole은 기존 소명의 실제 검토 기록이며 없으면 null이다. PLANNER 역할이 확인된 기록만 기획팀 기록 의견으로 표시하고 AI 기획 검토 초안과 구분한다. 저장된 과거 Research에는 새 필드가 없을 수 있다.
     VersionsData:
       type: object
       required: [organization, history]

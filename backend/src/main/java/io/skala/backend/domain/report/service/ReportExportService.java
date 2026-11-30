@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
@@ -38,6 +39,8 @@ public class ReportExportService {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final int MAX_CELL_TEXT = 32_767;          // Excel 셀 글자 상한
+    private static final Pattern SCALED_WON_UNIT = Pattern.compile(
+            "(?<![가-힣A-Za-z0-9])(?:조\\s*원|억\\s*원|천만\\s*원|백만\\s*원|만\\s*원|천\\s*원)(?![가-힣A-Za-z0-9])");
 
     private final ReportTemplateService templates;
     private final ReportMetricService metrics;
@@ -144,9 +147,14 @@ public class ReportExportService {
         }
     }
 
-    /** 블록 하나: 제목 줄 + 내용(글자·표·SQL 표·숫자 카드·차트 값) */
+    /** 목적: 블록의 값과 원 단위 금액 머리글을 메모리 XLSX에 기록한다.
+     * Args: sheet 시트, r 시작 행, block 원본 틀, filled 조회 결과, st 서식.
+     * Returns: 다음 행. Raises: POI 기록 오류.
+     * Side Effects: workbook만 변경하며 원본 틀·조회 결과·소명 문장은 바꾸지 않는다. */
     private int block(Sheet sheet, int r, JsonNode block, JsonNode filled, Styles st) {
         String label = firstText(block, "title", "label", "text");
+        boolean rawWon = containsWon(filled);
+        if (rawWon && label != null) label = wonHeader(label);
         r = text(sheet, r, label != null && !label.isBlank() ? label : block.path("kind").asText() + " " + block.path("id").asText(), st.header);
         if (filled == null) {
             return text(sheet, r, "데이터 없음", st.missing);
@@ -172,25 +180,31 @@ public class ReportExportService {
             return r;
         }
         if (filled.path("rows").isArray()) {                    // 표·지표 표·비용 상세·소명 목록·차트 값
+            int headerRows = filled.path("header_rows").asInt(-1);
+            if (headerRows < 0) headerRows = List.of("metric_table", "breakdown", "explist")
+                    .contains(block.path("kind").asText()) ? 1 : 0;
+            int rowIndex = 0;
             for (JsonNode row : filled.get("rows")) {
                 Row x = sheet.createRow(r++);
                 if (row.isArray()) {
                     int c = 0;
                     for (JsonNode cell : row) {
-                        cell(x.createCell(c++), cell, st);
+                        cell(x.createCell(c++), cell, st, rawWon && (rowIndex < headerRows || cell.path("hdr").asBoolean(false)));
                     }
                 } else {                                         // 차트 점 {name, won, text}
                     x.createCell(0).setCellValue(row.path("name").asText(""));
-                    cell(x.createCell(1), row, st);
+                    cell(x.createCell(1), row, st, false);
                 }
+                rowIndex++;
             }
             return r;
         }
         if (filled.path("cards").isArray()) {                   // 숫자 카드
             for (JsonNode card : filled.get("cards")) {
                 Row x = sheet.createRow(r++);
-                x.createCell(0).setCellValue(card.path("label").asText(""));
-                cell(x.createCell(1), card, st);
+                String cardLabel = card.path("label").asText("");
+                x.createCell(0).setCellValue(containsWon(card) ? wonHeader(cardLabel) : cardLabel);
+                cell(x.createCell(1), card, st, false);
             }
             return r;
         }
@@ -198,10 +212,10 @@ public class ReportExportService {
     }
 
     /** 목적: 원 금액의 정밀도를 보존하고 결측·머리 칸의 기존 표시를 유지한다.
-     * Args: target Excel 셀, cell 채운 보고서 셀, st 서식.
+     * Args: target Excel 셀, cell 채운 보고서 셀, st 서식, monetaryHeader 원 금액을 쓰는 표의 머리 칸 여부.
      * Returns: 없음. Raises: POI 셀 기록 오류.
      * Side Effects: 메모리 workbook만 변경하며 소수·큰 정수는 원문 문자열로 기록한다. */
-    private void cell(Cell target, JsonNode cell, Styles st) {
+    private void cell(Cell target, JsonNode cell, Styles st, boolean monetaryHeader) {
         if (cell.hasNonNull("won")) {
             try {
                 writeNumber(target,cell.get("won").asText(),st);
@@ -211,10 +225,35 @@ public class ReportExportService {
             }
         }
         String text = cell.path("text").asText(cell.isTextual() ? cell.asText() : "");
+        if (monetaryHeader) text = wonHeader(text);
         if (cell.path("missing").asBoolean(false) && text.isBlank()) {
             text = "데이터 없음";
         }
         styled(target, text, cell.path("hdr").asBoolean(false) ? st.bold : null);
+    }
+
+    /** 목적: 실제 원 금액을 내보낼 노드가 있는지 확인해 단위 변환 범위를 제한한다.
+     * Args: node 조회 블록 또는 셀. Returns: 유효한 won 값 존재 여부.
+     * Raises: 없음. Side Effects: 읽기만 수행하고 SQL 숫자의 단위를 추측하지 않는다. */
+    private boolean containsWon(JsonNode node) {
+        if (node == null) return false;
+        if (node.hasNonNull("won")) {
+            try {
+                new BigDecimal(node.get("won").asText());
+                return true;
+            } catch (NumberFormatException ignored) {
+                // 원 금액으로 기록할 수 없는 값의 단위는 바꾸지 않는다.
+            }
+        }
+        if (node.isContainerNode()) for (JsonNode child : node) if (containsWon(child)) return true;
+        return false;
+    }
+
+    /** 목적: XLSX 금액 머리글의 축약 통화 단위를 실제 셀의 원 단위와 맞춘다.
+     * Args: label 머리글 또는 금액 블록/카드 이름. Returns: 단위 토큰만 원으로 바꾼 글자.
+     * Raises: 없음. Side Effects: 없음; 본문·비율·100억원 같은 서술 수치는 대상이 아니다. */
+    private String wonHeader(String label) {
+        return SCALED_WON_UNIT.matcher(label).replaceAll("원");
     }
 
     /** 목적: SQL 표의 실제 숫자는 정밀하게 기록하고 기존 문자열은 그대로 유지한다.

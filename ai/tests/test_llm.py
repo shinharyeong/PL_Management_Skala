@@ -122,4 +122,4 @@ def test_reasoning_tool_calls_keep_legacy_effort_and_native_schema(monkeypatch):
     assert call["max_completion_tokens"] == 77 and call["reasoning_effort"] == "none"
     assert "temperature" not in call and "response_format" not in call and "max_tokens" not in call
     assert call["tools"][0]["function"]["name"] == "company_pnl"
-    assert call["tool_choice"] == "auto" and call["parallel_tool_calls"] is False
+    assert call["tool_choice"] == "auto" and call["parallel_tool_calls"] is True

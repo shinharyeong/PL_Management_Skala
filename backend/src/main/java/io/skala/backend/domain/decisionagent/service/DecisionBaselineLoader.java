@@ -22,6 +22,18 @@ public class DecisionBaselineLoader {
     private final JdbcTemplate jdbc;
     private final Clock clock;
 
+    /** 목적: 연도 필터 없이 가장 최근 기간의 확정본을 제안한다. Args: 없음. Returns: 기간·버전 내림차순 최대 100개 기준. Raises: DB 조회 오류. Side Effects: DB 읽기만. */
+    public List<Baseline> recent() {
+        return jdbc.query("""
+                SELECT m.id,p.year,r.month,m.seq,m.created_at,count(ms.submission_id) AS source_count
+                FROM master_version m JOIN submission_request r ON r.id=m.request_id
+                JOIN annual_plan p ON p.id=r.annual_plan_id JOIN master_source ms ON ms.master_id=m.id
+                WHERE r.type='MONTHLY_ACTUAL'
+                GROUP BY m.id,p.year,r.month ORDER BY p.year DESC,r.month DESC,m.seq DESC,m.id DESC LIMIT 100
+                """, (rs,i) -> new Baseline(rs.getString("id"),MasterLabels.monthly(rs.getInt("month"),rs.getInt("seq")),
+                rs.getInt("year"),rs.getInt("month"),rs.getObject("created_at",OffsetDateTime.class),rs.getInt("source_count")));
+    }
+
     /** 목적: 확정된 월별 master 버전 선택지를 조회한다. Args: year 기준 연도, null이면 올해. Returns: 모든 확정 버전. Raises: INVALID_REQUEST 연도 오류. Side Effects: DB 읽기. */
     public List<Baseline> list(Integer year) {
         int selectedYear = year == null ? LocalDate.now(clock.withZone(ZoneId.of("Asia/Seoul"))).getYear() : year;

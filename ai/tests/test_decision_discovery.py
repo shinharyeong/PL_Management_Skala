@@ -137,6 +137,21 @@ class DiscoveryCoreTests(unittest.TestCase):
                 self.assertEqual(result["protectedCategories"], [])
                 self.assertTrue(result["needsConfirmation"])
 
+    def test_goal_quote_selects_target_from_baseline_increment_sentence(self) -> None:
+        """기준액·증가액·목표액이 함께 있어도 원문 목표 부분만 인용해야 통과한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError: 복수 금액 인용 허용·정확 목표 거부.
+        Side Effects: 합성 문장·모델 대역만 검증한다.
+        """
+        prompt = "2026년 연간 영업이익 기준 111600000000원보다 50억원 높은 116600000000원을 검토 목표로 삼습니다."
+        goal = model_goal_fixture()
+        goal.update(targetProfitWon="116600000000", targetQuote="116600000000원을 검토 목표로 삼습니다.", protectedQuotes=[])
+        self.assertEqual(core.validate_goal(goal, prompt, 2026)["targetProfitWon"], "116600000000")
+        goal["targetQuote"] = prompt
+        with self.assertRaises(core.GoalValidationError) as failed:
+            core.validate_goal(goal, prompt, 2026)
+        self.assertEqual(failed.exception.code, "TARGET_QUOTE")
+
     def test_known_protection_is_retained_and_new_protection_needs_confirmation(self) -> None:
         """기존 보호 조건을 유지하며 원문 기반 추가 제안도 확인 대상으로 둔다.
 
@@ -284,6 +299,7 @@ class DiscoveryRuntimeTests(unittest.TestCase):
         self.assertIsNone(response["hypotheses"][0]["amountWon"])
         self.assertEqual(ask.call_args.args[0].ai_timeout_seconds, 20)
         self.assertEqual(ask.call_args.args[0].ai_max_retries, 0)
+        self.assertEqual(ask.call_args_list[0].kwargs["max_tokens"], 1500)
 
     def test_model_off_still_reads_fixed_evidence_before_fallback(self) -> None:
         """모델 생략 시에도 읽기 Tool에서 확인한 자료로만 기본 가설을 만든다.
@@ -339,6 +355,59 @@ class DiscoveryRuntimeTests(unittest.TestCase):
             response = graph.discover_analysis(discovery_fixture(), settings=self.settings, evidence_reader=reader)
         reader.assert_called_once_with(["pnl-1", "explanation-1"])
         self.assertEqual(response["steps"][1]["status"], "TEMPLATE")
+        self.assertEqual(response["steps"][3]["status"], "COMPLETED")
+        self.assertEqual(response["mode"], "TEMPLATE")
+
+    def test_output_limit_has_safe_usage_diagnostic_and_no_full_success(self) -> None:
+        """출력 잘림은 토큰·고정 코드로 남기고 다음 유효 제안도 전체 성공으로 높이지 않는다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError: 잘림·부분 성공 오표시.
+        Side Effects: 모의 모델·읽기와 메모리 로그만 사용한다.
+        """
+        replies = [graph.llm.ModelOutputLimitError(100, 500), JsonReply(model_proposal_fixture(), 2, 2)]
+        with patch.object(graph.llm, "ask_json", side_effect=replies):
+            response = graph.discover_analysis(discovery_fixture(), settings=self.settings,
+                                               evidence_reader=Mock(return_value=evidence_fixture()))
+        self.assertEqual(response["mode"], "TEMPLATE")
+        self.assertEqual(response["steps"][3]["status"], "COMPLETED")
+        event = graph.CallLog(self.settings.output_dir).load()["calls"][0]
+        self.assertEqual(event["error"], "MODEL_OUTPUT_LIMIT")
+        self.assertEqual(event["output_tokens"], 500)
+
+    def test_validation_log_identifies_field_without_model_text(self) -> None:
+        """숫자 주장 오류는 필드·고정 코드만 남기며 모델 답변 본문을 로그하지 않는다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError: 진단 누락·원문 유출.
+        Side Effects: 모의 모델·메모리 logger만 호출한다.
+        """
+        proposal = model_proposal_fixture()
+        proposal["hypotheses"][0]["rationale"] = "private-source는 35억원 확보 가능"
+        replies = [JsonReply({"refIds": ["pnl-1", "explanation-1"]}, 1, 1), JsonReply(proposal, 1, 1)]
+        with patch.object(graph.llm, "ask_json", side_effect=replies), patch.object(graph.logger, "warning") as log:
+            response = graph.discover_analysis(discovery_fixture(), settings=self.settings,
+                                               evidence_reader=Mock(return_value=evidence_fixture()))
+        logged = str(log.call_args_list)
+        self.assertIn("hypotheses.0.rationale", logged)
+        self.assertIn("HYPOTHESIS_NUMERIC_CLAIM", logged)
+        self.assertNotIn("private-source", logged)
+        self.assertNotIn("35", logged)
+        self.assertEqual(response["mode"], "TEMPLATE")
+
+    def test_schema_diagnostics_redact_unknown_model_field_names(self) -> None:
+        """모델이 추가한 임의 키와 값도 오류 진단에 그대로 노출하지 않는다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError: 임의 입력 키·값 노출.
+        Side Effects: 메모리 검증만 수행한다.
+        """
+        proposal = model_proposal_fixture()
+        proposal["private-key-name"] = "secret-value"
+        try:
+            core.validate_discovery_proposal(proposal, discovery_fixture(), evidence_fixture())
+        except ValueError as error:
+            details = graph.validation_details(error)
+        else:
+            self.fail("추가 필드가 수락됐습니다.")
+        self.assertEqual(details, [{"field": "<unknown>", "code": "SCHEMA_EXTRA_FORBIDDEN"}])
 
     def test_invalid_model_amount_falls_back_to_grounded_questions(self) -> None:
         """숫자를 추가한 모델 가설을 원문 기반 기본 질문으로 대체한다.

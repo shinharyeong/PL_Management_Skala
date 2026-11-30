@@ -8,11 +8,12 @@ import logging
 from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
+from pydantic import ValidationError
 
 from ..config import Settings, get_settings
 from ..services import llm
 from ..services.call_log import CallLog
-from .discovery_core import (DISCOVERY_LIMITATIONS, GoalValidationError, default_references, fallback_goal, fallback_hypotheses,
+from .discovery_core import (DISCOVERY_LIMITATIONS, DiscoveryValidationError, GoalValidationError, default_references, fallback_goal, fallback_hypotheses,
                              validate_discovery_context, validate_discovery_proposal, validate_goal,
                              validate_read_result, validate_references)
 from .discovery_models import DiscoveryRequest, GoalInterpretRequest
@@ -26,6 +27,8 @@ GOAL_RULES = (
     '"protectedQuotes": [{"category":"HEADCOUNT 또는 RND", "quote":"보호를 요구한 요청문 부분 인용"}], '
     '"uncertainties": ["확인이 필요한 점"]} 형태다. '
     "금액은 요청에 명시된 목표만 단위 변환한다. 매출 목표와 영업이익 목표를 혼동하지 않는다. "
+    "targetQuote는 최종 목표 금액 하나만 포함하는 요청문 그대로의 연속 부분문자열이다. 기준액·증가액·목표액이 한 문장에 함께 있어도 문장 전체를 인용하지 않는다. "
+    "예를 들어 '기준 200억원보다 50억원 높은 250억원을 목표로'의 targetQuote는 '250억원을 목표로'처럼 목표 부분만 고른다. 실제 응답에서는 요청의 숫자 표기를 바꾸지 않는다. 단일 목표 인용을 선택할 수 없으면 targetProfitWon과 targetQuote를 null로 둔다. "
     "금액이 불명확하거나 충돌하면 null로 둔다. 연도가 명시되지 않았으면 선택 연도를 쓰고 yearQuote는 null로 둔다. "
     "보호 조건은 부정·예외·조건문을 읽고 명시적으로 보호를 요청한 경우에만 부분 인용과 함께 제안한다. "
     "인용은 원문 그대로 복사하며 연결어·조사를 바꾸지 않는다. 한 문장이 여러 보호 범주를 함께 지칭하면 각 범주에 같은 전체 문장 인용을 사용한다. 인건비와 R&D가 함께 적힌 요청을 범주별 새 문장으로 재작성하지 않는다. "
@@ -122,9 +125,41 @@ def call_model(settings: Settings, allow_model: bool, task: str, system: str,
         usage.append({"task": task, "model": bounded.openai_model, "outcome": "success",
                       "input_tokens": reply.input_tokens, "output_tokens": reply.output_tokens})
         return reply.data, None
-    except Exception:
-        usage.append({"task": task, "model": bounded.openai_model, "outcome": "error", "error": "MODEL_FAILED"})
+    except Exception as error:
+        code = {"JSONDecodeError": "MODEL_JSON_PARSE", "APITimeoutError": "MODEL_TIMEOUT",
+                "RateLimitError": "MODEL_RATE_LIMIT", "AuthenticationError": "MODEL_AUTH_FAILED",
+                "ValueError": "MODEL_RESPONSE_INVALID"}.get(type(error).__name__, "MODEL_FAILED")
+        event = {"task": task, "model": bounded.openai_model, "outcome": "error", "error": code}
+        if isinstance(error, llm.ModelOutputLimitError):
+            event.update(error="MODEL_OUTPUT_LIMIT", input_tokens=error.input_tokens, output_tokens=error.output_tokens)
+        usage.append(event)
         return None, "모델 응답을 사용하지 못해 기본 규칙으로 제안했습니다."
+
+
+def validation_details(error: ValueError) -> list[dict[str, str]]:
+    """실패한 스키마 필드와 고정 오류 코드만 반환한다.
+
+    Args: error 목표·가설·Pydantic 검증 오류.
+    Returns: 원문·금액·비밀·알 수 없는 입력 키를 포함하지 않는 진단 목록.
+    Raises: 없음.
+    Side Effects: 없음. 응답 원문을 저장하거나 외부로 보내지 않는다.
+    """
+    if isinstance(error, DiscoveryValidationError):
+        return [{"field": error.field, "code": error.code}]
+    if isinstance(error, GoalValidationError):
+        field = {"UNCERTAINTY_CLAIM": "uncertainties", "TARGET_QUOTE": "targetQuote", "TARGET_VALUE": "targetProfitWon",
+                 "TARGET_RANGE": "targetProfitWon", "YEAR_QUOTE": "yearQuote", "PROTECTED_QUOTE": "protectedQuotes"}.get(error.code, "contract")
+        return [{"field": "goalProposal." + field, "code": error.code}]
+    if isinstance(error, ValidationError):
+        allowed = {"refIds", "goalProposal", "targetProfitWon", "targetYear", "targetQuote", "yearQuote", "protectedQuotes",
+                   "category", "quote", "uncertainties", "hypotheses", "organizationId", "title", "rationale",
+                   "evidenceRefs", "sourceQuote", "questions"}
+        result = []
+        for issue in error.errors(include_url=False, include_context=False, include_input=False)[:8]:
+            field = ".".join(str(part) if isinstance(part, int) or part in allowed else "<unknown>" for part in issue["loc"])
+            result.append({"field": field, "code": "SCHEMA_" + issue["type"].upper()})
+        return result
+    return [{"field": "contract", "code": "VALIDATION_FAILED"}]
 
 
 def discovery_context_node(state: DiscoveryState) -> dict[str, Any]:
@@ -163,11 +198,12 @@ def reference_plan_node(state: DiscoveryState) -> dict[str, Any]:
         return {"refs": [], "steps": step(state, "reference_plan", "읽을 수 있는 고정 근거 없음", "SKIPPED")}
     model_catalog = [{**item, "label": item["label"][:200]} for item in catalog]
     value, reason = call_model(state["settings"], state["allow_model"], "decision_discovery_plan", REFERENCE_SYSTEM,
-                               {"request": payload["prompt"], "catalog": model_catalog}, 500)
+                               {"request": payload["prompt"], "catalog": model_catalog}, 1500)
     if value is not None:
         try:
             refs = validate_references(value, catalog)
-        except ValueError:
+        except ValueError as error:
+            logger.warning("decision_discovery validation_rejected task=reference_plan details=%s", json.dumps(validation_details(error)))
             reason = "모델의 조회 대상이 허용 목록과 달라 기본 조회 범위를 사용했습니다."
     limitations = [*state["limitations"], *([reason] if reason else [])]
     if len(refs) < len(catalog):
@@ -219,6 +255,7 @@ def hypothesis_node(state: DiscoveryState) -> dict[str, Any]:
     hypotheses = fallback_hypotheses(items)
     reason = None
     mode = "TEMPLATE"
+    proposal_valid = False
     if items:
         model_items = [{key: item[key] for key in ("refId", "kind", "organizationId", "label")} |
                        {"text": item["text"][:2000]} for item in items]
@@ -228,8 +265,14 @@ def hypothesis_node(state: DiscoveryState) -> dict[str, Any]:
         if value is not None:
             try:
                 goal, hypotheses = validate_discovery_proposal(value, payload, items)
-                mode = "MODEL"
-            except ValueError:
+                proposal_valid = True
+                if all(any(step["key"] == key and step["status"] == "COMPLETED" for step in state["steps"])
+                       for key in ("reference_plan", "evidence_read")):
+                    mode = "MODEL"
+                else:
+                    reason = "모델 가설의 원문 대조는 통과했지만 조회 계획은 기본 규칙을 사용해 전체 모델 탐색 완료로 표시하지 않았습니다."
+            except ValueError as error:
+                logger.warning("decision_discovery validation_rejected task=hypothesis_proposal details=%s", json.dumps(validation_details(error)))
                 reason = "모델 제안의 원문 인용·참조·숫자 계약을 확인하지 못해 근거에 연결된 기본 질문으로 대체했습니다."
     else:
         reason = "사용 가능한 근거 본문이 없어 개선 가설을 생성하지 않았습니다."
@@ -237,8 +280,8 @@ def hypothesis_node(state: DiscoveryState) -> dict[str, Any]:
     if any(len(item["text"]) > 2000 for item in items):
         limitations.append("모델에 제공하는 근거 본문은 자료별 앞부분으로 제한했습니다. 원문 전체 검토가 필요할 수 있습니다.")
     return {"goal": goal, "hypotheses": hypotheses, "mode": mode, "limitations": limitations,
-            "steps": step(state, "hypothesis_proposal", "모델의 목표·검토 가설 원문 대조" if mode == "MODEL" else "기본 목표 추출·근거 확인 질문 구성",
-                          "COMPLETED" if mode == "MODEL" else "TEMPLATE")}
+            "steps": step(state, "hypothesis_proposal", "모델의 목표·검토 가설 원문 대조" if proposal_valid else "기본 목표 추출·근거 확인 질문 구성",
+                          "COMPLETED" if proposal_valid else "TEMPLATE")}
 
 
 def discovery_response_node(state: DiscoveryState) -> dict[str, Any]:

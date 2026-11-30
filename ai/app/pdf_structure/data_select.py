@@ -1041,9 +1041,19 @@ COL_KINDS = ("current", "cmp", "cmpval", "gap", "cause", "unknown")
 
 
 def _classify(h: str, has_num: bool, explicit_current: bool) -> dict | None:
+    """표 머리의 명시적 비교 표현을 원값 열보다 먼저 판별한다.
+
+    Args: h 열 머리 글자, has_num 숫자 칸 존재 여부, explicit_current 표의 실적 열 존재 여부.
+    Returns: 현재 값·비교 원값·비교 차이·소명 등의 열 명세 또는 None.
+    Raises: 없음. Side Effects: 없음; 대비율은 금액 차이로 계산하지 않고 unknown으로 남긴다.
+    """
     kw = _KEYWORD.search(h)
     if "원인" in h or "소명" in h or "사유" in h:
         return {"t": "cause"}
+    if kw and ("대비" in h or "比" in h):
+        if any(marker in h for marker in ("%", "％", "율", "률")):
+            return {"t": "unknown", "label": h}
+        return {"t": "cmp", "name": _cname(kw.group(0))}
     if "Gap" in h or "차이" in h or "증감" in h:
         return {"t": "gap"}
     if "실적" in h or (not kw and has_num):
