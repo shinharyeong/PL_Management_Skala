@@ -2,6 +2,7 @@
 외래키만 뺀 스키마 + 손으로 계산한 작은 시나리오. 홈 화면과의 숫자 대조는 백엔드 ReportViewsIntegrationTest 에도 있다. AI 쪽 코드(조회·SQL 가드·값 채우기)가 뷰를 그대로 읽는지도 같이 본다."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import os
 import re
 import unittest
@@ -73,6 +74,7 @@ def _seed(c: psycopg.Connection) -> None:
     """
     ex = c.execute
     ex("INSERT INTO organization(id, code, name) VALUES (1,'A1','사업부1'), (2,'A2','사업부2'), (3,'A3','쉬는조직')")
+    ex("INSERT INTO app_user(id,email,name,role) VALUES (1,'reviewer@example.invalid','기획 검토자','PLANNER')")
     ex("UPDATE organization SET active=false WHERE id=3")
     ex("INSERT INTO annual_plan(id, year, status) VALUES (1, 2030, 'CONFIRMED')")
     for rid, typ, mon, st in ((10, "ANNUAL_PLAN", None, "CLOSED"), (5, "MONTHLY_ACTUAL", 5, "CLOSED"), (6, "MONTHLY_ACTUAL", 6, "OPEN")):
@@ -116,9 +118,13 @@ def _seed(c: psycopg.Connection) -> None:
            (rid, basis, base, cur, cur - base, round((cur - base) * 100 / abs(base), 8), exceeded))
     gc(1, "PLAN", 900, 1000, True); gc(1, "PREVIOUS", 1000, 1000, False)
     gc(2, "PLAN", 350, 400, True); gc(3, "PLAN", 900, 1000, True)
-    ex("INSERT INTO review_explanation(review_item_id, round, requested_at, answer, answered_at, verdict) VALUES (1,1,now(),'수락된 원문입니다',now(),'ACCEPTED')")
-    ex("INSERT INTO review_explanation(review_item_id, round, requested_at, answer, verdict) VALUES (2,1,now(),NULL,'PENDING')")
-    ex("INSERT INTO review_explanation(review_item_id, round, requested_at, answer, answered_at, verdict) VALUES (3,1,now(),'다시 쓴 답',now(),'PENDING')")      # 답이 왔고 아직 판단 전 → RE_REVIEW
+    ex("INSERT INTO review_explanation(review_item_id, round, requested_at, answer, answered_at, verdict, review_note, reviewed_by, reviewed_at) "
+       "VALUES (1,1,now(),'수락된 원문입니다',now(),'ACCEPTED','계획 차이와 원문 근거를 확인했습니다',1,TIMESTAMPTZ '2030-06-01 09:00:00+00')")
+    ex("INSERT INTO review_explanation(review_item_id, round, requested_at, answer, verdict, review_note, reviewed_by, reviewed_at) "
+       "VALUES (2,1,now(),NULL,'PENDING','미수락 검토 메모',1,TIMESTAMPTZ '2030-06-01 09:00:00+00')")
+    # 답변 도착 전·후 모두 수락되지 않은 검토 원문과 작성자·시각은 공개 뷰에서 숨겨야 한다.
+    ex("INSERT INTO review_explanation(review_item_id, round, requested_at, answer, answered_at, verdict, review_note, reviewed_by, reviewed_at) "
+       "VALUES (3,1,now(),'다시 쓴 답',now(),'PENDING','재검토 중인 메모',1,TIMESTAMPTZ '2030-06-01 09:00:00+00')")
 
 
 def _rpt():
@@ -168,6 +174,20 @@ class ReportMigrationFixtureTests(unittest.TestCase):
         self.assertIn('plan_submission_id', master_inserts[0])
         self.assertIn('(1,1,51,100),(1,2,52,101),(2,1,51,100),(2,2,52,101)', master_inserts[0])
 
+    def test_explanation_fixture_includes_review_context_in_view_order(self) -> None:
+        """공유 AI fixture의 소명 열이 출처·기획 검토 필드까지 실제 뷰 순서를 유지한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError: 명시 계약과 다른 열·순서.
+        Side Effects: 메모리 문자열만 확인하며 DB·파일을 만들지 않는다.
+        """
+        declaration = re.search(r'CREATE TABLE IF NOT EXISTS explanation\((.*?)\);', db.DDL, re.S)
+        self.assertIsNotNone(declaration)
+        columns = [part.strip().split()[0] for part in declaration.group(1).split(',')]
+        self.assertEqual(columns, ['version', 'explanation_id', 'gap_key', 'gap_id', 'org_code', 'org_name',
+                                  'kind', 'item', 'year', 'month', 'scenario', 'link_type', 'status', 'verdict',
+                                  'rounds', 'answer', 'src', 'review_item_id', 'submission_id', 'review_note',
+                                  'reviewer_name', 'reviewed_at'])
+
 
 def test_views_follow_the_home_rules_on_the_real_backend_schema():
     """변경된 조회·저장 경계의 회귀 동작을 검증한다.
@@ -210,6 +230,11 @@ def test_views_follow_the_home_rules_on_the_real_backend_schema():
         ("RI-1-PLAN", "PLAN", 900, 1000, 100, "11.11", "ACCEPTED", "수락"), ("RI-2-PLAN", "PLAN", 350, 400, 50, "14.29", "IN_PROGRESS", "검토중"), ("RI-3-PLAN", "PLAN", 900, 1000, 100, "11.11", "RE_REVIEW", "검토중")]
     assert q("SELECT gap_key, gap_id, link_type, status, answer FROM explanation WHERE version='master-2030-05' ORDER BY gap_key") == [
         ("RI-1", "RI-1-PLAN", "GAP", "수락", "수락된 원문입니다"), ("RI-2", "RI-2-PLAN", "GAP", "검토중", None), ("RI-3", "RI-3-PLAN", "GAP", "검토중", None)]
+    # 조직 회신과 별도 기획 의견·작성자·시각은 실제 원천 ID에 연결되며 수락된 소명만 노출한다.
+    assert q("SELECT gap_key, review_item_id, submission_id, review_note, reviewer_name, reviewed_at "
+             "FROM explanation WHERE version='master-2030-05' ORDER BY gap_key") == [
+        ("RI-1", 1, 51, "계획 차이와 원문 근거를 확인했습니다", "기획 검토자", datetime(2030, 6, 1, 9, tzinfo=timezone.utc)),
+        ("RI-2", 2, 51, None, None, None), ("RI-3", 3, 51, None, None, None)]
     ai_schema = os.environ["AI_DB_SCHEMA"] + "_ai"
     db.open_writer(schema_override=ai_schema).close()                           # 테스트 자료용 스키마(db_support.py)와 보고서 뷰의 컬럼 이름·순서를 비교한다
     cols = lambda sc, t: [tuple(r) for r in con.execute("SELECT column_name FROM information_schema.columns WHERE table_schema = ? AND table_name = ? ORDER BY ordinal_position", (sc, t)).fetchall()]

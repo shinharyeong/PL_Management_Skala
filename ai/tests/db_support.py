@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS gap(
   previous_won NUMERIC(30,6), current_won NUMERIC(30,6), diff_won NUMERIC(30,6), rate_percent TEXT, status TEXT, explanation_status TEXT);
 CREATE TABLE IF NOT EXISTS explanation(
   version TEXT NOT NULL, explanation_id TEXT, gap_key TEXT, gap_id TEXT, org_code TEXT, org_name TEXT, kind TEXT, item TEXT, year INTEGER, month INTEGER, scenario TEXT,
-  link_type TEXT, status TEXT, verdict TEXT, rounds INTEGER, answer TEXT, src TEXT);
+  link_type TEXT, status TEXT, verdict TEXT, rounds INTEGER, answer TEXT, src TEXT,
+  review_item_id BIGINT, submission_id BIGINT, review_note TEXT, reviewer_name TEXT, reviewed_at TIMESTAMPTZ);
 CREATE OR REPLACE VIEW v_op AS
   SELECT version, org_code, org_name, year, month, scenario,
          SUM(CASE WHEN kind='매출' THEN amount_won ELSE 0 END) AS revenue_won,
