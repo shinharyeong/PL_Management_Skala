@@ -7,12 +7,8 @@ import io.skala.backend.domain.master.service.MasterPublisher;
 import io.skala.backend.domain.request.entity.SubmissionRequest;
 import io.skala.backend.domain.request.repository.SubmissionRequestRepository;
 import io.skala.backend.domain.request.value.RequestType;
-import io.skala.backend.domain.review.entity.ReviewExplanation;
 import io.skala.backend.domain.review.entity.ReviewItem;
-import io.skala.backend.domain.review.repository.ReviewExplanationRepository;
 import io.skala.backend.domain.review.repository.ReviewItemRepository;
-import io.skala.backend.domain.review.value.ExplanationVerdict;
-import io.skala.backend.domain.review.value.WorkflowState;
 import io.skala.backend.domain.submission.dto.DecisionRequest;
 import io.skala.backend.domain.submission.dto.DecisionResponse;
 import io.skala.backend.domain.submission.entity.ParsingJob;
@@ -34,7 +30,6 @@ import java.time.OffsetDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -58,8 +53,8 @@ public class SubmissionDecisionService {
     private final SubmissionRequestRepository submissionRequestRepository;
     private final ParsingJobRepository parsingJobRepository;
     private final ReviewItemRepository reviewItemRepository;
-    private final ReviewExplanationRepository reviewExplanationRepository;
     private final AppUserRepository appUserRepository;
+    private final ApprovedReviewItems approvedReviewItems;
     private final MasterPublisher masterPublisher;
     private final MasterVersionRepository masterVersionRepository;
     private final AnnualMasterRepository annualMasterRepository;
@@ -82,13 +77,9 @@ public class SubmissionDecisionService {
             reject(submission, request, planner, now);
             return new DecisionResponse(submissionQueryService.toResponse(submission), null);
         }
-        List<ReviewItem> items = reviewItemRepository.findAllWithReportItemBySubmissionId(submissionId);
-        Map<Long, ReviewItem> byId = items.stream().collect(Collectors.toMap(ReviewItem::getId, Function.identity()));
-        boolean pendingExplanation = reviewExplanationRepository.findAllBySubmissionId(submissionId).stream()
-                .anyMatch(e -> notAccepted(byId.get(e.getReviewItem().getId()), e));
-        if (pendingExplanation) {
-            throw SubmissionErrorCode.EXPLANATIONS_NOT_ACCEPTED.exception();
-        }
+        // 제출본 승인은 Gap 검토가 끝나지 않은 항목(검토 필요·회신 대기·보완 요청)이 있어도 된다.
+        // 그 순간 '승인됨'(현재 회차 소명 수락 또는 소명 없이 항목 승인)인 항목만 반영 결과로 기록한다.
+        approvedReviewItems.of(submissionId).forEach(item -> item.markReflected(now));
         int approvedSeq = submissionRepository.findMaxApprovedSeq(submission.getRequestId(),
                 submission.getOrganizationId()) + 1;
         submission.approve(approvedSeq, planner, now);
@@ -96,15 +87,6 @@ public class SubmissionDecisionService {
                 .map(published -> masterRef(published, submission))
                 .orElse(null);
         return new DecisionResponse(submissionQueryService.toResponse(submission), master);
-    }
-
-    /** 제외하지 않은 활성 항목의 현재 회차 소명이 수락되지 않았는지 */
-    private static boolean notAccepted(ReviewItem item, ReviewExplanation e) {
-        return item != null && Boolean.TRUE.equals(item.getActive())
-                && item.getWorkflowState() != WorkflowState.EXCLUDED
-                && item.getWorkflowState() != WorkflowState.APPROVED
-                && Objects.equals(e.getRound(), item.getCurrentRound())
-                && e.getVerdict() != ExplanationVerdict.ACCEPTED;
     }
 
     private void reject(Submission submission, DecisionRequest request, AppUser planner, OffsetDateTime now) {

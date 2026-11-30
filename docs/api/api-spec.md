@@ -190,7 +190,7 @@ HOME-03~06 계산 기준:
 | REQ-03A | POST | `/submission-requests/{requestId}/targets` | 진행 중인 월간 요청의 미요청 조직에 추가 발송 | `organizationIds[]`, `dueAt`, `message` | 요청 요약 · 기존 제출·기한 유지, 추가 조직별 발송 시각·기한·메시지 저장. 이미 발송한 조직이 섞이면 전체 취소(`REQUEST_TARGET_ALREADY_SELECTED`) | P | MONTH-001 | request_target.dispatch_* |
 | REQ-04 | GET | `/submission-requests/{requestId}` | 조직별 진행 현황 표 | — | `request`, `targets[{organization, selected, requestedAt(=조직별 요청 발송일), dueAt, displayStatus: NOT_REQUESTED·SUBMITTED·OVERDUE·WAITING, latestSubmission{id, status, label}}]` · 미요청 조직의 발송일·기한은 null | P | YEAR-002, MONTH-002 | request_target, submission |
 | REQ-05 | GET | `/submissions` | 조직 행을 눌렀을 때 회신 이력 카드 | `requestId`, `organizationId` | `items[{id, label, status, submittedBy, submittedAt, replyMessage, file{name, url}, reviewComment, reviewedAt}]` | P | YEAR-003, MONTH-003 | submission |
-| REQ-06 | POST | `/submissions/{submissionId}/decisions` | 회신 수락 또는 재제출 요청(재요청 시 코멘트 필수). 전 조직 수락 시 연간·월간 master 자동 생성 | `decision`=APPROVE·REJECT, `comment`(REJECT 필수), `rejectedReviewItemIds[]`(반려 항목), `expectedStateToken` | `submission{status, approvedLabel}`, `masterPublished{id, label}?` · 오류 `EXPLANATIONS_NOT_ACCEPTED`, `COMMENT_REQUIRED` | P | YEAR-003, MONTH-003, HIST-004 | submission.reject_reason·approved_seq, review_item.rejected, master_version, annual_master |
+| REQ-06 | POST | `/submissions/{submissionId}/decisions` | 회신 수락 또는 재제출 요청(재요청 시 코멘트 필수). 전 조직 수락 시 연간·월간 master 자동 생성. 승인은 Gap 검토가 남아 있어도 되며, 그 순간 '승인됨'(소명 수락·항목 승인)인 항목만 반영(review_item.reflected_at)으로 기록 | `decision`=APPROVE·REJECT, `comment`(REJECT 필수), `rejectedReviewItemIds[]`(반려 항목), `expectedStateToken` | `submission{status, approvedLabel}`, `masterPublished{id, label}?` · 오류 `COMMENT_REQUIRED` | P | YEAR-003, MONTH-003, HIST-004 | submission.reject_reason·approved_seq, review_item.rejected, master_version, annual_master |
 | REQ-07 | GET | `/submissions/{submissionId}/file` | 회신 첨부(제출 엑셀) 다운로드 | — | 파일 스트림 | P·O | YEAR-003, MONTH-003, ARCH-002 | stored_object |
 
 ## 5. 월간 시트 관리 · Gap 검토 (FR-MONTH-004~012) — 경영기획팀
@@ -215,7 +215,7 @@ HOME-03~06 계산 기준:
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | ARCH-01 | GET | `/organizations` | 조직 검색·선택 (REQ-01과 같음) | `q` | 조직 목록 | P | ARCH-001 | organization |
 | ARCH-02 | GET | `/organizations/{organizationId}/versions` | 월별 최종 버전, 월을 고르면 그 달 버전 이력 | `year`, `month`(선택) | `months[{month, finalLabel}]`, `history[{submissionId, label, status, lastModifiedAt, file{name, url}}]` | P | ARCH-002 | submission |
-| ARCH-03 | GET | `/submissions/{submissionId}/change-history` | 버전의 변경 이력(변경 일자별 항목·소명 사유, 소명/재소명) | — | `dates[{changedAt, state: EXPLAINED·RE_EXPLAINED, items[{no, code, name, month, scenario, explanation}]}]` | P | ARCH-003 | review_item, review_explanation |
+| ARCH-03 | GET | `/submissions/{submissionId}/change-history` | 버전의 변경 이력(변경 일자별 항목·소명 사유, 소명/재소명). 아카이브 화면은 승인된 제출본만 보이고, 이 값과 PROOF-02의 answerCell·reflected로 제출 원본 엑셀에서 승인됨 항목의 답안지 칸에만 사유를 표시한다 | — | `dates[{changedAt, state: EXPLAINED·RE_EXPLAINED, items[{no, code, name, month, scenario, explanation}]}]` | P | ARCH-003 | review_item, review_explanation |
 | ARCH-04 | GET | `/masters` | 월별 master 목록과 상태 | `year` | `items[{id, month, label, state: WAITING·CONFIRMED, createdAt}]` | P | ARCH-004 | master_version |
 | ARCH-05 | GET | `/masters/{masterId}/file` | master 엑셀 다운로드 | — | xlsx 스트림 | P | ARCH-004 | master_source |
 
@@ -242,7 +242,7 @@ HOME-03~06 계산 기준:
 | ID | 메서드 | 경로 | 설명 | 주요 요청 | 주요 응답 | 권한 | FR | 관련 테이블 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | PROOF-01 | POST | `/submissions/{submissionId}/validation` | 비교 기준 대비 변경 감지·소명 대상 생성 | `expectedStateToken` | `baseline{submissionId, label, kind: PREV_MONTH_APPROVED·REJECTED·NONE}`, `progress{answered, required}`, `canSubmit` · 연간 계획 첫 제출은 `kind: NONE` | O | PROOF-001, 007, RESUB-005 | review_item, gap_comparison, submission_validation |
-| PROOF-02 | GET | `/review-items` | 소명 대상 목록(매출/비용 → 대상 월 실적/추정 → 항목). Gap 기준은 내려주지 않음 | `submissionId`, `view=ORG` | `tree[{group, month, scenario, items[{reviewItemId, name, sourceCell, baseline, current, previous?, rate, rateLabel, answerState: EMPTY·WRITTEN}]}]` | O | PROOF-002, RESUB-005 | review_item, financial_value |
+| PROOF-02 | GET | `/review-items` | 소명 대상 목록(매출/비용 → 대상 월 실적/추정 → 항목). Gap 기준은 내려주지 않음 | `submissionId`, `view=ORG` | `tree[{group, month, scenario, items[{reviewItemId, name, sourceCell, answerCell?(소명이 붙는 답안지 칸, 예 답안지!AF14), reflected(제출본 승인 때 승인됨이던 항목), baseline, current, previous?, rate, rateLabel, answerState: EMPTY·WRITTEN}]}]` | O | PROOF-002, RESUB-005 | review_item, financial_value |
 | PROOF-03 | GET | `/review-items/{reviewItemId}` | 변경 내역 상세 + 지난 소명 사유(승인 배지) (GAP-08과 같은 경로, 조직 보기) | — | `rows[{sourceCell, baseline, previous?, current, diff, rate}]`, `previousExplanation{answer, verdict: ACCEPTED, label}?`, `requestNote?`(재제출 요청 메시지) | O | PROOF-003, 004, RESUB-005 | review_item, review_explanation |
 | PROOF-04 | PUT | `/review-items/{reviewItemId}/answer` | 이번 소명 작성·수정(제출 전까지) | `answer`, `expectedStateToken` | `answerState: WRITTEN`, `progress` | O | PROOF-005 | review_explanation |
 | PROOF-05 | POST | `/review-items/{reviewItemId}/attachments` | 소명 파일 첨부(검사 후 로컬/PVC 초안 저장, 제출 시 보존) | multipart `file`(1~16MiB), `expectedStateToken` | `attachment{id, name, size}` | O | PROOF-005 | review_attachment, stored_object |
@@ -255,7 +255,7 @@ HOME-03~06 계산 기준:
 | ID | 메서드 | 경로 | 설명 | 주요 요청 | 주요 응답 | 권한 | FR | 관련 테이블 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | HIST-01 | GET | `/submissions` | 제출본 목록·필터(월간/연간 탭) | `type`=MONTHLY_ACTUAL·ANNUAL_PLAN, `year`, `month`, `displayStatus`=PENDING·APPROVED·RESUBMIT_REQUESTED·SUPERSEDED | `total`, `items[{id, requestTitle, period, submittedAt, displayStatus, label, actions}]` | O | HIST-001, 002 | submission |
-| HIST-02 | GET | `/submissions/{submissionId}` | 제출본 상세(검토 대기·재제출 요청·반려된 제출본) | — | `status`, `submittedAt`, `file`, `baseline`, `previousSubmission?`, `explanations[{item, month, answer}]`, `inheritedExplanations[]`, `rejectComment?`, `rejectedItems[{reviewItemId, sourceCell, reason, previousExplanation}]`, `nextSubmission?`, `history[{event: SUBMITTED·RESUBMIT_REQUESTED·RESUBMITTED, actor, at}]` | O | HIST-003, 004, RESUB-001 | submission, review_item.rejected, review_explanation |
+| HIST-02 | GET | `/submissions/{submissionId}` | 제출본 상세(검토 대기·재제출 요청·반려된 제출본) | — | `status`, `submittedAt`, `file`, `baseline`, `previousSubmission?`, `explanations[{item, month, answer}]`, `inheritedExplanations[]`, `rejectComment?`, `rejectedItems[{reviewItemId, sourceCell, reason, previousExplanation}]`, `nextSubmission?`, `history[{event: SUBMITTED·RESUBMIT_REQUESTED·RESUBMITTED, actor, at}]`, `approvedItemCount`(Gap 검토 승인됨 항목 수, 승인 확인창용) | O | HIST-003, 004, RESUB-001 | submission, review_item.rejected, review_explanation |
 
 재제출 흐름(FR-RESUB-001, 005, 007)은 새 API 없이 UP-01~06 → PROOF-01~08을 그대로 쓴다. 비교 기준이 반려된 제출본이면 PROOF-02·03 응답에 `previous`(직전 제출값)가 함께 온다.
 

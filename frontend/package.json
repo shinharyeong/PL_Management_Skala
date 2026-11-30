@@ -21,7 +21,8 @@
     "primeicons": "7.0.0",
     "primevue": "4.5.5",
     "vue": "^3.5.41",
-    "vue-router": "^5.3.1"
+    "vue-router": "^5.3.1",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^6.0.8",

@@ -193,6 +193,8 @@ docstring/JSDoc을 기준으로 한다.
 | Management `changeArchiveYear(value)` | InputNumber의 숫자/null → Promise<void> | update:modelValue → loadArchive. 기준 연도 변경·읽기 조회 |
 | Management `annualExpansion()` / `annualRowClass(target)` / `versionRowClass(version)` | 펼친 조직·선택 버전 → 확장 사전 / 강조 클래스 | computed·DataTable. ID를 숫자로 변환하지 않음 |
 | Management `flattenArchiveChanges()` | 날짜별 변경 이력 → changedAt을 추가한 복사 행 | archiveChanges computed → DataTable. 원본 소명·항목 보존 |
+| `buildChangeMap()` (`lib/workbook-changes.js`) | 검토 목록(answerCell·sourceCell) + 항목 상세 + 변경 이력 → 칸별 변경 정보 | 아카이브 버전 엑셀 보기(acceptedOnly: 최신 소명 수락 항목만)(`SubmissionWorkbookViewer`)에서 답안지 칸은 빨간색·사유, 세부 원천 칸은 근거로 표시 |
+| `matchUnit()` (`lib/workbook-changes.js`) | 서버 금액(원) + 엑셀 칸 숫자 → 그 칸 단위(원·천원·백만원·억원) | 엑셀 보기 말풍선 금액을 시트 단위(답안지 억원·세부 천원)로 표시 |
 | Management `bulkAccept()` | 확인한 대기 조직 → Promise<void> | Dialog 수락 버튼. Dialog 닫기·제출본 재조회·순차 승인·결과별 안내 |
 
 `LiveNotifications.vue`는 기존 조회·읽음 처리 함수를 유지하며 필터를 Button·Checkbox,

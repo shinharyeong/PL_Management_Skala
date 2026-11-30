@@ -15,13 +15,21 @@ public record ParserSubmissionData(
         Owner owner,
         List<ReportItem> reportItems,
         List<Line> lines,
-        List<Diagnostic> diagnostics
+        List<Diagnostic> diagnostics,
+        List<ControlValue> controlValues
 ) {
 
     public ParserSubmissionData {
         reportItems = reportItems == null ? List.of() : List.copyOf(reportItems);
         lines = lines == null ? List.of() : List.copyOf(lines);
         diagnostics = diagnostics == null ? List.of() : List.copyOf(diagnostics);
+        controlValues = controlValues == null ? List.of() : List.copyOf(controlValues);
+    }
+
+    /** 답안지 칸 위치가 없는 파서 결과(테스트·이전 계약)용. */
+    public ParserSubmissionData(String adapterVersion, String sourceSha256, Owner owner, List<ReportItem> reportItems,
+                                List<Line> lines, List<Diagnostic> diagnostics) {
+        this(adapterVersion, sourceSha256, owner, reportItems, lines, diagnostics, List.of());
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -85,6 +93,15 @@ public record ParserSubmissionData(
             String sourceCell,
             String sourceRecordId
     ) {
+    }
+
+    /**
+     * 답안지(보고 시트)의 항목·기간별 칸 위치. 소명은 이 칸 단위(답안지 항목 × 월 × 구분)로 붙는다.
+     * 금액은 검토에 쓰지 않으므로 받지 않고, 위치만 저장해 제출본 엑셀 보기에서 칸을 표시한다.
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record ControlValue(String reportItemKey, Integer year, Integer month, String scenario,
+                               String sourceSheet, String sourceCell) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

@@ -12,7 +12,9 @@ public record SubmissionDetailResponse(
         List<SubmissionReviewDetail.Written> explanations,
         List<ExplanationResponse> inheritedExplanations,
         List<SubmissionReviewDetail.Rejected> rejectedItems,
-        List<HistoryEvent> history
+        List<HistoryEvent> history,
+        /** Gap 검토 '승인됨' 항목 수. 검토 대기면 지금 승인 시 반영될 수, 승인됐으면 반영으로 기록된 수, 그 밖에는 0 */
+        int approvedItemCount
 ) {
 
     /** event: SUBMITTED · RESUBMIT_REQUESTED · RESUBMITTED · APPROVED */

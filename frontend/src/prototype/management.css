@@ -88,3 +88,9 @@
 .mg-report-error{font-size:14px;border-left:3px solid #a66b14}
 @media(max-width:1200px){.mg-tabs .btn{min-width:108px}.mg-report-stepper strong{flex-basis:100%}.mg-report-card{padding:22px}.mg-notification-action{min-width:136px}}
 @media(max-width:760px){.management-panels{gap:22px}.management-panels h1{font-size:25px}.mg-heading{padding-bottom:16px}.mg-stat,.mg-request-form,.mg-annual-progress,.mg-report-card,.mg-block-editor{padding:20px}.mg-filter-row{padding:12px}.mg-notification{padding:20px}.mg-notification-action{align-items:center}.mg-expanded td{padding:12px}.mg-report-stepper{padding:16px}.mg-month-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.mg-month-grid button{padding:16px}.mg-dropzone{padding:20px}.mg-template{flex-wrap:wrap}.mg-actions{flex-wrap:wrap}.mg-report-editor>.mg-section-heading>input{font-size:18px}}
+/* 아카이브 버전 행: 누르면 바로 아래에 제출 엑셀을 펼친다. 표가 엑셀 너비만큼 늘어나지 않게 칸 너비를 표에 맞춘다. */
+.mg-version-row{cursor:pointer}.mg-version-row:hover{background:#f6f6f5}.mg-version-caret{display:inline-block;width:18px;color:#757571}
+.mg-version-detail>td{white-space:normal;padding:0 0 20px;max-width:1px;background:#fff}.mg-version-detail .wb-viewer{border-radius:0;box-shadow:none;border:0;padding:12px 4px 0}
+/* 펼친 엑셀 안의 칸에는 버전 표(.mg-table) 칸 여백·글씨(density.css 25행)가 적용되지 않게 되돌린다. 그 규칙보다 구체적이어야 한다. */
+.app-layout .main-content .mg-table .mg-version-detail .wb-viewer .wb-grid td,.mg-version-detail .wb-grid td{padding:0 5px;line-height:1.3;font-size:12px;vertical-align:middle;border-bottom:1px solid #f0f2f5}
+.app-layout .main-content .mg-table .mg-version-detail .wb-viewer .wb-grid th,.mg-version-detail .wb-grid th{padding:0 6px 0 0;line-height:1.3;font-size:10px;vertical-align:middle}

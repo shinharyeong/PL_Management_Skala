@@ -1,0 +1,317 @@
+<script setup>
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { usePrototypeStore } from '../prototype/live-store.js'
+import { answerLayout, buildChangeMap, changeCounts, columnPixels, detectUnit, matchUnit, mergeLayout, rowLabel, tooltipLines, visibleSize } from '../lib/workbook-changes.js'
+
+/** 아카이브 엑셀 보기: 제출 원본(또는 master 엑셀)을 시트 그대로 보여 주고, 제출본이면 이전 승인본 대비 바뀐 칸을 빨갛게 칠한다.
+ * 칸에 마우스를 올리면 항목·이전값→현재값·소명 사유를 보여 준다. 서버 값은 표시만 하고 바꾸지 않는다.
+ * Props: submissionId 제출본 ID(있으면 바뀐 칸·소명을 표시), fileUrl 엑셀 주소(없으면 제출 원본 주소),
+ *   prepareUrl 받기 전에 POST로 파일을 만들어 두는 주소(master), fileName 파일명, changeHistory 그 버전의 change-history 응답. */
+const props = defineProps({
+  submissionId: { type: [String, Number], default: null },
+  fileUrl: { type: String, default: '' },
+  prepareUrl: { type: String, default: '' },
+  fileName: { type: String, default: '' },
+  changeHistory: { type: Object, default: null },
+})
+const store = usePrototypeStore()
+const loading = ref(false), error = ref(''), workbook = ref(null), review = ref(null), details = ref(new Map()), active = ref('')
+const tip = ref(null), scroller = ref(null)
+let XLSX = null, generation = 0
+onBeforeUnmount(() => generation++)
+
+// 아카이브에는 Gap 검토에서 승인(소명 수락)까지 간 칸만 표시한다.
+const changes = computed(() => buildChangeMap(review.value, props.changeHistory, details.value, { acceptedOnly: true }))
+const counts = computed(() => changeCounts(changes.value))
+const sheetNames = computed(() => {
+  const wb = workbook.value
+  if (!wb) return []
+  const hidden = new Set((wb.Workbook?.Sheets || []).filter(s => s.Hidden).map(s => s.name))
+  return wb.SheetNames.filter(name => !hidden.has(name) || counts.value[name])
+})
+
+/** 시트별 금액 단위. 양식은 시트마다 다르다(답안지 억원, 세부 천원). 바뀐 칸의 엑셀 숫자와 서버 금액을 견줘 정하고,
+ * 견줄 칸이 없으면 시트 제목 줄(1~3행)의 '(천원, …)' 글자, 그것도 없으면 null(단위 표시 안 함). */
+const sheetUnits = computed(() => {
+  const wb = workbook.value, out = {}
+  if (!wb) return out
+  for (const change of changes.value.values()) {
+    if (out[change.sheet]) continue
+    const unit = matchUnit(change.current, wb.Sheets[change.sheet]?.[change.cell]?.v)
+    if (unit) out[change.sheet] = unit
+  }
+  for (const name of wb.SheetNames) {
+    if (out[name]) continue
+    const ws = wb.Sheets[name], texts = []
+    for (const key of Object.keys(ws || {})) {
+      if (key[0] === '!' || ws[key]?.t !== 's' || Number(key.replace(/^[A-Z]+/, '')) > 3) continue
+      if (/단위|\(.*원/.test(ws[key].v)) texts.push(ws[key].v)
+    }
+    if (texts.length) out[name] = detectUnit(texts)
+  }
+  return out
+})
+const unit = computed(() => sheetUnits.value[active.value] || null)
+
+/** 시트의 기간 열 모양(답안지·세부 시트의 계획 / 실적·추정 열). 기간 머리글이 없는 시트(코드표 등)는 null. */
+const layout = computed(() => {
+  const ws = workbook.value?.Sheets?.[active.value]
+  if (!ws || !ws['!ref'] || !XLSX) return null
+  const found = answerLayout((r, c) => ws[XLSX.utils.encode_cell({ r, c })], XLSX.utils.decode_range(ws['!ref']))
+  return found && (found.plan.length || found.actual.length) ? found : null
+})
+// 엑셀과 같은 순서(계획 → 실적·추정)로 둔다.
+const PARTS = [{ key: 'plan', label: '계획' }, { key: 'actual', label: '실적·추정' }]
+const part = ref('actual')
+/** 답안지 묶음별 바뀐 칸 수. */
+const partCounts = computed(() => {
+  const out = { actual: 0, plan: 0 }
+  if (!layout.value || !XLSX) return out
+  const plan = new Set(layout.value.plan)
+  for (const c of changes.value.values()) if (c.sheet === active.value) out[plan.has(XLSX.utils.decode_cell(c.cell).c) ? 'plan' : 'actual']++
+  return out
+})
+// 시트를 바꾸면 바뀐 칸이 많은 묶음을 먼저 연다.
+watch([active, layout], () => {
+  const found = layout.value
+  if (!found) return
+  // 한쪽 묶음만 있는 파일(연간 취합본은 계획만)은 그 묶음을 연다.
+  if (!found.actual.length) part.value = 'plan'
+  else if (!found.plan.length) part.value = 'actual'
+  else part.value = partCounts.value.plan > partCounts.value.actual ? 'plan' : 'actual'
+})
+const bothParts = computed(() => !!layout.value?.plan.length && !!layout.value?.actual.length)
+
+/** 고른 시트를 엑셀 모양대로 격자로: 숨긴 행·열은 빼고(바뀐 칸이 있으면 남김), 열 너비·행 높이·병합을 따른다.
+ * Returns: { cols:[{ letter, width }], rows:[{ no, height, cells:[{ addr, text, numeric, rowspan, colspan, change }] }], truncated } */
+const grid = computed(() => {
+  const ws = workbook.value?.Sheets?.[active.value]
+  if (!ws || !ws['!ref'] || !XLSX) return { cols: [], rows: [], truncated: false }
+  const range = XLSX.utils.decode_range(ws['!ref'])
+  const sheetChanges = [...changes.value.values()].filter(c => c.sheet === active.value).map(c => ({ ...c, ...XLSX.utils.decode_cell(c.cell) }))
+  const size = visibleSize(range, sheetChanges)
+  const colInfo = ws['!cols'] || [], rowInfo = ws['!rows'] || []
+  const changedCols = new Set(sheetChanges.map(c => c.c)), changedRows = new Set(sheetChanges.map(c => c.r))
+  // 답안지는 기간 머리글(예: J5)부터, 고른 묶음(계획 또는 실적·추정) 열만 그린다. 앞쪽 계층 열(A~)은 항목명 한 열로 합친다.
+  const answer = layout.value, partCols = answer ? new Set(answer[part.value]) : null
+  // 세부 시트는 앞쪽 설명 열(조직명·분류·산출근거 등)을 그대로 두고 금액 열만 묶음으로 거른다.
+  const keepLabels = answer?.kind === 'detail'
+  const openCols = Array.from({ length: size.cols }, (_, c) => c)
+    .filter(c => (!colInfo[c]?.hidden || changedCols.has(c)) && (!partCols || partCols.has(c) || (keepLabels && c < answer.firstCol)))
+  const openRows = Array.from({ length: size.rows }, (_, r) => r)
+    .filter(r => (!rowInfo[r]?.hidden || changedRows.has(r)) && (!answer || r >= answer.headerRow))
+  // 빈 여백 줄이기: 글자·숫자가 하나도 없는 행·열은 그리지 않는다(병합 칸은 왼쪽 위에 글자가 있으므로 남는다).
+  const filled = (r, c) => changedRows.has(r) && changedCols.has(c) || cellText(ws[XLSX.utils.encode_cell({ r, c })]) !== ''
+  const shownCols = openCols.filter(c => openRows.some(r => filled(r, c)))
+  const shownRows = openRows.filter(r => shownCols.some(c => filled(r, c)))
+  const { spans, covered } = mergeLayout(ws['!merges'], shownRows, shownCols)
+  // 열 너비 정보가 없는 파일(직접 만든 xlsx 등)은 내용 길이에 맞춘다(묶음 머리글 행은 옆으로 이어지므로 빼고 셈한다).
+  const fit = c => Math.min(220, Math.max(56, ...shownRows.filter(r => answer?.kind !== 'detail' || r !== answer.headerRow)
+    .map(r => textPixels(cellText(ws[XLSX.utils.encode_cell({ r, c })])) + 6)))
+  const cols = shownCols.map(c => ({ index: c, letter: XLSX.utils.encode_col(c),
+    width: colInfo[c]?.width || colInfo[c]?.wch || colInfo[c]?.wpx ? columnPixels(colInfo[c]) : fit(c) }))
+  // 항목명 열 고정: 첫 숫자 열 앞의 글자 열들을 왼쪽에 붙여 둔다(너무 넓으면 고정하지 않는다).
+  const firstNumber = answer?.kind === 'answer' ? 0 : cols.findIndex(col => shownRows.some(r => ws[col.letter + (r + 1)]?.t === 'n'))
+  let pin = firstNumber > 0 ? firstNumber : 0, left = 36
+  if (cols.slice(0, pin).reduce((sum, col) => sum + col.width, 0) > 360) pin = 0
+  cols.slice(0, pin).forEach(col => { col.left = left; left += col.width })
+  const rows = shownRows.map(r => {
+    const cells = []
+    for (let i = 0; i < cols.length; i++) {
+      const col = cols[i]
+      if (covered.has(`${r},${col.index}`)) continue
+      const addr = col.letter + (r + 1), cell = ws[addr], span = spans.get(`${r},${col.index}`)
+      const text = cellText(cell), change = changes.value.get(`${active.value}!${addr}`) || null
+      let colspan = span?.colspan || 1
+      // 엑셀처럼 글자 칸은 오른쪽 빈칸으로 이어서 보여 준다(글자 폭만큼만).
+      if (!span && !change && text && cell?.t !== 'n' && !text.includes('\n')) {
+        let room = col.width
+        const stop = i < pin ? pin : cols.length
+        while (room < textPixels(text) && i + colspan < stop) {
+          const next = cols[i + colspan], key = `${r},${next.index}`, nextAddr = next.letter + (r + 1)
+          if (covered.has(key) || spans.has(key) || cellText(ws[nextAddr]) || changes.value.has(`${active.value}!${nextAddr}`)) break
+          room += next.width; colspan++
+        }
+      }
+      cells.push({ addr, text, numeric: cell?.t === 'n', rowspan: span?.rowspan || 1, colspan, merged: !!span, change,
+        left: col.left, edge: i < pin && i + colspan >= pin })
+      i += colspan - 1
+    }
+    if (answer?.kind === 'answer') {
+      const label = rowLabel((row, c) => ws[XLSX.utils.encode_cell({ r: row, c })], r, answer.firstCol)
+      cells.unshift({ addr: `label-${r}`, text: r === answer.headerRow ? '항목' : r <= answer.headerRow + 3 ? '' : label?.text || '', depth: label?.depth || 0,
+        label: true, rowspan: 1, colspan: 1, left: 36, edge: true, change: null })
+    }
+    const height = rowInfo[r]?.hpx
+    return { no: r + 1, height: height > 0 ? Math.min(Math.round(height), 24) : 20, changed: changedRows.has(r), cells }
+  })
+  // 기간 머리글(…'11월')까지는 위에 고정해, 아래로 내려도 어느 달 칸인지 보이게 한다.
+  const monthRow = rows.slice(0, 12).findLastIndex(row => row.cells.some(cell => /^\d{1,2}월$/.test(cell.text)))
+  let top = 0
+  rows.forEach((row, index) => { if (index <= monthRow) { row.top = top; top += row.height } })
+  const labelWidth = answer?.kind === 'answer' ? Math.min(220, Math.max(120, ...rows.map(row => row.cells[0].text ? textPixels(row.cells[0].text) + row.cells[0].depth * 10 : 0))) : 0
+  return { cols, rows, labelWidth, truncated: size.truncated, width: cols.reduce((sum, col) => sum + col.width, 36 + labelWidth) }
+})
+
+async function load() {
+  const g = ++generation
+  loading.value = true; error.value = ''; workbook.value = null; review.value = null; details.value = new Map(); tip.value = null
+  try {
+    XLSX ||= await import('xlsx')
+    if (props.prepareUrl) await store.api(props.prepareUrl, { method: 'POST' })
+    const [blob, items] = await Promise.all([
+      store.api(props.fileUrl || `/api/v1/submissions/${props.submissionId}/file`, { blob: true }),
+      props.submissionId ? store.api(`/api/v1/review-items?view=ORG&submissionId=${props.submissionId}`).catch(() => null) : null,
+    ])
+    // cellStyles: 열 너비·숨김·행 높이를 읽는다(무료판 SheetJS는 칸 색·글꼴은 읽지 않는다).
+    const wb = XLSX.read(await blob.arrayBuffer(), { type: 'array', cellFormula: false, cellHTML: false, cellStyles: true })
+    if (g !== generation) return
+    details.value = await loadDetails(items, g)
+    if (g !== generation) return
+    workbook.value = wb; review.value = items
+    // 소명이 붙는 칸(답안지)이 가장 많은 시트를 먼저 연다. 없으면 근거 칸이 있는 시트, 그다음 첫 시트.
+    const ranked = [...sheetNames.value].sort((a, b) => (counts.value[b]?.answer || 0) - (counts.value[a]?.answer || 0) || (counts.value[b]?.source || 0) - (counts.value[a]?.source || 0))
+    const first = ranked.find(name => counts.value[name]) || sheetNames.value[0] || ''
+    active.value = first
+  } catch (cause) {
+    if (g === generation) error.value = cause?.message ? `엑셀을 열지 못했습니다. ${cause.message}` : '엑셀을 열지 못했습니다.'
+  } finally {
+    if (g === generation) loading.value = false
+  }
+}
+watch(() => [props.submissionId, props.fileUrl], load, { immediate: true })
+
+/** 글자 폭 어림값(px): 한글 등 넓은 글자 13px, 나머지 8px, 칸 안쪽 여백 12px. */
+function textPixels(text) {
+  let width = 12
+  for (const ch of text) width += ch.charCodeAt(0) > 0x2e7f ? 13 : 8
+  return width
+}
+/** 엑셀에 보이는 글자(표시 형식이 적용된 cell.w: 천 단위 쉼표·△ 음수·'-' 0)를 그대로 쓴다. 형식 글자가 없을 때만 직접 쉼표를 넣는다. */
+function cellText(cell) {
+  if (!cell) return ''
+  // 표시 형식이 'General'(형식 없음)인 숫자는 칸이 좁아 잘리지 않게 쉼표·소수 둘째 자리로 보여 준다.
+  if (cell.t === 'n' && Number.isFinite(cell.v) && (!cell.z || cell.z === 'General')) return cell.v.toLocaleString('ko-KR', { maximumFractionDigits: 2 })
+  // '#,##0.###' 같은 형식은 정수에 끝 점이 남는다(예: '246,188,362.'). 보기 좋게 끝 점만 뺀다.
+  if (cell.w !== undefined && cell.w !== null) return String(cell.w).trim().replace(cell.t === 'n' ? /\.(?=\)?$)/ : /$^/, '')
+  if (cell.t === 'n' && Number.isFinite(cell.v)) return cell.v.toLocaleString('ko-KR', { maximumFractionDigits: 6 })
+  return String(cell.v ?? '')
+}
+/** 바뀐 항목의 상세(원천 칸별 값·최신 회신)를 8개씩 나눠 불러온다. 실패한 항목은 대표 칸만 쓴다. */
+async function loadDetails(items, g) {
+  const ids = [...new Set((items?.groups || []).flatMap(group => (group.months || []).flatMap(slot => (slot.items || []).map(item => String(item.reviewItemId)))))]
+  const out = new Map()
+  for (let i = 0; i < ids.length && g === generation; i += 8) {
+    const batch = await Promise.all(ids.slice(i, i + 8).map(id => store.api(`/api/v1/review-items/${id}`).then(d => [id, d]).catch(() => null)))
+    for (const pair of batch) if (pair) out.set(pair[0], pair[1])
+  }
+  return out
+}
+/** 시트·묶음을 바꾸면 첫 바뀐 칸이 보이게 가로·세로로 옮긴다(앞쪽 설명 열이 많은 세부 시트에서 빨간 칸이 화면 밖에 있지 않게). */
+watch(() => [active.value, part.value, workbook.value], async () => {
+  await nextTick()
+  const box = scroller.value, td = box?.querySelector('td.wb-changed, td.wb-source')
+  if (!box) return
+  if (!td) { box.scrollLeft = 0; box.scrollTop = 0; return }
+  box.scrollLeft = Math.max(0, td.offsetLeft - box.clientWidth / 2)
+  box.scrollTop = Math.max(0, td.offsetTop - box.clientHeight / 2)
+})
+/** 바뀐 칸 위에서만 말풍선을 띄운다(이벤트 위임). */
+function hover(event) {
+  const td = event.target.closest?.('td[data-addr]')
+  const change = td ? changes.value.get(`${active.value}!${td.dataset.addr}`) : null
+  if (!change) { tip.value = null; return }
+  const x = Math.min(event.clientX + 14, window.innerWidth - 340), y = Math.min(event.clientY + 14, window.innerHeight - 180)
+  tip.value = { x, y, addr: td.dataset.addr, lines: tooltipLines(change, sheetUnits.value[change.sheet] || '원') }
+}
+</script>
+
+<template>
+  <section class="card wb-viewer" aria-label="제출본 엑셀 보기">
+    <div class="wb-head">
+      <h3>{{ fileName || '제출 원본' }}</h3>
+      <span class="muted wb-legend"><template v-if="unit">단위 {{ unit }}</template><template v-if="submissionId"><span><i class="wb-key wb-key-answer"></i>소명 칸</span><span><i class="wb-key wb-key-source"></i>근거 칸</span><span>칸에 마우스를 올리면 사유가 보입니다</span></template></span>
+    </div>
+    <p v-if="loading" class="muted" role="status">엑셀을 여는 중입니다…</p>
+    <p v-else-if="error" class="error" role="alert">{{ error }}</p>
+    <template v-else-if="workbook">
+      <div class="wb-tabs" role="tablist" aria-label="시트">
+        <button v-for="name in sheetNames" :key="name" type="button" role="tab" :aria-selected="active === name" :class="{ on: active === name }" @click="active = name; tip = null">
+          {{ name }}<b v-if="counts[name]?.answer" title="소명이 붙은 칸">{{ counts[name].answer }}</b><em v-if="counts[name]?.source" title="근거로 바뀐 세부 칸">{{ counts[name].source }}</em>
+        </button>
+      </div>
+      <div v-if="bothParts" class="wb-parts" role="group" aria-label="계획·실적 구분">
+        <button v-for="p in PARTS" :key="p.key" type="button" :aria-pressed="part === p.key" :class="{ on: part === p.key }" @click="part = p.key; tip = null">
+          {{ p.label }}<b v-if="partCounts[p.key]">{{ partCounts[p.key] }}</b>
+        </button>
+      </div>
+      <div ref="scroller" class="wb-scroll" tabindex="0" @mousemove="hover" @mouseleave="tip = null">
+        <table class="wb-grid" :style="{ width: grid.width + 'px' }">
+          <colgroup><col style="width:36px"><col v-if="grid.labelWidth" :style="{ width: grid.labelWidth + 'px' }"><col v-for="col in grid.cols" :key="col.letter" :style="{ width: col.width + 'px' }"></colgroup>
+          <tbody>
+            <tr v-for="row in grid.rows" :key="row.no" :class="{ 'wb-row-changed': row.changed, 'wb-frozen': row.top !== undefined }" :style="{ height: row.height + 'px', '--top': row.top !== undefined ? row.top + 'px' : undefined }">
+              <th>{{ row.no }}</th>
+              <td v-for="cell in row.cells" :key="cell.addr" :rowspan="cell.rowspan > 1 ? cell.rowspan : undefined" :colspan="cell.colspan > 1 ? cell.colspan : undefined" :title="!cell.change && cell.text.length > 12 ? cell.text : undefined" :data-addr="cell.change ? cell.addr : undefined" :style="cell.left !== undefined ? { '--left': cell.left + 'px', paddingLeft: cell.label ? 6 + cell.depth * 10 + 'px' : undefined } : undefined" :class="{ 'wb-label': cell.label, 'wb-pin': cell.left !== undefined, 'wb-pin-edge': cell.edge, 'wb-num': cell.numeric, 'wb-merged': cell.merged, 'wb-wide': cell.merged && cell.colspan > 3, 'wb-multiline': cell.text.includes('\n'), 'wb-changed': cell.change && cell.change.kind !== 'source', 'wb-source': cell.change?.kind === 'source', 'wb-unanswered': cell.change && cell.change.kind !== 'source' && cell.change.answerState === 'UNANSWERED' }" :aria-label="cell.change ? `${cell.addr} 바뀐 칸, ${cell.change.name}` : undefined">{{ cell.text }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p v-if="grid.truncated" class="muted caption">시트가 커서 앞부분만 보여 줍니다. 바뀐 칸이 있는 위치까지는 모두 보입니다.</p>
+    </template>
+    <div v-if="tip" class="wb-tip" role="tooltip" :style="{ left: tip.x + 'px', top: tip.y + 'px' }">
+      <strong>{{ active }}!{{ tip.addr }}</strong>
+      <div v-for="line in tip.lines" :key="line.label"><span>{{ line.label }}</span>{{ line.text }}</div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.wb-viewer { display:flex; flex-direction:column; gap:10px; min-width:0; }
+.wb-head { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
+.wb-head h3 { margin:0; font-size:15px; }
+.wb-legend { display:flex; gap:12px; flex-wrap:wrap; font-size:12px; }
+.wb-tabs { display:flex; gap:4px; overflow-x:auto; border-bottom:1px solid var(--line); }
+.wb-tabs button { border:1px solid var(--line); border-bottom:0; background:var(--canvas); border-radius:6px 6px 0 0; padding:5px 10px; font-size:12px; white-space:nowrap; display:flex; gap:6px; align-items:center; }
+.wb-tabs button.on { background:#fff; font-weight:600; box-shadow:inset 0 2px 0 var(--accent); }
+.wb-tabs b { background:#d92d20; color:#fff; border-radius:9px; padding:0 6px; font-size:11px; }
+.wb-tabs em { font-style:normal; background:#fde2df; color:#b42318; border-radius:9px; padding:0 6px; font-size:11px; }
+.wb-key { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px; }
+.wb-key-answer { background:#e5372a; outline:1px solid #912018; }
+.wb-key-source { background:#ffd9d4; outline:1px solid #f04438; }
+.wb-scroll { overflow:scroll; max-height:65vh; border:1px solid var(--line); border-radius:6px; background:#fff; }
+/* 엑셀처럼 가로·세로 이동 막대를 늘 보이게 한다(맥은 기본적으로 숨김). 표를 누른 뒤 방향키로도 움직인다. */
+.wb-scroll::-webkit-scrollbar { width:14px; height:14px; }
+.wb-scroll::-webkit-scrollbar-track { background:#f2f4f7; }
+.wb-scroll::-webkit-scrollbar-thumb { background:#98a2b3; border-radius:7px; border:3px solid #f2f4f7; }
+.wb-scroll::-webkit-scrollbar-thumb:hover { background:#667085; }
+.wb-scroll::-webkit-scrollbar-corner { background:#f2f4f7; }
+.wb-grid { border-collapse:separate; border-spacing:0; table-layout:fixed; font-size:12px; line-height:1.3; font-variant-numeric:tabular-nums; }
+.wb-grid th { position:sticky; left:0; z-index:1; background:#f6f7f9; color:#98a2b3; font-weight:400; font-size:10px; text-align:right; padding:0 6px 0 0; border-right:1px solid #e4e7ec; }
+.wb-grid td { border-right:1px solid #f0f2f5; border-bottom:1px solid #f0f2f5; background:#fff; padding:0 5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.wb-grid tr.wb-frozen td, .wb-grid tr.wb-frozen th { position:sticky; top:var(--top); z-index:2; background:#f8fafc; color:#344054; font-weight:600; }
+.wb-grid tr.wb-frozen th { z-index:3; }
+.wb-grid td.wb-label { color:#344054; }
+.wb-parts { display:inline-flex; align-self:flex-start; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+.wb-parts button { border:0; background:#fff; padding:5px 14px; font-size:12px; display:flex; gap:6px; align-items:center; }
+.wb-parts button + button { border-left:1px solid var(--line); }
+.wb-parts button.on { background:#1d2939; color:#fff; font-weight:600; }
+.wb-parts b { background:#d92d20; color:#fff; border-radius:9px; padding:0 6px; font-size:11px; }
+.wb-grid td.wb-pin { position:sticky; left:var(--left); z-index:1; }
+.wb-grid tr.wb-frozen td.wb-pin { z-index:3; }
+.wb-grid td.wb-pin-edge { box-shadow:inset -1px 0 0 #d0d5dd, 4px 0 6px -4px #1018281f; }
+.wb-grid td.wb-num { text-align:right; }
+.wb-grid td.wb-merged { text-align:center; vertical-align:middle; white-space:normal; }
+/* 여러 달에 걸친 묶음 머리글('2026년 실적')은 가운데 두면 화면 밖에 있을 수 있어 왼쪽에 붙인다. */
+.wb-grid td.wb-merged.wb-wide { text-align:left; }
+/* 엑셀에서 Alt+Enter로 줄을 나눈 글자(산출근거 등)는 엑셀처럼 여러 줄로 보여 준다. */
+.wb-grid td.wb-multiline { white-space:pre-line; vertical-align:top; padding-top:2px; padding-bottom:2px; }
+/* 바뀐 줄은 옅게 칠하고 행 번호에 표시해, 넓은 시트에서도 어느 줄인지 먼저 보이게 한다. */
+.wb-grid tr.wb-row-changed td { background:#fff6f5; }
+.wb-grid tr.wb-row-changed th { background:#d92d20; color:#fff; font-weight:700; }
+.wb-grid td.wb-changed { background:#e5372a !important; color:#fff; font-weight:700; box-shadow:inset 0 0 0 2px #912018; cursor:help; }
+.wb-grid td.wb-source { background:#ffd9d4 !important; color:#912018; font-weight:600; box-shadow:inset 0 0 0 1px #f04438; cursor:help; }
+.wb-grid td.wb-unanswered { background:#f79009 !important; color:#fff; box-shadow:inset 0 0 0 2px #93370d; }
+.wb-tip { position:fixed; z-index:50; max-width:320px; background:#1d2939; color:#fff; border-radius:8px; padding:10px 12px; font-size:12px; line-height:1.6; box-shadow:0 8px 24px #0004; pointer-events:none; white-space:pre-wrap; }
+.wb-tip strong { display:block; margin-bottom:4px; }
+.wb-tip span { display:inline-block; min-width:34px; color:#98a2b3; margin-right:6px; }
+</style>
