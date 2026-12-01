@@ -5,10 +5,11 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { usePrototypeStore } from './live-store.js'
 import { saveFile } from './live-api.js'
 import { seoulPeriod } from './domain.js'
-import { applyReportProposals, manualReport, reportDefinition, reportRequest } from './report-api.js'
+import { applyReportProposals, reportDefinition, reportRequest } from './report-api.js'
 import { reportPngOf } from './report-export.js'
 import StructureReview from '../components/StructureReview.vue'
 import ReportStart from '../components/ReportStart.vue'
+import PnlReference from './PnlReference.vue'
 import ReportDataSelect from '../components/ReportDataSelect.vue'
 import ReportClassify from '../components/ReportClassify.vue'
 import ReportStudio from '../components/ReportStudio.vue'
@@ -35,7 +36,7 @@ const COMPARISONS = ['ACTUAL_VS_PLAN', 'ESTIMATE_VS_PLAN']   // 실적 비교(�
 const results = ref(null), question = ref(''), queryResult = ref(null), metricCode = ref(''), metricName = ref('')
 const instruction = ref(''), editResult = ref(null), editSource = ref(''), undo = ref(null)
 const addedKind = ref('metric_table'), addedMetric = ref('영업이익')
-const pdfInput = ref(null), controller = new AbortController()
+const pdfInput = ref(null), uploading = ref(false), controller = new AbortController()
 const pageSizeMap = computed(() => pageSizes(definition.value))
 const dirty = computed(() => definition.value && JSON.stringify(definition.value) !== savedContent.value)
 const assignable = computed(() => categories.value.filter(item => item.assignable))
@@ -119,12 +120,6 @@ async function loadTemplate(id) {
   clearImages(); job.value = null; openDefinition(record.definition, record)
 }
 
-/** 직접 만든 자료 틀로 새 작업을 시작한다.
- * Args: 없음. Returns: 없음. Raises: Error 이름 오류.
- * Side Effects: 화면 작업 초기화.
- */
-function startManual() { clearImages(); job.value = null; openDefinition(manualReport(draftName.value)) }
-
 /** PDF 작업의 최신 상태와 성공한 분석 결과를 읽는다.
  * Args: 없음. Returns: Promise<void>. Raises: HTTP·분석 오류.
  * Side Effects: 서버 조회, 분석 정의와 마스킹 이미지 메모리 표시.
@@ -133,7 +128,7 @@ async function refreshJob() {
   if (!job.value?.id) return
   job.value = await reportRequest(api, 'job', { id: job.value.id })
   if (job.value.status === 'FAILED') throw new Error(job.value.errorMessage || 'PDF 분석에 실패했습니다. 다시 시도하거나 직접 만들어 주세요.')
-  if (job.value.status !== 'SUCCEEDED') { notice.value = 'PDF를 분석하고 있습니다. 잠시 후 분석 상태를 새로고침해 주세요.'; return }
+  if (job.value.status !== 'SUCCEEDED') return
   openDefinition(job.value.definition)
   clearImages()
   for (const page of job.value.pages || []) {
@@ -150,16 +145,18 @@ async function uploadPdf(event) {
   const file = event.files?.[0]
   if (!file) return
   pdfInput.value?.clear()
-  await run(async () => { clearImages(); job.value = await reportRequest(api, 'pdf', { file }); await refreshJob() })
+  uploading.value = true
+  try { await run(async () => { clearImages(); job.value = await reportRequest(api, 'pdf', { file }); await refreshJob() }) }
+  finally { uploading.value = false }
   pollJob()
 }
 
-/** 분석이 끝날 때까지 3초마다 상태를 확인한다(최대 2분). 화면을 떠나거나 단계가 바뀌면 멈춘다.
+/** 분석이 끝날 때까지 3초마다 상태를 확인한다(최대 5분: 추론 모델은 쪽마다 수십 초 걸릴 수 있다). 화면을 떠나거나 단계가 바뀌면 멈춘다.
  * Args: 없음. Returns: Promise<void>. Raises: 없음(오류는 화면에 표시).
  * Side Effects: 서버 조회, 완료 시 분석 정의 표시.
  */
 async function pollJob() {
-  for (let i = 0; i < 40 && job.value?.status === 'RUNNING' && step.value === 0 && !controller.signal.aborted; i++) {
+  for (let i = 0; i < 100 && job.value?.status === 'RUNNING' && step.value === 0 && !controller.signal.aborted; i++) {
     await new Promise(resolve => setTimeout(resolve, 3000))
     if (job.value?.status !== 'RUNNING' || step.value !== 0 || controller.signal.aborted) break
     try { job.value = await reportRequest(api, 'job', { id: job.value.id }) } catch { continue }   // 진행 중에는 조용히 조회(화면을 잠그지 않는다)
@@ -447,11 +444,11 @@ function goto(next) {
     </header>
     <div v-if="error" class="rs-msg err" role="alert">{{ error }}</div>
     <div v-if="notice" class="rs-msg info" role="status">{{ notice }}</div>
-    <div v-if="busy" class="rs-msg info" role="status">처리 중입니다…</div>
+    <div v-if="busy && !uploading" class="rs-msg info" role="status">처리 중입니다…</div>
 
     <fieldset :disabled="busy" :aria-busy="busy">
-      <ReportStart v-if="step === 0" v-model:name="draftName" :templates="templates" :hasMore="!!cursor" :job="job" :busy="busy"
-        @pick="file => uploadPdf({ files: [file] })" @refresh="run(refreshJob)" @manual="run(startManual)" @load="id => run(() => loadTemplate(id))" @more="run(() => loadTemplates())" />
+      <ReportStart v-if="step === 0" :templates="templates" :hasMore="!!cursor" :job="job" :busy="busy" :uploading="uploading"
+        @pick="file => uploadPdf({ files: [file] })" @refresh="run(refreshJob)" @load="id => run(() => loadTemplate(id))" @more="run(() => loadTemplates())"><PnlReference /></ReportStart>
 
       <template v-else-if="definition">
         <template v-if="step === 1">

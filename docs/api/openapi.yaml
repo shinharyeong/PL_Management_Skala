@@ -2214,6 +2214,65 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /home/division-pnl:
+    get:
+      operationId: getHomeDivisionPnl
+      tags:
+      - 홈·전사 손익
+      summary: HOME-07 사업부 한 곳의 월간 매출·영업비용·영업이익 실적과 계획
+      description: 홈 손익(HOME-03)과 같은 확정본·계획 출처와 집계를 쓴다. 보고서 시작 화면의 손익 참고자료가 월별로 읽어 분기·연간을 합산한다. 읽기 전용.
+      x-tables:
+      - master_source
+      - financial_value
+      parameters:
+      - $ref: '#/components/parameters/Year'
+      - name: month
+        in: query
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 12
+        example: 10
+      - name: organizationId
+        in: query
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+      - $ref: '#/components/parameters/HomeQueryMaster'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dataStatus:
+                    $ref: '#/components/schemas/DataStatus'
+                  included:
+                    type: boolean
+                    description: 그 달 출처에 이 조직이 있는지. false면 values의 금액은 모두 null
+                  values:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key:
+                          type: string
+                          enum: [REVENUE, COST, OP]
+                        actual:
+                          $ref: '#/components/schemas/Money'
+                        plan:
+                          $ref: '#/components/schemas/Money'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /home/waterfall:
     get:
       operationId: getHomeWaterfall
