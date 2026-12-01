@@ -106,7 +106,8 @@ const groups = computed(() => [...new Set(rows.value.map(i => i.group))].map(nam
 const majorRowCount = computed(() => groups.value.reduce((count, group) => count + group.childRowCount + 1, 1))
 const cart = computed(() => store.carts[store.activeOrg] || [])
 const detailItems = computed(() => detailSource.value === 'recent' && store.recentCellTarget?.organizationId === store.activeOrg ? [store.recentCellTarget.item, ...cart.value.filter(item => String(item.id) !== String(store.recentCellTarget.id))] : cart.value)
-const ai = useMonthlyMarks(() => (store.currentOrg ? { ...store.currentOrg, requestId: store.monthlyRequest?.request?.id } : null))   // AI 표시(칩·카드·질문 초안·안내 줄)
+// 조직 목록을 받기 전에는 currentOrg가 id 없는 안내용 값이라 조회하지 않는다(organizationId=undefined 400 방지)
+const ai = useMonthlyMarks(() => (store.currentOrg?.id ? { ...store.currentOrg, requestId: store.monthlyRequest?.request?.id } : null))   // AI 표시(칩·카드·질문 초안·안내 줄)
 const detail = computed(() => detailItems.value.find(i => (i.key || i.id) === activeCell.value) || detailItems.value[0])
 const sameCartContext = computed(() => new Set(cart.value.map(i => JSON.stringify(i.conditions))).size <= 1)
 const detailConditions = computed(() => detail.value?.conditions || applied.value || draft.value)
@@ -178,7 +179,8 @@ watch([feedback,conditionError,bulkError,requestError],(values,old=[])=>{
   values.forEach((message,index)=>{if(message&&message!==old[index])store.notify(message,index?'error':'info')})
 })
 watch([()=>props.page,()=>store.monthlyRequest,()=>store.monthlyLoaded],([page,request,loaded])=>{
-  if(loaded&&['monthly','monthly-request'].includes(page)&&!request)store.notify('이번 달 월간 시트 요청이 없습니다. 월간 시트 요청에서 요청을 작성해 주세요.')
+  // 요청 작성 화면에서는 '요청을 작성해 주세요' 안내가 중복이라 월간 관리 화면에서만 띄운다
+  if(loaded&&page==='monthly'&&!request)store.notify('이번 달 월간 시트 요청이 없습니다. 월간 시트 요청에서 요청을 작성해 주세요.')
 },{immediate:true})
 watch([() => props.page, requestRecipients], ([page, recipients]) => {
   if (page === 'monthly-request') { recipientIds.value = recipients.map(o => o.id); bulkError.value = '' }
@@ -234,7 +236,7 @@ function downloadMonthlySubmission(org) { return store.run(() => store.downloadS
 </script>
 
 <template>
-  <div ref="panelElement" class="page-stack monthly-panel" :data-page="page"><p v-if="store.monthlyLoaded && !store.monthlyRequest" class="notice"><span data-copy-key="monthlyText.text001">{{ copy.monthlyText.text001 }}</span></p>
+  <div ref="panelElement" class="page-stack monthly-panel" :data-page="page"><p v-if="store.monthlyLoaded && !store.monthlyRequest && page !== 'monthly-request'" class="notice"><span data-copy-key="monthlyText.text001">{{ copy.monthlyText.text001 }}</span></p>
     <header class="page-heading"><h1><span :data-copy-key="'pages.'+page">{{ copy.pages[page] }}</span><template v-if="['calculator','workspace'].includes(page)">/{{currentOrg.name}}</template></h1><p v-if="['workspace','cell'].includes(page)">{{ currentOrg.name }} · {{ currentOrg.code }} · {{ shown.year }}<span data-copy-key="monthlyText.text003">{{ copy.monthlyText.text003 }}</span> {{ shown.month }}<span data-copy-key="monthlyText.text004">{{ copy.monthlyText.text004 }}</span></p><div v-if="page==='monthly'" class="monthly-heading-actions"><label class="monthly-period-select"><span class="sr-only">마감 월 선택</span><select v-model="periodKey" :disabled="store.busy" aria-label="마감 월 선택"><option v-for="option in periodOptions" :key="option.year+'-'+option.month" :value="option.year+'-'+option.month">{{ option.year }}년 {{ option.month }}월{{ option.requested ? '' : ' · 요청 전' }}</option></select></label><button class="btn primary" @click="emit('navigate','monthly-request')"><span data-copy-key="monthlyText.text006">{{ copy.monthlyText.text006 }}</span></button></div><button v-if="page==='cell'" class="btn" @click="emit('navigate','calculator')">← Gap 화면</button></header>
     <div v-if="feedback" class="notice" role="status">{{ feedback }}</div>
 
