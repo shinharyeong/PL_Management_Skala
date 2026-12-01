@@ -1,6 +1,7 @@
 <script setup>
 import copy from './copy-text.js'
 import { computed, ref, watch, nextTick, onBeforeUnmount, onMounted } from 'vue'
+import { pickMonthlyRequest } from './monthly-period.js'
 const homeRoot=ref(null)
 let homeLayoutObserver
 function sizeHome(){if(homeRoot.value)homeRoot.value.style.setProperty('--home-height',Math.max(160,window.innerHeight-homeRoot.value.getBoundingClientRect().top-16)+'px')}
@@ -20,7 +21,10 @@ import './home-live.css'
 
 const emit = defineEmits(['navigate'])
 const store = usePrototypeStore(), period = ref('MONTH')
-const { year, month } = seoulPeriod()
+// 손익·월간 마감은 '처리 중인 마감 월'을 기본으로 본다(월간 관리와 같은 규칙, monthly-period.js).
+// 월초에 이번 달 요청이 없으면 가장 최근 이전 요청 월을 보여 줘 홈이 비지 않게 한다. 연간 계획 업무는 달력 연도 기준.
+const today = seoulPeriod(), closingPeriod = ref(null)
+const year = computed(() => closingPeriod.value?.year ?? today.year), month = computed(() => closingPeriod.value?.month ?? today.month)
 const pnl = ref(null), closing = ref(null), todos = ref([]), drivers = ref(null), divisions = ref(null), waterfall = ref(null), loading = ref(false)
 const todosExpanded = ref(false), todoSlot = ref(null), todoMore = ref(null), todoClose = ref(null)
 async function expandTodos() {
@@ -46,7 +50,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', outsideTodo)
   document.removeEventListener('keydown', todoEscape)
 })
-const annualYear = ref(year)
+const annualYear = ref(today.year)
 const annualDetail = ref(null), annualMaster = ref(null), annualError = ref('')
 let generation = 0
 onBeforeUnmount(() => generation++)
@@ -89,15 +93,15 @@ const direction = value => value == null ? 0 : compare(value, '0')
 const tone = value => value == null ? '' : direction(value) < 0 ? 'hp-decrease' : direction(value) > 0 ? 'hp-increase' : 'muted'
 const signedMoney = value => value == null ? '—' : (direction(value) > 0 ? '+' : '') + money(value)
 const state = computed(() => ({ CONFIRMED: '확정', PROVISIONAL: '잠정', NONE: '데이터 없음' })[pnl.value?.dataStatus] || '조회 중')
-const periodName = computed(() => period.value === 'YEAR' ? `${year}년` : `${month}월`)
+const periodName = computed(() => period.value === 'YEAR' ? `${year.value}년` : `${month.value}월`)
 const dateRange = computed(() => {
   const pad = value => String(value).padStart(2, '0')
-  const last = new Date(Date.UTC(year, month, 0)).getUTCDate()
-  return `${year}.${period.value === 'YEAR' ? '01' : pad(month)}.01 – ${year}.${period.value === 'YEAR' ? '12.31' : pad(month)+'.'+last}`
+  const y = year.value, m = month.value, last = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  return `${y}.${period.value === 'YEAR' ? '01' : pad(m)}.01 – ${y}.${period.value === 'YEAR' ? '12.31' : pad(m)+'.'+last}`
 })
 const progressGroups = computed(() => [
   {key:'annual', title:`${annualYear.value}년 연간 계획 마감 진행`, dueAt:annualDetail.value?.request?.dueAt, steps:annualProgress(annualDetail.value,annualMaster.value), error:annualError.value},
-  {key:'monthly', title:`${month}월 마감 진행`, dueAt:closing.value?.dueAt, steps:closing.value?.steps || []},
+  {key:'monthly', title:`${month.value}월 마감 진행`, dueAt:closing.value?.dueAt, steps:closing.value?.steps || []},
 ].filter(group => group.key === (period.value === 'YEAR' ? 'annual' : 'monthly')))
 
 watch(period, async () => {
@@ -106,15 +110,21 @@ watch(period, async () => {
   annualError.value = ''; annualDetail.value = null; annualMaster.value = null
   loading.value = true; pnl.value = null; drivers.value = null; divisions.value = null; waterfall.value = null; closing.value = null; todos.value = []
   try {
-    const query = `year=${year}&month=${month}&period=${period.value}`
+    if (!closingPeriod.value) {
+      const requests = await store.pages('/api/v1/submission-requests?type=MONTHLY_ACTUAL')
+      if (current !== generation) return
+      const picked = pickMonthlyRequest(requests, null, today)
+      closingPeriod.value = picked ? { year: picked.year, month: picked.month } : { year: today.year, month: today.month }
+    }
+    const query = `year=${year.value}&month=${month.value}&period=${period.value}`
     const results = await Promise.all(['pnl', 'status', 'op-drivers', 'divisions', 'waterfall'].map(path => store.api('/api/v1/home/' + path + '?' + query + (path === 'op-drivers' ? '&limit=3' : ''))))
     annualError.value = ''; annualDetail.value = null; annualMaster.value = null
     // 연간 계획 업무 연도는 손익 조회 연도와 분리한다. 올해 이후 요청 중 제출·검토가 남은 연도를 보여 준다(#135).
-    let annualByYear = [{ year, items: [] }]
+    let annualByYear = [{ year: today.year, items: [] }]
     try {
       const requests = await store.pages('/api/v1/submission-requests?type=ANNUAL_PLAN')
-      annualByYear = await Promise.all(annualWorkYears(requests, year).map(async y => ({ year: y, items: (await store.api(`/api/v1/home/todos?tab=ANNUAL&year=${y}`)).items })))
-      const targetYear = annualFocusYear(annualByYear, year)
+      annualByYear = await Promise.all(annualWorkYears(requests, today.year).map(async y => ({ year: y, items: (await store.api(`/api/v1/home/todos?tab=ANNUAL&year=${y}`)).items })))
+      const targetYear = annualFocusYear(annualByYear, today.year)
       const request = requests.find(row => row.year === targetYear)
       const [detail, master] = await Promise.all([
         request ? store.api('/api/v1/submission-requests/' + request.id) : Promise.resolve(null),
@@ -123,10 +133,15 @@ watch(period, async () => {
       if (current !== generation) return
       annualYear.value = targetYear; annualDetail.value = detail; annualMaster.value = master
     } catch { if (current === generation) annualError.value = '연간 계획 현황을 불러오지 못했습니다.' }
-    const monthly = await store.api(`/api/v1/home/todos?tab=MONTHLY&year=${year}&month=${month}`)
+    const monthly = await store.api(`/api/v1/home/todos?tab=MONTHLY&year=${year.value}&month=${month.value}`)
+    // 지난달 마감을 보는 중이어도 이번 달 요청을 아직 안 보냈다면 '제출 요청' 할 일은 이번 달 기준으로 남긴다
+    if (year.value !== today.year || month.value !== today.month) {
+      const now = await store.api(`/api/v1/home/todos?tab=MONTHLY&year=${today.year}&month=${today.month}`)
+      monthly.items = [...(now.items || []).filter(item => item.key === 'REQUEST_NEEDED'), ...(monthly.items || []).filter(item => item.key !== 'REQUEST_NEEDED')]
+    }
     if (current !== generation) return
     ;[pnl.value, closing.value, drivers.value, divisions.value, waterfall.value] = results
-    todos.value = homeTodoItems(annualTodoItems(annualByYear, year),monthly.items)
+    todos.value = homeTodoItems(annualTodoItems(annualByYear, today.year),monthly.items)
   } catch (error) { if (current === generation) store.error = error.message }
   finally { if (current === generation) loading.value = false }
 }, { immediate: true })
