@@ -166,6 +166,7 @@ AUTH-03은 인증 확인 후 현재 토큰만 메모리에서 폐기한다. 멱�
 | HOME-04 | GET | `/home/op-drivers` | 항목·조직별 영업이익 변동 원인 Top 5 (계획 대비, 비용 증가는 음수) | 공통 쿼리, `limit`=5 | `dataStatus`, `items[{organization, reportItemId, reportItemName, opDiff, opDiffRate}]`(차이 절댓값 큰 순), `decreases`, `increases`(각각 limit개, 감소·증가 별도 선정), `total` | P | HOME-007 | master_source, financial_value, annual_master_source |
 | HOME-05 | GET | `/home/divisions` | 사업부별 손익 표(사업부 = 제출 조직 17개) | 공통 쿼리 | `dataStatus`, `columns[{organization, revenue, op, opContributionRate, opMarginRate, vsPlanAmount}]`(조직 코드 순), `total{revenue, op, opMarginRate, vsPlanAmount}` | P | HOME-008 | master_source, financial_value |
 | HOME-06 | GET | `/home/waterfall` | 손익 흐름(워터폴) 단계 금액 | 공통 쿼리 | `dataStatus`, `steps[{key: REVENUE·COST·OP, reportItemId, name, amount, kind: TOTAL·DEDUCTION, breakdown[{reportItemId, name, amount}]}]` | P | HOME-009 | report_item, financial_value |
+| HOME-07 | GET | `/home/division-pnl` | 사업부 한 곳의 월간 매출·영업비용·영업이익 실적·계획(보고서 손익 참고자료, 읽기 전용) | `year`, `month`, `organizationId`, `masterId?` | `dataStatus`, `included`(그 달 출처에 조직이 있는지), `values[{key: REVENUE·COST·OP, actual, plan}]`(값 없으면 null) | P | - | master_source, financial_value |
 
 `dataStatus`: 그 달 master가 있으면 CONFIRMED, 아직 모든 조직이 승인되지 않아 master가 없으면 승인된 제출본만으로 계산한 PROVISIONAL, 승인본이 하나도 없으면 NONE. 잠정 값은 저장하지 않는다.
 

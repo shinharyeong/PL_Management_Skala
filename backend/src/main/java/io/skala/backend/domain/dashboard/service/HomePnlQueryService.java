@@ -1,5 +1,6 @@
 package io.skala.backend.domain.dashboard.service;
 
+import io.skala.backend.domain.dashboard.dto.HomeDivisionPnlResponse;
 import io.skala.backend.domain.dashboard.dto.HomeDivisionsResponse;
 import io.skala.backend.domain.dashboard.dto.HomeOpDriversResponse;
 import io.skala.backend.domain.dashboard.dto.HomePnlResponse;
@@ -154,6 +155,24 @@ public class HomePnlQueryService {
                 Amounts.money(company.op()), text(ratio(company.op(), company.kindTotal(REVENUE))),
                 Amounts.money(Amounts.diff(company.op(), companyPlan.op())));
         return new HomeDivisionsResponse(s.dataStatus(), columns, total);
+    }
+
+    /** 목적: 사업부 한 곳의 월간 매출·영업비용·영업이익 실적과 계획을 홈 손익과 같은 출처·집계로 돌려준다.
+     * Args: actor 사용자, year·month 기준 월, masterId 선택 확정본(없으면 최신), organizationId 사업부.
+     * Returns: 출처 상태와 지표별 실적·계획. 그 달 출처에 없는 조직이면 금액은 null. Raises: 권한·기간·기준본 오류.
+     * Side Effects: DB 읽기만. */
+    @Transactional(readOnly = true)
+    public HomeDivisionPnlResponse divisionPnl(AuthenticatedUser actor, int year, int month, Long masterId, long organizationId) {
+        actor.requireRole(UserRole.PLANNER);
+        Snapshot s = loader.load(Period.MONTH.name(), year, month, masterId);
+        boolean included = s.orgs().stream().anyMatch(org -> org.id() == organizationId);
+        Tree actual = new Tree(s.items(), included ? s.actual().of(organizationId) : Map.of());
+        Tree plan = new Tree(s.items(), included ? s.plan().of(organizationId) : Map.of());
+        List<HomeDivisionPnlResponse.Value> values = List.of(
+                new HomeDivisionPnlResponse.Value(REVENUE, Amounts.money(actual.kindTotal(REVENUE)), Amounts.money(plan.kindTotal(REVENUE))),
+                new HomeDivisionPnlResponse.Value(COST, Amounts.money(actual.kindTotal(COST)), Amounts.money(plan.kindTotal(COST))),
+                new HomeDivisionPnlResponse.Value("OP", Amounts.money(actual.op()), Amounts.money(plan.op())));
+        return new HomeDivisionPnlResponse(s.dataStatus(), included, values);
     }
 
     @Transactional(readOnly = true)
