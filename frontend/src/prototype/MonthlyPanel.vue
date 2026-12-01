@@ -114,7 +114,7 @@ const detailConditions = computed(() => detail.value?.conditions || applied.valu
 const requestCount = computed(() => cart.value.filter(canSelectForReview).length)
 const dateLabel = value => value ? new Intl.DateTimeFormat('ko-KR', { timeZone:'Asia/Seoul', month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false }).format(new Date(/Z$|[+-]\d\d:\d\d$/.test(value)?value:seoulDeadline(value))) : '미설정'
 const defaultRequestMessage = '차이 원인과 영향 기간, 거래별 산출 근거를 확인해 주세요.'
-watch(dockOpen, open => { const draft = open ? ai.draftFor(cart.value) : ''; if (draft && requestMessage.value === defaultRequestMessage) requestMessage.value = draft })
+watch(()=>[dockOpen.value,ai.draftFor(cart.value)],([open,draft])=>{if(open&&draft&&requestMessage.value===defaultRequestMessage)requestMessage.value=draft})
 watch(() => props.page, page => { if (page !== 'monthly') feedback.value = ''; conditionError.value = ''; if (page !== 'cell') dockOpen.value = false })
 watch(() => store.activeOrg, org => { expandedOrg.value = null; dockOpen.value = false; requestError.value = ''; requestDue.value = ''; requestMessage.value = '차이 원인과 영향 기간, 거래별 산출 근거를 확인해 주세요.' })
 watch(rows, visible => { selection.value = selection.value.filter(id => visible.some(item => item.id === id)) })
@@ -238,7 +238,7 @@ function downloadMonthlySubmission(org) { return store.run(() => store.downloadS
 <template>
   <div ref="panelElement" class="page-stack monthly-panel" :data-page="page"><p v-if="store.monthlyLoaded && !store.monthlyRequest && page !== 'monthly-request'" class="notice"><span data-copy-key="monthlyText.text001">{{ copy.monthlyText.text001 }}</span></p>
     <header class="page-heading"><h1><span :data-copy-key="'pages.'+page">{{ copy.pages[page] }}</span><template v-if="['calculator','workspace'].includes(page)">/{{currentOrg.name}}</template></h1><p v-if="['workspace','cell'].includes(page)">{{ currentOrg.name }} · {{ currentOrg.code }} · {{ shown.year }}<span data-copy-key="monthlyText.text003">{{ copy.monthlyText.text003 }}</span> {{ shown.month }}<span data-copy-key="monthlyText.text004">{{ copy.monthlyText.text004 }}</span></p><div v-if="page==='monthly'" class="monthly-heading-actions"><label class="monthly-period-select"><span class="sr-only">마감 월 선택</span><select v-model="periodKey" :disabled="store.busy" aria-label="마감 월 선택"><option v-for="option in periodOptions" :key="option.year+'-'+option.month" :value="option.year+'-'+option.month">{{ option.year }}년 {{ option.month }}월{{ option.requested ? '' : ' · 요청 전' }}</option></select></label><button class="btn primary" @click="emit('navigate','monthly-request')"><span data-copy-key="monthlyText.text006">{{ copy.monthlyText.text006 }}</span></button></div><button v-if="page==='cell'" class="btn" @click="emit('navigate','calculator')">← Gap 화면</button></header>
-    <div v-if="feedback" class="notice" role="status">{{ feedback }}</div>
+    <p v-if="ai.loading.value" role="status">AI 근거 불러오는 중…</p><p v-if="ai.error.value" role="alert">AI 근거를 불러오지 못했습니다. <button class="btn" @click="ai.reload">다시 시도</button></p><div v-if="feedback" class="notice" role="status">{{ feedback }}</div>
 
 
     <form v-if="page === 'monthly-request'" class="page-stack monthly-request-form" @submit.prevent="sendMonthly">

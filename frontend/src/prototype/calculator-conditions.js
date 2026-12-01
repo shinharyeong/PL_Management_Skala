@@ -22,7 +22,7 @@ export function convertMinimumUnit(value, from, to) {
 }
 
 export function calculatorConditionsSnapshot(draft) {
-  if (!draft.rateEnabled && !draft.amountEnabled) throw new Error('기준 입력 필요 · 차이율 또는 최소 금액 기준을 하나 이상 켜 주세요.')
+  if (!draft.rateEnabled && !draft.amountEnabled) throw new Error('기준 입력 필요 · 차이율 또는 차이 금액 기준을 하나 이상 켜 주세요.')
   const filter = gapFilterSnapshot({ percentEnabled: draft.rateEnabled, amountEnabled: draft.amountEnabled,
     percent: draft.rate, amount: amountText(draft.minimum) })
   return { ...draft, rate: filter.percent, minimum: filter.amount }

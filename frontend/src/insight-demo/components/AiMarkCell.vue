@@ -14,8 +14,8 @@ function toggle(event) { anchor.value = anchor.value ? null : event.currentTarge
 </script>
 
 <template>
-  <span v-if="mark.chip" class="ai-mark-cell">
-    <button type="button" class="ai-chip" :class="sheetChipClass(mark.chip.kind)" :aria-expanded="!!anchor" @click.stop.prevent="toggle"><span class="ai-mark">AI</span>{{ mark.chip.label }}</button>
+  <span v-if="mark.chip || mark.card" class="ai-mark-cell">
+    <button type="button" class="ai-chip" :class="sheetChipClass(mark.chip?.kind)" :aria-expanded="!!anchor" @click.stop.prevent="toggle"><span class="ai-mark">AI</span>{{ mark.chip?.label || '근거 확인' }}</button>
     <AiEvidenceCard v-if="anchor" :card="mark.card" :anchor="anchor" @close="anchor = null" @detail="anchor = null; emit('detail')" @signal="id => { anchor = null; goInsight(id) }" />
   </span>
 </template>
