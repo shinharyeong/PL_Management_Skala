@@ -2376,7 +2376,9 @@ paths:
                   maximum: 12
                   description: 월간 요청만 필수
                 dueAt:
-                  $ref: '#/components/schemas/Timestamp'
+                  allOf:
+                  - $ref: '#/components/schemas/Timestamp'
+                  description: 회신 기한. 지금 이후여야 하며 지난 시각이면 400
                 message:
                   type: string
                   maxLength: 5000
@@ -3045,7 +3047,7 @@ paths:
                   - string
                   - 'null'
                   format: date-time
-                  description: REQUEST_EXPLANATION 필수
+                  description: REQUEST_EXPLANATION 필수. 지금 이후여야 하며 지난 시각이면 400
                 message:
                   type:
                   - string
