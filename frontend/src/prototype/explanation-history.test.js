@@ -49,3 +49,36 @@ test('a historical fetch failure leaves current-version history usable and expos
   const result=await loadVersionExplanations({detail,currentSubmission:{id:'2'},columns:[{submissionId:'1'},{submissionId:'2'}],api:async()=>{throw Error('offline')}})
   assert.ok(result[0].error);assert.equal(result[1].detail,detail)
 })
+
+test('전월 승인본에서는 같은 달의 추정 항목을 찾아 그 버전의 근거로 쓴다', async () => {
+  const detail = { id: 'now', path: '매출 › 기타 › 제휴상품 › 11월 실적', month: 11, scenario: 'ACTUAL' }
+  const calls = []
+  const api = async path => {
+    calls.push(path)
+    if (path === '/api/v1/submissions/old') return { id: 'old' }
+    if (path.startsWith('/api/v1/review-items?view=ORG')) return { groups: [{ months: [
+      { month: 10, scenario: 'ACTUAL', items: [{ reviewItemId: 'oct', name: '제휴상품' }] },
+      { month: 11, scenario: 'ESTIMATE', items: [{ reviewItemId: 'nov-est', name: '제휴상품' }] },
+    ] }] }
+    if (path === '/api/v1/review-items/nov-est') return { id: 'nov-est', path: '매출 › 기타 › 제휴상품 › 11월 추정', month: 11, scenario: 'ESTIMATE' }
+    throw new Error('unexpected ' + path)
+  }
+  const [block] = await loadVersionExplanations({ detail, columns: [{ submissionId: 'old', label: 'ver10.01' }], currentSubmission: { id: 'new' }, api })
+  assert.equal(block.error, '')
+  assert.equal(block.detail?.id, 'nov-est')
+  assert.ok(!calls.includes('/api/v1/review-items/oct'))
+})
+
+test('같은 구분이 있으면 그 항목을 먼저 쓴다', async () => {
+  const detail = { id: 'now', path: '매출 › 기타 › 제휴상품 › 11월 실적', month: 11, scenario: 'ACTUAL' }
+  const api = async path => {
+    if (path === '/api/v1/submissions/old') return { id: 'old' }
+    if (path.startsWith('/api/v1/review-items?view=ORG')) return { groups: [{ months: [
+      { month: 11, scenario: 'ESTIMATE', items: [{ reviewItemId: 'est', name: '제휴상품' }] },
+      { month: 11, scenario: 'ACTUAL', items: [{ reviewItemId: 'act', name: '제휴상품' }] },
+    ] }] }
+    return { id: path.split('/').at(-1), path: '매출 › 기타 › 제휴상품 › 11월 x', month: 11 }
+  }
+  const [block] = await loadVersionExplanations({ detail, columns: [{ submissionId: 'old' }], currentSubmission: { id: 'new' }, api })
+  assert.equal(block.detail?.id, 'act')
+})
