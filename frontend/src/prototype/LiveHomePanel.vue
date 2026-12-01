@@ -14,7 +14,7 @@ import { compare, subtract } from './exact-money.js'
 import {layoutHomeWaterfall, waterfallStepDescription} from './home-waterfall-layout.js'
 import {annualProgress} from './home-annual-progress.js'
 import {closingStep} from './home-closing.js'
-import {homeTodoItems,homeTodoDestination} from './home-todos.js'
+import {homeTodoItems,homeTodoDestination,annualWorkYears,annualFocusYear,annualTodoItems} from './home-todos.js'
 import './home.css'
 import './home-live.css'
 
@@ -109,10 +109,13 @@ watch(period, async () => {
     const query = `year=${year}&month=${month}&period=${period.value}`
     const results = await Promise.all(['pnl', 'status', 'op-drivers', 'divisions', 'waterfall'].map(path => store.api('/api/v1/home/' + path + '?' + query + (path === 'op-drivers' ? '&limit=3' : ''))))
     annualError.value = ''; annualDetail.value = null; annualMaster.value = null
+    // 연간 계획 업무 연도는 손익 조회 연도와 분리한다. 올해 이후 요청 중 제출·검토가 남은 연도를 보여 준다(#135).
+    let annualByYear = [{ year, items: [] }]
     try {
       const requests = await store.pages('/api/v1/submission-requests?type=ANNUAL_PLAN')
-      const request = requests.find(row => row.year === year)
-      const targetYear = request?.year || year
+      annualByYear = await Promise.all(annualWorkYears(requests, year).map(async y => ({ year: y, items: (await store.api(`/api/v1/home/todos?tab=ANNUAL&year=${y}`)).items })))
+      const targetYear = annualFocusYear(annualByYear, year)
+      const request = requests.find(row => row.year === targetYear)
       const [detail, master] = await Promise.all([
         request ? store.api('/api/v1/submission-requests/' + request.id) : Promise.resolve(null),
         store.api('/api/v1/annual-masters?year=' + targetYear),
@@ -120,14 +123,19 @@ watch(period, async () => {
       if (current !== generation) return
       annualYear.value = targetYear; annualDetail.value = detail; annualMaster.value = master
     } catch { if (current === generation) annualError.value = '연간 계획 현황을 불러오지 못했습니다.' }
-    const [annual,monthly] = await Promise.all(['ANNUAL','MONTHLY'].map(scope=>store.api(`/api/v1/home/todos?tab=${scope}&year=${scope === 'ANNUAL' ? annualYear.value : year}&month=${month}`)))
+    const monthly = await store.api(`/api/v1/home/todos?tab=MONTHLY&year=${year}&month=${month}`)
     if (current !== generation) return
     ;[pnl.value, closing.value, drivers.value, divisions.value, waterfall.value] = results
-    todos.value = homeTodoItems(annual.items,monthly.items)
+    todos.value = homeTodoItems(annualTodoItems(annualByYear, year),monthly.items)
   } catch (error) { if (current === generation) store.error = error.message }
   finally { if (current === generation) loading.value = false }
 }, { immediate: true })
-function go(todo) { collapseTodos(false); emit('navigate',homeTodoDestination(todo)) }
+function go(todo) {
+  collapseTodos(false)
+  // 다음 해 연간 할 일은 그 연도의 연간 계획 관리로 연다(#135)
+  if (todo.scope === 'ANNUAL' && todo.year && todo.key !== 'REQUEST_NEEDED') store.notificationTarget = { year: todo.year }
+  emit('navigate',homeTodoDestination(todo))
+}
 async function openRecentCell(cell) {
   if(await store.run(async()=>{
     await store.api('/api/v1/review-items/' + cell.id)
@@ -185,12 +193,12 @@ const driverMax = computed(() => Math.max(1, ...driverGroups.value.flatMap(group
       <div ref="todoSlot" class="hp-todo-slot">
         <section class="hp-todos" aria-labelledby="todo-title" :inert="todosExpanded" :style="todosExpanded ? { visibility: 'hidden' } : undefined">
           <div class="hp-section-heading"><h2 id="todo-title"><span data-copy-key="homeText.text010">{{ copy.homeText.text010 }}</span></h2><button v-if="todos.length > 2" ref="todoMore" type="button" class="hp-todo-more" aria-expanded="false" aria-controls="todo-expanded" @click="expandTodos">더보기 <span aria-hidden="true">↗</span></button></div>
-          <div v-for="todo in todos.slice(0, 2)" :key="todo.scope+todo.key" class="hp-todo-row"><button type="button" class="hp-todo-text" :class="{ 'hp-review': ['REVIEW_NEEDED', 'EXPLANATION_REVIEW_NEEDED'].includes(todo.key) }" @click="go(todo)">{{ todo.label }}</button><span class="hp-todo-pending">{{ todo.count }}{{ todo.key === 'REQUEST_NEEDED' ? '건' : '곳' }}</span></div>
+          <div v-for="todo in todos.slice(0, 2)" :key="todo.scope+(todo.year||'')+todo.key" class="hp-todo-row"><button type="button" class="hp-todo-text" :class="{ 'hp-review': ['REVIEW_NEEDED', 'EXPLANATION_REVIEW_NEEDED'].includes(todo.key) }" @click="go(todo)">{{ todo.label }}</button><span class="hp-todo-pending">{{ todo.count }}{{ todo.key === 'REQUEST_NEEDED' ? '건' : '곳' }}</span></div>
         </section>
         <section v-if="todosExpanded" id="todo-expanded" class="hp-todos hp-todos-overlay" role="dialog" aria-modal="false" aria-labelledby="todo-expanded-title">
           <div class="hp-section-heading"><h2 id="todo-expanded-title">{{ copy.homeText.text010 }}</h2><button ref="todoClose" type="button" class="hp-todo-more" @click="collapseTodos()">접기 <span aria-hidden="true">⌃</span></button></div>
           <div class="hp-todos-expanded-list">
-            <div v-for="todo in todos" :key="todo.scope+todo.key" class="hp-todo-row"><button type="button" class="hp-todo-text" :class="{ 'hp-review': ['REVIEW_NEEDED', 'EXPLANATION_REVIEW_NEEDED'].includes(todo.key) }" @click="go(todo)">{{ todo.label }}</button><span class="hp-todo-pending">{{ todo.count }}{{ todo.key === 'REQUEST_NEEDED' ? '건' : '곳' }}</span></div>
+            <div v-for="todo in todos" :key="todo.scope+(todo.year||'')+todo.key" class="hp-todo-row"><button type="button" class="hp-todo-text" :class="{ 'hp-review': ['REVIEW_NEEDED', 'EXPLANATION_REVIEW_NEEDED'].includes(todo.key) }" @click="go(todo)">{{ todo.label }}</button><span class="hp-todo-pending">{{ todo.count }}{{ todo.key === 'REQUEST_NEEDED' ? '건' : '곳' }}</span></div>
           </div>
         </section>
       </div>

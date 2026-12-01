@@ -31,6 +31,7 @@ const DecisionAgentPanel = defineAsyncComponent(loadDecisionAgentPanel)
 function loadOrgImprovementPanel() { return import('./OrgImprovementPanel.vue') }
 const OrgImprovementPanel = defineAsyncComponent(loadOrgImprovementPanel)
 import { clockText } from './auth-demo.js'
+import { seoulPeriod } from './domain.js'
 import { pageTitles } from './router.js'
 import FeedbackToast from './FeedbackToast.vue'
 import BusinessConfirm from './BusinessConfirm.vue'
@@ -179,6 +180,8 @@ watch(page,async value=>{
   if(!store.actor)return
   try{
     await store.refreshBadge()
+    // 월간 시트 요청은 달력의 이번 달 요청을 만들거나 보탠다. 지난달 마감을 보던 중이어도 이번 달로 맞춘다(#130).
+    if(value==='monthly-request'){const p=seoulPeriod();store.monthlyPeriod={year:p.year,month:p.month}}
     if(current===pageLoad&&['monthly','monthly-request'].includes(value))await store.loadMonthly()
   }catch(error){if(current===pageLoad&&error.name!=='AbortError')store.error=error.message}
 }, { immediate: true })

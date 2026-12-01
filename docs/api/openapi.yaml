@@ -1950,7 +1950,7 @@ paths:
                           - NOT_SUBMITTED
                           - REVIEW_NEEDED
                           - EXPLANATION_REVIEW_NEEDED
-                          description: 요청 필요 · 미제출 · 검토 필요 조직 · 소명 검토 필요 조직(재요청한 소명에 답이 왔고 판단 전)
+                          description: 요청 필요 · 미제출 · 검토 필요 조직(조직별 현황 workflowStatus가 REVIEW_NEEDED인 조직, 소명 회신 대기 ANSWER_WAITING 제외) · 소명 검토 필요 조직(재요청한 소명에 답이 왔고 판단 전)
                         label:
                           type: string
                           example: 월간 시트 미제출
@@ -3359,6 +3359,7 @@ paths:
                     - string
                     - 'null'
                     format: date-time
+                    description: 보완 회신 기한. REQUEST_AGAIN이면 필수이며 지금 이후여야 한다. ACCEPT에서는 무시한다.
             example:
               verdict: REQUEST_AGAIN
               note: 11월 회복 근거 자료를 첨부해 주세요.
@@ -3391,7 +3392,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '422':
-          description: '`NOTE_REQUIRED` 재요청 메모 없음, `ANSWER_MISSING` 답변이 없는 회차'
+          description: '`NOTE_REQUIRED` 재요청 메모 없음, `DUE_REQUIRED` 재요청 회신 기한 없음·지난 시각, `ANSWER_MISSING` 답변이 없는 회차'
           content:
             application/problem+json:
               schema:

@@ -25,6 +25,8 @@ export function createPrototypeRouter(history, store) {
     if (to.name === 'calculator' && store.live && !store.activeOrg) return { name: 'monthly', replace: true }
     // 와이어프레임 4-3: 선택 항목은 Gap 상세(cell)에서 바로 검토한다. 예전 workspace 주소는 cell로 보낸다.
     if (to.name === 'workspace') return { name: store.carts[store.activeOrg]?.length ? 'cell' : 'monthly', replace: true }
+    // 최근 본 셀은 장바구니와 무관하게 클릭한 항목을 그대로 연다(#132). 장바구니·검토 건수는 바꾸지 않는다.
+    if (to.name === 'cell' && store.live && isRecentCellEntry(store)) return
     if (to.name === 'cell' && store.live) {
       const cart = store.carts[store.activeOrg] || []
       if (!cart.length) return { name: 'monthly', replace: true }
@@ -34,4 +36,15 @@ export function createPrototypeRouter(history, store) {
     if ((to.name === 'cell' || (to.name === 'calculator' && !store.live)) && !store.items[store.activeOrg]?.length) return { name: 'monthly', replace: true }
   })
   return router
+}
+
+/** 홈 '최근 본 셀'에서 연 상세인지 판단한다.
+ * Args: store 화면 store. Returns: 최근 조회 대상 조직·항목과 현재 세션이 일치하면 true.
+ * Raises: 없음. Side Effects: 없음.
+ */
+export function isRecentCellEntry(store) {
+  const target = store.recentCellTarget
+  if (!target || String(target.organizationId) !== String(store.activeOrg)) return false
+  const session = store.monthlySessions?.[store.activeOrg]
+  return session?.detailSource === 'recent' && String(session.activeCell) === String(target.id)
 }

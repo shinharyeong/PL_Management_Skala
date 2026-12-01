@@ -5,6 +5,7 @@ import io.skala.backend.domain.dashboard.dto.HomeStatusResponse.Step;
 import io.skala.backend.domain.dashboard.dto.HomeTodoResponse;
 import io.skala.backend.domain.master.dto.MasterResponse;
 import io.skala.backend.domain.master.service.MasterLabels;
+import io.skala.backend.domain.request.service.WorkflowStatusSql;
 import io.skala.backend.domain.user.value.UserRole;
 import io.skala.backend.global.exception.BusinessException;
 import io.skala.backend.global.exception.ErrorCode;
@@ -127,7 +128,8 @@ public class HomeQueryService {
             List<Target> targets = targets(request.id());
             notSubmitted = targets.stream().filter(t -> !t.submitted()).count();
             List<Long> pending = targets.stream().filter(t -> "PENDING".equals(t.status())).map(Target::submissionId).toList();
-            reviewNeeded = pending.size();
+            // 조직별 현황(WorkflowStatusSql)과 같은 판정: 소명 회신을 기다리는 조직은 빼고 지금 검토할 조직만 센다
+            reviewNeeded = targets.stream().filter(t -> "REVIEW_NEEDED".equals(t.workflowStatus())).count();
             if (!pending.isEmpty()) {
                 // 경영기획팀이 다시 요청한 소명에 조직이 답했고 아직 판단하지 않은 조직
                 explanationReview = count("""
@@ -157,14 +159,17 @@ public class HomeQueryService {
 
     /** 요청을 보낸 대상 조직(selected, 제외 안 됨)과 최신 제출본 */
     private List<Target> targets(long requestId) {
-        return jdbc.query("""
-                SELECT t.organization_id, ls.id AS submission_id, ls.status
+        // 조직별 현황·알림과 같은 처리 상태(WorkflowStatusSql)를 함께 읽는다(#134)
+        return jdbc.query("SELECT t.organization_id, ls.id AS submission_id, ls.status, "
+                + WorkflowStatusSql.forTarget("t.request_id", "t.organization_id") + " AS workflow_status" + """
+
                   FROM request_target t
                   LEFT JOIN LATERAL (SELECT s.id, s.status FROM submission s
                                       WHERE s.request_id = t.request_id AND s.organization_id = t.organization_id
                                         AND s.status <> 'DRAFT' ORDER BY s.seq DESC LIMIT 1) ls ON true
                  WHERE t.request_id = ? AND t.selected AND NOT t.excluded""",
-                (rs, i) -> new Target(rs.getLong("organization_id"), (Long) rs.getObject("submission_id"), rs.getString("status")),
+                (rs, i) -> new Target(rs.getLong("organization_id"), (Long) rs.getObject("submission_id"), rs.getString("status"),
+                        rs.getString("workflow_status")),
                 requestId);
     }
 
@@ -199,7 +204,7 @@ public class HomeQueryService {
     private record Request(long id, OffsetDateTime dueAt, OffsetDateTime requestedAt) {
     }
 
-    private record Target(long organizationId, Long submissionId, String status) {
+    private record Target(long organizationId, Long submissionId, String status, String workflowStatus) {
         boolean submitted() {
             return status != null && SUBMITTED.contains(status);
         }

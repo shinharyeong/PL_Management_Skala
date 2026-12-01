@@ -16,6 +16,7 @@ import {calculatorConditionsSnapshot,calculatorConditionsError,convertMinimumUni
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { usePrototypeStore } from './live-store.js'
 import { valuesFor, seoulPeriod, seoulDeadline } from './domain.js'
+import { monthlyPeriodOptions, samePeriod } from './monthly-period.js'
 import { formatMoney } from '../lib/decimal-display.js'
 import './monthly.css'
 import './organization-tables.css'
@@ -52,7 +53,14 @@ onBeforeUnmount(()=>{actionBarObserver?.disconnect();window.removeEventListener(
 const props = defineProps({ page: String })
 const emit = defineEmits(['navigate'])
 const store = usePrototypeStore()
-const { year, month } = seoulPeriod()
+// 달력의 이번 달과 처리 중인 마감 월을 분리한다(#130). 화면의 연·월은 store가 연 요청의 기간이다.
+const today = seoulPeriod(), { month } = today
+const shown = computed(() => store.monthlyShown || today)
+const periodOptions = computed(() => monthlyPeriodOptions(store.requestOptions, today))
+const periodKey = computed({
+  get: () => `${shown.value.year}-${shown.value.month}`,
+  set: value => { const [y, m] = value.split('-').map(Number); store.monthlyPeriod = { year: y, month: m }; store.run(() => store.loadMonthly()) },
+})
 const expandedOrg = ref(null)
 // Keep each organization's applied comparison across menu navigation and component remounts.
 const session = computed(() => store.monthlySession(store.activeOrg))
@@ -185,8 +193,8 @@ watch(() => props.page, async page => {
   const target = store.notificationTarget
   if (page !== 'monthly' || !target?.organizationId) return
   store.notificationTarget = null
-  if (target.year && (target.year !== year || target.month !== month)) {
-    feedback.value = '이 알림은 이전 기간의 요청입니다. 현재 화면에는 이번 달 조직 현황이 표시됩니다.'
+  if (target.year && !samePeriod(target, shown.value)) {
+    feedback.value = '알림의 요청 기간을 열지 못했습니다. 위의 기간 선택에서 해당 월을 골라 주세요.'
     return
   }
   expandedOrg.value = target.organizationId
@@ -227,7 +235,7 @@ function downloadMonthlySubmission(org) { return store.run(() => store.downloadS
 
 <template>
   <div ref="panelElement" class="page-stack monthly-panel" :data-page="page"><p v-if="store.monthlyLoaded && !store.monthlyRequest" class="notice"><span data-copy-key="monthlyText.text001">{{ copy.monthlyText.text001 }}</span></p>
-    <header class="page-heading"><h1><span :data-copy-key="'pages.'+page">{{ copy.pages[page] }}</span><template v-if="['calculator','workspace'].includes(page)">/{{currentOrg.name}}</template></h1><p v-if="['workspace','cell'].includes(page)">{{ currentOrg.name }} · {{ currentOrg.code }} · {{ year }}<span data-copy-key="monthlyText.text003">{{ copy.monthlyText.text003 }}</span> {{ month }}<span data-copy-key="monthlyText.text004">{{ copy.monthlyText.text004 }}</span></p><div v-if="page==='monthly'" class="monthly-heading-actions"><h2>{{ year }}<span data-copy-key="monthlyText.text003">{{ copy.monthlyText.text003 }}</span> {{ month }}<span data-copy-key="monthlyText.text005">{{ copy.monthlyText.text005 }}</span></h2><button class="btn primary" @click="emit('navigate','monthly-request')"><span data-copy-key="monthlyText.text006">{{ copy.monthlyText.text006 }}</span></button></div><button v-if="page==='cell'" class="btn" @click="emit('navigate','calculator')">← Gap 화면</button></header>
+    <header class="page-heading"><h1><span :data-copy-key="'pages.'+page">{{ copy.pages[page] }}</span><template v-if="['calculator','workspace'].includes(page)">/{{currentOrg.name}}</template></h1><p v-if="['workspace','cell'].includes(page)">{{ currentOrg.name }} · {{ currentOrg.code }} · {{ shown.year }}<span data-copy-key="monthlyText.text003">{{ copy.monthlyText.text003 }}</span> {{ shown.month }}<span data-copy-key="monthlyText.text004">{{ copy.monthlyText.text004 }}</span></p><div v-if="page==='monthly'" class="monthly-heading-actions"><label class="monthly-period-select"><span class="sr-only">마감 월 선택</span><select v-model="periodKey" :disabled="store.busy" aria-label="마감 월 선택"><option v-for="option in periodOptions" :key="option.year+'-'+option.month" :value="option.year+'-'+option.month">{{ option.year }}년 {{ option.month }}월{{ option.requested ? '' : ' · 요청 전' }}</option></select></label><button class="btn primary" @click="emit('navigate','monthly-request')"><span data-copy-key="monthlyText.text006">{{ copy.monthlyText.text006 }}</span></button></div><button v-if="page==='cell'" class="btn" @click="emit('navigate','calculator')">← Gap 화면</button></header>
     <div v-if="feedback" class="notice" role="status">{{ feedback }}</div>
 
 
