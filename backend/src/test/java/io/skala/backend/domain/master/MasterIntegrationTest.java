@@ -196,6 +196,27 @@ class MasterIntegrationTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void 미반영_검토_금액은_취합과_다운로드에서_제외된다() throws Exception {
+        long request=insertRequest("MONTHLY_ACTUAL",11);
+        long a=insertSubmission(request,orgA,"APPROVED",1,1);
+        long b=insertSubmission(request,orgB,"APPROVED",1,1);
+        long item=jdbc.queryForObject("INSERT INTO report_item(code,name,kind,is_leaf) VALUES (?,'매출','REVENUE',true) RETURNING id",Long.class,"QA"+UUID.randomUUID());
+        for(long submission:new long[]{a,b}) {
+            long line=jdbc.queryForObject("INSERT INTO financial_line(submission_id,report_item_id,source_sheet,source_row) VALUES (?,?,'매출',7) RETURNING id",Long.class,submission,item);
+            jdbc.update("INSERT INTO financial_value(line_id,year,month,scenario,amount,source_record_id,source_cell) VALUES (?, ?,11,'ACTUAL',?,'actual','A7')",line,year,submission==a?1000:2500);
+        }
+        jdbc.update("INSERT INTO review_item(submission_id,report_item_id,year,month,scenario,amount_present,current_amount,change_detected,gap_exceeded,source_fingerprint,context_fingerprint,current_round) VALUES (?,?,?,11,'ACTUAL',true,2500,true,true,?,?,1)",b,item,year,"a".repeat(64),"b".repeat(64));
+        PublishedMaster master=publish(b).orElseThrow();
+        mvc.perform(auth(get("/api/v1/masters/"+master.id()+"/aggregate"),planner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].amount").value(1000));
+        assertThat(jdbc.queryForObject("SELECT sum(amount_won) FROM report.fact WHERE version=? AND scenario='ACTUAL'",java.math.BigDecimal.class,"master-"+year+"-11")).isEqualByComparingTo("1000");
+        byte[] file=mvc.perform(auth(get("/api/v1/masters/"+master.id()+"/file"),planner)).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        try(XSSFWorkbook wb=new XSSFWorkbook(new ByteArrayInputStream(file))){
+            assertThat(wb.getSheet("답안지_IFRS15後").getRow(5).getCell(4+13+11).getNumericCellValue()).isEqualTo(1.0);
+        }
+    }
+
+    @Test
     void masterAggregateAndStoredWorkbookUseAllOrganizationsAndAreIdempotent() throws Exception {
         long request=insertRequest("MONTHLY_ACTUAL",11);
         long a=insertSubmission(request,orgA,"APPROVED",1,1);

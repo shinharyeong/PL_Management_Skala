@@ -201,6 +201,18 @@ class SubmissionDecisionIntegrationTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void 선택한_검토가_남으면_제출본을_잠그지_않는다() throws Exception {
+        long nov=submittedNovember();
+        String sales=itemsByName(nov).get("제품매출").get("reviewItemId").asText();
+        jdbc.update("UPDATE review_item SET workflow_state='SELECTED' WHERE id=?",Long.parseLong(sales));
+        decide(nov,Map.of("decision","APPROVE")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EXPLANATIONS_NOT_ACCEPTED"));
+        assertThat(jdbc.queryForObject("SELECT status FROM submission WHERE id=?",String.class,nov)).isEqualTo("PENDING");
+        judge(sales,Map.of("verdict","ACCEPT")).andExpect(status().isOk());
+        decide(nov,Map.of("decision","APPROVE")).andExpect(status().isOk());
+    }
+
+    @Test
     void 재제출을_요청하면_반려_항목은_값이_같아도_다시_소명해야_한다() throws Exception {
         long nov = submittedNovember();
         String rent = itemsByName(nov).get("임차료").get("reviewItemId").asText();

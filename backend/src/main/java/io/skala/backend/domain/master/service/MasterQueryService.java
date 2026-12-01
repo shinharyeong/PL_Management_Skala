@@ -100,7 +100,10 @@ public class MasterQueryService {
                       JOIN financial_line l ON l.submission_id = ms.submission_id
                       JOIN report_item ri ON ri.id = l.report_item_id
                       JOIN financial_value v ON v.line_id = l.id
-                     WHERE ms.master_id = ? AND v.year = p.year
+                     WHERE ms.master_id = ? AND v.year = p.year AND NOT EXISTS (SELECT 1 FROM review_item approval_item
+ WHERE approval_item.submission_id=l.submission_id AND approval_item.report_item_id=l.report_item_id
+ AND approval_item.year=v.year AND approval_item.month=v.month AND approval_item.scenario=v.scenario
+ AND approval_item.active=true AND approval_item.reflected_at IS NULL)
                      GROUP BY o.code, o.name, ri.code, ri.name, ri.display_order, v.scenario, v.year, v.month
                      ORDER BY o.code, ri.display_order, ri.code, v.scenario, v.year, v.month""", rs -> {
                 Row r = values.createRow(row[0]++);

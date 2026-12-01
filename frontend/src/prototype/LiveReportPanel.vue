@@ -23,6 +23,7 @@ const step = ref(0), busy = ref(false), error = ref(''), notice = ref('')
 const definition = ref(null), draftName = ref('새 경영 보고서'), templates = ref([]), cursor = ref(null), metrics = ref([])
 const saved = ref(null), savedContent = ref(''), job = ref(null), pageImages = ref([])
 const periods = ref(null), base = ref(seoulPeriod())
+const validBase=computed(()=>periods.value?.months?.some(p=>p.month===base.value.month&&['CONFIRMED','PROVISIONAL'].includes(p.state)))
 const categories = ref([]), explanations = ref(null), editPreview = ref([])
 /** 3단계에서 고른 금액 단위 중 가장 많이 쓴 단위(없으면 억원). 4단계 소명 금액을 이 단위로 보여 준다. */
 const reportUnit = computed(() => {
@@ -106,7 +107,7 @@ function openDefinition(value, record = null) {
   definition.value = reportDefinition(value); saved.value = record
   savedContent.value = record ? JSON.stringify(definition.value) : ''
   results.value = null; editResult.value = null; undo.value = null; queryResult.value = null
-  step.value = 1
+  step.value = record ? 2 : 1
 }
 
 /** 기존 자료 틀의 최신 버전을 불러온다.
@@ -235,7 +236,7 @@ function changeBlock(id, direction) {
  * Args: 없음. Returns: Promise<void>. Raises: HTTP 오류.
  * Side Effects: 서버 조회와 오래된 결과 초기화.
  */
-async function changeYear() { periods.value = await reportRequest(api, 'periods', base.value); invalidate(); explanations.value = null; queryResult.value = null }
+async function changeYear() { periods.value = await reportRequest(api, 'periods', base.value);const available=periods.value.months?.filter(p=>['CONFIRMED','PROVISIONAL'].includes(p.state))||[];if(!available.some(p=>p.month===base.value.month))base.value.month=available.at(-1)?.month||null; invalidate(); explanations.value = null; queryResult.value = null }
 
 /** InputNumber가 확정한 연도로 조회 가능 월을 갱신한다.
  * Args: year 확정한 연도 숫자. Returns: Promise<boolean>. Raises: 없음(화면 오류로 표시).
@@ -256,7 +257,8 @@ function changeYearValue(year) {
 async function loadExplanations() {
   const settled = await Promise.allSettled(COMPARISONS.map(comparison => reportRequest(api, 'explanations', { ...base.value, comparison })))
   const got = settled.map((result, i) => ({ comparison: COMPARISONS[i], result })).filter(entry => entry.result.status === 'fulfilled')
-  if (!got.length) throw settled[0].reason
+  explanations.value=null
+  if(got.length!==COMPARISONS.length)throw new Error('일부 소명을 불러오지 못했습니다. 새로고침으로 실적·추정 소명을 모두 불러온 뒤 진행해 주세요.')
   const total = key => got.reduce((sum, entry) => sum + (Number(entry.result.value[key]) || 0), 0)
   const seen = new Set()
   const items = got.flatMap(entry => (entry.result.value.items || []).map(item => ({ ...item, comparison: entry.comparison })))
@@ -280,6 +282,8 @@ async function classify(item, categoryId) {
  * Side Effects: 서버 조회와 미리보기 교체.
  */
 async function fill() {
+  if(!validBase.value)throw new Error('데이터가 있는 기준 월을 선택해 주세요.')
+  await loadExplanations()
   const value = reportDefinition(definition.value)
   results.value = await reportRequest(api, 'data', { base: { ...base.value }, blocks: value.blocks })
   for (const block of definition.value.blocks) {
@@ -311,6 +315,7 @@ function clarifyQuestion(option) {
  * Side Effects: 서버 지표 사전 저장과 블록 추가.
  */
 async function registerMetric() {
+  await confirmBusinessAction({title:'지표 사전에 등록할까요?',confirmLabel:'지표 등록',message:'확인한 SQL을 재사용할 수 있는 지표로 저장합니다.',details:[{label:'지표',value:metricName.value},{label:'코드',value:metricCode.value},{label:'SQL',value:queryResult.value?.sql}]})
   const metric = await reportRequest(api, 'metric', { code: metricCode.value.trim(), name: metricName.value.trim(), description: question.value, sqlText: queryResult.value.sql })
   metrics.value = [...metrics.value, metric]
   addMetric(metric.id); metricCode.value = ''; metricName.value = ''
@@ -357,7 +362,11 @@ async function requestEdit() {
  */
 async function acceptEdit() {
   if (JSON.stringify(definition.value) !== editSource.value) throw new Error('자료 구성이 바뀌었습니다. 편집안을 다시 요청해 주세요.')
-  const next = applyReportProposals(definition.value, editResult.value.proposals)
+  const proposals=editResult.value?.proposals||[]
+  if(!proposals.length)throw new Error('적용할 편집안이 없습니다.')
+  await confirmBusinessAction({title:'AI 편집안을 적용할까요?',confirmLabel:'편집안 적용',message:'확인한 변경안을 현재 보고서에 적용합니다.',impact:'적용 후 되돌리기로 이전 구성으로 돌아갈 수 있습니다.',details:[{label:'보고서',value:definition.value.name},{label:'변경',value:proposals.map(p=>({add_block:'블록 추가',remove_block:'블록 삭제',move_block:'블록 이동',set_style:'서식 변경',update_block:'블록 수정'}[p.op]||'블록 변경')+' · '+(definition.value.blocks.find(b=>b.id===p.target)?.title||'선택한 블록')).join('\n')}]})
+  if (JSON.stringify(definition.value) !== editSource.value) throw new Error('자료 구성이 바뀌었습니다. 편집안을 다시 요청해 주세요.')
+  const next = applyReportProposals(definition.value, proposals)
   undo.value = JSON.stringify(definition.value); definition.value = next; invalidate(); await fill()
 }
 
@@ -402,9 +411,16 @@ async function exportPng() {
  * Side Effects: 인쇄 대화상자 표시와 인쇄 전용 스타일 활성화.
  */
 function printReport() {
-  document.body.classList.add('report-printing')
-  window.addEventListener('afterprint', () => document.body.classList.remove('report-printing'), { once: true })
-  try { window.print() } catch (cause) { document.body.classList.remove('report-printing'); throw cause }
+  const source=document.querySelector('.report-preview')
+  if(!source)throw new Error('인쇄할 보고서를 먼저 생성해 주세요.')
+  const output=source.cloneNode(true);output.classList.add('report-print-root')
+  output.removeAttribute('id')
+  const canvases=source.querySelectorAll('canvas')
+  output.querySelectorAll('canvas').forEach((canvas,index)=>{const image=new Image();image.src=canvases[index].toDataURL();image.style.width='100%';canvas.replaceWith(image)})
+  document.body.append(output);document.body.classList.add('report-printing')
+  const cleanup=()=>{output.remove();document.body.classList.remove('report-printing')}
+  window.addEventListener('afterprint',cleanup,{once:true})
+  try { window.print() } catch (cause) { cleanup(); throw cause }
 }
 
 
@@ -414,6 +430,7 @@ function printReport() {
  */
 function goto(next) {
   if (busy.value || (next > 0 && !definition.value)) return
+  if(next>=3&&!validBase.value){error.value='데이터가 있는 기준 월을 선택해 주세요.';return}
   step.value = next
   if (next === 3 && !explanations.value) run(loadExplanations)   // 소명 분류 단계에 처음 들어오면 쌓인 승인 소명을 불러온다
 }
@@ -452,7 +469,7 @@ function goto(next) {
 
         <template v-else-if="step === 2">
           <div class="rs-bar"><div class="rs-bar-acts"><button type="button" class="rs-btn ghost" :disabled="busy" @click="goto(1)">← 구성 확인</button></div>
-            <div class="rs-bar-acts"><button type="button" class="rs-btn" :disabled="busy" @click="goto(3)">소명 분류 →</button></div></div>
+            <div class="rs-bar-acts"><button type="button" class="rs-btn" :disabled="busy || !validBase" @click="goto(3)">소명 분류 →</button></div></div>
           <ReportDataSelect :definition="definition" :base="base" :periods="periods" :metrics="metrics" :busy="busy"
             @year="changeYearValue" @month="changeMonth" @period="changePeriod" @offset="changeOffset" @edited="invalidate" @addMetric="addMetric" />
           <div class="rs-extra rs-panel">
@@ -472,7 +489,7 @@ function goto(next) {
 
         <template v-else-if="step === 3">
           <div class="rs-bar"><div class="rs-bar-acts"><button type="button" class="rs-btn ghost" :disabled="busy" @click="goto(2)">← 데이터 선택</button></div>
-            <div class="rs-bar-acts"><button type="button" class="rs-btn" :disabled="busy" @click="run(fill)">보고서 생성 →</button></div></div>
+            <div class="rs-bar-acts"><button type="button" class="rs-btn" :disabled="busy || !validBase || !explanations" @click="run(fill)">보고서 생성 →</button></div></div>
           <ReportClassify :explanations="explanations" :categories="assignable" :unit="reportUnit" :busy="busy"
             @classify="(item, id) => run(() => classify(item, id))" @load="run(loadExplanations)" />
         </template>
@@ -488,5 +505,12 @@ function goto(next) {
 </template>
 
 <style scoped>
-@media print { :global(body.report-printing *) { visibility:hidden; }:global(body.report-printing .report-preview), :global(body.report-printing .report-preview *) { visibility:visible; }:global(body.report-printing .report-preview) { position:absolute; left:0; top:0; width:100%; border:0; margin:0; padding:12mm; }:global(body.report-printing .report-table), :global(body.report-printing .p-datatable-table-container) { overflow:visible; } }
+@media print {
+ :global(body.report-printing > :not(.report-print-root)){display:none!important}
+ :global(body.report-printing){height:auto!important;overflow:visible!important}
+ :global(.report-print-root){display:block!important;position:static!important;max-height:none!important;height:auto!important;width:100%!important;overflow:visible!important;margin:0!important;padding:0!important;border:0!important}
+ :global(.report-print-root *){max-height:none!important;overflow:visible!important;visibility:visible!important}
+ :global(.report-print-root .rs-block){break-inside:avoid}
+ :global(.report-print-root button),:global(.report-print-root .rs-resize){display:none!important}
+}
 </style>

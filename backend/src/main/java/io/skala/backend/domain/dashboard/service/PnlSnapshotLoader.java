@@ -185,7 +185,10 @@ class PnlSnapshotLoader {
                   JOIN financial_line l ON l.id = v.line_id
                   JOIN submission s ON s.id = l.submission_id
                  WHERE l.submission_id IN (""" + placeholders(submissionIds.size()) + """
-                ) AND v.scenario = ? AND v.year = ? AND v.month BETWEEN ? AND ?
+                ) AND v.scenario = ? AND v.year = ? AND v.month BETWEEN ? AND ? AND NOT EXISTS (SELECT 1 FROM review_item approval_item
+ WHERE approval_item.submission_id=l.submission_id AND approval_item.report_item_id=l.report_item_id
+ AND approval_item.year=v.year AND approval_item.month=v.month AND approval_item.scenario=v.scenario
+ AND approval_item.active=true AND approval_item.reflected_at IS NULL AND s.status='APPROVED')
                  GROUP BY s.organization_id, l.report_item_id""",
                 rs -> {
                     byOrg.computeIfAbsent(rs.getLong(1), k -> new HashMap<>()).put(rs.getLong(2), rs.getBigDecimal(3));

@@ -77,9 +77,17 @@ public class SubmissionDecisionService {
             reject(submission, request, planner, now);
             return new DecisionResponse(submissionQueryService.toResponse(submission), null);
         }
-        // 제출본 승인은 Gap 검토가 끝나지 않은 항목(검토 필요·회신 대기·보완 요청)이 있어도 된다.
-        // 그 순간 '승인됨'(현재 회차 소명 수락 또는 소명 없이 항목 승인)인 항목만 반영 결과로 기록한다.
-        approvedReviewItems.of(submissionId).forEach(item -> item.markReflected(now));
+        List<ReviewItem> approved = approvedReviewItems.of(submissionId);
+        List<ReviewItem> items = reviewItemRepository.findAllWithReportItemBySubmissionId(submissionId);
+        Set<Long> approvedIds = approved.stream().map(ReviewItem::getId).collect(Collectors.toSet());
+        boolean unfinished = items.stream().filter(i -> Boolean.TRUE.equals(i.getActive()))
+                .anyMatch(i -> !approvedIds.contains(i.getId()) &&
+                        (i.getWorkflowState() == io.skala.backend.domain.review.value.WorkflowState.SELECTED ||
+                         i.getWorkflowState() == io.skala.backend.domain.review.value.WorkflowState.REQUESTED));
+        if (unfinished) {
+            throw SubmissionErrorCode.EXPLANATIONS_NOT_ACCEPTED.exception();
+        }
+        approved.forEach(item -> item.markReflected(now));
         int approvedSeq = submissionRepository.findMaxApprovedSeq(submission.getRequestId(),
                 submission.getOrganizationId()) + 1;
         submission.approve(approvedSeq, planner, now);

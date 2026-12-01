@@ -136,7 +136,8 @@ export const usePrototypeStore = defineStore('connected-frontend', {
         const request=action==='REQUEST_EXPLANATION'
         await confirmBusinessAction({title:request?'소명 요청을 보낼까요?':'선택 항목을 승인할까요?', confirmLabel:request?'소명 요청 보내기':'항목 승인',
           message:request?'선택한 항목의 소명을 조직 담당자에게 요청합니다.':'선택한 항목을 소명 요청 없이 승인합니다. 제출본 승인은 별도로 처리됩니다.',
-          details:[{label:'조직',value:this.organizations.find(o=>o.id===org)?.name||org},{label:'대상',value:rows.length+'개 항목'},...(request?[{label:'회신 기한',value:extra.dueAt?new Date(extra.dueAt).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'—'},{label:'요청 메시지',value:extra.message}]:[])]})
+          impact:request?'발송하면 해당 항목은 소명 대기로 바뀝니다.':'해당 항목은 승인됨으로 바뀌고, 처리할 항목 수에서 빠집니다.',
+          details:[{label:'조직',value:this.organizations.find(o=>o.id===org)?.name||org},{label:'대상',value:rows.length+'개 항목'},{label:'항목',value:rows.map(row=>row.name||row.id).join('\n')},...(request?[{label:'회신 기한',value:extra.dueAt?new Date(extra.dueAt).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'—'},{label:'요청 메시지',value:extra.message}]:[])]})
       }
       await this.api('/api/v1/review-items/actions',{method:'POST',body:reviewActionBody(action,rows,extra)});await this.loadGap(org,this.monthlySession(org).applied?.type)},
     async addToCart(org,rows,conditions){const unselected=rows.filter(r=>r.status==='검토 필요');if(unselected.length)await this.reviewAction(org,unselected,'SELECT');const latest=this.items[org]||[];this.carts[org]=[...(this.carts[org]||[]).filter(r=>!rows.some(n=>n.id===r.id)),...latest.filter(r=>rows.some(n=>n.id===r.id)).map(r=>({...r,conditions:{...conditions,type:r.conditions?.type||conditions.type}}))]},
@@ -156,11 +157,13 @@ export const usePrototypeStore = defineStore('connected-frontend', {
     async decideExplanation(id,verdict,note,due=null){
       const org=this.activeOrg,type=this.monthlySession(org).applied?.type
       if(this.activeReviewId!==id||!this.reviewDetail?.stateToken)throw new Error('검토 항목을 다시 선택해 주세요.')
+      const decisionToken=this.reviewDetail.stateToken,decisionTarget=this.reviewDetail.path||this.reviewDetail.summary?.path||'선택한 검토 항목'
       // 보완 요청은 새 회신 기한(KST datetime-local)을 함께 보낸다. 지난 시각은 서버도 거절한다.
       const dueAt=verdict==='REQUEST_AGAIN'?(due?new Date(due+':00+09:00'):null):null
       if(verdict==='REQUEST_AGAIN'&&(!dueAt||Number.isNaN(dueAt.getTime())||dueAt.getTime()<=Date.now()))throw new Error('보완 회신 기한을 지금 이후로 정해 주세요.')
-      await confirmBusinessAction({title:verdict==='ACCEPT'?'소명을 수락할까요?':'소명 보완을 요청할까요?',confirmLabel:verdict==='ACCEPT'?'소명 수락':'보완 요청',message:verdict==='ACCEPT'?'해당 항목의 소명을 수락합니다. 제출본 승인은 별도로 처리됩니다.':'조직 담당자에게 소명 보완을 요청합니다.',details:[...(note?[{label:'검토 메모',value:note}]:[]),...(dueAt?[{label:'회신 기한',value:dueAt.toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})}]:[])]})
-      await this.api(`/api/v1/review-items/${id}/decisions`,{method:'POST',body:{verdict,note,...(dueAt?{dueAt:dueAt.toISOString()}:{}),expectedStateToken:this.reviewDetail.stateToken}})
+      await confirmBusinessAction({title:verdict==='ACCEPT'?'소명을 수락할까요?':'소명 보완을 요청할까요?',confirmLabel:verdict==='ACCEPT'?'소명 수락':'보완 요청',message:verdict==='ACCEPT'?'해당 항목의 소명을 수락합니다. 제출본 승인은 별도로 처리됩니다.':'조직 담당자에게 소명 보완을 요청합니다.',details:[{label:'조직',value:this.currentOrg.name},{label:'항목',value:decisionTarget},{label:'회차',value:(this.reviewDetail.explanations?.at(-1)?.round||1)+'회차'},...(note?[{label:'검토 메모',value:note}]:[]),...(dueAt?[{label:'회신 기한',value:dueAt.toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})}]:[])]})
+      if(this.activeReviewId!==id||this.reviewDetail?.stateToken!==decisionToken)throw new Error('검토 항목이 변경되었습니다. 내용을 다시 확인해 주세요.')
+      await this.api(`/api/v1/review-items/${id}/decisions`,{method:'POST',body:{verdict,note,...(dueAt?{dueAt:dueAt.toISOString()}:{}),expectedStateToken:decisionToken}})
       if(this.activeReviewId===id)await this.openDetail(id)
       await this.loadGap(org,type,{background:this.activeOrg!==org})
     },
@@ -188,10 +191,11 @@ export const usePrototypeStore = defineStore('connected-frontend', {
     },
     async decideSubmission(s,decision,comment,rejectedReviewItemIds=[],options={}){
       // 승인하면 그 순간 Gap 검토 '승인됨'(소명 수락) 항목만 반영된다. Gap 기준에 따라 바뀌지 않는 승인됨 개수를 서버에서 받아 보여 준다.
+      const annual=String(s.kind||s.type||'').startsWith('ANNUAL')
       let approvedItems=null
       if(decision==='APPROVE'&&!options.confirmed){try{const detail=await this.api(`/api/v1/submissions/${s.id}`);approvedItems=String(detail.kind||'').startsWith('ANNUAL')?null:detail.approvedItemCount??null}catch{approvedItems=null}}
-      const approveMessage=approvedItems===null?'이 제출본을 승인합니다.':`지금 승인됨 ${approvedItems}개 항목만 아카이브에 반영됩니다. 승인 후에 수락한 소명은 반영되지 않습니다.`
-      if(!options.confirmed)await confirmBusinessAction({title:decision==='APPROVE'?'제출본을 승인할까요?':'재제출을 요청할까요?',confirmLabel:decision==='APPROVE'?'제출본 승인':'재제출 요청',message:decision==='APPROVE'?approveMessage+' 모든 대상 조직의 승인이 완료되면 월별 취합본이 만들어집니다.':'조직 담당자에게 파일 재제출을 요청합니다.',details:[{label:'조직',value:s.organization?.name||this.organizations.find(o=>o.latestSubmission?.id===s.id)?.name||'—'},{label:'버전',value:s.label||'—'},...(comment?[{label:'코멘트',value:comment}]:[])]})
+      const approveMessage=approvedItems===null?'이 제출본을 승인합니다.':`지금 승인됨 ${approvedItems}개 항목만 아카이브에 반영됩니다. 선택하지 않은 미승인 항목은 반영되지 않습니다. 진행 중인 선택 검토·소명은 먼저 완료해 주세요.`
+      if(!options.confirmed)await confirmBusinessAction({title:decision==='APPROVE'?'제출본을 승인할까요?':'재제출을 요청할까요?',confirmLabel:decision==='APPROVE'?'제출본 승인':'재제출 요청',tone:decision==='REJECT'?'danger':'primary',message:decision==='APPROVE'?approveMessage+(annual?' 모든 대상 조직의 승인이 완료되면 연간 취합본이 만들어집니다.':' 모든 대상 조직의 승인이 완료되면 월별 취합본이 만들어집니다.'):'조직 담당자에게 파일 재제출을 요청합니다.',impact:decision==='APPROVE'?'승인 후 이 제출본의 소명 작성·검토는 종료됩니다.':'요청 사유가 조직 담당자에게 전달됩니다.',details:[{label:'조직',value:s.organization?.name||this.organizations.find(o=>o.latestSubmission?.id===s.id)?.name||'—'},{label:'버전',value:s.label||'—'},...(comment?[{label:'코멘트',value:comment}]:[])]})
       const result=await this.api(`/api/v1/submissions/${s.id}/decisions`,{method:'POST',body:{decision,comment:comment||null,rejectedReviewItemIds,expectedStateToken:s.stateToken}});try{await this.markSubmissionNotificationsRead(s.id)}catch{this.notify('제출본 처리는 완료됐지만 알림 읽음 갱신에 실패했습니다. 알림 화면에서 다시 확인해 주세요.','error')};return result},
     async loadInbox(){
       const current=latestRequest(this,'inbox'),[inbox,history]=await Promise.all([this.api('/api/v1/inbox'),this.pages('/api/v1/submissions')])

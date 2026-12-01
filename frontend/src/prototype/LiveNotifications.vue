@@ -54,16 +54,17 @@ async function loadRead(more=false,quiet=false){
 watch(type,()=>{readPage.value=null;readOpen.value=false;load();loadRead()},{immediate:true})
 async function openNotification(item){
  await store.run(async()=>{
-  await store.api('/api/v1/notifications/read',{method:'POST',body:{ids:[item.id]}})
-  await Promise.all([store.refreshBadge(),load(false,true),loadRead(false,true)])
   const query=item.link?.query||{}
   store.activeOrg=query.organizationId||item.organization?.id||''
   const request=query.requestId?await store.api('/api/v1/submission-requests/'+query.requestId):null
   store.notificationTarget={...query,organizationId:store.activeOrg,year:request?.request.year,month:request?.request.month}
-  if(request?.request.type==='ANNUAL_PLAN'||item.link?.path?.includes('annual-plan')){emit('navigate','annual');return}
+  const annual=request?.request.type==='ANNUAL_PLAN'||item.link?.path?.includes('annual-plan')
   // 알림의 요청 연월을 그대로 연다. 달이 바뀌어도 지난달 요청으로 이동한다(#130).
   if(request?.request.year&&request?.request.month)store.monthlyPeriod={year:request.request.year,month:request.request.month}
-  await store.loadMonthly();emit('navigate','monthly')
+  if(!annual)await store.loadMonthly()
+  await store.api('/api/v1/notifications/read',{method:'POST',body:{ids:[item.id]}})
+  await Promise.all([store.refreshBadge(),load(false,true),loadRead(false,true)])
+  emit('navigate',annual?'annual':'monthly')
  })
 }
 </script>

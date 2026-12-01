@@ -44,19 +44,22 @@ export function goInsight(signalId) {
  * Args: getOrg 조직 ID·이름·requestId 조회 함수. Returns: 행 표시와 질문 초안 조회 함수.
  * Raises: 조회 실패는 빈 표시로 처리한다. Side Effects: 읽기 HTTP 요청과 반응형 상태 갱신. */
 export function useMonthlyMarks(getOrg) {
-  const marks = ref([])
+  const marks = ref([]), loading=ref(false), error=ref('')
   let ticket = 0
-  watch(() => { const o = getOrg(); return o ? [o.id ?? o.name ?? o, o.requestId ?? null] : [null, null] }, async () => {
-    const org = getOrg()
-    const mine = ++ticket
-    marks.value = []
-    if (!org || (!org.id && !org.name && typeof org !== 'string')) return
-    try { const value = await source.monthlyMarks(org); if (mine === ticket) marks.value = value } catch { /* AI 표시는 보조 정보라 실패해도 표를 막지 않는다 */ }
-  }, { immediate: true })
+  async function reload(){
+    const org=getOrg(),mine=++ticket
+    marks.value=[];error.value='';loading.value=false
+    if(!org||(!org.id&&!org.name&&typeof org!=='string'))return
+    loading.value=true
+    try{const value=await source.monthlyMarks(org);if(mine===ticket)marks.value=value}
+    catch(cause){if(mine===ticket)error.value=cause.message||'AI 조회 실패'}
+    finally{if(mine===ticket)loading.value=false}
+  }
+  watch(()=>{const o=getOrg();return o?[o.id??o.name??o,o.requestId??null]:[null,null]},reload,{immediate:true})
   const byKey = computed(() => new Map(marks.value.map(mark => [String(mark.itemKey ?? mark.reviewItemId), mark])))
   // 실제 행 이름은 "제휴상품 · 11월 실적"처럼 뒤에 구분이 붙는다. 먼저 ID·전체 이름, 그다음 " · " 앞 이름으로 찾는다.
   const markOf = row => (row ? byKey.value.get(String(row.id)) || byKey.value.get(row.name) || byKey.value.get(String(row.name ?? '').split(' · ')[0]) || null : null)
   /** 소명 요청 질문 초안: 고른 항목마다 데이터가 준 초안을 이어 붙인다. 초안이 없으면 빈 문자열. */
   const draftFor = items => (items || []).map(item => markOf(item)?.questionDraft).filter(Boolean).join('\n\n')
-  return { markOf, draftFor }
+  return { markOf, draftFor, loading, error, reload }
 }
