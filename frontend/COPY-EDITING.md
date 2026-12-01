@@ -22,7 +22,7 @@
 
 http://127.0.0.1:14176/tools/copy-editor.html 을 Chrome 또는 Edge에서 엽니다.
 
-1. **문구 파일 열기**를 누르고 frontend/src/prototype/ui-copy.json을 선택합니다.
+1. **문구 파일 열기**를 누르고 frontend/src/app/ui-copy.json을 선택합니다.
 2. 검색으로 문구를 찾고 입력칸을 수정합니다.
 3. **파일에 저장**을 누릅니다. 항목 이름은 바꾸지 마세요.
 

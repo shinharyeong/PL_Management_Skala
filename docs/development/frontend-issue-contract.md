@@ -3,8 +3,8 @@
 ## 실행 범위
 
 `frontend/index.html`, `frontend/prototype.html`, `frontend/src/main.js`는 모두
-`frontend/src/prototype/main.js`로 연결한다. 이 진입점은 `live-store.js`와 실제 API를 쓰는
-`PrototypeApp.vue`를 연다. 옛 `src/App.vue`·`src/router/`·`src/views/`는 지원하는 별도 앱이
+`frontend/src/app/main.js`로 연결한다. 이 진입점은 `live-store.js`와 실제 API를 쓰는
+`App.vue`를 연다. 옛 `src/App.vue`·`src/router/`·`src/views/`는 지원하는 별도 앱이
 아니며 현재 진입점에서 가져오지 않는다. 옛 컴포넌트를 재사용할 때는 현재 OpenAPI 계약으로
 이식한 뒤 연결해야 한다. `source-cells`, 요청별 `template`·`forecast`·`annual-master`,
 `financial-values`·`report-values`, `auth/profile-confirmation`은 기존 앱의 과거 계약이다.
@@ -49,13 +49,13 @@
 | `frontend/src/components/CurrentSubmissionReviews.vue::load/select` | 목록 → 상세·첨부·원천 근거 조회, 이전 HTTP 취소 |
 | `CurrentSubmissionReviews::command/attach/download/dispose` | 명세의 소명 작성·결정·첨부·다운로드·취소 |
 | `frontend/src/components/CurrentSubmissionHistory.vue::load/download/eventLabel/dispose` | HIST-02 상세·원본 파일·처리 이력 표시·조회 취소 |
-| `frontend/src/prototype/live-store.js::reviewAction/excludeItems/removeCartItem` | 현재 토큰과 사용자 제외 사유를 명령에 넣고 표·작업공간 갱신 |
-| `frontend/src/prototype/MonthlyPanel.vue::excludeSelected` | 제외 성공 시에만 선택과 사유 초기화 |
+| `frontend/src/app/live-store.js::reviewAction/excludeItems/removeCartItem` | 현재 토큰과 사용자 제외 사유를 명령에 넣고 표·작업공간 갱신 |
+| `frontend/src/app/MonthlyPanel.vue::excludeSelected` | 제외 성공 시에만 선택과 사유 초기화 |
 
 ## 검증 범위
 
 `node --test src/lib/submission-api.test.js src/lib/review-api.test.js
-src/lib/upload-filename.test.js src/prototype/live-api.test.js`는 금액·이력 보존, 실제 항목
+src/lib/upload-filename.test.js src/app/live-api.test.js`는 금액·이력 보존, 실제 항목
 ID와 토큰의 명령 전송, 제외 사유, 연간 계획 기준, XLSB 이름 보존을 메모리에서 검사한다.
 HTTP는 테스트 안에서 대체하고 출력 파일·캐시·DB를 만들지 않는다.
 

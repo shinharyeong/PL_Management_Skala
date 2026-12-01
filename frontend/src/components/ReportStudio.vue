@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import ReportDataTable from './ReportDataTable.vue'
 import ReportChart from './ReportChart.vue'
-import { reportCell, reportRows } from '../prototype/report-api.js'
+import { reportCell, reportRows } from '../app/report-api.js'
 import { highlightParts, isTextual, layoutWidth, reorder, styleCss, withStyle } from '../lib/report-studio.js'
 
 /** 보고서 만들기 5단계(생성·편집): 서식 바 · 문서 캔버스(끌어서 순서 바꾸기, 모서리로 크기, 나란히 배치, 더블클릭으로 글자 고치기) · AI 대화.

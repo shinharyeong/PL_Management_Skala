@@ -29,7 +29,7 @@ Vue → Spring 대화 API → FastAPI LangGraph → 권한 제한 Tool → 기�
 | “승인하고 다음 달까지 추적해줘” | 기존 저장 과제·결정·진척 조회 | 사용자 승인 대기/재개, 실제 결재자 인증, 상태 변경 이력, 과제 배정·갱신 Tool, 후속 master 대사. 화면의 추진 결정 기록은 임원 본인의 전자결재와 다름 |
 | “질문을 계속 이어서 전체 업무를 맡아줘” | 최근 텍스트 대화와 선택 master 문맥, 실행별 원장 | 장기 세션·실행 체크포인트, 재시작·재시도·취소·진행 표시, 검증된 관찰의 버전별 재사용. 현재 이전 대화의 숫자는 새 조회 근거로 신뢰하지 않음 |
 
-기존 API가 있는 영역은 [프론트 보고서 API](../../frontend/src/prototype/report-api.js), [월간 업무 연결](../../frontend/src/prototype/live-store.js), [개선 업무 API](../../frontend/src/prototype/decision-workflow-api.js)에서 확인할 수 있다. API 존재만으로 Agent 호출이 연결됐다고 판단하지 않는다. 상세 도구 계약은 [agent-tool-contract.md](agent-tool-contract.md)를 따른다.
+기존 API가 있는 영역은 [프론트 보고서 API](../../frontend/src/app/report-api.js), [월간 업무 연결](../../frontend/src/app/live-store.js), [개선 업무 API](../../frontend/src/app/decision-workflow-api.js)에서 확인할 수 있다. API 존재만으로 Agent 호출이 연결됐다고 판단하지 않는다. 상세 도구 계약은 [agent-tool-contract.md](agent-tool-contract.md)를 따른다.
 
 ## 모델보다 먼저 확인할 품질 조건
 

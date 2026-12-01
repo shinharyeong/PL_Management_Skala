@@ -2,7 +2,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { TEXT_KINDS, boxStyle, changeKind, kindChoices, kindLabel, listRows, reviewCount, reviewReasons, tableView, tidyNotes } from '../lib/structure-review.js'
 
-/** PDF 구성 확인(데모 3열): 쪽 그림 위 번호 박스 | 블록 목록 | 고른 블록 고치기.
+/** PDF 구성 확인(시안 3열): 쪽 그림 위 번호 박스 | 블록 목록 | 고른 블록 고치기.
  * 데이터 조회·AI 호출은 하지 않는다. PDF 분석 결과(블록의 bbox·needs_review·tidy, 쪽 크기)만 쓴다.
  * Props: blocks 정의의 블록 목록, pages [{no, url}] 숫자를 가린 쪽 그림, sizes {쪽번호: {width, height}}(pt), busy 처리 중.
  * Emits: edited(내용 변경), move({id, dir}), remove(id), acknowledge(block). */

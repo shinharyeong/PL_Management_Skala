@@ -7,7 +7,7 @@ method+path를 백엔드 `@RestController` 경로와 비교했다. 변수 이름
 공개 경로는 양쪽 모두 **67개**이며 차집합은 없다. 이는 경로 존재 확인이며 모든 DTO와
 업무 동작의 통합 테스트를 의미하지 않는다.
 
-프론트는 `frontend/src/main.js` → `prototype/main.js` → `PrototypeApp.vue`의 실제
+프론트는 `frontend/src/main.js` → `prototype/main.js` → `App.vue`의 실제
 import 및 호출을 기준으로 확인한다. 함수가 선언되어 있거나 과거 화면에 경로가 있다는
 이유만으로 연결됐다고 세지 않는다. 현재 로그인·업무 화면은 `/api/v1`의 백엔드를 거친다.
 
@@ -85,9 +85,9 @@ OpenAPI의 현재 구현 설명과 미래 목표를 구분했으며, 자동 정�
 - 공개 API 경로 집합 양방향 대조: 67개 일치.
 - 변경 관련 프론트 계약 테스트 22개 통과: 실제 ID·상태 토큰, 소명 명령, 금액·이력,
   파일 확장자, 보고서 요청·AI 패치·표·텍스트 내보내기. 파일이나 실서버를 만들지 않는다.
-- 전체 `node --test src/lib/*.test.js src/prototype/*.test.js`에서는 31개 통과,
+- 전체 `node --test src/lib/*.test.js src/app/*.test.js`에서는 31개 통과,
   `domain.test.js`·`navigation.test.js` 두 파일은 `pinia` 미설치로 로드 실패했다.
-- CI의 기존 `npm run test:prototype`도 `src/lib` 계약 테스트를 포함하도록 확장했다.
+- CI의 기존 `npm test`도 `src/lib` 계약 테스트를 포함하도록 확장했다.
   의존성을 설치하는 CI에서는 두 폴더의 테스트와 실제 Vite 빌드를 함께 검증한다.
 - 변경된 Vue 9개를 메모리에서 parse·compileScript·compileTemplate 검사했다.
   기존 npm 캐시의 compiler-sfc 3.5.42를 읽었으며 lockfile 3.5.45와는 버전 차이가 있다.

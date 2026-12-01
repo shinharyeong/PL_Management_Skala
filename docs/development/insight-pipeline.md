@@ -2,7 +2,7 @@
 
 상태: 초기 제안과 이후 구현 기록을 함께 보존한다. 4~5절의 분류 기반 규칙은 초기 설계이며,
 현재 소명 주장 추적 구현·제한은 아래 「소명 주장 추적」 절과 [과거 이력 문서](history-dataset.md)를 따른다.
-프론트 화면은 `frontend/src/insight-demo/`에 있고 백엔드 조회 API(`/api/v1/insight`)만 읽는다. (폴더 이름을 `data`로 쓰면 루트 `.gitignore`의 `Data/` 규칙에 걸려 커밋에서 빠지므로 `source/`를 쓴다.)
+프론트 화면은 `frontend/src/insight/`에 있고 백엔드 조회 API(`/api/v1/insight`)만 읽는다. (폴더 이름을 `data`로 쓰면 루트 `.gitignore`의 `Data/` 규칙에 걸려 커밋에서 빠지므로 `source/`를 쓴다.)
 
 ## 1. 원칙
 - 숫자(금액·개월 수·영향·방향)는 **백엔드(코드)가 확정 데이터로 계산**한다. AI는 글을 읽고 비교하고 설명 문장·질문 초안만 쓴다. 판단·원인 추측 문장은 쓰지 않는다.
@@ -110,7 +110,7 @@ r = 이후 달 차이 / 소명 달 차이. 이후 달 값은 실적이 있는 �
 - 실패 격리: 소명 1건 실패가 전체를 막지 않게 건 단위로 상태 기록, 재시도, 실패 목록 노출.
 
 ## 8. 충돌 방지 규칙
-- 이 기능의 코드는 새 패키지(`backend .../domain/insight/**`), 새 AI 모듈(`ai/app/insight/**`), 새 마이그레이션 1개, 새 프론트 폴더(`frontend/src/insight-demo/**`)에만 둔다.
+- 이 기능의 코드는 새 패키지(`backend .../domain/insight/**`), 새 AI 모듈(`ai/app/insight/**`), 새 마이그레이션 1개, 새 프론트 폴더(`frontend/src/insight/**`)에만 둔다.
 - 기존 파일 수정은 최소한의 연결 지점으로 제한한다(프론트: 사이드바 메뉴, 표 칩 자리, Gap 안내 줄. 위치와 줄 수는 PR 설명에 적는다).
 - Flyway 파일명은 `V<YYYYMMDD>_<HHMM>__insight_pipeline.sql`로 겹치지 않게 하고, 확장(`CREATE EXTENSION`)이나 `vector` 타입을 쓰지 않는다(마이그레이션 실패 시 backend가 못 뜬다).
 - 머지 전 `origin/develop`을 먼저 합치고, 같은 줄을 건드리는 파일이 생기면 연결 지점만 다시 적용한다(이 브랜치에서 `LiveGapTable.vue`로 이미 한 번 경험).

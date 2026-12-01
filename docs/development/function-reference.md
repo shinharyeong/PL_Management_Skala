@@ -108,7 +108,7 @@
 | `workspaceReport/workspaceSections` | 세션·기준·revision 및 현재 관찰 ID만 sections에 연결. READY/EMPTY에 성공 원문이 없거나 과거 ID·미래 revision이면 거절. 미재확인은 PARTIAL로 표시하며 과거 숫자 복사·재계산 없음. |
 | `financialReport` 및 숫자 본문 컴포넌트 | `buildPreviewResult → DecisionPreviewReport → DecisionFinanceReport`; 실제 도구의 정밀 금액을 카드·표·구성도로 표시. 전사 확정 계획과 동일 제출본 계획, 연간 전망과 월간 소명을 구분. 상세 함수 목록은 프론트 표시 계약 참조. |
 | `formatRoundedMoney` / `DecisionFinanceReport.exactTitle` / `DecisionPreviewReport.exactMoneyTitle` | 원 단위 정밀 문자열을 BigInt로 표시 반올림하여 본문은 소수 두 자리로 제공. 계산 원문은 변경하지 않고 title·출처·내보내기에는 정밀값 보존. 기존 `formatMoney` 계약은 유지. |
-| `useInsightSummary/loadActiveSummary/inactiveSummaryScope` / `PrototypeApp.insightSummaryScope` | 인사이트 화면의 기획 사용자 범위에서만 메뉴 요약을 조회. Agent 진입·새로고침의 무관한 요약 호출을 제거하고 화면 이탈 후 늦은 응답은 폐기. DB 쓰기 없음. |
+| `useInsightSummary/loadActiveSummary/inactiveSummaryScope` / `App.insightSummaryScope` | 인사이트 화면의 기획 사용자 범위에서만 메뉴 요약을 조회. Agent 진입·새로고침의 무관한 요약 호출을 제거하고 화면 이탈 후 늦은 응답은 폐기. DB 쓰기 없음. |
 | `DecisionReportWorkspace.acceptSession/scrollReport` | 새 보고서 ID를 수락한 뒤 nextTick에 본문으로 화면 이동. 같은 문서의 폴링에는 반복 이동하지 않으며 입력 초점·데이터·조회는 바꾸지 않는다. |
 
 이 문서는 develop `5366fa8` 이후 이슈 #57·#62·#63 작업과 PR #96 반영 후 PrimeVue 전환의 함수·호출 관계를 관리한다.
@@ -170,7 +170,7 @@ docstring/JSDoc을 기준으로 한다.
 
 ## 보고서 요청·표시·편집
 
-정의 파일: `frontend/src/prototype/report-api.js`.
+정의 파일: `frontend/src/app/report-api.js`.
 
 | 함수 | 입력 → 반환·검증 | 호출자·부작용 |
 | --- | --- | --- |
@@ -182,7 +182,7 @@ docstring/JSDoc을 기준으로 한다.
 | `reportRows(block)` | SQL 배열·RPT-11 객체 행·PDF 셀 행 → 머리 포함 행 배열 | 데이터/질문 미리보기·PNG 텍스트; 십진 문자열 보존 |
 | `reportCell(cell)` | 값 또는 text/missing 셀 → 텍스트. null/missing은 데이터 없음 | 화면·PNG 텍스트; HTML 해석/단위 재계산 없음 |
 
-정의 파일: `frontend/src/prototype/report-export.js`.
+정의 파일: `frontend/src/app/report-export.js`.
 
 | 함수 | 입력 → 반환·검증 | 호출자·부작용 |
 | --- | --- | --- |
@@ -191,7 +191,7 @@ docstring/JSDoc을 기준으로 한다.
 
 ## 보고서 화면
 
-정의 파일: `frontend/src/prototype/LiveReportPanel.vue`.
+정의 파일: `frontend/src/app/LiveReportPanel.vue`.
 
 | 함수 | 호출·책임 | 반환·예외·부작용 |
 | --- | --- | --- |
@@ -230,7 +230,7 @@ docstring/JSDoc을 기준으로 한다.
 | 정의 파일·함수 | 입력 → 반환·검증 | 호출자·부작용 |
 | --- | --- | --- |
 | `prototype/primevue.js::installPrimeVue(app)` | 마운트 전 Vue 앱 → 같은 앱. 플러그인 설치 오류 전파 | `prototype/main.js`; Aura 기반 blue preset·한국어 locale·ToastService 등록. CSS 레이어는 legacy → primevue → app |
-| `PrototypeApp.vue::selectMenu(item)` / `itemSelected(item)` / `menuSelected(id)` | 메뉴·조직 작업공간 → 이동 또는 활성 여부 | Menu item 슬롯; selectMenu만 활성 조직·라우트 변경, 나머지는 읽기 전용 |
+| `App.vue::selectMenu(item)` / `itemSelected(item)` / `menuSelected(id)` | 메뉴·조직 작업공간 → 이동 또는 활성 여부 | Menu item 슬롯; selectMenu만 활성 조직·라우트 변경, 나머지는 읽기 전용 |
 | `navigate(id)` / `focusMain()` | 라우트 이름 / 없음 → void | 메뉴·화면 이벤트 / 건너뛰기 링크; 경로 또는 DOM 초점 변경 |
 | `localSignIn(account)` / `loadLocalCode(response)` | 로컬 계정·발급 응답 → Promise<void> | 개발 로그인; 실제 인증 HTTP 호출·표시 상태 변경. 개발 환경에서만 실행 |
 | `requestCode()` / `resendCode()` / `changeEmail()` | 현재 인증 입력 → Promise<void> 또는 void | 로그인 폼; 코드 요청·대기시간 확인·단계 초기화, 오류는 화면 안내 |
@@ -238,12 +238,12 @@ docstring/JSDoc을 기준으로 한다.
 | `FeedbackToast.vue::showFeedback(current)` | store 알림 또는 null → void | store.toast watch; feedback 그룹 교체. 오류는 닫기 전까지, 일반 안내는 7초 표시 |
 | `dismissFeedback(event)` | close/life-end 이벤트 → void | Toast; 이벤트 sourceId와 일치하는 store 알림만 해제 |
 
-위 표에서 `prototype/`는 `frontend/src/prototype/`를 뜻한다. 메뉴·인증·알림의 상세
+위 표에서 `prototype/`는 `frontend/src/app/`를 뜻한다. 메뉴·인증·알림의 상세
 예외 처리와 부작용은 각 SFC의 JSDoc에 기록한다.
 
 ## 홈·연간 관리·알림 표시
 
-정의 파일은 `frontend/src/prototype/LiveHomePanel.vue`와 `LiveManagementPanels.vue`다.
+정의 파일은 `frontend/src/app/LiveHomePanel.vue`와 `LiveManagementPanels.vue`다.
 
 | 파일·함수 | 입력 → 반환·검증 | 호출자·부작용 |
 | --- | --- | --- |
@@ -268,9 +268,6 @@ docstring/JSDoc을 기준으로 한다.
 
 | 정의 파일·함수 | 입력 → 반환·검증 | 호출자·부작용 |
 | --- | --- | --- |
-| `prototype/monthly-view-model.js::buildGapTree(items, level=0, path=[])` | 검토 항목 → 대·중·소 TreeNode와 원본 leaf | LiveGapTable computed. 재귀 분류·exact-money.sum 합계, ID/stateToken·null 보존, 원본 변경 없음 |
-| `canSelectGapItem(row, editable)` | 항목·편집 허용 → boolean | LiveGapTable.selectable. 검토 필요/검토 완료만 선택 가능 |
-| `groupVersionRows(rows)` | 원천 셀 행 → 시트별 연속 행 | LiveReviewDetail.sourceRows. 셀·버전 금액 배열은 보존 |
 | `LiveGapTable.vue::money(value)` / `rate(row)` / `delta(row)` | 원문 금액 → 단위·차이율·부호 표시 | TreeTable 셀. formatMoney·percent·subtract 사용 |
 | `selectable(row)` / `severity(status)` / `expandGroups(nodes)` | 업무 항목·상태·트리 → 선택 여부·Tag 색상·void | Checkbox·Tag / 결과 watch. expandGroups만 expandedKeys 변경 |
 | `MonthlyPanel.vue::signed(value, displayUnit)` | 차액 문자열 → 부호·표시 단위 | DataTable 셀; 정확한 비교·표시, 부작용 없음 |
@@ -318,7 +315,7 @@ leaf ID만 사용하고, 제출본이 승인됐거나 처리 중이면 선택을
 
 ## 회귀 검증
 
-`frontend/src/prototype/report-api.test.js`는 인증 요청을 메모리 대역으로 검사하고
+`frontend/src/app/report-api.test.js`는 인증 요청을 메모리 대역으로 검사하고
 실제 서버·PDF·캔버스를 만들지 않는다. 분류 query, 저장 버전 충돌 조건, 파일 검증,
 십진 문자열과 누락값, AI 패치의 안정된 ID·숫자/SQL 금지, PNG 텍스트·병합 셀을 확인한다.
 
@@ -370,7 +367,7 @@ Flyway `V20261126_0900__decision_agent_analysis.sql`은 분석 테이블과 불�
 | `graph.decision_node/response_node` | 안건 누락 재확인 / 최종 narrative. 실제 발송·승인 없음 |
 | `graph.build_graph/compose_analysis` | 다섯 단계 그래프 컴파일 / 한 요청의 타입·연결 검증과 그래프 실행. 체크포인터·DB·파일 없이 요청별 메모리 사용 |
 
-| 프론트 정의 (`frontend/src/prototype/`) | 입력·출력·호출 관계와 부작용 |
+| 프론트 정의 (`frontend/src/app/`) | 입력·출력·호출 관계와 부작용 |
 | --- | --- |
 | `decision-agent-api.exclusionText` | 제외 코드 목록 → 한국어 사유. 알 수 없는 값은 사유 확인 필요로 안내 |
 | `decimalText/eokToWon/wonToEok` | 십진 문자열 정규화·소수점 이동. Number 변환·반올림 없이 원/억원 변환, 범위 오류는 Error |
@@ -388,10 +385,10 @@ Flyway `V20261126_0900__decision_agent_analysis.sql`은 분석 테이블과 불�
 | `addCandidate/removeCandidate/saveWork/saveCandidates` | 후보 편집 / 최신 revision 조건으로 후보 전체 저장. 저장 시 이전 계산 무효화 |
 | `calculateWork/calculate` | dirty면 먼저 저장 → 저장 응답 revision으로 run → 의사결정서 표시 |
 | `guardNavigation/warnBeforeUnload/mountPanel/disposePanel` | 미저장·실행 중 이탈 안내 / router.beforeEach·beforeunload 등록·해제와 요청 취소. RouterView 밖 패널 구조에 맞춰 전역 guard를 수명 동안만 등록 |
-| `PrototypeApp.loadDecisionAgentPanel` | 메뉴 진입 시 새 패널 동적 import. 기존 역할별 route guard 유지 |
+| `App.loadDecisionAgentPanel` | 메뉴 진입 시 새 패널 동적 import. 기존 역할별 route guard 유지 |
 
 신규 검증은 `backend/.../decisionagent/*Test.java`, `ai/tests/test_decision_agent*.py`,
-`frontend/src/prototype/decision-agent-api.test.js`에 있다. 테스트 생성과 실제 실행 여부는
+`frontend/src/app/decision-agent-api.test.js`에 있다. 테스트 생성과 실제 실행 여부는
 [에이전트 개발 문서의 검증 기록](pnl-decision-agent.md)에서 구분한다.
 
 ## 고정 근거 탐색과 자연어 목표 제안 — AI
@@ -501,7 +498,7 @@ migration 적용·실제 DB 쓰기·실제 알림은 실행하지 않는다. 단
 
 ## 목표 제안·조직 검토·추진 추적 — 프론트
 
-정의 경로는 `frontend/src/prototype/` 기준이다. 모든 HTTP 호출은 기존 인증 클라이언트의
+정의 경로는 `frontend/src/app/` 기준이다. 모든 HTTP 호출은 기존 인증 클라이언트의
 멱등 키·세션 검증을 거친다. 업무 금액은 원 단위 십진 문자열로 보내고, 억원 입력은
 `decision-agent-api`의 문자열 변환만 사용한다. 최종 권한·상태·revision 검증과 계산은
 Spring의 책임이며 프론트의 입력 검증으로 대신하지 않는다.
@@ -537,7 +534,7 @@ Spring의 책임이며 프론트의 입력 검증으로 대신하지 않는다.
 | `refreshCurrentAnalysis` | 업무 변경 성공 → 기존 result/narrative를 먼저 숨기고 최신 분석 조회·적용. 조회 실패에도 이전 계산 숫자를 계속 표시하지 않음 |
 | `DecisionFinalReport.money/brief/organization/rows/protectionText/relevantItems/sourceReferences` | 저장 분석·동일 분석 업무 → 정밀 금액·한 장 문장 요약·과제 효과 연결·보호 조건·업무 행·상위 여섯 원천과 전체 건수. 숫자 재계산 없음 |
 | `printReport/finishPrint` | 현재 보고서 DOM → 출력 전용 복제 DOM·브라우저 A4 인쇄 대화상자 / afterprint·오류·unmount 시 정리. 파일을 자동 저장하지 않음. 후보 3건·업무 2건을 넘으면 전체 건수와 상세 화면 위치 표시 |
-| `PrototypeApp.loadOrgImprovementPanel` | org-improvements 진입 → 조직 개선 업무 화면 지연 로드. 기존 org-* 역할별 라우트 가드를 사용 |
+| `App.loadOrgImprovementPanel` | org-improvements 진입 → 조직 개선 업무 화면 지연 로드. 기존 org-* 역할별 라우트 가드를 사용 |
 
 호출은 `목표 입력 → DecisionGoalAssistant → 사용자 확인 → 분석 생성 →
 DecisionEvidenceWorkbench → 가설 선택 → DecisionWorkflowPanel 초안·전달 →
@@ -784,7 +781,7 @@ ERROR 관찰을 남기되 원천 조회·계산기를 호출하지 않는지 확
 
 ## 대화형 Agent — 프론트 질문·출처·업무 연결
 
-정의 경로는 `frontend/src/prototype/` 기준이다. 질문 화면은 확정 마스터만으로도 조회할 수 있고,
+정의 경로는 `frontend/src/app/` 기준이다. 질문 화면은 확정 마스터만으로도 조회할 수 있고,
 저장 분석이 있으면 그 분석의 ID·revision을 같이 전송한다. 도구 선택은 서버 Agent가 수행하며
 프론트는 실제 응답의 실행 내역만 표시한다. 질문으로 저장·승인·발송을 자동 실행하지 않는다.
 
