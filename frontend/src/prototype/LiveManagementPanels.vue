@@ -66,6 +66,8 @@ async function load(){
    recipients.value=store.organizations.map(o=>o.id)
    const target=store.notificationTarget
    if(props.page==='annual'&&target?.organizationId){const row=store.annualRows.find(t=>t.organization.id===target.organizationId);if(row){await openRow(row);await revealOrganization('annual-org-'+row.organization.id,()=>g===generation&&props.page==='annual'&&expanded.value===row.organization.id)}store.notificationTarget=null}
+   // 홈 To Do에서 연도만 넘긴 경우(#135): 연도는 화면에 반영했으니 비워 다음 진입에 남지 않게 한다
+   else if(props.page==='annual'&&target&&!target.organizationId)store.notificationTarget=null
   }
   if(props.page==='organizations'){await store.loadOrganizations();if(g!==generation)return;org.value ||=store.organizations[0]?.id||'';await Promise.all([loadArchive(),loadArchiveMasters()])}
  }catch(e){if(g===generation)store.error=e.message}

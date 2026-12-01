@@ -61,6 +61,8 @@ async function openNotification(item){
   const request=query.requestId?await store.api('/api/v1/submission-requests/'+query.requestId):null
   store.notificationTarget={...query,organizationId:store.activeOrg,year:request?.request.year,month:request?.request.month}
   if(request?.request.type==='ANNUAL_PLAN'||item.link?.path?.includes('annual-plan')){emit('navigate','annual');return}
+  // 알림의 요청 연월을 그대로 연다. 달이 바뀌어도 지난달 요청으로 이동한다(#130).
+  if(request?.request.year&&request?.request.month)store.monthlyPeriod={year:request.request.year,month:request.request.month}
   await store.loadMonthly();emit('navigate','monthly')
  })
 }

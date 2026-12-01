@@ -1,6 +1,7 @@
 import {confirmBusinessAction,settleBusinessConfirmation} from './business-confirm.js'
 import { defineStore } from 'pinia'
 import { createMonthlySession, seoulPeriod } from './domain.js'
+import { pickMonthlyRequest } from './monthly-period.js'
 import { createApiClient, comparisons, flattenGapTree, status, saveFile } from './live-api.js'
 import { useSession } from '../stores/session.js'
 import { annualProgressRows } from './review-status.js'
@@ -32,7 +33,7 @@ export const usePrototypeStore = defineStore('connected-frontend', {
   state: () => ({ live:true, actor:null, token:'', error:'', busy:false, loading:false, unreadCount:0, toast:null, toastSequence:0,
     organizations:[], notifications:[], orgRequests:[], orgHistory:[], items:{}, itemsByComparison:{}, carts:{}, monthlySessions:{},
     recentCells:[], recentCellTarget:null, monthlyLoaded:false, activeOrg:'', activeRequest:'', monthlyRequest:null, annualRequest:null, requestOptions:[], orgReasons:{},
-    notificationPage:null, notificationTarget:null, annualRows:[], activeReviewId:null, reviewDetail:null, evidence:null, versions:null, currentSubmission:null }),
+    notificationPage:null, notificationTarget:null, monthlyPeriod:null, monthlyShown:null, annualRows:[], activeReviewId:null, reviewDetail:null, evidence:null, versions:null, currentSubmission:null }),
   getters:{ unread:s=>s.unreadCount, currentOrg:s=>s.organizations.find(o=>o.id===s.activeOrg)||{ name:'조직을 선택해 주세요',code:'—' },
     workspaces:s=>Object.entries(s.carts).map(([org,rows])=>({org,name:s.organizations.find(o=>o.id===org)?.name||org,count:rows.filter(needsProcessing).length})).filter(work=>work.count>0).sort((a,b)=>s.organizations.findIndex(org=>org.id===a.org)-s.organizations.findIndex(org=>org.id===b.org)),
     visibleOrgRequests:s=>s.orgRequests, activeOrgRequest:s=>s.orgRequests.find(r=>r.id===s.activeRequest)||null,
@@ -69,11 +70,13 @@ export const usePrototypeStore = defineStore('connected-frontend', {
       const current=latestRequest(this,'monthly'),period=seoulPeriod();this.monthlyLoaded=false
       const [rows,orgs]=await Promise.all([this.pages('/api/v1/submission-requests?type=MONTHLY_ACTUAL'),this.pages('/api/v1/organizations?active=true')])
       if(!current())return
-      const request=rows.find(row=>row.year===period.year&&row.month===period.month)
+      // 처리 중인 마감 월: 사용자가 고른 기간, 없으면 이번 달 요청 → 가장 최근 이전 요청(#130)
+      const request=pickMonthlyRequest(rows,this.monthlyPeriod,period)
       const monthly=request?await this.api('/api/v1/submission-requests/'+request.id):null
       if(!current())return
       if(this.monthlyRequest?.request.id!==monthly?.request.id){this.items={};this.itemsByComparison={};this.carts={};this.monthlySessions={};this.currentSubmission=null}
       this.requestOptions=rows;this.monthlyRequest=monthly
+      this.monthlyShown=request?{year:request.year,month:request.month}:{year:(this.monthlyPeriod||period).year,month:(this.monthlyPeriod||period).month}
       const targets=monthly?.targets||[]
       this.organizations=organizationRows(this,orgs).map(org=>{
         const progress=monthlyProgress(targets.find(target=>target.organization.id===org.id))
@@ -150,11 +153,14 @@ export const usePrototypeStore = defineStore('connected-frontend', {
       const entry={id,organizationId:org,organizationName:this.organizations.find(row=>row.id===org)?.name||'—',name:source?.name||r[0].path,sourceCell:r[0].rows?.[0]?.sourceCell||'',submissionId:this.currentSubmission?.id,item:source?{...source}:{id,name:r[0].path},viewedAt:Date.now()}
       this.recentCells=[entry,...this.recentCells.filter(row=>String(row.id)!==String(id))].slice(0,20)
     }},
-    async decideExplanation(id,verdict,note){
+    async decideExplanation(id,verdict,note,due=null){
       const org=this.activeOrg,type=this.monthlySession(org).applied?.type
       if(this.activeReviewId!==id||!this.reviewDetail?.stateToken)throw new Error('검토 항목을 다시 선택해 주세요.')
-      await confirmBusinessAction({title:verdict==='ACCEPT'?'소명을 수락할까요?':'소명 보완을 요청할까요?',confirmLabel:verdict==='ACCEPT'?'소명 수락':'보완 요청',message:verdict==='ACCEPT'?'해당 항목의 소명을 수락합니다. 제출본 승인은 별도로 처리됩니다.':'조직 담당자에게 소명 보완을 요청합니다.',details:note?[{label:'검토 메모',value:note}]:[]})
-      await this.api(`/api/v1/review-items/${id}/decisions`,{method:'POST',body:{verdict,note,expectedStateToken:this.reviewDetail.stateToken}})
+      // 보완 요청은 새 회신 기한(KST datetime-local)을 함께 보낸다. 지난 시각은 서버도 거절한다.
+      const dueAt=verdict==='REQUEST_AGAIN'?(due?new Date(due+':00+09:00'):null):null
+      if(verdict==='REQUEST_AGAIN'&&(!dueAt||Number.isNaN(dueAt.getTime())||dueAt.getTime()<=Date.now()))throw new Error('보완 회신 기한을 지금 이후로 정해 주세요.')
+      await confirmBusinessAction({title:verdict==='ACCEPT'?'소명을 수락할까요?':'소명 보완을 요청할까요?',confirmLabel:verdict==='ACCEPT'?'소명 수락':'보완 요청',message:verdict==='ACCEPT'?'해당 항목의 소명을 수락합니다. 제출본 승인은 별도로 처리됩니다.':'조직 담당자에게 소명 보완을 요청합니다.',details:[...(note?[{label:'검토 메모',value:note}]:[]),...(dueAt?[{label:'회신 기한',value:dueAt.toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})}]:[])]})
+      await this.api(`/api/v1/review-items/${id}/decisions`,{method:'POST',body:{verdict,note,...(dueAt?{dueAt:dueAt.toISOString()}:{}),expectedStateToken:this.reviewDetail.stateToken}})
       if(this.activeReviewId===id)await this.openDetail(id)
       await this.loadGap(org,type,{background:this.activeOrg!==org})
     },

@@ -363,6 +363,7 @@
 .monthly-panel .status-tabs{grid-template-columns:repeat(6,1fr)}
 .monthly-panel .org-context select{min-width:180px}
 .monthly-panel .monthly-heading-actions h2{margin:0}
+.monthly-panel .monthly-period-select select{min-width:160px;font-weight:600}
 .monthly-panel .monthly-confirm{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding:16px 20px}
 .monthly-panel .monthly-confirm-info{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
 .monthly-panel .monthly-confirm-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}

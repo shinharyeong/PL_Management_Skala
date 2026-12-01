@@ -120,9 +120,16 @@ class SubmissionDecisionIntegrationTest extends PostgresIntegrationTest {
         String rent = items.get("임차료").get("reviewItemId").asText();
         judge(sales, Map.of("verdict", "REQUEST_AGAIN")).andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("NOTE_REQUIRED"));
+        // 보완 요청은 새 회신 기한이 필요하고, 지난 기한은 받지 않는다(#133)
+        judge(sales, Map.of("verdict", "REQUEST_AGAIN", "note", "근거 자료를 붙여 주세요."))
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("DUE_REQUIRED"));
+        judge(sales, Map.of("verdict", "REQUEST_AGAIN", "note", "근거 자료를 붙여 주세요.",
+                "dueAt", "2000-01-01T00:00:00Z"))
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("DUE_REQUIRED"));
         judge(sales, Map.of("verdict", "REQUEST_AGAIN", "note", "근거 자료를 붙여 주세요.",
                 "dueAt", "2099-01-01T00:00:00Z"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.explanation.dueAt").value("2099-01-01T00:00:00Z"))
                 .andExpect(jsonPath("$.explanation.round").value(2))
                 .andExpect(jsonPath("$.explanation.requestNote").value("근거 자료를 붙여 주세요."))
                 .andExpect(jsonPath("$.tab").value("IN_PROGRESS"));

@@ -113,14 +113,20 @@ class SubmissionRequestIntegrationTest extends PostgresIntegrationTest {
     @Test
     void monthlyRequestNeedsConfirmedAnnualPlanAndOverdueIsShown() throws Exception {
         createRequest("ANNUAL_PLAN", null, OffsetDateTime.now(ZoneOffset.UTC).plusDays(1), List.of(orgA)).andExpect(status().isCreated());
-        createRequest("MONTHLY_ACTUAL", 10, OffsetDateTime.now(ZoneOffset.UTC).minusDays(1), List.of(orgA))
+        createRequest("MONTHLY_ACTUAL", 10, OffsetDateTime.now(ZoneOffset.UTC).plusDays(1), List.of(orgA))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ANNUAL_PLAN_NOT_CONFIRMED"));
         jdbc.update("UPDATE annual_plan SET status = 'CONFIRMED', confirmed_by = ?, confirmed_at = now() WHERE year = ?", plannerId, year);
-        String id = createRequest("MONTHLY_ACTUAL", 10, OffsetDateTime.now(ZoneOffset.UTC).minusDays(1), List.of(orgA))
+        // 이미 지난 회신 기한으로는 요청을 만들 수 없다
+        createRequest("MONTHLY_ACTUAL", 10, OffsetDateTime.now(ZoneOffset.UTC).minusDays(1), List.of(orgA))
+                .andExpect(status().isBadRequest());
+        String id = createRequest("MONTHLY_ACTUAL", 10, OffsetDateTime.now(ZoneOffset.UTC).plusDays(1), List.of(orgA))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.title").value(year + "년 10월 월간 시트"))
                 .andReturn().getResponse().getHeader("Location").replaceAll(".*/", "");
+        // 기한 경과 표시는 발송 뒤 기한이 지난 경우로 만든다
+        jdbc.update("UPDATE submission_request SET due_at = now() - interval '1 day' WHERE id = ?", Long.parseLong(id));
+        jdbc.update("UPDATE request_target SET dispatch_due_at = now() - interval '1 day' WHERE request_id = ? AND dispatch_due_at IS NOT NULL", Long.parseLong(id));
         JsonNode detail = read(mvc.perform(auth(get("/api/v1/submission-requests/" + id), planner)));
         assertThat(target(detail, orgA).get("displayStatus").asText()).isEqualTo("OVERDUE");
         createRequest("MONTHLY_ACTUAL", null, OffsetDateTime.now(ZoneOffset.UTC), List.of(orgA))
@@ -185,8 +191,10 @@ class SubmissionRequestIntegrationTest extends PostgresIntegrationTest {
     @Test
     void monthlyAdditionalDispatchPreservesExistingSubmissionAndUsesOwnDeadline() throws Exception {
         jdbc.update("INSERT INTO annual_plan(year,status,confirmed_by,confirmed_at) VALUES (?,'CONFIRMED',?,now())", year, plannerId);
-        String id = createRequest("MONTHLY_ACTUAL", 11, OffsetDateTime.now(ZoneOffset.UTC).minusDays(1), List.of(orgA))
+        String id = createRequest("MONTHLY_ACTUAL", 11, OffsetDateTime.now(ZoneOffset.UTC).plusDays(1), List.of(orgA))
                 .andExpect(status().isCreated()).andReturn().getResponse().getHeader("Location").replaceAll(".*/", "");
+        jdbc.update("UPDATE submission_request SET due_at = now() - interval '1 day' WHERE id = ?", Long.parseLong(id));
+        jdbc.update("UPDATE request_target SET dispatch_due_at = now() - interval '1 day' WHERE request_id = ? AND dispatch_due_at IS NOT NULL", Long.parseLong(id));
         long submission = insertSubmission(Long.parseLong(id), orgA, "PENDING", 1);
         JsonNode before = read(mvc.perform(auth(get("/api/v1/submission-requests/" + id), planner)));
         OffsetDateTime due = OffsetDateTime.now(ZoneOffset.UTC).plusDays(7).withNano(0);

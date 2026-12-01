@@ -20,6 +20,31 @@ test('connected calculator opens before fetching results; cell requires context 
   assert.equal(router.currentRoute.value.name,'cell')
 })
 
+test('최근 본 셀은 장바구니와 상관없이 클릭한 항목을 연다(#132)', async () => {
+  const sessions={}
+  const store={live:true,actor:{role:'planner'},activeOrg:'1',items:{},carts:{},monthlySessions:sessions,
+    monthlySession(org){return sessions[org] ||= {activeCell:'',detailSource:'cart'}},
+    recentCellTarget:{id:'recent-1',organizationId:'1',item:{id:'recent-1'}}}
+  store.monthlySession('1').activeCell='recent-1';store.monthlySession('1').detailSource='recent'
+  const router=createPrototypeRouter(createMemoryHistory(),store)
+  // A: 장바구니가 비어 있어도 열린다
+  await router.push('/cell')
+  assert.equal(router.currentRoute.value.name,'cell')
+  assert.equal(sessions['1'].activeCell,'recent-1')
+  // B: 장바구니에 다른 항목만 있어도 클릭한 ID를 유지하고 장바구니는 그대로 둔다
+  await router.push('/monthly')
+  store.carts['1']=[{id:'another-item'}];store.items['1']=[{id:'another-item'}]
+  await router.push('/cell')
+  assert.equal(router.currentRoute.value.name,'cell')
+  assert.equal(sessions['1'].activeCell,'recent-1')
+  assert.deepEqual(store.carts['1'],[{id:'another-item'}])
+  // 장바구니에서 연 상세는 기존처럼 장바구니 항목으로 맞춘다
+  await router.push('/monthly')
+  sessions['1'].detailSource='cart'
+  await router.push('/cell')
+  assert.equal(sessions['1'].activeCell,'another-item')
+})
+
 test('code expiry and resend use elapsed wall time, including inactive tabs', () => {
   assert.deepEqual(challengeState(null, 1000), { remaining: 0, resendIn: 0, expired: true })
   assert.deepEqual(challengeState(1000, 1000), { remaining: 180, resendIn: 60, expired: false })

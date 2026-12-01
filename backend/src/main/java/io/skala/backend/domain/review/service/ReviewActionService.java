@@ -69,6 +69,10 @@ public class ReviewActionService {
         if (request.action() == Action.REQUEST_EXPLANATION && (request.dueAt() == null || message == null)) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, "소명 요청에는 회신 기한과 메시지가 필요합니다.");
         }
+        // 제출 요청·대상 추가와 같은 기준: 지난 회신 기한으로는 소명을 요청하지 않는다
+        if (request.action() == Action.REQUEST_EXPLANATION && !request.dueAt().isAfter(OffsetDateTime.now(clock))) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "회신 기한은 현재 시각 이후로 설정해 주세요.");
+        }
 
         // 제출본 행을 ID 순서로 잠근 뒤 항목을 읽는다(교착 방지).
         Set<Long> submissionIds = new TreeSet<>();

@@ -66,6 +66,10 @@ public class ExplanationDecisionService {
             if (note == null) {
                 throw ReviewErrorCode.NOTE_REQUIRED.exception();
             }
+            // 보완 회차도 최초 요청처럼 회신 기한이 있어야 한다. 지난 기한은 받지 않는다.
+            if (request.dueAt() == null || !request.dueAt().isAfter(now)) {
+                throw ReviewErrorCode.DUE_REQUIRED.exception();
+            }
             current.decide(ExplanationVerdict.REJECTED, note, planner, now);
             int round = item.openNextRound();
             result = reviewExplanationRepository.save(

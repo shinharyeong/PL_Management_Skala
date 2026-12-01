@@ -14,6 +14,7 @@ public enum ReviewErrorCode {
     REVIEW_CONTEXT_CHANGED(HttpStatus.CONFLICT, "변경 확인 결과가 바뀌었습니다. 다시 조회해 주세요."),
     INVALID_ATTACHMENT(HttpStatus.BAD_REQUEST, "첨부할 수 없는 파일입니다. 파일을 확인해 주세요."),
     NOTE_REQUIRED(HttpStatus.UNPROCESSABLE_ENTITY, "재요청 메모를 입력해 주세요."),
+    DUE_REQUIRED(HttpStatus.UNPROCESSABLE_ENTITY, "보완 회신 기한을 지금 이후로 정해 주세요."),
     ANSWER_MISSING(HttpStatus.UNPROCESSABLE_ENTITY, "아직 답변이 없는 소명입니다."),
     REVIEW_LOCKED(HttpStatus.CONFLICT, "검토 대기 중인 제출본의 항목만 처리할 수 있습니다."),
     REVIEW_STAGE_CONFLICT(HttpStatus.CONFLICT, "지금 단계에서는 이 처리를 할 수 없는 항목이 있습니다."),
