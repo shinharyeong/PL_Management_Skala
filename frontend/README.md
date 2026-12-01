@@ -1,9 +1,9 @@
 # 경영팀을 부탁해 프론트엔드
 
-Vue 3 · Vite · Vue Router · Pinia · PrimeVue 기반의 실제 API 연결 화면입니다. `/`와 `/prototype.html` 모두 동일한 연결본을 엽니다. 원래 데모 구성은 `src/prototype/HomePanel.vue`, `ManagementPanels.vue`, `OrgPanel.vue`, `store.js`에 남아 있습니다.
+Vue 3 · Vite · Vue Router · Pinia · PrimeVue 기반의 실제 API 연결 화면입니다. `/`와 `/prototype.html` 모두 동일한 연결본을 엽니다. 폴더 이름은 `src/app`이지만 실제 화면은 `App.vue`와 `Live*` 컴포넌트·`live-store.js`입니다. 예시 데이터로 돌던 옛 데모 파일과 `check:prototype`은 2026-12-01에 삭제했습니다.
 
-`src/main.js`도 같은 연결본을 사용합니다. 과거 `src/App.vue`·`src/router/`·`src/views/`는
-별도 지원 앱이 아니며 현재 진입점에서 실행하지 않습니다. 과거 컴포넌트를 연결하기 전에는
+두 HTML 진입점 모두 `src/app/main.js`를 직접 엽니다. 실행되지 않던 과거 앱(`src/App.vue`·`src/main.js`·`src/router/`·`src/views/`와
+그 앱에서만 쓰던 `src/components/`·`src/lib/` 파일)은 삭제했습니다. 필요하면 git 이력에서 복원하고, 연결 전에는
 [현재 API 계약과 함수 명세](../docs/development/frontend-issue-contract.md)를 확인하세요.
 
 UI 의존성은 PrimeVue `4.5.5`, Aura를 제공하는 `@primeuix/themes` `2.0.3`, PrimeIcons
@@ -54,7 +54,7 @@ PDF 파일 한도는 30MiB입니다. 배포 프록시의 `nginx.conf`는 multipa
 
 ```bash
 npm run build
-npm run test:prototype
+npm test
 ```
 
 2026-11-24 PrimeVue 전환 검증에서 프론트 테스트 58개와 Vite 빌드가 통과했습니다.
@@ -62,7 +62,7 @@ npm run test:prototype
 업로드·승인·AI·다운로드까지의 서버 연동 완료를 뜻하지 않습니다. 검사 범위와 한계는
 [전환 검증 기록](../docs/development/frontend-primevue.md#검증과-남은-확인)을 참고하세요.
 
-`check:prototype`는 옛 데모 15화면용 스크립트로 실제 연결본의 통합/브라우저 검증을 대체하지 않습니다. 사용자 파일·DB 백업·인증코드·토큰·실행 결과는 저장소에 포함하지 않습니다. `scripts/load-business-unit-dataset.py` 등은 별도 로컬 더미 DB 검증용이며 서비스 실행에 필요하지 않습니다. 테스트 계정과 과거 검증 환경은 [BUSINESSUNITS-TEST.md](BUSINESSUNITS-TEST.md)를 참고하세요.
+사용자 파일·DB 백업·인증코드·토큰·실행 결과는 저장소에 포함하지 않습니다. `scripts/load-business-unit-dataset.py` 등은 별도 로컬 더미 DB 검증용이며 서비스 실행에 필요하지 않습니다. 테스트 계정과 과거 검증 환경은 [BUSINESSUNITS-TEST.md](BUSINESSUNITS-TEST.md)를 참고하세요.
 
 ## 월간 검토 화면 통합
 

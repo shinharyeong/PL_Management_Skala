@@ -2,6 +2,8 @@
 
 # 프로토타입 구성 복원
 
+> 2026-12-01: 데모 파일(`HomePanel`·`ManagementPanels`·`OrgPanel`·`store.js` 등)과 `check:prototype`은 실제 앱에서 쓰이지 않아 삭제했습니다. 아래는 과거 기록이며 필요하면 git 이력에서 복원합니다.
+
 기준은 원본 `prototype.html`이 불러오는 `HomePanel.vue`, `ManagementPanels.vue`, `OrgPanel.vue`와 원본 월간 표/상세 구성입니다. 서버 연결본의 실제 API와 금액 계산을 유지하며 화면 구조를 복원했습니다.
 
 | 화면 | 반영 |

@@ -11,8 +11,8 @@ const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false}
 const originalFetch=globalThis.fetch
 globalThis.fetch=(path,options)=>originalFetch(new URL(path,base),options)
 try{
-  const {usePrototypeStore}=await server.ssrLoadModule('/src/prototype/live-store.js')
-  const store=usePrototypeStore(createPinia())
+  const {useAppStore}=await server.ssrLoadModule('/src/app/live-store.js')
+  const store=useAppStore(createPinia())
   await assert.rejects(store.requestCode('not-registered@sk.com'));console.log('PASS unregistered email rejected')
   const offset=(await readFile(log)).length
   const challenge=await store.requestCode('kim.plan@sk.com')

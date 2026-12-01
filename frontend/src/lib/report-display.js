@@ -1,4 +1,4 @@
-import { reportCell, reportRows } from '../prototype/report-api.js'
+import { reportCell, reportRows } from '../app/report-api.js'
 
 /** 서버 표를 PrimeVue 헤더 그룹과 본문 행으로 나눈다.
  * Args: data PDF 셀 또는 SQL 표를 담은 결과 객체.

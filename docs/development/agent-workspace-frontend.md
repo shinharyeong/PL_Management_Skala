@@ -2,7 +2,7 @@
 
 `LiveDecisionAgentPanel.vue`의 기본 화면은 하나의 문서를 갱신하는 `DecisionReportWorkspace.vue`다. 이전 목표 폼·저장 분석·후보 편집·업무 처리·대화 화면은 `DecisionAdvancedWorkbench.vue`에 보존하고 **저장 분석·실행 업무**에서 연다.
 
-최신 PR #136의 AI 드롭다운·아카이브 메뉴를 유지한 채 이 진입 화면을 연결한다. 기존 Agent 화면에 추가된 `vTableViewport`는 이동된 `DecisionAdvancedWorkbench` 루트에 적용하여 기존 업무 표의 내부 스크롤을 유지한다. 새 보고서 작업공간은 문서 전체를 읽는 기존 스크롤 흐름을 유지한다. `PrototypeApp`의 인사이트 요약은 여전히 인증된 기획자가 인사이트 화면에 진입할 때만 조회한다.
+최신 PR #136의 AI 드롭다운·아카이브 메뉴를 유지한 채 이 진입 화면을 연결한다. 기존 Agent 화면에 추가된 `vTableViewport`는 이동된 `DecisionAdvancedWorkbench` 루트에 적용하여 기존 업무 표의 내부 스크롤을 유지한다. 새 보고서 작업공간은 문서 전체를 읽는 기존 스크롤 흐름을 유지한다. `App`의 인사이트 요약은 여전히 인증된 기획자가 인사이트 화면에 진입할 때만 조회한다.
 
 ## 기준과 문서 수명
 
@@ -105,7 +105,7 @@
 
 ### 관련 화면에서만 인사이트 요약 조회
 
-기존 `PrototypeApp → useInsightSummary()`는 메뉴 배지를 위해 모든 페이지 진입에 `/api/v1/insight/summary`를 호출했다. 지금은 `insightSummaryScope`가 인사이트 화면의 인증된 기획자 ID를 반환할 때만 요청한다. Agent 화면 진입·새로고침은 이 API를 호출하지 않는다. `useInsightSummary/getScope → loadActiveSummary`는 사용자별 성공 결과를 재사용하고 화면 이탈 후 늦은 응답은 버리며, 실패한 요청은 인사이트 재진입 시 다시 시도한다. 인사이트 목록·상세·월간 표시 API나 DB 스키마는 변경하지 않는다.
+기존 `App → useInsightSummary()`는 메뉴 배지를 위해 모든 페이지 진입에 `/api/v1/insight/summary`를 호출했다. 지금은 `insightSummaryScope`가 인사이트 화면의 인증된 기획자 ID를 반환할 때만 요청한다. Agent 화면 진입·새로고침은 이 API를 호출하지 않는다. `useInsightSummary/getScope → loadActiveSummary`는 사용자별 성공 결과를 재사용하고 화면 이탈 후 늦은 응답은 버리며, 실패한 요청은 인사이트 재진입 시 다시 시도한다. 인사이트 목록·상세·월간 표시 API나 DB 스키마는 변경하지 않는다.
 
 후속 검증: 표시 반올림의 큰 십진수·양/음수 경계·영·결측과 인사이트 비활성/최초 활성/캐시/늦은 응답/실패 재시도를 포함하여 프론트 전체 269개 테스트, SSR 15개 화면 및 build 411개 모듈을 통과했다.
 

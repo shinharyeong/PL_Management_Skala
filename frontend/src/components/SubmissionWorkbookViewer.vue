@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { usePrototypeStore } from '../prototype/live-store.js'
+import { useAppStore } from '../app/live-store.js'
 import { answerLayout, buildChangeMap, changeCounts, columnPixels, detectUnit, explanationClipboard, explanationLabel, explanationRowFor, explanationRows, matchUnit, mergeLayout, rowLabel, tooltipLines, visibleSize } from '../lib/workbook-changes.js'
 
 /** 아카이브 엑셀 보기: 제출 원본(또는 master 엑셀)을 시트 그대로 보여 주고, 제출본이면 이전 승인본 대비 바뀐 칸을 빨갛게 칠한다.
@@ -17,7 +17,7 @@ const props = defineProps({
   changeHistory: { type: Object, default: null },
   formatDate: { type: Function, default: null },
 })
-const store = usePrototypeStore()
+const store = useAppStore()
 const loading = ref(false), error = ref(''), workbook = ref(null), review = ref(null), details = ref(new Map()), active = ref('')
 const tip = ref(null), scroller = ref(null)
 // 소명 원문 표: 고른 칸('시트!셀'), 그 칸에 연결된 원문 행 키(특정 못 하면 null), 복사 안내 글.

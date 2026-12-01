@@ -1,7 +1,7 @@
 # 실행 프론트 PrimeVue 전환
 
 2026-11-24, PR #96이 반영된 develop `6a4c8a0` 이후의 UI 전환이다. 실행 진입점
-`frontend/src/main.js` → `prototype/main.js` → `PrototypeApp.vue`와 그 하위 업무 화면을
+`frontend/src/main.js` → `prototype/main.js` → `App.vue`와 그 하위 업무 화면을
 대상으로 한다. 저장소에 남은 비활성 데모·과거 API 앱을 다시 연결하지 않는다.
 
 ## 패키지와 공통 설정
@@ -74,7 +74,7 @@ CSS 순서는 `legacy, primevue, app`이다. 기존 prototype/home/monthly/manag
 ## 호출 관계
 
 ```text
-main.js → prototype/main.js → installPrimeVue → PrototypeApp
+main.js → prototype/main.js → installPrimeVue → App
   ├─ Menu → selectMenu → 기존 Router / 활성 조직
   ├─ store.toast → FeedbackToast → ToastService
   ├─ LiveHomePanel → DataTable / Chart → 서버 원문 표시
@@ -96,7 +96,7 @@ main.js → prototype/main.js → installPrimeVue → PrototypeApp
 
 현재 확인한 범위는 다음과 같다.
 
-- `npm run test:prototype`: 59개 통과. 기존 API 계약과 신규 파일 선택, 계층 합계·선택 조건,
+- `npm test`: 59개 통과. 기존 API 계약과 신규 파일 선택, 계층 합계·선택 조건,
   시트 그룹, PDF 병합 셀·헤더, 큰 금액·누락값·차트 원문 보존을 포함한다.
 - `npm run build`: Vite 빌드 성공. 설치된 PrimeVue v4와 Vue 컴파일러를 사용했다.
 - 별도 메모리 검사: 변경 SFC 구문·템플릿·스타일 컴파일, 30자리 금액과 큰 ID 보존,
@@ -107,4 +107,4 @@ main.js → prototype/main.js → installPrimeVue → PrototypeApp
 
 설치·빌드·브라우저 검증은 사용자에게 별도로 허용받은 범위에서 진행했다. 사용자 원본
 Data·비밀 설정을 바꾸지 않으며 브라우저 대역 응답 검증을 실제 서버 동작으로 기록하지 않는다.
-기존 `check:prototype`은 과거 데모용이므로 현재 업무 화면의 검증을 대신하지 않는다.
+과거 데모용 `check:prototype`은 2026-12-01에 데모 파일과 함께 삭제했다.

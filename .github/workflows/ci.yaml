@@ -111,7 +111,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "22", cache: npm, cache-dependency-path: frontend/package-lock.json }
       - working-directory: frontend
-        run: npm ci --no-audit --no-fund && npm run test:prototype && npm run build
+        run: npm ci --no-audit --no-fund && npm test && npm run build
 
   images:
     needs: [changes, backend, parser, ai, frontend]

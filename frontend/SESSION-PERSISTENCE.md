@@ -11,14 +11,14 @@
 - 월간 현황은 새로고침 진입에도 다시 조회합니다. 계산기/작업공간의 업무 선택 문맥을 잃으면 월간 현황으로 이동합니다.
 
 범위와 한계:
-- 현재 서비스 진입점인 src/prototype/main.js와 공유 세션 스토어를 수정했습니다. 서버 API·DB·로그인 TTL은 변경하지 않았습니다.
+- 현재 서비스 진입점인 src/app/main.js와 공유 세션 스토어를 수정했습니다. 서버 API·DB·로그인 TTL은 변경하지 않았습니다.
 - sessionStorage이므로 같은 출처·탭을 기준으로 합니다. localhost와 127.0.0.1은 서로 다른 출처입니다.
 - 서버 세션 저장소가 메모리이므로 백엔드 재시작·세션 만료·로그아웃 후에는 재인증이 필요합니다.
 - 업무 작성 내용과 계산 결과/선택 항목을 브라우저 저장소에 영구 보관하는 기능은 포함하지 않습니다.
 - 이전 앱의 src/main.js는 현 진입점이 아니므로 별도 수정하지 않았습니다.
 
 검증:
-- node --test src/prototype/*.test.js src/lib/*.test.js scripts/*.test.js : 58개 통과
+- node --test src/app/*.test.js src/lib/*.test.js scripts/*.test.js : 58개 통과
 - npm run build : 통과
 - 새로고침 로그인 유지: 사용자 실제 화면 확인 완료
 

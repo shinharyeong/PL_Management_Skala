@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { reviewEvidencePath, reviewActionBody, baselineLabel } from './review-api.js'
-import { createApiClient } from '../prototype/live-api.js'
+import { createApiClient } from '../app/live-api.js'
 
 /** 소명 항목과 제출본을 혼동하지 않고 명세의 경로·명령 본문을 전송하는지 검증한다.
  * Args: 없음. Returns: Promise<void>. Raises: 검증 실패. Side Effects: 메모리 fetch 대역을 복원한다.

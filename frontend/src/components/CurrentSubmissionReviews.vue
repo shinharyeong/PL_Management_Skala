@@ -1,6 +1,6 @@
 <script setup>
-import {confirmBusinessAction} from '../prototype/business-confirm.js'
-import {usePrototypeStore} from '../prototype/live-store.js'
+import {confirmBusinessAction} from '../app/business-confirm.js'
+import {useAppStore} from '../app/live-store.js'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useSession } from '../stores/session'
 import { dateTime, errorText, saveBlob } from '../lib/display'
@@ -112,7 +112,7 @@ async function command(action) {
     if (controller.signal.aborted) return
     if(action === 'answer') { clearReviewDraft(draftKey.value); draftKey.value = '' }
     keys.delete(fingerprint); message.value = action === 'answer' ? (sendingReply.value ? '소명 회신을 보냈습니다.' : '소명을 저장했습니다.') : action === 'ACCEPT' ? '소명을 수락했습니다.' : '소명 보완을 요청했습니다.'
-    usePrototypeStore().notify(message.value)
+    useAppStore().notify(message.value)
     await load(); emit('changed')
   } catch (cause) { if (cause.name !== 'AbortError') error.value = errorText(cause) }
   finally { busy.value = false }
