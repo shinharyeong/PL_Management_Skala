@@ -4,6 +4,29 @@ import { createMemoryHistory } from 'vue-router'
 import { createAppRouter } from './router.js'
 import { challengeState } from './auth-timer.js'
 
+test('public landing and login stay separate while dev and authenticated entries keep their workflow', async () => {
+  const store = { actor: null }
+  const router = createAppRouter(createMemoryHistory(), store)
+  await router.push('/')
+  assert.equal(router.currentRoute.value.name, 'landing')
+  await router.push('/login')
+  assert.equal(router.currentRoute.value.name, 'login')
+  await router.push('/monthly')
+  assert.equal(router.currentRoute.value.name, 'login')
+  const devRouter = createAppRouter(createMemoryHistory('/dev'), store)
+  await devRouter.push('/')
+  assert.equal(devRouter.currentRoute.value.name, 'landing')
+  await devRouter.push('/login')
+  assert.equal(devRouter.currentRoute.value.name, 'login')
+  for (const [role, destination] of [['planner', 'home'], ['org', 'org-requests']]) {
+    store.actor = { role }
+    await router.push('/')
+    assert.equal(router.currentRoute.value.name, destination)
+    await router.push('/login')
+    assert.equal(router.currentRoute.value.name, destination)
+  }
+})
+
 test('connected calculator opens before fetching results; cell requires context and workspace now opens cell', async () => {
   const store = {live:true,actor:{role:'planner'},activeOrg:'1',items:{},carts:{}}
   const router=createAppRouter(createMemoryHistory(),store)

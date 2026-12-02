@@ -161,7 +161,7 @@ public class SubmissionQueryService {
                 validation(submission, job, resolved),
                 baseline(resolved),
                 previous == null ? null : summary(previous),
-                next == null ? null : summary(next));
+                next == null ? null : summary(next), request.gapCriteria());
     }
 
     private Validation validation(Submission submission, ParsingJob job, Baseline baseline) {

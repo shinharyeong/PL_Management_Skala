@@ -156,6 +156,22 @@ class NotificationIntegrationTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void unarchiveRestoresOnlyOwnedNotificationsAndCanBeRetried() throws Exception {
+        long mine = insertNotification(plannerId, "SUBMISSION", "submission:" + submissionId, monthlyRequest, submissionId, "제출", OffsetDateTime.now(ZoneOffset.UTC));
+        long otherPlanner = jdbc.queryForObject("INSERT INTO app_user(email,name,role) VALUES (?, '다른기획','PLANNER') RETURNING id", Long.class, "unarchive" + UUID.randomUUID() + "@sk.com");
+        long others = insertNotification(otherPlanner, "SUBMISSION", "submission:" + submissionId, monthlyRequest, submissionId, "제출", OffsetDateTime.now(ZoneOffset.UTC));
+        jdbc.update("UPDATE notification SET read_at=now() WHERE id IN (?,?)", mine, others);
+        String body = "{\"ids\":[" + mine + "," + others + "]}";
+        String key = UUID.randomUUID().toString();
+        mvc.perform(auth(post("/api/v1/notifications/unread"), planner).header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
+        mvc.perform(auth(post("/api/v1/notifications/unread"), planner).header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(header().string("Idempotency-Replayed", "true"));
+        assertThat(jdbc.queryForObject("SELECT read_at IS NULL FROM notification WHERE id=?", Boolean.class, mine)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT read_at IS NOT NULL FROM notification WHERE id=?", Boolean.class, others)).isTrue();
+        mvc.perform(auth(post("/api/v1/notifications/unread"), manager).header("Idempotency-Key", UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
+        mvc.perform(auth(post("/api/v1/notifications/unread"), planner).header("Idempotency-Key", UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON).content("{\"ids\":[]}")).andExpect(status().isBadRequest());
+    }
+
+    @Test
     void plannerMarksSelectedOrAllNotificationsRead() throws Exception {
         long mine = insertNotification(plannerId, "SUBMISSION", "submission:" + submissionId, monthlyRequest, submissionId, "제출", OffsetDateTime.now(ZoneOffset.UTC));
         insertNotification(plannerId, "REPLY", "reply:r" + submissionId, monthlyRequest, null, "회신", OffsetDateTime.now(ZoneOffset.UTC));

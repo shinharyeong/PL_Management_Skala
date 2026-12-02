@@ -38,3 +38,14 @@ test('HOME-06 does not cap the number of repeated COST steps',()=>{
  const {bars}=layoutHomeWaterfall([{key:'REVENUE',kind:'TOTAL',amount:'1000'},...costs,{key:'OP',kind:'TOTAL',amount:'200'}])
  assert.equal(bars.length,10);assert.equal(bars.filter(b=>b.cost).length,8)
 })
+
+test('taller plot scales bars and connectors together and reserves space for labels',()=>{
+ for(const cost of ['80','120']) {
+  const input=[{kind:'TOTAL',amount:'100'},{kind:'DEDUCTION',amount:cost},{kind:'TOTAL',amount:cost==='80'?'20':'-20'}]
+  const plot=layoutHomeWaterfall(input,{plotHeight:160})
+  for(const bar of plot.bars){assert.ok(bar.top>=24);assert.ok(bar.top+bar.height<=185);assert.ok(bar.end<plot.labelTop)}
+  assert.equal(plot.bars[1].end,plot.bars[2].end)
+  assert.ok(plot.chartHeight-plot.labelTop>=30)
+  assert.deepEqual(plot.bars.map(bar=>bar.amount),input.map(bar=>bar.amount))
+ }
+})

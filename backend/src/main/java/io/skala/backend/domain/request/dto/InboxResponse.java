@@ -8,7 +8,7 @@ import java.util.List;
 public record InboxResponse(OrganizationResponse organization, int openCount, List<Item> items) {
 
     public record Item(String kind, String title, String requestId, String submissionId, String draftSubmissionId, OffsetDateTime dueAt,
-                       String action, Link link, String message) {
+                       String action, Link link, String message, SubmissionGapCriteria gapCriteria) {
     }
 
     public record Link(String path) {
