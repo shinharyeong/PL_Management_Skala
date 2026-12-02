@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 240" width="1240" height="480">
+  <rect width="620" height="240" fill="#ffffff"/>
+  <!-- spreadsheet grid cells for 장 / 고 -->
+  <g fill="none" stroke="#A9C9B2" stroke-width="3">
+    <rect x="226" y="30" width="180" height="180"/>
+    <rect x="406" y="30" width="180" height="180"/>
+  </g>
+  <!-- fridge door = selected cell -->
+  <rect x="30" y="24" width="192" height="192" rx="30" fill="#E3F1E7" stroke="#0B6B32" stroke-width="12"/>
+  <!-- excel fill handle -->
+  <rect x="206" y="200" width="24" height="24" fill="#0B6B32" stroke="#ffffff" stroke-width="5"/>
+  <g font-family="Noto Sans CJK KR" font-weight="900" font-size="118" fill="#0B6B32" text-anchor="middle">
+    <text x="126" y="162">셀</text>
+    <text x="316" y="162">장</text>
+    <text x="496" y="162">고</text>
+  </g>
+</svg>

@@ -1,4 +1,6 @@
 <script setup>
+import SubmissionGapSettings from './SubmissionGapSettings.vue'
+import {submissionGapCriteria} from './submission-gap-criteria.js'
 import vTableViewport from './table-viewport.js'
 import copy from './copy-text.js'
 import PButton from 'primevue/button'
@@ -82,6 +84,8 @@ watch([() => props.page, () => draft.value.rateEnabled, () => draft.value.amount
 const activeCell = sessionField('activeCell'), detailSource = sessionField('detailSource'), dockOpen = ref(false), requestMessage = ref('차이 원인과 영향 기간, 거래별 산출 근거를 확인해 주세요.'), requestDue = ref(''), requestError = ref('')
 const requestRecipients = computed(() => store.organizations.filter(o => !store.monthlyRequest || !o.monthlyRequested))
 const recipientIds = ref(requestRecipients.value.map(o => o.id)), bulkDue = ref(''), bulkMessage = ref(`${month}월 실적 및 추정을 월간 시트 양식에 작성해 회신해 주세요.`), bulkError = ref('')
+const bulkCriteria=ref({rateEnabled:true,rate:'5',amountEnabled:true,minimum:'10000000'})
+const bulkCriteriaError=computed(()=>store.monthlyRequest?'':calculatorConditionsError(bulkCriteria.value))
 const currentOrg = computed(() => store.currentOrg)
 // Start on all states so selected workspace items remain visible on return.
 if (stage.value === '회신 대기') stage.value = '소명 대기'
@@ -169,10 +173,13 @@ async function decideMonthly(org,decision){
   })
 }
 async function sendMonthly() {
+  bulkError.value = ''
   if (!recipientIds.value.length || !bulkDue.value || !bulkMessage.value.trim()) { bulkError.value = '대상 조직·회신 기한·요청 메시지를 확인해 주세요.'; return }
   if (!Number.isFinite(seoulDeadline(bulkDue.value)) || seoulDeadline(bulkDue.value) <= Date.now()) { bulkError.value = '현재 시각 이후의 회신 기한을 선택해 주세요.'; return }
+  if(bulkCriteriaError.value){bulkError.value=bulkCriteriaError.value;return}
   const additional = !!store.monthlyRequest
-  if(await store.run(()=>store.createRequest('MONTHLY_ACTUAL',recipientIds.value,bulkDue.value,bulkMessage.value))){emit('navigate','monthly');feedback.value=additional?'선택한 미요청 조직에 월간 시트 요청을 추가 발송했습니다.':'월간 시트 요청을 보냈습니다.'}
+  const criteria=additional?store.monthlyRequest.request.gapCriteria:submissionGapCriteria(bulkCriteria.value)
+  if(await store.run(()=>store.createRequest('MONTHLY_ACTUAL',recipientIds.value,bulkDue.value,bulkMessage.value,undefined,criteria))){emit('navigate','monthly');feedback.value=additional?'선택한 미요청 조직에 월간 시트 요청을 추가 발송했습니다.':'월간 시트 요청을 보냈습니다.'}
 
 }
 watch([feedback,conditionError,bulkError,requestError],(values,old=[])=>{
@@ -244,7 +251,8 @@ function downloadMonthlySubmission(org) { return store.run(() => store.downloadS
     <form v-if="page === 'monthly-request'" class="page-stack monthly-request-form" @submit.prevent="sendMonthly">
 
       <div class="card"><h2>{{ store.monthlyRequest ? '추가 요청 대상 조직' : '요청 대상 조직' }}</h2><div class="table-scroll"><table><thead><tr><th><input type="checkbox" aria-label="미요청 조직 전체 선택" :checked="requestRecipients.length > 0 && recipientIds.length === requestRecipients.length" @change="recipientIds = $event.target.checked ? requestRecipients.map(o => o.id) : []" /></th><th><span data-copy-key="monthlyText.text014">{{ copy.monthlyText.text014 }}</span></th><th><span data-copy-key="monthlyText.text015">{{ copy.monthlyText.text015 }}</span></th><th><span data-copy-key="monthlyText.text032">{{ copy.monthlyText.text032 }}</span></th></tr></thead><tbody><tr v-for="org in requestRecipients" :key="org.id"><td><input v-model="recipientIds" type="checkbox" :value="org.id" :aria-label="`${org.name} 요청 대상 선택`" /></td><td>{{ org.name }}</td><td>{{ org.code }}</td><td>{{ org.author }}</td></tr><tr v-if="!requestRecipients.length"><td colspan="4" class="muted"><span data-copy-key="monthlyText.text033">{{ copy.monthlyText.text033 }}</span></td></tr></tbody></table></div></div>
-      <div class="card request-fields"><label class="field"><span data-copy-key="monthly.replyDeadline">{{ copy.monthly.replyDeadline }}</span><input v-model="bulkDue" type="datetime-local" required /></label><label class="field"><span data-copy-key="monthly.requestMessage">{{ copy.monthly.requestMessage }}</span><textarea v-model="bulkMessage" rows="5" required /></label><p v-if="bulkError" class="error" role="alert">{{ bulkError }}</p><div class="actions"><button type="button" class="btn" @click="emit('navigate','monthly')"><span data-copy-key="monthlyText.text035">{{ copy.monthlyText.text035 }}</span></button><button class="btn primary" type="submit" :disabled="store.busy || !recipientIds.length">{{ recipientIds.length }}<span :data-copy-key="store.monthlyRequest ? 'monthly.additionalSend' : 'monthly.initialSend'">{{ store.monthlyRequest ? copy.monthly.additionalSend : copy.monthly.initialSend }}</span></button></div></div>
+      <SubmissionGapSettings v-model="bulkCriteria" :locked="!!store.monthlyRequest" :fixed-criteria="store.monthlyRequest?.request.gapCriteria" :error="bulkCriteriaError" :busy="store.busy" />
+      <div class="card request-fields"><label class="field"><span data-copy-key="monthly.replyDeadline">{{ copy.monthly.replyDeadline }}</span><input v-model="bulkDue" type="datetime-local" required /></label><label class="field"><span data-copy-key="monthly.requestMessage">{{ copy.monthly.requestMessage }}</span><textarea v-model="bulkMessage" rows="5" required /></label><p v-if="bulkError" class="error" role="alert">{{ bulkError }}</p><div class="actions"><button type="button" class="btn" @click="emit('navigate','monthly')"><span data-copy-key="monthlyText.text035">{{ copy.monthlyText.text035 }}</span></button><button class="btn primary" type="submit" :disabled="store.busy || !recipientIds.length || !!bulkCriteriaError">{{ recipientIds.length }}<span :data-copy-key="store.monthlyRequest ? 'monthly.additionalSend' : 'monthly.initialSend'">{{ store.monthlyRequest ? copy.monthly.additionalSend : copy.monthly.initialSend }}</span></button></div></div>
     </form>
     <template v-if="page === 'monthly'">
       <section class="card org-status organization-progress"><h2><span data-copy-key="monthlyText.text013">{{ copy.monthlyText.text013 }}</span></h2>

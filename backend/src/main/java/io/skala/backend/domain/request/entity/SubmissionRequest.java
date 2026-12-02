@@ -1,5 +1,7 @@
 package io.skala.backend.domain.request.entity;
 
+import java.math.BigDecimal;
+import io.skala.backend.domain.request.dto.SubmissionGapCriteria;
 import io.skala.backend.domain.master.entity.AnnualPlan;
 import io.skala.backend.domain.request.value.RequestStatus;
 import io.skala.backend.domain.request.value.RequestType;
@@ -61,6 +63,30 @@ public class SubmissionRequest {
 
     @Column(name = "period_key", nullable = false, length = 30)
     private String periodKey;
+
+    @Column(name = "submission_gap_percent_enabled")
+    private Boolean submissionGapPercentEnabled;
+    @Column(name = "submission_gap_percent", precision = 30, scale = 6)
+    private BigDecimal submissionGapPercent;
+    @Column(name = "submission_gap_amount_enabled")
+    private Boolean submissionGapAmountEnabled;
+    @Column(name = "submission_gap_amount", precision = 30, scale = 6)
+    private BigDecimal submissionGapAmount;
+
+    public SubmissionGapCriteria gapCriteria() {
+        return submissionGapPercentEnabled == null ? null : new SubmissionGapCriteria(
+                submissionGapPercentEnabled, submissionGapPercent.stripTrailingZeros().toPlainString(),
+                submissionGapAmountEnabled, submissionGapAmount.toBigIntegerExact().toString());
+    }
+
+    /** Only called while creating a request. Additional dispatches reuse these criteria. */
+    public void setInitialGapCriteria(SubmissionGapCriteria criteria) {
+        if (id != null || type != RequestType.MONTHLY_ACTUAL) throw new IllegalStateException("Criteria are fixed at dispatch");
+        submissionGapPercentEnabled = criteria.percentEnabled();
+        submissionGapPercent = new BigDecimal(criteria.percent());
+        submissionGapAmountEnabled = criteria.amountEnabled();
+        submissionGapAmount = new BigDecimal(criteria.amount());
+    }
 
     public static SubmissionRequest open(AnnualPlan annualPlan, RequestType type, Integer month, String message,
                                          OffsetDateTime dueAt, AppUser requestedBy, OffsetDateTime requestedAt) {

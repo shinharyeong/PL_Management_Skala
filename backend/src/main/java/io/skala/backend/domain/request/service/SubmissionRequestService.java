@@ -1,5 +1,8 @@
 package io.skala.backend.domain.request.service;
 
+import io.skala.backend.domain.review.value.GapComparisonType;
+import io.skala.backend.domain.review.repository.GapThresholdRepository;
+import io.skala.backend.domain.request.dto.SubmissionGapCriteria;
 import io.skala.backend.domain.master.entity.AnnualPlan;
 import io.skala.backend.domain.master.repository.AnnualPlanRepository;
 import io.skala.backend.domain.request.dto.CreateSubmissionRequestRequest;
@@ -48,7 +51,8 @@ public class SubmissionRequestService {
 
     private static final String SUMMARY_SQL = """
             SELECT r.id, r.type, p.year, r.month, r.status, r.message, r.due_at, r.requested_at,
-                   u.id AS user_id, u.name AS user_name,
+                   u.id AS user_id, u.name AS user_name, r.submission_gap_percent_enabled, r.submission_gap_percent,
+                   r.submission_gap_amount_enabled, r.submission_gap_amount,
                    (SELECT count(*) FROM request_target t
                      WHERE t.request_id = r.id AND t.selected AND NOT t.excluded) AS target_count,
                    (SELECT count(*) FROM request_target t
@@ -69,6 +73,7 @@ public class SubmissionRequestService {
     private final EntityManager entityManager;
     private final JdbcTemplate jdbc;
     private final Clock clock;
+    private final GapThresholdRepository gapThresholds;
 
     /** REQ-02: 사용 중인 모든 조직을 대상으로 고정하고, 고른 조직만 selected=true로 요청을 보낸다. */
     @Transactional
@@ -101,8 +106,24 @@ public class SubmissionRequestService {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, "요청할 수 없는 조직이 포함되어 있습니다.");
         }
         AppUser requester = entityManager.getReference(AppUser.class, actor.id());
-        SubmissionRequest request = requestRepository.saveAndFlush(SubmissionRequest.open(plan, input.type(), input.month(),
-                input.message(), input.dueAt(), requester, OffsetDateTime.now(clock)));
+        SubmissionRequest request = SubmissionRequest.open(plan, input.type(), input.month(),
+                input.message(), input.dueAt(), requester, OffsetDateTime.now(clock));
+        if (!annual) {
+            var criteria = input.gapCriteria();
+            // Older clients may omit criteria: snapshot the current defaults, never read them at submission time.
+            if (criteria == null) {
+                var threshold = gapThresholds.findFirstByComparisonOrderByIdDesc(
+                        GapComparisonType.ACTUAL_VS_PLAN).orElse(null);
+                criteria = threshold == null ? new SubmissionGapCriteria(true, "5", true, "10000000")
+                        : new SubmissionGapCriteria(threshold.getPercentEnabled(), threshold.getPercent().toPlainString(),
+                                threshold.getAmountEnabled(), threshold.getAmount().toBigIntegerExact().toString());
+            }
+            if (!criteria.isConditionEnabled()) throw new BusinessException(ErrorCode.INVALID_REQUEST, "소명 작성 기준을 하나 이상 켜 주세요.");
+            request.setInitialGapCriteria(criteria);
+        } else if (input.gapCriteria() != null) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "연간 계획 요청에는 소명 작성 기준을 설정하지 않습니다.");
+        }
+        requestRepository.saveAndFlush(request);
         targetRepository.saveAll(active.stream()
                 .map(org -> RequestTarget.of(request.getId(), org.getId(), selected.contains(org.getId())))
                 .toList());
@@ -263,7 +284,14 @@ public class SubmissionRequestService {
                 utc(rs.getObject("requested_at", OffsetDateTime.class)),
                 new SubmissionRequestResponse.UserRef(String.valueOf(rs.getLong("user_id")), rs.getString("user_name")),
                 rs.getLong("submitted_count"), rs.getLong("target_count"),
-                StateToken.of(id, status, dueAt, message));
+                StateToken.of(id, status, dueAt, message), criteria(rs));
+    }
+
+    static SubmissionGapCriteria criteria(ResultSet rs) throws SQLException {
+        Boolean enabled = (Boolean) rs.getObject("submission_gap_percent_enabled");
+        return enabled == null ? null : new SubmissionGapCriteria(enabled,
+                rs.getBigDecimal("submission_gap_percent").stripTrailingZeros().toPlainString(),
+                rs.getBoolean("submission_gap_amount_enabled"), rs.getBigDecimal("submission_gap_amount").toBigIntegerExact().toString());
     }
 
     private static OffsetDateTime utc(OffsetDateTime value) {

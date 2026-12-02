@@ -1,7 +1,7 @@
 import {homeMoney} from './home-money.js'
 
 // Approximate numbers are used only for chart coordinates. Financial display strings stay intact.
-export function layoutHomeWaterfall(steps) {
+export function layoutHomeWaterfall(steps, { plotHeight = 94 } = {}) {
   let previous=0
   const segments=steps.map(step=>{
     const parsed=Number(step.amount), value=Number.isFinite(parsed)?parsed:0, cost=step.kind==='DEDUCTION'
@@ -12,8 +12,8 @@ export function layoutHomeWaterfall(steps) {
   const maximum=Math.max(0,...segments.flatMap(s=>[s.start,s.end]))
   const minimum=Math.min(0,...segments.flatMap(s=>[s.start,s.end]))
   const range=maximum-minimum||1
-  const y=value=>24+(maximum-value)/range*94
-  return {zero:y(0),bars:segments.map(s=>({...s,top:y(Math.max(s.start,s.end)),height:Math.max(1,Math.abs(y(s.start)-y(s.end))),end:y(s.end)}))}
+  const y=value=>24+(maximum-value)/range*plotHeight
+  return {zero:y(0),labelTop:34+plotHeight,chartHeight:66+plotHeight,bars:segments.map(s=>({...s,top:y(Math.max(s.start,s.end)),height:Math.max(1,Math.abs(y(s.start)-y(s.end))),end:y(s.end)}))}
 }
 
 // API names and child amounts are preserved for pointer and keyboard readers.
