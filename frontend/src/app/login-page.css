@@ -1,0 +1,24 @@
+/* One central form; the illustration is part of the login, not a separate panel. */
+#app .auth-page.public-auth{min-height:100dvh;background:#f5f7f1;padding:24px;gap:0}
+#app .public-auth .auth-main{padding:20px 0;flex-direction:column;gap:20px}
+#app .public-auth .auth-brand{display:block;align-self:center;flex-shrink:0}
+#app .public-auth .auth-brand .brand-logo{height:56px;width:auto}
+#app .public-auth .auth-form{width:min(440px,100%);background:#fff;border:1px solid #e1e7da;border-radius:20px;padding:24px 32px 28px;gap:18px;box-shadow:none}
+#app .public-auth .auth-form h1{font-size:25px;line-height:1.4;text-align:center;letter-spacing:-.7px;color:#2c3928}
+#app .public-auth .auth-description{font-size:13px;line-height:1.75;text-align:center;color:#76806f;overflow-wrap:anywhere;margin-bottom:5px}
+#app .public-auth .auth-form .field{gap:9px}
+#app .public-auth .auth-form label{font-size:12px;font-weight:600;color:#4e5947}
+#app .public-auth .auth-form input{height:52px;border:1px solid #d8dfd1;border-radius:10px;background:#fafbf8;font-size:14px;padding:12px 14px;transition:border-color .15s,background .15s}
+#app .public-auth .auth-form input::placeholder{color:#a0a798}
+#app .public-auth .auth-form input:focus{outline:2px solid #bdd0a7;outline-offset:1px;background:#fff;border-color:#76945b}
+#app .public-auth .auth-form input[aria-invalid=true]{border-color:#ba5f5f;background:#fffafa}
+#app .public-auth .auth-form small{font-size:11px;line-height:1.6}
+#app .public-auth .auth-cta{min-height:52px;border-radius:10px;background:#3e572c;font-size:14px;font-weight:600;border:1px solid #3e572c;margin:0;box-shadow:none}
+#app .public-auth .auth-cta:hover:not(:disabled){background:#304522}
+#app .public-auth .auth-form>p:last-child{text-align:center;font-size:11px;color:#858d7e}
+#app .public-auth #auth-code{font-variant-numeric:tabular-nums;font-size:21px;letter-spacing:.2em;text-align:center}
+#app .public-auth #auth-code::placeholder{font-size:13px;letter-spacing:0}
+#app .public-auth #auth-error{padding:10px 12px;background:#fff2f0;border-radius:8px;font-size:12px;line-height:1.6}
+#app .public-auth footer{color:#87917f;font-size:11px;padding:8px 0}
+@media(max-width:520px){#app .auth-page.public-auth{padding:16px}#app .public-auth .auth-main{padding:12px 0;gap:16px}#app .public-auth .auth-form{padding:20px 24px 24px;border-radius:16px}#app .public-auth .auth-brand .brand-logo{height:48px}}
+@media(max-height:760px){#app .public-auth .auth-main{padding:4px 0;gap:12px}#app .public-auth .login-artwork{width:166px;height:105px}#app .public-auth .auth-form{gap:14px;padding-top:18px}#app .public-auth .auth-brand .brand-logo{height:44px}}

@@ -81,6 +81,16 @@ const requestRecipients = computed(() => store.organizations.filter(o => !store.
 const recipientIds = ref(requestRecipients.value.map(o => o.id)), bulkDue = ref(''), bulkMessage = ref(`${month}월 실적 및 추정을 월간 시트 양식에 작성해 회신해 주세요.`), bulkError = ref('')
 const bulkCriteria=ref({rateEnabled:true,rate:'5',amountEnabled:true,minimum:'10000000'})
 const bulkCriteriaError=computed(()=>store.monthlyRequest?'':calculatorConditionsError(bulkCriteria.value))
+const sentGapCriteriaLabel=computed(()=>{
+ const request=store.monthlyRequest?.request
+ if(!request)return ''
+ const criteria=request.gapCriteria
+ if(!criteria)return '차이율 — · 차이 금액 —'
+ const parts=[]
+ if(criteria.percentEnabled)parts.push(`±${criteria.percent}%`)
+ if(criteria.amountEnabled)parts.push(`${formatMoney(convertMinimumUnit(criteria.amount,'KRW','HUNDRED_MILLION'))}억원`)
+ return parts.join(' · ')+' 이상'+(parts.length===2?' (모두 충족)':'')
+})
 const currentOrg = computed(() => store.currentOrg)
 // Start on all states so selected workspace items remain visible on return.
 if (stage.value === '회신 대기') stage.value = '소명 대기'
@@ -191,8 +201,6 @@ function toggleConditionSurface(field,event){
  if(event.target.closest('input,textarea,select,.gap-amount-units'))return
  draft.value[field]=!draft.value[field]
 }
-const pipeline = ['검토','소명','재검토','승인']
-const pipelineTones = ['review','progress','recheck','approved']
 watch(() => props.page, async page => {
   const target = store.notificationTarget
   if (page !== 'monthly' || !target?.organizationId) return
@@ -206,7 +214,6 @@ watch(() => props.page, async page => {
 }, { immediate: true })
 
 
-const pipelineSeverities = ['warn','info','danger','success']
 const expandedOrganizationRows = computed(() => expandedOrg.value == null ? {} : { [expandedOrg.value]: true })
 const allRecipientsSelected = computed(() => requestRecipients.value.length > 0 && requestRecipients.value.every(org => recipientIds.value.includes(org.id)))
 const someRecipientsSelected = computed(() => !allRecipientsSelected.value && requestRecipients.value.some(org => recipientIds.value.includes(org.id)))
@@ -262,8 +269,12 @@ function downloadMonthlySubmission(org) { return store.run(() => store.downloadS
       <section class="card calculator-settings">
       <div class="field">
         <div class="gap-controls calculator-condition-row">
-          <div class="pipeline calculator-pipeline" tabindex="0" role="region" aria-label="검토 상태 흐름"><template v-for="(label,index) in pipeline" :key="label"><span v-if="index" class="pipeline-line" aria-hidden="true" /><span class="pipeline-step"><b class="badge" :class="pipelineTones[index]">{{ index + 1 }}</b><span>{{ label }}</span></span></template></div>
-          <div class="calculator-condition-fields">
+      <div v-if="sentGapCriteriaLabel" class="calculator-sent-criteria">
+        <span class="calculator-sent-label"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>요청 시 기준</span>
+        <strong>{{sentGapCriteriaLabel}}</strong>
+      </div>
+
+          <div class="calculator-condition-fields"><span class="calculator-filter-label">조회 조건</span>
           <div class="custom-gap-condition" :class="{on:draft.rateEnabled}" @click="toggleConditionSurface('rateEnabled',$event)">
             <button type="button" class="gap-condition-toggle" :aria-pressed="draft.rateEnabled" @click.stop="draft.rateEnabled = !draft.rateEnabled"><span data-copy-key="monthlyText.text040">{{ copy.monthlyText.text040 }}</span></button>
             <label class="gap-condition-input"><span class="sr-only">차이율 기준 (%)</span><input v-model="draft.rate" type="text" inputmode="decimal" aria-label="차이율 기준 (%)" :disabled="!draft.rateEnabled" :aria-invalid="draft.rateEnabled && !!criteriaError" placeholder="예: 5"><span>% 이상</span></label>

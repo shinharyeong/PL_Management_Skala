@@ -123,7 +123,7 @@
 
 /* The brand stands beside the menu surface, rather than inside it. */
 .topbar-shell { position:sticky; top:12px; z-index:20; display:flex; align-items:center; gap:20px; margin:12px 24px 0; min-width:0; }
-.topbar-shell>.standalone-brand { display:flex; flex:0 0 auto; align-items:center; overflow:hidden; border-radius:16px; border:1px solid #e0e5db; background:#fff; }
+.topbar-shell>.standalone-brand { display:flex; flex:0 0 auto; align-items:center; overflow:visible; border-radius:0; border:0; background:transparent; box-shadow:none; }
 .topbar-shell>.standalone-brand .brand-logo { height:56px; width:auto; object-fit:contain; }
 .topbar-shell>.topbar { position:static; flex:1; min-width:0; margin:0; }
 .auth-brand .brand-logo { height:76px; }
@@ -162,3 +162,20 @@
  background:#a5afa0; border:2px solid #f1f3ef; border-radius:8px;
 }
 #app .organization-progress > :is(.table-scroll,.mg-table-scroll)::-webkit-scrollbar-thumb:hover { background:#788773; }
+
+/* Transparent logo assets sit directly on each page surface. */
+#app :is(.standalone-brand,.auth-brand,.lp-brand),#app :is(.standalone-brand,.auth-brand,.lp-brand) img { background:transparent; border:0; box-shadow:none; }
+
+/* Keep full comparison labels readable, including the native select arrow area. */
+#app .monthly-panel .sort-field { flex:0 0 auto; }
+#app .monthly-panel .sort-field select { width:30ch; min-width:280px; max-width:none; padding-right:36px; flex-shrink:0; }
+#app .calculator-sent-criteria { display:flex; align-items:baseline; flex-wrap:wrap; gap:8px 16px; padding-bottom:12px; border-bottom:1px solid var(--line,#e2e6dd); }
+#app .calculator-sent-label { display:inline-flex; align-items:center; gap:6px; color:var(--muted); font-size:12px; white-space:nowrap; }
+#app .calculator-sent-criteria strong { font-size:13px; font-weight:600; color:var(--text); font-variant-numeric:tabular-nums; }
+#app .calculator-filter-label { color:var(--muted); font-size:12px; white-space:nowrap; }
+
+/* Fixed request criteria and editable filters share one compact horizontal row. */
+#app .monthly-panel .calculator-condition-row { flex-wrap:nowrap; overflow-x:auto; gap:16px; }
+#app .monthly-panel .calculator-sent-criteria { flex:0 0 auto; flex-direction:row; align-items:center; gap:12px; min-height:44px; padding:0 20px 0 0; border-bottom:0; border-right:1px solid var(--line); }
+#app .monthly-panel .calculator-sent-criteria strong { white-space:nowrap; }
+#app .monthly-panel .calculator-condition-fields { flex:0 0 auto; flex-wrap:nowrap; min-width:max-content; }

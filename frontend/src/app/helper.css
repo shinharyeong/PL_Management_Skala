@@ -3,7 +3,7 @@
 .hp-launch span{position:relative;display:grid;place-items:center;width:29px;height:24px;border:2px solid currentColor;border-radius:9px;font-size:17px;line-height:1;font-weight:800;padding-bottom:1px}
 .hp-launch span::after{content:"";position:absolute;bottom:-5px;left:5px;width:7px;height:7px;border-left:2px solid currentColor;border-bottom:2px solid currentColor;transform:skewY(-37deg);background:var(--accent,#30441b)}
 .hp-launch:focus-visible,.hp-panel button:focus-visible,.hp-panel input:focus-visible{outline:2px solid #648648;outline-offset:3px}
-.hp-panel{position:fixed;z-index:70;right:24px;bottom:22px;width:min(375px,calc(100% - 28px));height:min(560px,calc(100dvh - 45px));background:#fff;border:1px solid var(--line,#dbe2d4);border-radius:17px;box-shadow:0 14px 55px #26352134;display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;color:#242a21}
+.hp-panel{position:fixed;z-index:70;right:24px;bottom:22px;width:min(350px,calc(100vw - 28px));height:min(480px,calc(100dvh - 44px));background:#fff;border:1px solid var(--line,#dbe2d4);border-radius:17px;box-shadow:0 14px 55px #26352134;display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;color:#242a21}
 .hp-head{background:var(--accent,#30441b);color:#fff;padding:14px 15px;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .hp-head h2{margin:0;font-size:16px;color:#fff}.hp-head p{margin:3px 0 0;font-size:12px;color:#e0e9d7}
 .hp-close{border:1px solid #ffffff64;background:transparent;color:#fff;border-radius:8px;width:34px;height:32px;font-size:19px;cursor:pointer}
@@ -20,7 +20,6 @@
 .hp-compose{display:flex;gap:7px;padding:10px;border-top:1px solid var(--line,#dbe2d4);background:#fff}
 .hp-compose input{min-width:0;flex:1;border:1px solid var(--line,#dbe2d4);border-radius:8px;padding:8px;font:inherit;font-size:13px}
 .hp-send{border:1px solid var(--accent,#30441b);background:var(--accent,#30441b);color:#fff;border-radius:8px;padding:7px 12px;font:inherit;font-size:13px;cursor:pointer}.hp-send:disabled{opacity:.5;cursor:default}
-/* 넓은 화면에서는 열려 있는 동안 본문이 헬퍼에 가려지지 않게 오른쪽 여백을 만든다. */
-@media(min-width:1180px){.app-layout.helper-open .workspace-shell{padding-right:400px;box-sizing:border-box}}
+/* Always overlay the page; opening the helper never reserves workspace width. */
 @media(max-width:640px){.hp-panel,.hp-launch{right:14px;bottom:14px}}
 @media print{.hp-launch,.hp-panel{display:none}}
