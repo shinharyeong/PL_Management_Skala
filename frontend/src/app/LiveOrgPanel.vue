@@ -150,7 +150,7 @@ async function submit(){await store.run(async()=>{const g=generation;
  * Args: 없음. Returns: Promise<void>. Raises: 오류는 store.run이 표시한다.
  * Side Effects: 파일 조회 후 사용자 다운로드를 시작한다.
  */
-async function template(){await store.run(async()=>saveFile(await store.api('/api/v1/submission-template/file',{blob:true}),'제출양식.xlsx'))}
+async function template(){await store.run(async()=>{const blob=await store.api('/api/v1/submission-template/file',{blob:true});saveFile(blob,'제출양식'+(/binary/i.test(blob?.type||'')?'.xlsb':'.xlsx'))})}
 </script>
 <template>
 <section class="org-panel org-live" :data-page="page">
