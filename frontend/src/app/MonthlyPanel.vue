@@ -209,8 +209,9 @@ watch(() => props.page, async page => {
     feedback.value = '알림의 요청 기간과 현재 관리 기간이 다릅니다. 아카이브에서 해당 제출본을 확인해 주세요.'
     return
   }
-  expandedOrg.value = target.organizationId
-  try { await store.reply(target.organizationId); await revealOrganization('monthly-org-'+target.organizationId,()=>props.page==='monthly'&&expandedOrg.value===target.organizationId) } catch (error) { store.error = error.message }
+  // 맨 위에서 조직 행까지 스크롤한 뒤 행을 펼친다(reveal-organization.js).
+  const open = async () => { expandedOrg.value = target.organizationId; await store.reply(target.organizationId) }
+  try { await revealOrganization('monthly-org-'+target.organizationId,()=>props.page==='monthly',expandedOrg.value===target.organizationId ? async () => { await store.reply(target.organizationId) } : open) } catch (error) { store.error = error.message }
 }, { immediate: true })
 
 

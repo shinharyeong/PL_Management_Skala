@@ -31,3 +31,5 @@
 .app-layout .main-content .organization-progress thead { position:sticky; top:0; z-index:2; }
 
 .app-layout .main-content:not(.home-overview) .organization-progress .organization-status[data-status="소명 대기"] { color:#77519e; background:#f3edfa; border-color:#ddcdee; }
+/* 알림으로 들어온 조직 행을 펼치는 동안(회신 불러오는 중) 펼친 칸을 숨긴다. reveal-organization.js가 높이를 0부터 키우며 보여 준다. */
+.organization-reveal-row[data-opening] + tr:not(.organization-reveal-row) { display:none; }
