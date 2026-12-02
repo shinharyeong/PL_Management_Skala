@@ -5,6 +5,8 @@ import io.skala.backend.domain.insight.dto.InsightResponses.Mark;
 import io.skala.backend.domain.insight.dto.InsightResponses.SignalCard;
 import io.skala.backend.domain.insight.dto.InsightResponses.SignalDetail;
 import io.skala.backend.domain.insight.dto.InsightResponses.Summary;
+import io.skala.backend.domain.insight.dto.InsightResponses.Decision;
+import io.skala.backend.domain.insight.service.InsightDecisionService;
 import io.skala.backend.domain.insight.service.InsightQueryService;
 import io.skala.backend.domain.insight.service.InsightRunService;
 import java.util.Map;
@@ -12,8 +14,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import io.skala.backend.global.security.CurrentUser;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -26,6 +30,7 @@ public class InsightController {
 
     private final InsightQueryService insightQueryService;
     private final InsightRunService insightRunService;
+    private final InsightDecisionService insightDecisionService;
     private final CurrentUser currentUser;
 
     @GetMapping("/summary")
@@ -74,6 +79,24 @@ public class InsightController {
     @GetMapping("/signals/{id}")
     public SignalDetail signal(@PathVariable long id) {
         return insightQueryService.signal(currentUser.get(), id);
+    }
+
+    /** 추적 제외 요청 본문. memo 는 선택(비어 있어도 저장). */
+    public record ExcludeRequest(String memo) {
+    }
+
+    /** 목적: 추적 건을 후속 확인 대상에서 제외한다(경영기획팀만). 이미 제외면 현재 결정을 그대로 돌려준다.
+     * Args: id 추적 신호, body 선택 메모. Returns: 현재 결정. Raises: 권한·대상·메모 오류. Side Effects: 결정 이력 추가. */
+    @PostMapping("/signals/{id}/exclusion")
+    public Decision exclude(@PathVariable long id, @RequestBody(required = false) ExcludeRequest body) {
+        return insightDecisionService.exclude(currentUser.get(), id, body == null ? null : body.memo());
+    }
+
+    /** 목적: 제외한 추적 건을 다시 추적한다. Args: id 추적 신호. Returns: 현재 결정(제외 기록이 없으면 빈 응답). Side Effects: 결정 이력 추가. */
+    @PostMapping("/signals/{id}/resumption")
+    public ResponseEntity<Decision> resume(@PathVariable long id) {
+        Decision decision = insightDecisionService.resume(currentUser.get(), id);
+        return decision == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(decision);
     }
 
     @GetMapping("/monthly-marks")

@@ -246,7 +246,8 @@ export function rowLabel(get, r, firstCol) {
 /** 소명 원문 표의 행: 변경 이력(change-history)에서 소명이 있는 항목을 서버가 준 순서 그대로 펼친다.
  * 같은 항목의 1회차 소명과 재소명은 각각 한 행이다. 원문은 바꾸지 않는다.
  * 행 키는 날짜 묶음 순번·상태·변경 일자와 묶음 안 번호(no)로 만든다.
- * Args: history change-history 응답. Returns: [{ key, changedAt, state, no, name, month, scenario, explanation }].
+ * explanationId는 review_explanation.id(소명 검색과 같은 값, 없으면 null)로 정확한 행 이동에 쓴다.
+ * Args: history change-history 응답. Returns: [{ key, changedAt, state, no, name, month, scenario, explanation, explanationId, round }].
  */
 export function explanationRows(history) {
   const out = []
@@ -254,7 +255,8 @@ export function explanationRows(history) {
     for (const item of date?.items || []) {
       if (typeof item?.explanation !== 'string' || !item.explanation.trim()) continue
       out.push({ key: `${index}|${date.state}|${date.changedAt}|${item.no}`, changedAt: date.changedAt, state: date.state,
-        no: item.no, name: item.name, month: item.month, scenario: item.scenario, explanation: item.explanation })
+        no: item.no, name: item.name, month: item.month, scenario: item.scenario, explanation: item.explanation,
+        explanationId: item.explanationId == null ? null : String(item.explanationId), round: item.round ?? null })
     }
   })
   return out
@@ -302,4 +304,24 @@ export function explanationClipboard(rows) {
     text: rows.map(row => row.map(tsvCell).join('\t')).join('\r\n'),
     html: `<table>${rows.map((row, i) => `<tr>${row.map(v => td(v, i ? 'td' : 'th')).join('')}</tr>`).join('')}</table>`,
   }
+}
+
+/** 소명 ID로 원문 표의 행 키를 찾는다. 같은 ID가 하나일 때만 돌려준다(특정할 수 없으면 null).
+ * Args: rows explanationRows 결과, explanationId 소명 ID. Returns: 행 키 또는 null. */
+export function explanationRowById(rows, explanationId) {
+  if (explanationId == null || explanationId === '') return null
+  const hits = rows.filter(row => row.explanationId === String(explanationId))
+  return hits.length === 1 ? hits[0].key : null
+}
+
+/** 소명 ID가 시트의 어느 칸에 연결되는지. 항목 상세(details)의 소명 ID와 칸 변경 정보(reviewItemId)가 실제로 이어질 때만 돌려준다.
+ * Args: changes buildChangeMap 결과, details reviewItemId → 항목 상세, explanationId 소명 ID. Returns: {sheet, cell} 또는 null. */
+export function explanationCell(changes, details, explanationId) {
+  if (explanationId == null || explanationId === '') return null
+  for (const change of changes.values()) {
+    if (change.kind !== 'answer' || change.reviewItemId == null) continue
+    const detail = details.get(String(change.reviewItemId))
+    if ((detail?.explanations || []).some(e => e?.id != null && String(e.id) === String(explanationId))) return { sheet: change.sheet, cell: change.cell }
+  }
+  return null
 }

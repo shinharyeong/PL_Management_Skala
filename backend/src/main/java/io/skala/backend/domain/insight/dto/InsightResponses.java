@@ -15,9 +15,13 @@ public final class InsightResponses {
     public record Impact(String kind, String amountWon) {
     }
 
-    /** tags: 사람이 보고서에서 분류한 사유 유형 이름(미분류는 없음) */
+    /** 경영기획팀의 추적 제외·재개 결정 한 건. action: EXCLUDE · RESUME. 자료 판정(status)과 별개다. */
+    public record Decision(String action, String memo, String decidedBy, String decidedAt) {
+    }
+
+    /** tags: 사람이 보고서에서 분류한 사유 유형 이름(미분류는 없음). decision: 가장 최근 담당자 결정(없으면 null, action=EXCLUDE 면 추적 제외 상태) */
     public record SignalCard(long id, String signalType, String status, String title, List<String> tags, String orgSummary,
-                             Impact impact, int monthsCount) {
+                             Impact impact, int monthsCount, Decision decision) {
     }
 
     public record OrgRef(long organizationId, String name) {
@@ -30,7 +34,7 @@ public final class InsightResponses {
 
     public record SignalDetail(SignalCard card, List<OrgRef> relatedOrgs, String itemPath, String periodFrom, String periodTo,
                                JsonNode trend, String aiExplanation, JsonNode orgRows, List<Evidence> evidences,
-                               JsonNode track, Long runId, String explanationSource) {
+                               JsonNode track, Long runId, String explanationSource, List<Decision> decisions) {
     }
 
     public record Chip(String kind, String label) {

@@ -10,12 +10,35 @@ export function insightStage(status) {
   return ['NOT_REFLECTED', 'NOT_NORMALIZED'].includes(status) ? 'OVERDUE' : 'WAITING'
 }
 
-/** 기본 업무 목록과 별도 완료 이력을 같은 저장 결과에서 선택한다.
- * Args: signals 저장된 신호 목록, filter 상태 필터. Returns: 조건에 맞는 새 목록.
+/** 담당자가 추적 제외한 건인지(가장 최근 결정이 EXCLUDE). 재개한 건은 제외가 아니다.
+ * Args: item 목록·상세 신호. Returns: 제외 여부. Raises: 없음. Side Effects: 없음.
+ */
+export function isInsightExcluded(item) {
+  return item?.decision?.action === 'EXCLUDE'
+}
+
+/** 탭 분류 기준. 담당자 제외가 자료 판정보다 우선하고, 판정 자체(status)는 바꾸지 않는다.
+ * Args: item 신호. Returns: WAITING·PARTIAL·OVERDUE(진행 중) 또는 DONE·EXCLUDED(처리 이력). Raises: 없음. Side Effects: 없음.
+ */
+export function insightCategory(item) {
+  return isInsightExcluded(item) ? 'EXCLUDED' : insightStage(item?.status)
+}
+
+/** 신호가 속한 목록(탭·필터). Args: item 신호. Returns: {mode: 'active'|'history', filter}. Raises: 없음. Side Effects: 없음. */
+export function insightListOf(item) {
+  const filter = insightCategory(item)
+  return { mode: filter === 'DONE' || filter === 'EXCLUDED' ? 'history' : 'active', filter }
+}
+
+/** 진행 중·처리 이력 탭과 상태 필터로 저장 결과에서 목록을 고른다.
+ * Args: signals 저장된 신호 목록, filter ALL 또는 분류 키, mode active|history. Returns: 조건에 맞는 새 목록.
  * Raises: 없음. Side Effects: 없음; 서버 분석·이력 삭제를 하지 않는다.
  */
-export function filteredInsightSignals(signals, filter = 'ALL') {
-  return (signals || []).filter(item => filter === 'ALL' ? insightStage(item.status) !== 'DONE' : insightStage(item.status) === filter)
+export function filteredInsightSignals(signals, filter = 'ALL', mode = 'active') {
+  return (signals || []).filter(item => {
+    const list = insightListOf(item)
+    return list.mode === mode && (filter === 'ALL' || list.filter === filter)
+  })
 }
 
 /** 현재 목록에서만 상세 선택을 유지하고 빈 필터에서는 해제한다.

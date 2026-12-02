@@ -83,6 +83,7 @@ r = 이후 달 차이 / 소명 달 차이. 이후 달 값은 실적이 있는 �
 | POST `/backfill?fromYear=&toYear=` | `{fromYear,toYear,selectedMasters,queuedRuns[],skippedMasters}`. 연월별 최신 확정본 중 완료·진행 중 분석이 없는 기준만 업무 월 순서로 예약 |
 | GET `/runs?offset=0&limit=50` | 실행 ID 내림차순 배열. offset ≥ 0, limit 1~200. 반환 수가 limit보다 작으면 마지막 페이지 |
 | GET `/runs/{id}` | 실행 상태·처리 건수·오류·시작/완료 시각. QUEUED·RUNNING·DONE·FAILED |
+| POST `/signals/{id}/exclusion` · `/signals/{id}/resumption` | 추적 제외·재개(PLANNER). 결정은 `insight_track_decision`에 이력으로 쌓고 `insight_signal.group_key`(`claim:<소명 ID>`)로 연결해 재분석 후에도 유지. `signals` 항목에 `decision`, 상세에 `decisions` 추가 |
 - 금액은 원 단위 문자열. 문장은 백엔드가 저장한 값 그대로 내려준다(프론트는 서식만).
 - 현재 목업은 `itemKey`(항목 이름)로 매칭한다 → 실연동에서는 `reviewItemId`로 교체한다(프론트 `markOf` 한 곳만 수정).
 - 태그: 사유 유형 칩은 사람이 분류한 값(`explanation_classification`)만 표시. **칩을 2종(이연/일시적)만 보일지, 보고서 분류 4종을 항상 보일지는 결정 필요**(목업은 2종).

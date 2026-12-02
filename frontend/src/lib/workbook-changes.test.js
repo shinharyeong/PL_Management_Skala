@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildChangeMap, changeCounts, answerLayout, explanationClipboard, explanationLabel, explanationRowFor, explanationRows, columnPixels, detectUnit, matchUnit, mergeLayout, rowLabel, reasonIndex, splitSource, tooltipLines, visibleSize, wonText } from './workbook-changes.js'
+import { buildChangeMap, changeCounts, answerLayout, explanationClipboard, explanationLabel, explanationRowFor, explanationRows, explanationRowById, explanationCell, columnPixels, detectUnit, matchUnit, mergeLayout, rowLabel, reasonIndex, splitSource, tooltipLines, visibleSize, wonText } from './workbook-changes.js'
 
 const review = { groups: [
   { group: 'REVENUE', months: [{ month: 11, scenario: 'ACTUAL', items: [
@@ -228,4 +228,30 @@ test('복사 글은 제목행 포함 3열이고 원문의 탭·줄바꿈이 열�
   assert.ok(lines.every(line => line.split('\t').length === 3))
   assert.equal(lines[1].split('\t')[2], '"첫줄 둘째 칸 ""인용"" <b>"')
   assert.ok(html.includes('&lt;b&gt;') && (html.match(/<tr>/g) || []).length === 2)
+})
+
+test('소명 ID로 원문 행을 정확히 찾고, 특정할 수 없으면 찾지 않는다', () => {
+  const history = { dates: [
+    { changedAt: '2026-04-20T01:00:00Z', state: 'EXPLAINED', items: [
+      { no: 1, code: 'S1', name: '공공 SI 검수', month: 4, scenario: 'ACTUAL', explanation: '지연', explanationId: 3273, round: 1 },
+      { no: 2, code: 'S1', name: '공공 SI 검수', month: 4, scenario: 'ACTUAL', explanation: '같은 항목 같은 번호의 다른 소명', explanationId: 3274, round: 1 }] },
+    { changedAt: '2026-04-25T01:00:00Z', state: 'RE_EXPLAINED', items: [
+      { no: 1, code: 'S1', name: '공공 SI 검수', month: 4, scenario: 'ACTUAL', explanation: '재소명', explanationId: 3300, round: 2 }] },
+  ] }
+  const rows = explanationRows(history)
+  assert.equal(rows.length, 3)
+  assert.equal(rows.find(r => r.explanationId === '3300').round, 2)
+  assert.equal(explanationRowById(rows, 3300), rows[2].key)           // 날짜 묶음 순번 no=1이 둘이어도 소명 ID로 구분한다
+  assert.equal(explanationRowById(rows, '3274'), rows[1].key)
+  assert.equal(explanationRowById(rows, 9999), null)
+  assert.equal(explanationRowById(rows, null), null)
+  assert.equal(explanationRowById([...rows, { ...rows[0], key: 'dup' }], 3273), null)   // 같은 ID가 둘이면 특정하지 않는다
+})
+
+test('소명 ID와 시트 칸의 실제 연결이 있을 때만 위치를 돌려준다', () => {
+  const changes = new Map([['답안지!AB12', { kind: 'answer', sheet: '답안지', cell: 'AB12', reviewItemId: '55' }], ['매출!C3', { kind: 'source', sheet: '매출', cell: 'C3', reviewItemId: '55' }]])
+  const details = new Map([['55', { explanations: [{ id: 3273 }, { id: 3300 }] }]])
+  assert.deepEqual(explanationCell(changes, details, 3300), { sheet: '답안지', cell: 'AB12' })
+  assert.equal(explanationCell(changes, details, 1), null)
+  assert.equal(explanationCell(changes, new Map([['55', { explanations: [{ answer: 'x' }] }]]), 3273), null)   // 상세에 소명 ID가 없으면 위치를 지어내지 않는다
 })

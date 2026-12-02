@@ -34,6 +34,7 @@ import { clockText } from './auth-timer.js'
 import { seoulPeriod } from './domain.js'
 import { pageTitles } from './router.js'
 import FeedbackToast from './FeedbackToast.vue'
+import HelperWidget from './HelperWidget.vue'
 import BusinessConfirm from './BusinessConfirm.vue'
 import {settleBusinessConfirmation} from './business-confirm.js'
 
@@ -45,6 +46,7 @@ watch(()=>store.error,value=>{if(value&&store.toast?.message!==value)store.notif
 const page = computed(() => String(route.name || 'login'))
 const email = ref(''), code = ref(''), authStep = ref('email'), authError = ref('')
 const logoutVisible = ref(false)
+const helperOpen = ref(false)
 const logoutDialog = ref(null)
 const sentAt = ref(null), now = ref(Date.now())
 const authResponse = ref(null)
@@ -83,13 +85,13 @@ const plannerMenus = [{ id: 'notifications', label: '알림 모아보기' }, { i
 const aiMenu = ref(null), aiMenuOpen = ref(false)
 const aiPages = ['insights', 'reports', 'decision-agent']
 const aiMenuModel = computed(() => [
-  {label:'전사 인사이트',command:()=>navigate('insights')},
+  {label:'AI 소명 추적 에이전트',command:()=>navigate('insights')},
   {label:'보고서 생성 에이전트',command:()=>navigate('reports')},
   {label:'목표 의사결정 에이전트',command:()=>navigate('decision-agent')},
 ])
 watch(page,()=>aiMenu.value?.hide())
 const orgMenus = [{ id: 'org-requests', label: '요청함', icon: 'inbox' }, { id: 'org-improvements', label: '개선 검토·실행 과제' }, { id: 'org-history', label: '제출 이력 관리', icon: 'history' }]
-/** 전사 인사이트 화면에서만 인증된 기획자의 배지 데이터를 요청한다.
+/** AI 소명 추적 에이전트 화면에서만 인증된 기획자의 배지 데이터를 요청한다.
  * Args: 없음. Returns: 활성 사용자 ID 또는 null. Raises: 없음.
  * Side Effects: 없음; Agent 등 다른 화면의 진입으로 인사이트 API를 호출하지 않는다.
  */
@@ -225,7 +227,7 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
     </main>
     <footer class="muted"><span data-copy-key="login.footer">{{ copy.login.footer }}</span></footer>
   </div>
-  <div v-else-if="store.actor" class="app-layout top-layout" :class="{'development-workspace':developmentEntry}">
+  <div v-else-if="store.actor" class="app-layout top-layout" :class="{'development-workspace':developmentEntry,'helper-open':helperOpen&&store.actor.role==='planner'}">
     <a class="skip-link" href="#main-content" @click.prevent="focusMain"><span data-copy-key="shellText.text015">{{ copy.shellText.text015 }}</span></a>
     <div class="topbar-shell">
       <a class="brand standalone-brand" :href="store.actor.role === 'org' ? '#/org-requests' : '#/home'"><img class="brand-logo" src="/assets/sheetfridge-logo.svg" alt="셀장고" width="145" height="56"></a>
@@ -261,6 +263,7 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
       <ReportPanel v-else-if="page==='reports'" /><ManagementPanels v-else :page="page" @navigate="navigate" />
     </main>
     </div>
+    <HelperWidget v-if="store.actor.role==='planner'" @update:open="helperOpen=$event" />
   </div>
   <dialog ref="logoutDialog" class="confirm-dialog" aria-labelledby="logout-title"><h2 id="logout-title"><span data-copy-key="login.logoutTitle">{{ copy.login.logoutTitle }}</span></h2><p class="muted"><span data-copy-key="login.logoutHelp">{{ copy.login.logoutHelp }}</span></p><div class="actions"><button class="btn" @click="logoutDialog.close()"><span data-copy-key="login.cancel">{{ copy.login.cancel }}</span></button><button class="btn primary" @click="logout"><span data-copy-key="login.logout">{{ copy.login.logout }}</span></button></div></dialog>
 </template>
