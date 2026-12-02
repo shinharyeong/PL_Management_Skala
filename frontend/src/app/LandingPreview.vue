@@ -13,7 +13,7 @@ const gapRows = [
   <div class="lp-preview" :class="`lp-preview--${mode}`">
     <div class="lp-preview-top"><span class="lp-window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>셀장고 워크스페이스</span><span class="lp-preview-mark"><LandingIcon name="lock" /> 업무 공간</span></div>
     <div v-if="mode === 'overview'" class="lp-dashboard">
-      <aside class="lp-mini-nav" aria-hidden="true"><img src="/assets/sheetfridge-symbol.svg" alt="" width="29" height="29"><span class="lp-nav-active"><LandingIcon name="chart" /></span><span><LandingIcon name="compare" /></span><span><LandingIcon name="message" /></span><span><LandingIcon name="layers" /></span></aside>
+      <aside class="lp-mini-nav" aria-hidden="true"><img src="/assets/sheetfridge-symbol-transparent.svg" alt="" width="29" height="29"><span class="lp-nav-active"><LandingIcon name="chart" /></span><span><LandingIcon name="compare" /></span><span><LandingIcon name="message" /></span><span><LandingIcon name="layers" /></span></aside>
       <div class="lp-dashboard-main">
         <div class="lp-preview-heading"><div><span class="lp-preview-eyebrow">전사 손익 현황</span><h3>11월의 숫자를 한눈에</h3></div><span class="lp-month-pill">11월 <span>⌄</span></span></div>
         <div class="lp-mini-kpis"><div><span>매출</span><strong>240.0<small>억원</small></strong><em>계획 대비 +9.1%</em></div><div><span>영업비용</span><strong>184.0<small>억원</small></strong><em>계획 대비 +2.2%</em></div><div><span>영업이익</span><strong>56.0<small>억원</small></strong><em>계획 대비 +40.0%</em></div></div>

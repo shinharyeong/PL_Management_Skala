@@ -70,7 +70,7 @@ onUnmounted(() => { revealObserver?.disconnect(); sectionObserver?.disconnect() 
     <a class="lp-skip" href="#/" @click.prevent="scrollToSection('landing-main')">본문 바로가기</a>
     <header class="lp-header">
       <div class="lp-header-inner">
-        <RouterLink to="/" class="lp-brand" aria-label="셀장고 소개 홈" @click="scrollToSection('intro')"><img class="lp-brand-logo" src="/assets/sheetfridge-logo.svg" alt="셀장고" width="124" height="48"><span>경영팀을 부탁해</span></RouterLink>
+        <RouterLink to="/" class="lp-brand" aria-label="셀장고 소개 홈" @click="scrollToSection('intro')"><img class="lp-brand-logo" src="/assets/sheetfridge-logo-transparent.svg" alt="셀장고" width="124" height="48"><span>경영팀을 부탁해</span></RouterLink>
         <nav aria-label="소개 페이지 메뉴" class="lp-nav">
           <button type="button" :class="{ 'is-active': activeSection === 'workflow' }" @click="scrollToSection('workflow')">서비스 소개</button>
           <button type="button" :class="{ 'is-active': activeSection === 'together' }" @click="scrollToSection('together')">함께 쓰는 업무</button>
@@ -128,7 +128,7 @@ onUnmounted(() => { revealObserver?.disconnect(); sectionObserver?.disconnect() 
       </section>
     </main>
 
-    <footer class="lp-footer lp-container"><div class="lp-footer-brand"><RouterLink to="/" class="lp-brand" @click="scrollToSection('intro')"><img class="lp-brand-logo" src="/assets/sheetfridge-logo.svg" alt="셀장고" width="104" height="40"></RouterLink><span>경영팀을 부탁해</span></div><p>숫자와 이유가 함께 쌓이는 경영기획 업무 공간</p><div><button type="button" @click="scrollToSection('workflow')">서비스 소개</button><RouterLink to="/login">로그인 <LandingIcon name="diagonal" /></RouterLink></div></footer>
+    <footer class="lp-footer lp-container"><div class="lp-footer-brand"><RouterLink to="/" class="lp-brand" @click="scrollToSection('intro')"><img class="lp-brand-logo" src="/assets/sheetfridge-logo-transparent.svg" alt="셀장고" width="104" height="40"></RouterLink><span>경영팀을 부탁해</span></div><p>숫자와 이유가 함께 쌓이는 경영기획 업무 공간</p><div><button type="button" @click="scrollToSection('workflow')">서비스 소개</button><RouterLink to="/login">로그인 <LandingIcon name="diagonal" /></RouterLink></div></footer>
   </div>
 </template>
 

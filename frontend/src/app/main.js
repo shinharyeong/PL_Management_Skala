@@ -12,6 +12,7 @@ import './responsive.css'
 import './legacy-design-bridge.css'
 import './density.css'
 import './display-preview.css'
+import './login-page.css'
 import {refreshSharedCopy,startSharedCopySync} from './copy-text.js'
 
 const pinia = createPinia()
