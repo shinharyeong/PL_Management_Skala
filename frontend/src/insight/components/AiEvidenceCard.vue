@@ -24,8 +24,8 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', onDown); doc
       <ul><li v-for="(line, i) in card.evidences" :key="i">{{ line }}</li></ul>
       <p class="ai-guide">{{ card.guide }}</p>
       <footer>
-        <button type="button" class="ai-link" @click="emit('detail')">자세히 보기 (Gap 상세) →</button>
-        <button v-if="card.signal" type="button" class="ai-link" @click="emit('signal', card.signal.id)">전사 신호 {{ card.signal.count }} →</button>
+        <button type="button" class="ai-link" @click="emit('detail')">자세히 보기 (Gap 상세)</button>
+        <button v-if="card.signal" type="button" class="ai-link" @click="emit('signal', card.signal.id)">전사 신호 {{ card.signal.count }}</button>
       </footer>
     </section>
   </Teleport>

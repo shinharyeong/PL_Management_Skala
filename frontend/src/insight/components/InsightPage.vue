@@ -319,7 +319,7 @@ onBeforeUnmount(dispose)
           <section v-if="track" class="insight-draft">
             <small>다음 소명 요청 때 쓸 질문 초안 · 자동으로 보내지 않아요</small>
             <p>{{ track.questionDraft }}</p>
-            <button type="button" class="ai-link" @click="emit('navigate', 'monthly')">월간 시트에서 열기 →</button>
+            <button type="button" class="ai-link" @click="emit('navigate', 'monthly')">월간 시트에서 열기</button>
           </section>
         </template>
       </article>
