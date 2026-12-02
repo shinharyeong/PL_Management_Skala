@@ -15,9 +15,12 @@ read -r -p "로컬 DB와 업로드 파일을 모두 지우고 다시 넣습니�
 backend="$(docker compose ps -q backend)"
 [[ -n "$backend" ]] || { echo "로컬 compose가 실행 중이 아닙니다. bash scripts/dev-up.sh 먼저 실행하세요." >&2; exit 1; }
 docker exec "$backend" sh -c 'rm -rf /data/storage/*'
+# 볼륨 이름은 compose 설정에 따라 바뀌므로(예: postgres18_data) 실행 중인 postgres가 쓰는 볼륨을 직접 찾는다.
+pg_volume="$(docker inspect "$(docker compose ps -q postgres)" --format '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{end}}{{end}}')"
+[[ -n "$pg_volume" ]] || { echo "postgres 데이터 볼륨을 찾지 못했습니다." >&2; exit 1; }
 docker compose stop backend postgres >/dev/null
 docker compose rm -f postgres >/dev/null
-docker volume rm "$(docker compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["name"])')_postgres_data" >/dev/null
+docker volume rm "$pg_volume" >/dev/null
 docker compose up -d --wait --wait-timeout 300 >/dev/null
 python3 -B "$HERE/model.py" | docker compose exec -T postgres psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"
 
