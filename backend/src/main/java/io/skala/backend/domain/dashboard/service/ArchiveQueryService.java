@@ -1,6 +1,7 @@
 package io.skala.backend.domain.dashboard.service;
 
 import io.skala.backend.domain.dashboard.dto.ChangeHistoryResponse;
+import io.skala.backend.domain.dashboard.dto.ExplanationSearchResponse;
 import io.skala.backend.domain.dashboard.dto.OrganizationVersionsResponse;
 import io.skala.backend.domain.dashboard.dto.OrganizationVersionsResponse.FileRef;
 import io.skala.backend.domain.dashboard.dto.OrganizationVersionsResponse.History;
@@ -81,14 +82,14 @@ public class ArchiveQueryService {
             throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
         }
         List<Row> rows = jdbc.query("""
-                SELECT e.round, e.answer, e.answered_at, s.submitted_at, rpt.code, rpt.name, ri.month, ri.scenario
+                SELECT e.id AS explanation_id, e.round, e.answer, e.answered_at, s.submitted_at, rpt.code, rpt.name, ri.month, ri.scenario
                   FROM review_explanation e
                   JOIN review_item ri ON ri.id = e.review_item_id
                   JOIN report_item rpt ON rpt.id = ri.report_item_id
                   JOIN submission s ON s.id = ri.submission_id
                  WHERE ri.submission_id = ? AND e.answer IS NOT NULL
                  ORDER BY e.round > 1, e.answered_at, rpt.display_order, rpt.code, ri.month, ri.scenario""",
-                (rs, i) -> new Row(rs.getInt("round"), rs.getString("answer"),
+                (rs, i) -> new Row(rs.getLong("explanation_id"), rs.getInt("round"), rs.getString("answer"),
                         rs.getObject("answered_at", OffsetDateTime.class), rs.getObject("submitted_at", OffsetDateTime.class),
                         rs.getString("code"), rs.getString("name"), rs.getInt("month"), rs.getString("scenario")),
                 submissionId);
@@ -108,7 +109,7 @@ public class ArchiveQueryService {
             List<ChangeHistoryResponse.Item> items = new ArrayList<>();
             for (Row row : group) {
                 items.add(new ChangeHistoryResponse.Item(items.size() + 1, row.code(), row.name(), row.month(), row.scenario(),
-                        row.answer()));
+                        row.answer(), row.explanationId(), row.round()));
             }
             return new ChangeHistoryResponse.DateGroup(changedAt == null ? null : changedAt.withOffsetSameInstant(ZoneOffset.UTC),
                     first ? "EXPLAINED" : "RE_EXPLAINED", items);
@@ -116,7 +117,67 @@ public class ArchiveQueryService {
         return new ChangeHistoryResponse(dates);
     }
 
-    private record Row(int round, String answer, OffsetDateTime answeredAt, OffsetDateTime submittedAt, String code,
+    /** 목적: 승인된 월간 제출본의 소명 원문을 사업부·연도·월·키워드로 읽기 전용 검색한다(셀장고 헬퍼의 소명 위치 찾기).
+     * Args: actor 경영기획팀 사용자, organizationId·year·month 선택 범위(month는 제출 월 또는 소명 대상 월), q 공백으로 나눈 키워드(모두 항목명이나 소명에 포함), limit 1~50.
+     * Returns: 근거 소명 목록(승인 버전·소명 ID 포함)과 걸린 제출 연도 목록. Raises: 권한·범위 오류.
+     * Side Effects: 읽기만 하며 승인(APPROVED) 제출본의 답변이 있는 소명만 반환한다. */
+    @Transactional(readOnly = true)
+    public ExplanationSearchResponse searchExplanations(AuthenticatedUser actor, Long organizationId, Integer year, Integer month, String q, int limit) {
+        actor.requireRole(UserRole.PLANNER);
+        if (limit < 1 || limit > 50 || (month != null && (month < 1 || month > 12)) || (year != null && (year < 2000 || year > 2100))) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "검색 범위를 확인해 주세요.");
+        }
+        List<String> tokens = q == null ? List.of() : java.util.Arrays.stream(q.strip().split("\\s+")).filter(t -> !t.isEmpty()).distinct().limit(5).toList();
+        if (tokens.stream().anyMatch(t -> t.length() > 30)) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "검색어는 30자 이하로 입력해 주세요.");
+        }
+        StringBuilder where = new StringBuilder("""
+                 WHERE s.status = 'APPROVED' AND r.type = 'MONTHLY_ACTUAL' AND e.answer IS NOT NULL AND btrim(e.answer) <> ''
+                """);
+        List<Object> args = new ArrayList<>();
+        if (organizationId != null) { where.append(" AND s.organization_id = ?"); args.add(organizationId); }
+        if (year != null) { where.append(" AND p.year = ?"); args.add(year); }
+        if (month != null) { where.append(" AND (r.month = ? OR ri.month = ?)"); args.add(month); args.add(month); }
+        for (String token : tokens) {
+            String like = "%" + token.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+            where.append(" AND (rpt.name ILIKE ? OR e.answer ILIKE ?)");
+            args.add(like); args.add(like);
+        }
+        String from = """
+                  FROM review_explanation e
+                  JOIN review_item ri ON ri.id = e.review_item_id
+                  JOIN report_item rpt ON rpt.id = ri.report_item_id
+                  JOIN submission s ON s.id = ri.submission_id
+                  JOIN submission_request r ON r.id = s.request_id
+                  JOIN annual_plan p ON p.id = r.annual_plan_id
+                  JOIN organization o ON o.id = s.organization_id
+                """;
+        List<Object> listArgs = new ArrayList<>(args);
+        listArgs.add(limit + 1);
+        List<ExplanationSearchResponse.Hit> hits = jdbc.query("""
+                SELECT e.id AS explanation_id, e.round, e.answer, e.answered_at, s.id AS submission_id, s.seq, s.approved_seq,
+                       o.id AS organization_id, o.name AS organization_name, p.year, r.month AS submission_month,
+                       rpt.code, rpt.name AS item_name, ri.month AS target_month, ri.scenario
+                """ + from + where + """
+
+                 ORDER BY p.year DESC, r.month DESC, o.name, rpt.display_order, rpt.code, ri.month, e.round, e.id
+                 LIMIT ?""", (rs, i) -> {
+            int sm = rs.getInt("submission_month"), py = rs.getInt("year");
+            String answer = rs.getString("answer");
+            OffsetDateTime answeredAt = rs.getObject("answered_at", OffsetDateTime.class);
+            return new ExplanationSearchResponse.Hit(rs.getLong("explanation_id"), String.valueOf(rs.getLong("submission_id")),
+                    String.valueOf(rs.getLong("organization_id")), rs.getString("organization_name"), py, sm,
+                    "%d-%02d-%02d".formatted(py, sm, rs.getInt("seq")), "ver%d.%02d".formatted(sm, rs.getInt("approved_seq")),
+                    rs.getString("code"), rs.getString("item_name"), rs.getInt("target_month"), rs.getString("scenario"), rs.getInt("round"),
+                    answeredAt == null ? null : answeredAt.withOffsetSameInstant(ZoneOffset.UTC),
+                    answer.length() > 240 ? answer.substring(0, 240) + "…" : answer);
+        }, listArgs.toArray());
+        boolean truncated = hits.size() > limit;
+        List<Integer> years = jdbc.queryForList("SELECT DISTINCT p.year" + from + where + " ORDER BY p.year DESC", Integer.class, args.toArray());
+        return new ExplanationSearchResponse(truncated ? hits.subList(0, limit) : hits, years, truncated);
+    }
+
+    private record Row(long explanationId, int round, String answer, OffsetDateTime answeredAt, OffsetDateTime submittedAt, String code,
                        String name, int month, String scenario) {
     }
 }

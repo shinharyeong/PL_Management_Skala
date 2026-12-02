@@ -216,9 +216,10 @@ HOME-03~06 계산 기준:
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | ARCH-01 | GET | `/organizations` | 조직 검색·선택 (REQ-01과 같음) | `q` | 조직 목록 | P | ARCH-001 | organization |
 | ARCH-02 | GET | `/organizations/{organizationId}/versions` | 월별 최종 버전, 월을 고르면 그 달 버전 이력 | `year`, `month`(선택) | `months[{month, finalLabel}]`, `history[{submissionId, label, status, lastModifiedAt, file{name, url}}]` | P | ARCH-002 | submission |
-| ARCH-03 | GET | `/submissions/{submissionId}/change-history` | 버전의 변경 이력(변경 일자별 항목·소명 사유, 소명/재소명). 아카이브 화면은 승인된 제출본만 보이고, 이 값과 PROOF-02의 answerCell·reflected로 제출 원본 엑셀에서 승인됨 항목의 답안지 칸에만 사유를 표시한다 | — | `dates[{changedAt, state: EXPLAINED·RE_EXPLAINED, items[{no, code, name, month, scenario, explanation}]}]` | P | ARCH-003 | review_item, review_explanation |
+| ARCH-03 | GET | `/submissions/{submissionId}/change-history` | 버전의 변경 이력(변경 일자별 항목·소명 사유, 소명/재소명). 아카이브 화면은 승인된 제출본만 보이고, 이 값과 PROOF-02의 answerCell·reflected로 제출 원본 엑셀에서 승인됨 항목의 답안지 칸에만 사유를 표시한다 | — | `dates[{changedAt, state: EXPLAINED·RE_EXPLAINED, items[{no, code, name, month, scenario, explanation, explanationId, round}]}]` (`explanationId`는 review_explanation.id로 ARCH-06 검색 결과와 같은 값, `round` 1 = 최초 소명·2 이상 = 재소명) | P | ARCH-003 | review_item, review_explanation |
 | ARCH-04 | GET | `/masters` | 월별 master 목록과 상태 | `year` | `items[{id, month, label, state: WAITING·CONFIRMED, createdAt}]` | P | ARCH-004 | master_version |
 | ARCH-05 | GET | `/masters/{masterId}/file` | master 엑셀 다운로드 | — | xlsx 스트림 | P | ARCH-004 | master_source |
+| ARCH-06 | GET | `/archive/explanations` | 승인된 월간 제출본의 소명 검색(셀장고 헬퍼). 승인(APPROVED) 제출본의 답변 있는 소명만, 읽기 전용 | `organizationId`, `year`, `month`(제출 월 또는 소명 대상 월), `q`(공백 구분 검색어 최대 5개, 모두 항목명·소명 글에 포함), `limit`(1~50, 기본 20) | `items[{explanationId, submissionId, organizationId, organizationName, year, submissionMonth, versionLabel, approvedLabel, itemCode, itemName, targetMonth, scenario, round, answeredAt, explanation}]`, `years[]`(걸린 제출 연도), `truncated` | P | — | review_explanation, review_item, submission |
 
 ## 7. 요청함 (FR-NOTI-U) — 조직 담당자
 
@@ -446,6 +447,21 @@ APPROVE 기록에는 최신 계산에서 같은 REVIEWED 후보가 포함되어�
 운영 DB는 허용된 조회만 사용한다. 단위·mock·대역 검증과 실제 DB 통합 검증을 구분하며,
 실제 DB migration 및 업무 흐름 통합은 아직 검증하지 않았다. 실행 결과는 개발 문서에 기록한다.
 
+## 11-1. 셀장고 헬퍼 (경영기획팀)
+
+우측 하단 `?` 말풍선. 메뉴·화면 위치와 업무 절차, 승인본 소명 위치를 짧은 경로와 바로가기로 안내한다. 화면 이동·펼치기·포커스까지만 하며
+추적 제외·재개·승인 같은 업무 변경 API는 연결하지 않는다. 등록된 문구와 규칙으로 처리하고, 그렇게 풀리지 않는 자유 입력에만 AI 해석을 쓴다.
+
+| 메서드 | 경로 | 동작 |
+| --- | --- | --- |
+| GET | `/archive/explanations` | ARCH-06 승인본 소명 검색(위 표). 결과의 `explanationId`는 ARCH-03 변경 이력과 같은 값이며 화면이 소명 행을 정확히 강조하는 데 쓴다 |
+| POST | `/helper/interpret` | 자유 입력 해석(PLANNER). 본문 `{question, lastSearch?, failedKeywords?}`. 응답 `{intent, organization, year, month, keywords, page, changes, suggestions}`. AI 실패 시 503 `HELPER_AI_UNAVAILABLE` |
+
+- `intent`: `find_explanation`·`follow_up`(직전 검색에서 바뀐 값만 `changes`)·`procedure`·`status_question`·`navigate`·`unknown`.
+- 모델에는 질문 한 줄, 기준 연도, 직전 검색 조건, 결과 없던 검색어와 항목 이름만 보낸다. 소명 원문은 보내지 않으며 응답은 서버가 다시 검증한다.
+- 직전 검색 조건은 화면 메모리에만 두고 새 검색이나 로그아웃에서 지운다. 값이 확정되지 않은 조건은 추정하지 않는다.
+- 결과가 없을 때만 대체 검색어 후보(최대 2개)로 같은 승인본 검색을 다시 한다. 수치·반영 여부 질문은 해당 화면으로 안내만 하고 판정·계산하지 않는다.
+
 ## 11-2. 전사 소명 인사이트의 과거 분석·실행 이력
 
 기획팀(`PLANNER`) 전용이며 상세 계약은 [insight-analysis.yaml](insight-analysis.yaml),
@@ -457,6 +473,15 @@ APPROVE 기록에는 최신 계산에서 같은 REVIEWED 후보가 포함되어�
 | GET | `/insight/runs?offset=0&limit=50` | 실행 ID 내림차순 배열. offset은 0 이상, limit은 1~200. 이전 20건 고정 한도를 제거 |
 | GET | `/insight/runs/{id}` | QUEUED·RUNNING·DONE·FAILED, 처리 건수·오류·시작/완료 시각 |
 | POST | `/insight/runs?masterId=` | 기존 결과를 보존하며 지정 기준본의 새 MANUAL 분석 생성 |
+| POST | `/insight/signals/{id}/exclusion` | 추적 건을 후속 확인 대상에서 제외. 본문 `{memo?}`(선택, 500자 이하). 현재 결정 `{action,memo,decidedBy,decidedAt}` 반환 |
+| POST | `/insight/signals/{id}/resumption` | 제외한 추적 건을 다시 추적. 제외 기록이 없으면 204 |
+
+추적 제외·재개는 자료 기준 판정(`status`)과 소명 원문을 바꾸지 않고 담당자 결정을 `insight_track_decision`에
+이력으로 추가한다. 결정은 추적 식별자(`group_key`)에 묶여 재분석 후에도 유지되고, 이미 제외된 건의 반복 요청은
+새 행 없이 현재 결정을 돌려준다. 이미 반영 완료된 건의 제외는 400이고 `PLANNER`가 아니면 403이다.
+`GET /insight/signals`의 각 항목은 `decision`(가장 최근 결정, 없으면 null), `GET /insight/signals/{id}`는
+추가로 `decisions`(최신순 이력)를 포함한다. 제외 건은 `/insight/summary` 건수, `/insight/monthly-marks`의
+질문 초안, `/insight/checks`의 신호 상태에서 빠진다.
 
 backfill은 2000~2100년 중 연속 최대 5년을 받고 트랜잭션 잠금으로 동시 중복 예약을 막는다.
 `{fromYear,toYear,selectedMasters,queuedRuns,skippedMasters}`는 예약 결과이며 분석 완료가 아니다.

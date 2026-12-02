@@ -93,6 +93,54 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/RunDetail'}
         default: {$ref: '#/components/responses/Problem'}
+  /insight/signals/{id}/exclusion:
+    post:
+      operationId: excludeInsightTrack
+      summary: 추적 건을 후속 확인 대상에서 제외(PLANNER 전용)
+      description: >
+        자료 기준 판정(status)과 소명 원문은 바꾸지 않고 담당자 결정만 이력으로 추가한다. 결정은 추적 식별자(group_key,
+        `claim:<원래 소명 ID>`)에 연결되어 재분석으로 새 신호 행이 생겨도 유지된다. 이미 제외된 건이면 새 행 없이 현재 결정을
+        그대로 돌려주므로 중복 클릭·재시도가 안전하다. 제외한 건은 진행 건수·월간 질문 초안·소명 확인 상태에서 빠진다.
+      parameters:
+        - in: path
+          name: id
+          required: true
+          description: 추적 신호 ID(어느 실행의 행이든 같은 건이면 같은 결과)
+          schema: {type: integer, format: int64}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                memo: {type: [string, 'null'], maxLength: 500, description: 선택 메모. 비어 있어도 저장}
+      responses:
+        '200':
+          description: 현재 결정(action=EXCLUDE)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Decision'}
+        default: {$ref: '#/components/responses/Problem'}
+  /insight/signals/{id}/resumption:
+    post:
+      operationId: resumeInsightTrack
+      summary: 제외한 추적 건을 다시 추적(PLANNER 전용)
+      description: 제외 상태가 아니면 새 행을 만들지 않는다. 이전 결정 이력은 남아 상세의 decisions 로 조회된다.
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: integer, format: int64}
+      responses:
+        '200':
+          description: 현재 결정(action=RESUME)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Decision'}
+        '204':
+          description: 제외한 기록이 없는 건
+        default: {$ref: '#/components/responses/Problem'}
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer}
@@ -125,3 +173,12 @@ components:
           properties:
             input_sha256: {type: [string, 'null']}
             started_at: {type: [string, 'null'], format: date-time, description: AI의 knowledgeAt으로 고정하는 실행 시작 시각}
+    Decision:
+      type: object
+      description: 경영기획팀의 추적 제외·재개 결정 한 건. 목록·상세 카드의 decision(가장 최근, 없으면 null)과 상세의 decisions(최신순 이력)에 쓴다.
+      required: [action, memo, decidedBy, decidedAt]
+      properties:
+        action: {type: string, enum: [EXCLUDE, RESUME]}
+        memo: {type: [string, 'null'], maxLength: 500}
+        decidedBy: {type: string, description: 조작한 사용자 이름}
+        decidedAt: {type: string, format: date-time, description: 서버 시각}

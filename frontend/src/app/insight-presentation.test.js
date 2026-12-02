@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { filteredInsightSignals, groupInsightEvidence, insightMonthState, insightStage, selectedInsightSignal } from '../insight/source/insight-presentation.js'
+import { filteredInsightSignals, insightCategory, insightListOf, isInsightExcluded, groupInsightEvidence, insightMonthState, insightStage, selectedInsightSignal } from '../insight/source/insight-presentation.js'
 
 /** 저장 상태별 목록을 메모리에서만 준비한다. Args: 없음. Returns: 신호 목록. Raises: 없음. Side Effects: 없음. */
 function signals() {
@@ -17,7 +17,7 @@ function signals() {
 test('active filters retain upstream categories while completed tracks stay accessible', function completedHistory() {
   const items = signals(), before = JSON.stringify(items)
   assert.deepEqual(filteredInsightSignals(items).map(item => item.id), ['waiting', 'partial', 'late', 'review'])
-  assert.deepEqual(filteredInsightSignals(items, 'DONE').map(item => item.id), ['reflected', 'normalized'])
+  assert.deepEqual(filteredInsightSignals(items, 'DONE', 'history').map(item => item.id), ['reflected', 'normalized'])
   assert.deepEqual(filteredInsightSignals(items, 'PARTIAL').map(item => item.id), ['partial'])
   assert.deepEqual(filteredInsightSignals(items, 'OVERDUE').map(item => item.id), ['late'])
   assert.equal(insightStage('OPPOSITE_OBSERVED'), 'WAITING')
@@ -28,7 +28,7 @@ test('active filters retain upstream categories while completed tracks stay acce
  * Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: 메모리 검증만.
  */
 test('selection never points outside the visible filter and clears an empty list', function selectedScope() {
-  const completed = filteredInsightSignals(signals(), 'DONE')
+  const completed = filteredInsightSignals(signals(), 'DONE', 'history')
   assert.equal(selectedInsightSignal(completed, 'partial'), 'reflected')
   assert.equal(selectedInsightSignal(completed, 'normalized'), 'normalized')
   assert.equal(selectedInsightSignal([], 'reflected'), null)
@@ -74,4 +74,27 @@ test('duplicate evidence retains all source identifiers and month order without 
   assert.deepEqual(result.related[0].ids, ['1', '2']); assert.deepEqual(result.main[0].ids, ['3', '4'])
   assert.equal(result.related[0].reason, '<script>합성 회신</script>')
   assert.equal(JSON.stringify(items), before)
+})
+
+/** 담당자 제외가 자료 판정보다 우선해 처리 이력으로 가고, 판정과 재개 후 분류는 그대로 유지된다.
+ * Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: 메모리 검증만.
+ */
+test('excluded tracks move to history without changing their data status and resume restores the list', function exclusionPriority() {
+  const excluded = { action: 'EXCLUDE', memo: '확인함' }
+  const items = [
+    { id: 'late', status: 'NOT_REFLECTED', decision: excluded }, { id: 'waiting', status: 'WAITING' },
+    { id: 'done', status: 'REFLECTED' }, { id: 'doneExcluded', status: 'NORMALIZED', decision: excluded },
+    { id: 'resumed', status: 'PARTIAL', decision: { action: 'RESUME' } },
+  ]
+  assert.deepEqual(filteredInsightSignals(items).map(item => item.id), ['waiting', 'resumed'])
+  assert.deepEqual(filteredInsightSignals(items, 'PARTIAL').map(item => item.id), ['resumed'])
+  assert.deepEqual(filteredInsightSignals(items, 'OVERDUE').map(item => item.id), [])
+  assert.deepEqual(filteredInsightSignals(items, 'ALL', 'history').map(item => item.id), ['late', 'done', 'doneExcluded'])
+  assert.deepEqual(filteredInsightSignals(items, 'EXCLUDED', 'history').map(item => item.id), ['late', 'doneExcluded'])
+  assert.deepEqual(filteredInsightSignals(items, 'DONE', 'history').map(item => item.id), ['done'])
+  assert.equal(items[0].status, 'NOT_REFLECTED')
+  assert.equal(isInsightExcluded(items[4]), false)
+  assert.equal(insightCategory(items[0]), 'EXCLUDED')
+  assert.deepEqual(insightListOf({ ...items[0], decision: { action: 'RESUME' } }), { mode: 'active', filter: 'OVERDUE' })
+  assert.deepEqual(insightListOf(items[2]), { mode: 'history', filter: 'DONE' })
 })

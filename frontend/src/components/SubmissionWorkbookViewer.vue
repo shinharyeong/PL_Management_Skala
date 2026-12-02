@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useAppStore } from '../app/live-store.js'
-import { answerLayout, buildChangeMap, changeCounts, columnPixels, detectUnit, explanationClipboard, explanationLabel, explanationRowFor, explanationRows, matchUnit, mergeLayout, rowLabel, tooltipLines, visibleSize } from '../lib/workbook-changes.js'
+import { answerLayout, buildChangeMap, changeCounts, columnPixels, detectUnit, explanationCell, explanationClipboard, explanationLabel, explanationRowById, explanationRowFor, explanationRows, matchUnit, mergeLayout, rowLabel, tooltipLines, visibleSize } from '../lib/workbook-changes.js'
 
 /** 아카이브 엑셀 보기: 제출 원본(또는 master 엑셀)을 시트 그대로 보여 주고, 제출본이면 이전 승인본 대비 바뀐 칸을 빨갛게 칠한다.
  * 칸에 마우스를 올리면 항목·이전값→현재값·소명 사유를 보여 준다. 서버 값은 표시만 하고 바꾸지 않는다.
@@ -16,12 +16,14 @@ const props = defineProps({
   fileName: { type: String, default: '' },
   changeHistory: { type: Object, default: null },
   formatDate: { type: Function, default: null },
+  focusExplanationId: { type: [String, Number], default: null },
 })
+const emit = defineEmits(['located'])
 const store = useAppStore()
 const loading = ref(false), error = ref(''), workbook = ref(null), review = ref(null), details = ref(new Map()), active = ref('')
 const tip = ref(null), scroller = ref(null)
 // 소명 원문 표: 고른 칸('시트!셀'), 그 칸에 연결된 원문 행 키(특정 못 하면 null), 복사 안내 글.
-const picked = ref(''), pickedRow = ref(null), copyNote = ref(''), historyTable = ref(null)
+const picked = ref(''), pickedRow = ref(null), copyNote = ref(''), historyTable = ref(null), focusLocation = ref('')
 let XLSX = null, generation = 0
 onBeforeUnmount(() => generation++)
 
@@ -225,9 +227,34 @@ watch(() => [active.value, part.value, workbook.value], async () => {
 /** 소명 원문 표는 이 제출본의 변경 이력 전체(시트·묶음과 무관)를 서버 순서대로 보여 준다. 조직 제출본에만 쓴다. */
 const explanations = computed(() => props.submissionId ? explanationRows(props.changeHistory) : [])
 const showDate = value => (value ? (props.formatDate ? props.formatDate(value) : String(value)) : '—')
-function clearPick() { picked.value = ''; pickedRow.value = null; copyNote.value = '' }
+function clearPick() { picked.value = ''; pickedRow.value = null; copyNote.value = ''; focusLocation.value = '' }
 // 같은 뷰어에서 이력이 바뀌면(다시 불러옴) 이전 선택을 지운다.
 watch(() => props.changeHistory, clearPick)
+
+/** 셀장고 헬퍼가 지정한 소명 ID의 원문 행을 강조하고 보이게 옮긴다. 행을 특정하지 못하면 강조하지 않는다.
+ * 시트·칸 위치는 소명 ID와 칸이 실제로 이어질 때만 알려 준다. Emits: located(true|false). */
+async function focusExplanation() {
+  if (props.focusExplanationId == null || props.focusExplanationId === '' || !props.changeHistory || !props.submissionId) return
+  const key = explanationRowById(explanations.value, props.focusExplanationId)
+  pickedRow.value = key
+  focusLocation.value = ''
+  emit('located', !!key)
+  if (!key) return
+  await nextTick()
+  const row = [...(historyTable.value?.querySelectorAll('tr[data-row]') || [])].find(tr => tr.dataset.row === key)
+  row?.scrollIntoView({ block: 'center', inline: 'nearest' })
+  if (workbook.value) markFocusCell()
+}
+/** 소명 ID와 칸이 실제로 연결될 때만 시트·칸 위치를 보여 주고 그 시트를 연다. */
+function markFocusCell() {
+  const place = explanationCell(changes.value, details.value, props.focusExplanationId)
+  if (!place || !sheetNames.value.includes(place.sheet)) return
+  focusLocation.value = `${place.sheet} · ${place.cell}`
+  active.value = place.sheet
+  picked.value = `${place.sheet}!${place.cell}`
+}
+watch(() => [props.focusExplanationId, props.changeHistory], focusExplanation, { flush: 'post' })
+watch(workbook, value => { if (value && pickedRow.value && props.focusExplanationId != null) markFocusCell() })
 
 /** 강조된 칸을 누르거나 Enter·Space로 고르면, 연결된 소명 원문 행만 강조하고 보이게 옮긴다.
  * 근거 칸은 그 답안지 칸의 소명으로 잇는다. 하나로 특정되지 않으면 강조하지 않고 전체 표를 그대로 둔다. */
@@ -319,7 +346,7 @@ function hover(event) {
     </template>
     <section v-if="submissionId" class="wb-history" aria-labelledby="wb-history-title">
       <div class="wb-history-head">
-        <div><h4 id="wb-history-title">소명 원문</h4><span v-if="changeHistory" class="muted">이 제출본 {{ explanations.length }}건</span></div>
+        <div><h4 id="wb-history-title">소명 원문</h4><span v-if="changeHistory" class="muted">이 제출본 {{ explanations.length }}건</span><span v-if="focusLocation" class="muted wb-focus-place"> · 소명 위치 {{ focusLocation }}</span></div>
         <button type="button" class="wb-copy" :disabled="!explanations.length" @click="copyExplanations">원문 표 복사</button>
       </div>
       <p v-if="copyNote" class="muted wb-copy-note" role="status">{{ copyNote }}</p>
@@ -329,7 +356,7 @@ function hover(event) {
         <table ref="historyTable" class="wb-history-table">
           <thead><tr><th scope="col">변경 일자</th><th scope="col">변경 항목</th><th scope="col">소명 사유</th></tr></thead>
           <tbody>
-            <tr v-for="row in explanations" :key="row.key" :data-row="row.key" :class="{ on: pickedRow === row.key }" :aria-current="pickedRow === row.key ? 'true' : undefined">
+            <tr v-for="row in explanations" :key="row.key" :data-row="row.key" :data-helper-target="focusExplanationId != null && pickedRow === row.key && row.explanationId === String(focusExplanationId) ? 'archive-explanation' : undefined" :class="{ on: pickedRow === row.key }" :aria-current="pickedRow === row.key ? 'true' : undefined">
               <td class="wb-history-date">{{ showDate(row.changedAt) }}</td>
               <th scope="row">{{ explanationLabel(row) }}</th>
               <td class="wb-history-text">{{ row.explanation }}</td>

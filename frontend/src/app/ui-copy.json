@@ -2,7 +2,7 @@
   "pages": {
     "login": "로그인",
     "home": "전사 손익 현황",
-    "insights": "전사 인사이트",
+    "insights": "AI 소명 추적 에이전트",
     "decision-agent": "목표 의사결정 Agent",
     "notifications": "알림 모아보기",
     "monthly": "월간 관리",
