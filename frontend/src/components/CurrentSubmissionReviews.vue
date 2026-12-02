@@ -1,6 +1,6 @@
 <script setup>
-import {confirmBusinessAction} from '../prototype/business-confirm.js'
-import {usePrototypeStore} from '../prototype/live-store.js'
+import {confirmBusinessAction} from '../app/business-confirm.js'
+import {useAppStore} from '../app/live-store.js'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useSession } from '../stores/session'
 import { dateTime, errorText, saveBlob } from '../lib/display'
@@ -22,18 +22,30 @@ const props = defineProps({ submission: { type: Object, required: true } })
 const emit = defineEmits(['changed', 'loaded'])
 const session = useSession()
 const groups = ref([]), progress = ref(null), draftKey = ref(''), draftRestored = ref(false)
-const items = ref([]), detail = ref(null), selectedId = ref(''), answer = ref(''), note = ref('')
+const items = ref([]), detail = ref(null), selectedId = ref(''), answer = ref(''), note = ref(''), due = ref('')
 const loading = ref(false), busy = ref(false), error = ref(''), message = ref(''), attachments = ref([])
 const evidence = ref([]), comparisonBaseline = ref(null), attachmentFile = ref(null), attachmentInput = ref(null)
 const controller = new AbortController()
 let detailController = new AbortController(), generation = 0
 const keys = new Map()
 const latest = computed(() => detail.value?.explanations?.at(-1))
+watch(()=>latest.value?.id,()=>{due.value=''})
+const sendingReply = computed(() => !!latest.value?.requestedAt)
+const answerLabel = computed(() => sendingReply.value ? '소명 회신 보내기' : '소명 저장')
 const editable = computed(() => canAnswerExplanation(session.actor?.role,props.submission.status,latest.value))
 const hasPrevious = computed(() => detail.value?.rows?.some(row => row.previous != null))
 const displayRows = computed(() => (detail.value?.rows || []).map(row => ({...row, correction:resubmissionChange(row.current,row.previous)})))
 watch(answer, value => { if(editable.value && draftKey.value) saveReviewDraft(draftKey.value,value) }, {flush:'sync'})
 const canDecide = computed(() => session.actor?.role === 'PLANNER' && props.submission.status === 'PENDING' && latest.value?.answer && latest.value.verdict === 'PENDING')
+
+// 회차의 작성 여부와 제출 여부를 함께 표시한다. 저장한 초안은 검토 중이 아니다.
+function explanationStatus(explanation) {
+  if (explanation.verdict !== 'PENDING') return {ACCEPTED:'승인',REJECTED:'소명 보완 요청',REQUESTED_AGAIN:'보완 요청'}[explanation.verdict] || explanation.verdict
+  if (explanation.inheritedFrom) return '이전 소명 유지'
+  if (!explanation.answer?.trim()) return '소명 작성 필요'
+  return props.submission.status === 'DRAFT' ? '소명 저장 완료' : '경영기획 검토 중'
+}
+
 
 /** 조직 소명 목록과 서버가 선택한 비교 기준을 읽는다.
  * Args: 없음. Returns: Promise<void>. Raises: 없음(오류 표시).
@@ -86,20 +98,21 @@ async function select(id, preserveDraft = false) {
 async function command(action) {
   if (busy.value || !detail.value) return
   if (action === 'answer' && (!editable.value || !answer.value.trim())) return
+  if(action==='REQUEST_AGAIN'&&(!due.value||Date.parse(due.value+':00+09:00')<=Date.now())) { error.value='소명 보완 회신 기한을 현재 이후로 지정해 주세요.'; return }
   if (action !== 'answer' && (!canDecide.value || (action === 'REQUEST_AGAIN' && !note.value.trim()))) return
   const id = detail.value.id
-  const body = action === 'answer' ? { answer: answer.value.trim(), expectedStateToken: detail.value.stateToken } : { verdict: action, note: note.value.trim() || null, expectedStateToken: detail.value.stateToken }
+  const body = action === 'answer' ? { answer: answer.value.trim(), expectedStateToken: detail.value.stateToken } : { verdict: action, note: note.value.trim() || null, dueAt:action==='REQUEST_AGAIN'?new Date(due.value+':00+09:00').toISOString():null, expectedStateToken: detail.value.stateToken }
   const fingerprint = `${id}:${action}:${JSON.stringify(body)}`
   if (!keys.has(fingerprint)) keys.set(fingerprint, crypto.randomUUID())
   busy.value = true; error.value = ''; message.value = ''
   try {
-    await confirmBusinessAction({title:action==='answer'?'소명을 저장할까요?':action==='ACCEPT'?'소명을 수락할까요?':'소명 보완을 요청할까요?',confirmLabel:action==='answer'?'소명 저장':action==='ACCEPT'?'소명 수락':'보완 요청',message:action==='answer'?'입력한 소명을 현재 항목에 저장합니다.':action==='ACCEPT'?'해당 항목의 소명을 수락합니다. 제출본 승인은 별도입니다.':'조직 담당자에게 소명 보완을 요청합니다.',details:[{label:action==='answer'?'소명 내용':'검토 메모',value:action==='answer'?body.answer:body.note||'없음'}]})
+    await confirmBusinessAction({title:action==='answer'?(sendingReply.value?'소명 회신을 보낼까요?':'소명을 저장할까요?'):action==='ACCEPT'?'소명을 수락할까요?':'소명 보완을 요청할까요?',confirmLabel:action==='answer'?answerLabel.value:action==='ACCEPT'?'소명 수락':'보완 요청',message:action==='answer'?(sendingReply.value?'입력한 소명을 경영기획팀에 회신합니다.':'입력한 소명을 현재 항목에 저장합니다.'):action==='ACCEPT'?'해당 항목의 소명을 수락합니다. 제출본 승인은 별도입니다.':'조직 담당자에게 소명 보완을 요청합니다.',details:[{label:'항목',value:detail.value.path},{label:'회차',value:(latest.value?.round||1)+'회차'},...(action==='REQUEST_AGAIN'?[{label:'회신 기한',value:due.value.replace('T',' ')}]:[]),{label:action==='answer'?'소명 내용':'검토 메모',value:action==='answer'?body.answer:body.note||'없음'}]})
     if(controller.signal.aborted)return
     await session.request(`/api/v1/review-items/${id}/${action === 'answer' ? 'answer' : 'decisions'}`, { method: action === 'answer' ? 'PUT' : 'POST', headers: { 'Idempotency-Key': keys.get(fingerprint) }, body: JSON.stringify(body), signal: controller.signal })
     if (controller.signal.aborted) return
     if(action === 'answer') { clearReviewDraft(draftKey.value); draftKey.value = '' }
-    keys.delete(fingerprint); message.value = action === 'answer' ? '소명을 저장했습니다.' : action === 'ACCEPT' ? '소명을 수락했습니다.' : '소명 보완을 요청했습니다.'
-    usePrototypeStore().notify(message.value)
+    keys.delete(fingerprint); message.value = action === 'answer' ? (sendingReply.value ? '소명 회신을 보냈습니다.' : '소명을 저장했습니다.') : action === 'ACCEPT' ? '소명을 수락했습니다.' : '소명 보완을 요청했습니다.'
+    useAppStore().notify(message.value)
     await load(); emit('changed')
   } catch (cause) { if (cause.name !== 'AbortError') error.value = errorText(cause) }
   finally { busy.value = false }
@@ -159,7 +172,7 @@ onBeforeUnmount(dispose)
 
 <template>
   <section class="panel current-reviews">
-    <div class="section-heading"><h2>{{ comparisonBaseline?.kind === 'NONE' ? '제출 항목 확인' : '변경 항목·소명' }}</h2><span class="muted">{{submission.status === 'DRAFT' ? '소명' : '요청 소명'}} {{ progress?.answered ?? 0 }}/{{ progress?.required ?? items.length }} 작성</span></div>
+    <div class="section-heading"><h2>{{ comparisonBaseline?.kind === 'NONE' ? '제출 항목 확인' : '변경 항목·소명' }}</h2><span class="muted">{{submission.status === 'DRAFT' ? '소명' : '요청 소명'}} {{ progress?.answered ?? 0 }}/{{ progress?.required ?? items.length }} {{submission.status === 'DRAFT' ? '작성' : '회신'}}</span></div>
     <p class="muted">비교 기준 · {{ baselineLabel(comparisonBaseline || submission.baseline) }}</p>
     <p v-if="!loading && !error && comparisonBaseline?.kind === 'NONE'" class="first-submission-notice">이전 비교 제출본 없음 · 현재 제출값만 표시합니다. 이전 값과 차액·차이율은 —로 표시합니다.</p>
     <PMessage v-if="error" severity="error" :closable="false">{{ error }}</PMessage>
@@ -173,7 +186,7 @@ onBeforeUnmount(dispose)
           <details v-for="period in group.months" :key="`${period.month}-${period.scenario}`" class="review-period" open>
             <summary>{{ period.month }}월 {{ scenarioLabel(period.scenario) }} <small>{{ period.items.length }}개 항목</small></summary>
             <PButton v-for="item in period.items" :key="item.reviewItemId" class="review-item" :class="{active:selectedId === item.reviewItemId}" :severity="selectedId === item.reviewItemId ? 'primary' : 'secondary'" :outlined="selectedId !== item.reviewItemId" :aria-pressed="selectedId === item.reviewItemId" :disabled="busy" @click="select(item.reviewItemId)">
-              <span class="review-item-content"><strong>{{ item.name }}</strong><small>{{ item.sourceCell || '원본 셀은 상세에서 확인' }}</small><span class="answer-state" :class="item.answerState">{{ {NOT_REQUIRED:'소명 작성 불필요',EMPTY:'미작성',WRITTEN:'작성 완료',INHERITED:'이전 소명 유지'}[item.answerState] || item.answerState }}</span></span>
+              <span class="review-item-content"><strong>{{ item.name }}</strong><small>{{ item.sourceCell || '원본 셀은 상세에서 확인' }}</small><span class="answer-state" :class="item.answerState">{{ {NOT_REQUIRED:'소명 작성 불필요',EMPTY:'소명 작성 필요',WRITTEN:submission.status === 'DRAFT' ? '저장 완료' : '회신 완료',INHERITED:'이전 소명 유지'}[item.answerState] || item.answerState }}</span></span>
             </PButton>
           </details>
         </details>
@@ -204,7 +217,7 @@ onBeforeUnmount(dispose)
         </PPanel>
         <section v-if="detail.previousExplanation" class="previous-explanation"><h4>지난 승인 소명</h4><p class="preserve-lines">{{detail.previousExplanation.answer}}</p><small>{{detail.previousExplanation.approvedLabel || '승인된 소명'}} · {{detail.previousExplanation.answeredBy?.name || '—'}} · {{dateTime(detail.previousExplanation.answeredAt)}}</small></section>
         <form v-if="editable" @submit.prevent="command('answer')">
-          <p v-if="draftRestored" class="muted" role="status">저장 전 작성하던 내용을 유지했습니다. 소명 저장을 눌러 반영해 주세요.</p>
+          <p v-if="draftRestored" class="muted" role="status">작성하던 내용을 유지했습니다. ‘{{ answerLabel }}’ 버튼을 눌러 {{ sendingReply ? '회신해' : '반영해' }} 주세요.</p>
           <label :for="`review-answer-${detail.id}`">소명 작성<PTextarea :id="`review-answer-${detail.id}`" v-model="answer" rows="5" autoResize required maxlength="4000" :disabled="busy" /></label>
           <div class="attachment-input">
             <strong>근거 파일 첨부</strong>
@@ -215,16 +228,16 @@ onBeforeUnmount(dispose)
               <PButton type="button" label="첨부하기" icon="pi pi-paperclip" severity="secondary" outlined :disabled="!attachmentFile || busy" @click="attach" />
             </div>
           </div>
-          <PButton type="submit" label="소명 저장" :loading="busy" :disabled="busy || !answer.trim()" class="review-save" />
+          <PButton type="submit" :label="answerLabel" :loading="busy" :disabled="busy || !answer.trim()" class="review-save" />
         </form>
         <div v-if="attachments.length" class="attachment-list">
           <PButton v-for="file in attachments" :key="file.id" :label="file.name" icon="pi pi-download" text :disabled="busy" @click="download(file)" />
         </div>
         <form v-if="canDecide" @submit.prevent="command('ACCEPT')">
           <label :for="`review-note-${detail.id}`">경영기획 메모<PTextarea :id="`review-note-${detail.id}`" v-model="note" rows="3" autoResize maxlength="4000" :disabled="busy" /></label>
-          <div class="button-row"><PButton type="button" label="소명 보완 요청" severity="warn" outlined :disabled="busy || !note.trim()" @click="command('REQUEST_AGAIN')" /><PButton type="submit" label="소명 수락" :loading="busy" :disabled="busy" /></div>
+          <label>보완 회신 기한<input v-model="due" type="datetime-local" /></label><div class="button-row"><PButton type="button" label="소명 보완 요청" severity="warn" outlined :disabled="busy || !note.trim() || !due" @click="command('REQUEST_AGAIN')" /><PButton type="submit" label="소명 수락" :loading="busy" :disabled="busy" /></div>
         </form>
-        <PPanel v-for="explanation in detail.explanations" :key="explanation.id" :header="`${explanation.round}회차 · ${{ PENDING: '검토 중', ACCEPTED: '승인', REJECTED: '소명 보완 요청', REQUESTED_AGAIN: '보완 요청' }[explanation.verdict] || explanation.verdict}`" toggleable>
+        <PPanel v-for="explanation in detail.explanations" :key="explanation.id" :header="`${explanation.round}회차 · ${explanationStatus(explanation)}`" toggleable>
           <p class="preserve-lines">{{ explanation.answer || '아직 작성된 소명이 없습니다.' }}</p><small>{{ explanation.answeredBy?.name }} · {{ dateTime(explanation.answeredAt) }}</small><p v-if="explanation.reviewNote" class="preserve-lines">{{ explanation.reviewNote }}</p>
         </PPanel>
       </div>

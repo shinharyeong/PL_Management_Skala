@@ -1,7 +1,7 @@
 import { readFile, writeFile, rename, unlink } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
-const defaultFile = fileURLToPath(new URL('../src/prototype/ui-copy.json', import.meta.url))
+const defaultFile = fileURLToPath(new URL('../src/app/ui-copy.json', import.meta.url))
 const loopback = host => ['localhost', '127.0.0.1', '[::1]'].includes(host)
 export function allowedCopyRequest(req) {
   if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket?.remoteAddress)) return false

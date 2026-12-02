@@ -220,6 +220,8 @@ class GapReviewIntegrationTest extends PostgresIntegrationTest {
         String token = selected.at("/items/0/stateToken").asText();
         act("SELECT", itemId, token, Map.of()).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("REVIEW_STAGE_CONFLICT"));
+        act("REQUEST_EXPLANATION", itemId, token, Map.of("dueAt", "2000-01-01T00:00:00Z", "message", "차이 원인을 적어 주세요."))
+                .andExpect(status().isBadRequest());
         JsonNode requested = json(act("REQUEST_EXPLANATION", itemId, token,
                 Map.of("dueAt", "2099-01-01T00:00:00Z", "message", "차이 원인을 적어 주세요.")).andExpect(status().isOk()));
         assertThat(requested.at("/items/0/tab").asText()).isEqualTo("IN_PROGRESS");

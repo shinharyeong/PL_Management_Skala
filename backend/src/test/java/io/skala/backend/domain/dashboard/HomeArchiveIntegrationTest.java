@@ -94,7 +94,8 @@ class HomeArchiveIntegrationTest extends PostgresIntegrationTest {
                 .param("year", String.valueOf(year)).param("month", "10"), planner)));
         assertThat(todo(todos, "REQUEST_NEEDED").get("count").asInt()).isZero();
         assertThat(todo(todos, "NOT_SUBMITTED").get("count").asInt()).isZero();
-        assertThat(todo(todos, "REVIEW_NEEDED").get("count").asInt()).isEqualTo(1);
+        // 소명 보완 회신을 기다리는 조직은 검토 필요에 넣지 않는다(조직별 현황 ANSWER_WAITING과 같은 기준)
+        assertThat(todo(todos, "REVIEW_NEEDED").get("count").asInt()).isZero();
         assertThat(todo(todos, "EXPLANATION_REVIEW_NEEDED").get("count").asInt()).isZero();
         assertThat(todo(todos, "REVIEW_NEEDED").at("/link/query/requestId").asText()).isEqualTo(String.valueOf(request));
 
@@ -103,6 +104,7 @@ class HomeArchiveIntegrationTest extends PostgresIntegrationTest {
         todos = read(mvc.perform(auth(get("/api/v1/home/todos").param("tab", "MONTHLY")
                 .param("year", String.valueOf(year)).param("month", "10"), planner)));
         assertThat(todo(todos, "EXPLANATION_REVIEW_NEEDED").get("count").asInt()).isEqualTo(1);
+        assertThat(todo(todos, "REVIEW_NEEDED").get("count").asInt()).isEqualTo(1);
         assertThat(step(read(homeStatus()), "EXPLAINED").get("done").asInt()).isEqualTo(2);
 
         jdbc.update("""

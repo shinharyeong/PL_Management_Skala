@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 
 test('merged active screens have no template references lost during the PrimeVue merge', () => {
-  const directory = new URL('../src/prototype/', import.meta.url)
-  for (const name of readdirSync(directory).filter(name => name.endsWith('.vue') && /Live|Monthly|PrototypeApp|FeedbackToast|CopyEditor/.test(name))) {
+  const directory = new URL('../src/app/', import.meta.url)
+  for (const name of readdirSync(directory).filter(name => name.endsWith('.vue') && /Live|Monthly|App|FeedbackToast|CopyEditor/.test(name))) {
     const filename = fileURLToPath(new URL(name, directory))
     const { descriptor } = parse(readFileSync(filename, 'utf8'))
     const script = compileScript(descriptor, { id: name })

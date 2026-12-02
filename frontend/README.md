@@ -1,9 +1,9 @@
 # 경영팀을 부탁해 프론트엔드
 
-Vue 3 · Vite · Vue Router · Pinia · PrimeVue 기반의 실제 API 연결 화면입니다. `/`와 `/prototype.html` 모두 동일한 연결본을 엽니다. 원래 데모 구성은 `src/prototype/HomePanel.vue`, `ManagementPanels.vue`, `OrgPanel.vue`, `store.js`에 남아 있습니다.
+Vue 3 · Vite · Vue Router · Pinia · PrimeVue 기반의 실제 API 연결 화면입니다. `/`와 `/prototype.html` 모두 동일한 연결본을 엽니다. 폴더 이름은 `src/app`이지만 실제 화면은 `App.vue`와 `Live*` 컴포넌트·`live-store.js`입니다. 예시 데이터로 돌던 옛 데모 파일과 `check:prototype`은 2026-12-01에 삭제했습니다.
 
-`src/main.js`도 같은 연결본을 사용합니다. 과거 `src/App.vue`·`src/router/`·`src/views/`는
-별도 지원 앱이 아니며 현재 진입점에서 실행하지 않습니다. 과거 컴포넌트를 연결하기 전에는
+두 HTML 진입점 모두 `src/app/main.js`를 직접 엽니다. 실행되지 않던 과거 앱(`src/App.vue`·`src/main.js`·`src/router/`·`src/views/`와
+그 앱에서만 쓰던 `src/components/`·`src/lib/` 파일)은 삭제했습니다. 필요하면 git 이력에서 복원하고, 연결 전에는
 [현재 API 계약과 함수 명세](../docs/development/frontend-issue-contract.md)를 확인하세요.
 
 UI 의존성은 PrimeVue `4.5.5`, Aura를 제공하는 `@primeuix/themes` `2.0.3`, PrimeIcons
@@ -32,6 +32,9 @@ npm run dev -- --host 127.0.0.1
 - 연간 제출본 검토 상태·재제출 요청 강조, 선택 조직 일괄 수락(확인 창·조직별 실패 결과), 재요청 코멘트 전달을 연결합니다.
 - 연간 master 상태·최신/이전 버전·확정 담당자/시각·포함 조직 수와 엑셀 다운로드를 제공합니다. `GET /api/v1/annual-masters?year=YYYY`, `GET /api/v1/annual-masters/{id}/file`은 경영기획팀 전용입니다. 새 DB 마이그레이션은 없습니다.
 - 월간 비교 조건·계층 표·조직 작업공간·버전 비교·소명과 제출본 승인을 실제 API에 연결했습니다. 최신 업로드와 승인 master는 구분합니다.
+- 월간 관리는 달력의 이번 달과 처리 중인 마감 월을 나눕니다. 이번 달 요청이 없으면 가장 최근 이전 요청을 열고, 제목의 기간 선택으로 다른 요청 월을 고릅니다. 알림은 알림의 요청 연월을, 월간 시트 요청 화면은 이번 달을 엽니다(`monthly-period.js`). 소명 보완 요청에는 새 회신 기한을 함께 보냅니다(GAP-11 `dueAt` 필수).
+- 홈 손익·월간 마감 진행·월간 할 일은 월간 관리와 같은 '처리 중인 마감 월'(이번 달 요청이 없으면 가장 최근 이전 요청 월)을 기본으로 보여 월초에도 비지 않습니다. 이번 달 요청을 아직 안 보냈다면 '월간 시트 제출 요청' 할 일은 이번 달 기준으로 남깁니다.
+- 홈 연간 할 일은 올해와 요청이 있는 다음 해 이후 연도를 함께 보고, 다음 해 항목에는 연도를 붙여 그 연도의 연간 계획 관리로 이동합니다. 홈 '최근 본 셀'은 장바구니와 상관없이 클릭한 항목을 엽니다.
 - 업무 금액 계산은 decimal 문자열/BigInt로 처리하며 차이율·금액 조건의 경계는 `>=`입니다. 차트 좌표만 근삿값을 쓰고 표·툴팁은 서버 금액 문자열을 보존합니다. 홈 올해 값은 누계가 아닌 실적+추정의 연간 전망입니다.
 - 평면 목록은 DataTable, 월간 대·중·소 분류는 TreeTable, 확인은 Dialog, 처리 안내는 Toast로 제공합니다. 좁은 화면에서는 툴바가 줄바꿈되고 넓은 표는 개별 가로 스크롤됩니다.
 - 아카이브에서 버전을 누르면 그 버전의 제출 원본(`.xlsx`/`.xlsb`)을 시트 그대로 보여 줍니다(`SubmissionWorkbookViewer.vue`). 이전 승인본 대비 바뀐 **답안지 칸**(검토 목록 `answerCell`)은 빨간색으로, 마우스를 올리면 변경 전·후 값·소명 사유·근거 원천 칸을 보여 주고, 세부 시트의 원천 칸은 근거로 점선 표시합니다. 칸 숫자는 엑셀 표시 형식(쉼표·△ 음수·'-' 0)대로, 숨긴 행·열·열 너비·병합도 원본을 따르며, 말풍선 금액은 그 시트 단위(양식 기준 답안지 억원·세부 천원)로 보여 줍니다. 답안지·매출 세부·OpEx 세부는 `[계획] [실적·추정]`으로 나눠 기간 머리글부터 보여 주고(답안지 계층 열은 '항목' 한 열로 합침), 열면 첫 바뀐 칸으로 이동합니다. 칸 색·글꼴은 SheetJS 무료판이 읽지 않아 표시하지 않습니다. 조직별 버전·월별/연간 취합본(서버 master) 행은 접힌 채로 보이고, 눌러야 그 아래에 엑셀이 펼쳐지며 다시 누르면 접힙니다(취합본은 바뀐 칸 표시 없이 같은 보기, 연간은 계획만 있어 구분 버튼 없음). 화면 문구는 'master' 대신 '취합본'을 씁니다. 빨간 칸은 Gap 검토에서 '승인됨'까지 간 항목(최신 소명 수락, verdict ACCEPTED)만이며 검토 필요·회신 대기 항목은 칠하지 않습니다. 조직별 버전 이력에는 승인 완료(APPROVED)된 제출본만 보이고, 검토 대기·반려·재제출 요청 버전은 아카이브에 나오지 않습니다. 엑셀은 SheetJS(`xlsx` 0.20.3, 공식 배포처 cdn.sheetjs.com)로 읽고 이 화면을 열 때만 불러옵니다.
@@ -51,7 +54,7 @@ PDF 파일 한도는 30MiB입니다. 배포 프록시의 `nginx.conf`는 multipa
 
 ```bash
 npm run build
-npm run test:prototype
+npm test
 ```
 
 2026-11-24 PrimeVue 전환 검증에서 프론트 테스트 58개와 Vite 빌드가 통과했습니다.
@@ -59,7 +62,7 @@ npm run test:prototype
 업로드·승인·AI·다운로드까지의 서버 연동 완료를 뜻하지 않습니다. 검사 범위와 한계는
 [전환 검증 기록](../docs/development/frontend-primevue.md#검증과-남은-확인)을 참고하세요.
 
-`check:prototype`는 옛 데모 15화면용 스크립트로 실제 연결본의 통합/브라우저 검증을 대체하지 않습니다. 사용자 파일·DB 백업·인증코드·토큰·실행 결과는 저장소에 포함하지 않습니다. `scripts/load-business-unit-dataset.py` 등은 별도 로컬 더미 DB 검증용이며 서비스 실행에 필요하지 않습니다. 테스트 계정과 과거 검증 환경은 [BUSINESSUNITS-TEST.md](BUSINESSUNITS-TEST.md)를 참고하세요.
+사용자 파일·DB 백업·인증코드·토큰·실행 결과는 저장소에 포함하지 않습니다. `scripts/load-business-unit-dataset.py` 등은 별도 로컬 더미 DB 검증용이며 서비스 실행에 필요하지 않습니다. 테스트 계정과 과거 검증 환경은 [BUSINESSUNITS-TEST.md](BUSINESSUNITS-TEST.md)를 참고하세요.
 
 ## 월간 검토 화면 통합
 

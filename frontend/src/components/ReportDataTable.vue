@@ -4,7 +4,7 @@ import PDataTable from 'primevue/datatable'
 import PColumn from 'primevue/column'
 import PColumnGroup from 'primevue/columngroup'
 import PRow from 'primevue/row'
-import { reportCell } from '../prototype/report-api.js'
+import { reportCell } from '../app/report-api.js'
 import { reportBodyCell, reportTableModel } from '../lib/report-display.js'
 
 const props = defineProps({ data: { type: Object, required: true } })

@@ -38,4 +38,4 @@ PR #137의 상태 필터·근거 타임라인·화면 내부 스크롤은 유지
 | `pickFilter/openPendingSignal` | 사용자 필터·다른 화면의 지정 ID → 같은 목록 안의 상세; 완료 ID는 완료 필터로 연결 |
 | `lit/ym/ymFull/countOf/amount/amountTitle` | 저장 분류·연월·건수·원금액의 표시만 변환. 금액 계산·추적 판정 없음 |
 
-통합 후 `npm run test:prototype` 289개, `npm run check:prototype` 15개 화면, `npm run build` 422개 모듈을 통과했다. 신규 순수 회귀 5개는 완료 이력 접근·빈 필터 선택 해제·월별 판정 비추정·조직/원문 분리·중복 근거 ID 보존을 검사한다. 통합 후 실제 API·DB·브라우저 검증은 이 검사에 포함하지 않는다.
+통합 후 `npm test` 289개, `npm run check:prototype` 15개 화면, `npm run build` 422개 모듈을 통과했다. 신규 순수 회귀 5개는 완료 이력 접근·빈 필터 선택 해제·월별 판정 비추정·조직/원문 분리·중복 근거 ID 보존을 검사한다. 통합 후 실제 API·DB·브라우저 검증은 이 검사에 포함하지 않는다.

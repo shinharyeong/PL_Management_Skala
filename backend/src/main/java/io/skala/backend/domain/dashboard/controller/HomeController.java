@@ -1,5 +1,6 @@
 package io.skala.backend.domain.dashboard.controller;
 
+import io.skala.backend.domain.dashboard.dto.HomeDivisionPnlResponse;
 import io.skala.backend.domain.dashboard.dto.HomeDivisionsResponse;
 import io.skala.backend.domain.dashboard.dto.HomeOpDriversResponse;
 import io.skala.backend.domain.dashboard.dto.HomePnlResponse;
@@ -55,6 +56,14 @@ public class HomeController {
                                            @RequestParam(required = false) Integer month,
                                            @RequestParam(required = false) Long masterId) {
         return pnlService.divisions(currentUser.get(), period, year, month, masterId);
+    }
+
+    /** 사업부 한 곳의 월간 매출·영업비용·영업이익 실적·계획(보고서 손익 참고자료) */
+    @GetMapping("/division-pnl")
+    public HomeDivisionPnlResponse divisionPnl(@RequestParam int year, @RequestParam int month,
+                                               @RequestParam long organizationId,
+                                               @RequestParam(required = false) Long masterId) {
+        return pnlService.divisionPnl(currentUser.get(), year, month, masterId, organizationId);
     }
 
     @GetMapping("/waterfall")

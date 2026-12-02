@@ -120,6 +120,9 @@ def _seed(c: psycopg.Connection) -> None:
     gc(2, "PLAN", 350, 400, True); gc(3, "PLAN", 900, 1000, True)
     ex("INSERT INTO review_explanation(review_item_id, round, requested_at, answer, answered_at, verdict, review_note, reviewed_by, reviewed_at) "
        "VALUES (1,1,now(),'수락된 원문입니다',now(),'ACCEPTED','계획 차이와 원문 근거를 확인했습니다',1,TIMESTAMPTZ '2030-06-01 09:00:00+00')")
+    # migration 이후 넣은 fixture도 제출본 승인 때의 항목별 반영 시각을 기록한다.
+    # 2·3은 과거 승인본에 미완료 검토가 남은 경우로, 해당 금액은 보고서에서 빠져야 한다.
+    ex("UPDATE review_item SET workflow_state='APPROVED', reflected_at=TIMESTAMPTZ '2030-06-01 09:00:00+00' WHERE id=1")
     ex("INSERT INTO review_explanation(review_item_id, round, requested_at, answer, verdict, review_note, reviewed_by, reviewed_at) "
        "VALUES (2,1,now(),NULL,'PENDING','미수락 검토 메모',1,TIMESTAMPTZ '2030-06-01 09:00:00+00')")
     # 답변 도착 전·후 모두 수락되지 않은 검토 원문과 작성자·시각은 공개 뷰에서 숨겨야 한다.
@@ -210,14 +213,14 @@ def test_views_follow_the_home_rules_on_the_real_backend_schema():
     # is_latest 는 RPT-07 기본 기준 "최근 확정 월": 6월이 잠정이어도 확정된 5월
     assert q("SELECT version, kind, year, month, is_latest FROM dim_version ORDER BY month") == [("master-2030-05", "master", 2030, 5, 1), ("provisional-2030-06", "provisional", 2030, 6, 0)]
     assert q("SELECT org_code, org_name FROM dim_org ORDER BY 1") == [("A1", "사업부1"), ("A2", "사업부2")]                 # 쉬는 조직(active=false) 제외
-    # 확정: 전년 값(999)·월간 시트의 PLAN(777)·합계(DERIVED 600)는 빠지고, 계획은 확정 연간 계획 제출본에서 온다
+    # 확정: 미반영 비용(400)·전년 값·월간 PLAN·DERIVED는 제외. 계획은 고정 연간 제출본에서 온다.
     assert q("SELECT org_code, scenario, revenue_won, cost_won, op_won FROM v_op WHERE version='master-2030-05' AND month=5 ORDER BY org_code, scenario") == [
-        ("A1", "ACTUAL", 1000, 400, 600), ("A1", "PLAN", 900, 350, 550), ("A2", "ACTUAL", 2000, 1500, 500), ("A2", "PLAN", 1800, 1200, 600)]
+        ("A1", "ACTUAL", 1000, 0, 1000), ("A1", "PLAN", 900, 350, 550), ("A2", "ACTUAL", 2000, 1500, 500), ("A2", "PLAN", 1800, 1200, 600)]
     # 현재 요청 계획이 없어져도 이미 발행된 마스터의 고정 계획은 유지한다.
     c.execute('UPDATE request_target SET confirmed_plan_submission_id=NULL WHERE request_id=5')
     assert q("SELECT org_code, revenue_won, cost_won FROM v_op WHERE version='master-2030-05' AND month=5 AND scenario='PLAN' ORDER BY org_code") == [
         ('A1', 900, 350), ('A2', 1800, 1200)]
-    assert q("SELECT SUM(amount_won) FROM fact WHERE version='master-2030-05' AND org_code='A1' AND scenario='ESTIMATE'") == [(1100,)]
+    assert q("SELECT COUNT(*) FROM fact WHERE version='master-2030-05' AND org_code='A1' AND scenario='ESTIMATE'") == [(0,)]
     assert q("SELECT COUNT(*) FROM fact WHERE year <> 2030") == [(0,)] and q("SELECT COUNT(*) FROM fact WHERE kind NOT IN ('매출','영업비용')") == [(0,)]
     # 잠정: 조직별 최신 승인본(63)만, 승인 전(62)·오래된 승인본(61)은 제외. A2 는 승인본이 없어 아예 없다
     assert q("SELECT org_code, revenue_won, cost_won FROM v_op WHERE version='provisional-2030-06' AND scenario='ACTUAL'") == [("A1", 1200, 500)]
@@ -243,6 +246,33 @@ def test_views_follow_the_home_rules_on_the_real_backend_schema():
     con.close()
 
 
+def test_report_amounts_require_reflection_for_active_review_items():
+    """상태명만 승인으로 바뀌어도 반영 시각이 없으면 제외하고, 비활성 검토는 금액을 막지 않는다.
+
+    Args: 없음. Returns: 없음. Raises: AssertionError: 금액 반영 경계 위반.
+    Side Effects: 격리 테스트 스키마의 합성 검토 항목만 수정한다.
+    """
+    c = _setup(os.environ["AI_DB_SCHEMA"] + "_rpt")
+    _seed(c)
+    con = db.open_readonly(_rpt())
+
+    def amounts():
+        return [tuple(row) for row in con.execute(
+            "SELECT month, scenario, revenue_won, cost_won, op_won FROM v_op "
+            "WHERE version='master-2030-05' AND org_code='A1' AND scenario <> 'PLAN' "
+            "ORDER BY month").fetchall()]
+
+    assert amounts() == [(5, 'ACTUAL', 1000, 0, 1000)]
+    c.execute("UPDATE review_item SET workflow_state='APPROVED' WHERE id=2")
+    assert amounts() == [(5, 'ACTUAL', 1000, 0, 1000)]
+    c.execute("UPDATE review_item SET reflected_at=now() WHERE id=2")
+    assert amounts() == [(5, 'ACTUAL', 1000, 400, 600)]
+    c.execute("UPDATE review_item SET active=false WHERE id=3")
+    assert amounts() == [(5, 'ACTUAL', 1000, 400, 600), (6, 'ESTIMATE', 1100, 0, 1100)]
+    c.execute("UPDATE review_item SET active=true WHERE id=3")
+    assert amounts() == [(5, 'ACTUAL', 1000, 400, 600)]
+
+
 def test_ai_reads_the_views_with_the_same_queries_and_a_read_only_connection():
     from app.pdf_structure import data_select as D
     c = _setup(os.environ["AI_DB_SCHEMA"] + "_rpt")
@@ -254,11 +284,11 @@ def test_ai_reads_the_views_with_the_same_queries_and_a_read_only_connection():
         assert info["db_ready"] and [m["version"] for m in info["months"]] == ["master-2030-05", "provisional-2030-06"] or {m["version"] for m in info["months"]} == {"master-2030-05", "provisional-2030-06"}
         assert {o["code"] for o in info["orgs"]} == {"A1", "A2"} and {"매출", "영업비용", "영업이익"} <= set(info["metrics"])
         r = D.q_org_rank({"year": 2030, "month": 5}, "영업이익", "desc", 5)
-        assert r["table"]["rows"][0][1] == "사업부1" and "데이터 없음" not in r["text"]                        # 600 > 500
+        assert r["table"]["rows"][0][1] == "사업부1" and "데이터 없음" not in r["text"]                        # 반영된 이익 1000 > 500
         con = db.open_readonly()
         p = {"version": "master-2030-05", "version_prev": "master-2030-05", "base_year": 2030, "base_month": 5, "scn": "ACTUAL"}
         res = sqlguard.execute(con, "SELECT org_name, revenue_won, cost_won, op_won FROM v_op WHERE version = :version AND year = :base_year AND month = :base_month AND scenario = :scn ORDER BY op_won DESC", p)
-        assert [tuple(x) for x in res.rows] == [("사업부1", 1000, 400, 600), ("사업부2", 2000, 1500, 500)]            # numeric(30,6) 도 정수로 돌아온다
+        assert [tuple(x) for x in res.rows] == [("사업부1", 1000, 0, 1000), ("사업부2", 2000, 1500, 500)]            # numeric(30,6) 도 정수로 돌아온다
         assert isinstance(res.rows[0][1], int)
         with pytest.raises(psycopg.Error):
             con.execute("DELETE FROM dim_org")                                                                   # 읽기 전용 연결(뷰는 쓸 수도 없다)

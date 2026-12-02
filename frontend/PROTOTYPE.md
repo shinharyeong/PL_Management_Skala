@@ -2,6 +2,8 @@
 
 # 경영팀을 부탁해 — 프론트 프로토타입
 
+> 2026-12-01: 데모 파일(`HomePanel`·`ManagementPanels`·`OrgPanel`·`store.js` 등)과 `check:prototype`은 실제 앱에서 쓰이지 않아 삭제했습니다. 아래는 과거 기록이며 필요하면 git 이력에서 복원합니다.
+
 2026-11-23 고도화와 검증 범위·남은 API/NFR 과제는 [프론트 점검 기록](REVIEW.md)을 참고한다. 아래 최초 브라우저 검증 기록은 11월 18일 시점이며, 후속 왕복 검증 결과는 점검 기록에 있다.
 
 2026-11-18 기준 `프론트 임시v1`의 최신 디자인을 Vue로 옮긴 로컬 체험 버전이다. 기존 API 연결용 `src/App.vue`와 라우트는 보존하고 별도 엔트리로 실행한다.
@@ -14,7 +16,7 @@ npm ci
 npm run dev:prototype
 ```
 
-접속: `http://127.0.0.1:5173/prototype.html#/login`
+접속: `http://127.0.0.1:5173/#/login`
 
 | 역할 | 체험 이메일 | 체험 인증코드 |
 | --- | --- | --- |
@@ -49,12 +51,12 @@ npm run dev:prototype
 
 ## 구조와 출처
 
-- `src/prototype/PrototypeApp.vue`: 공통 셸·체험 인증
-- `src/prototype/MonthlyPanel.vue`: 월간 계산·조직별 검토·셀 비교
-- `src/prototype/HomePanel.vue`: 전사 손익 홈
-- `src/prototype/OrgPanel.vue`: 조직 담당자
-- `src/prototype/ManagementPanels.vue`: 알림·연간 계획·조직별·보고서
-- `src/prototype/store.js`: 예시 업무 상태. `domain.js`: 금액 조건·비교·스냅샷 식별
+- `src/app/App.vue`: 공통 셸·체험 인증
+- `src/app/MonthlyPanel.vue`: 월간 계산·조직별 검토·셀 비교
+- `src/app/HomePanel.vue`: 전사 손익 홈
+- `src/app/OrgPanel.vue`: 조직 담당자
+- `src/app/ManagementPanels.vue`: 알림·연간 계획·조직별·보고서
+- `src/app/store.js`: 예시 업무 상태. `domain.js`: 금액 조건·비교·스냅샷 식별
 - `src/lib/decimal-display.js`: 저장소의 정밀 금액 표시 함수를 재사용
 - `public/assets/`: 저장소 원본 SVG 및 피그마 아이콘. Noto Sans KR과 OFL 라이선스를 로컬 보관
 
@@ -65,7 +67,7 @@ npm run dev:prototype
 ## 검증
 
 ```sh
-npm run test:prototype
+npm test
 node scripts/check-prototype-views.mjs
 npm run build
 ```

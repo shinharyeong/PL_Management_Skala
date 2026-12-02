@@ -80,4 +80,4 @@ DB의 `object_key`는 파일 자체가 아니다. 로컬 원본 다운로드까�
 
 기존 PostgreSQL 16의 `skala-local_postgres_data` 볼륨과 `local-pg16-before.dump`는 보존했다. PostgreSQL 18은 `skala-local_postgres18_data` 볼륨을 사용한다. 원본·증빙·파싱 결과 1,611개를 `skala-local_backend_data`의 `/storage`에 복사하고 기존 검증 저장소와 SHA256을 전수 대조했다. 운영에도 없는 기존 초안의 파일 3개는 임의 생성하지 않았다.
 
-`run_runtime.py --local-db --read-only`로 18082/18083 서버를 실행하고 `http://127.0.0.1:5174/prototype.html#/decision-agent`를 해당 로컬 DB에 연결했다. 기본 develop 작업 폴더는 최신 develop으로 fast-forward pull했으며 이번 미병합 기능은 별도 PR 브랜치에서 유지한다.
+`run_runtime.py --local-db --read-only`로 18082/18083 서버를 실행하고 `http://127.0.0.1:5174/#/decision-agent`를 해당 로컬 DB에 연결했다. 기본 develop 작업 폴더는 최신 develop으로 fast-forward pull했으며 이번 미병합 기능은 별도 PR 브랜치에서 유지한다.

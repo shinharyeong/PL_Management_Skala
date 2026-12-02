@@ -78,6 +78,10 @@ public class SubmissionRequestService {
         if (annual != (input.month() == null)) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, "연간 요청은 월이 없고 월간 요청은 월이 필수입니다.");
         }
+        // 대상 조직 추가(REQ-03)와 같은 기준: 이미 지난 회신 기한으로는 요청을 만들지 않는다
+        if (!input.dueAt().isAfter(OffsetDateTime.now(clock))) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "회신 기한은 현재 시각 이후로 설정해 주세요.");
+        }
         String periodKey = SubmissionRequest.periodKey(input.year(), input.type(), input.month());
         if (requestRepository.existsByPeriodKey(periodKey)) {
             throw RequestErrorCode.REQUEST_ALREADY_EXISTS.exception();

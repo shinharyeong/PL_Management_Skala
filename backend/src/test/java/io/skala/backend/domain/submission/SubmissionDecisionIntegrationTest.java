@@ -120,9 +120,16 @@ class SubmissionDecisionIntegrationTest extends PostgresIntegrationTest {
         String rent = items.get("임차료").get("reviewItemId").asText();
         judge(sales, Map.of("verdict", "REQUEST_AGAIN")).andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("NOTE_REQUIRED"));
+        // 보완 요청은 새 회신 기한이 필요하고, 지난 기한은 받지 않는다(#133)
+        judge(sales, Map.of("verdict", "REQUEST_AGAIN", "note", "근거 자료를 붙여 주세요."))
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("DUE_REQUIRED"));
+        judge(sales, Map.of("verdict", "REQUEST_AGAIN", "note", "근거 자료를 붙여 주세요.",
+                "dueAt", "2000-01-01T00:00:00Z"))
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("DUE_REQUIRED"));
         judge(sales, Map.of("verdict", "REQUEST_AGAIN", "note", "근거 자료를 붙여 주세요.",
                 "dueAt", "2099-01-01T00:00:00Z"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.explanation.dueAt").value("2099-01-01T00:00:00Z"))
                 .andExpect(jsonPath("$.explanation.round").value(2))
                 .andExpect(jsonPath("$.explanation.requestNote").value("근거 자료를 붙여 주세요."))
                 .andExpect(jsonPath("$.tab").value("IN_PROGRESS"));
@@ -191,6 +198,18 @@ class SubmissionDecisionIntegrationTest extends PostgresIntegrationTest {
         assertThat(after.get("임차료").get("reflected").asBoolean()).isFalse();
         mvc.perform(get("/api/v1/submissions/{id}", nov).with(planner))
                 .andExpect(jsonPath("$.approvedItemCount").value(1));
+    }
+
+    @Test
+    void 선택한_검토가_남으면_제출본을_잠그지_않는다() throws Exception {
+        long nov=submittedNovember();
+        String sales=itemsByName(nov).get("제품매출").get("reviewItemId").asText();
+        jdbc.update("UPDATE review_item SET workflow_state='SELECTED' WHERE id=?",Long.parseLong(sales));
+        decide(nov,Map.of("decision","APPROVE")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EXPLANATIONS_NOT_ACCEPTED"));
+        assertThat(jdbc.queryForObject("SELECT status FROM submission WHERE id=?",String.class,nov)).isEqualTo("PENDING");
+        judge(sales,Map.of("verdict","ACCEPT")).andExpect(status().isOk());
+        decide(nov,Map.of("decision","APPROVE")).andExpect(status().isOk());
     }
 
     @Test

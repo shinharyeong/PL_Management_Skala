@@ -1950,7 +1950,7 @@ paths:
                           - NOT_SUBMITTED
                           - REVIEW_NEEDED
                           - EXPLANATION_REVIEW_NEEDED
-                          description: 요청 필요 · 미제출 · 검토 필요 조직 · 소명 검토 필요 조직(재요청한 소명에 답이 왔고 판단 전)
+                          description: 요청 필요 · 미제출 · 검토 필요 조직(조직별 현황 workflowStatus가 REVIEW_NEEDED인 조직, 소명 회신 대기 ANSWER_WAITING 제외) · 소명 검토 필요 조직(재요청한 소명에 답이 왔고 판단 전)
                         label:
                           type: string
                           example: 월간 시트 미제출
@@ -2214,6 +2214,65 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /home/division-pnl:
+    get:
+      operationId: getHomeDivisionPnl
+      tags:
+      - 홈·전사 손익
+      summary: HOME-07 사업부 한 곳의 월간 매출·영업비용·영업이익 실적과 계획
+      description: 홈 손익(HOME-03)과 같은 확정본·계획 출처와 집계를 쓴다. 보고서 시작 화면의 손익 참고자료가 월별로 읽어 분기·연간을 합산한다. 읽기 전용.
+      x-tables:
+      - master_source
+      - financial_value
+      parameters:
+      - $ref: '#/components/parameters/Year'
+      - name: month
+        in: query
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 12
+        example: 10
+      - name: organizationId
+        in: query
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+      - $ref: '#/components/parameters/HomeQueryMaster'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dataStatus:
+                    $ref: '#/components/schemas/DataStatus'
+                  included:
+                    type: boolean
+                    description: 그 달 출처에 이 조직이 있는지. false면 values의 금액은 모두 null
+                  values:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key:
+                          type: string
+                          enum: [REVENUE, COST, OP]
+                        actual:
+                          $ref: '#/components/schemas/Money'
+                        plan:
+                          $ref: '#/components/schemas/Money'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /home/waterfall:
     get:
       operationId: getHomeWaterfall
@@ -2376,7 +2435,9 @@ paths:
                   maximum: 12
                   description: 월간 요청만 필수
                 dueAt:
-                  $ref: '#/components/schemas/Timestamp'
+                  allOf:
+                  - $ref: '#/components/schemas/Timestamp'
+                  description: 회신 기한. 지금 이후여야 하며 지난 시각이면 400
                 message:
                   type: string
                   maxLength: 5000
@@ -3045,7 +3106,7 @@ paths:
                   - string
                   - 'null'
                   format: date-time
-                  description: REQUEST_EXPLANATION 필수
+                  description: REQUEST_EXPLANATION 필수. 지금 이후여야 하며 지난 시각이면 400
                 message:
                   type:
                   - string
@@ -3359,6 +3420,7 @@ paths:
                     - string
                     - 'null'
                     format: date-time
+                    description: 보완 회신 기한. REQUEST_AGAIN이면 필수이며 지금 이후여야 한다. ACCEPT에서는 무시한다.
             example:
               verdict: REQUEST_AGAIN
               note: 11월 회복 근거 자료를 첨부해 주세요.
@@ -3391,7 +3453,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '422':
-          description: '`NOTE_REQUIRED` 재요청 메모 없음, `ANSWER_MISSING` 답변이 없는 회차'
+          description: '`NOTE_REQUIRED` 재요청 메모 없음, `DUE_REQUIRED` 재요청 회신 기한 없음·지난 시각, `ANSWER_MISSING` 답변이 없는 회차'
           content:
             application/problem+json:
               schema:

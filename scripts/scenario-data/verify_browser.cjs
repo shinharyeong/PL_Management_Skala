@@ -46,7 +46,7 @@ async function main() {
         return route.abort('blockedbyclient');
       return route.continue();
     });
-    await page.goto(base + '/prototype.html#/insights');
+    await page.goto(base + '/#/insights');
     await page.locator('.insight-signal').first().waitFor({ timeout: 30000 });
     const inProgressCount = await page.locator('.insight-signal').count();
     await page.getByRole('button', { name: /^반영 완료\s+\d+$/ }).click();
@@ -60,7 +60,7 @@ async function main() {
     assert.ok(detail.includes('OTT-2026-09-A'));
     await page.screenshot({ path: '/private/tmp/pl-agent-verification/scenario-2026/insight-live.png', fullPage: true });
     const count = await page.locator('.insight-signal').count();
-    await page.goto(base + '/prototype.html#/reports');
+    await page.goto(base + '/#/reports');
     await page.getByText('SCN26-OTT-20261130 · 월간 손익', { exact: false }).first().waitFor({ timeout: 30000 });
     for (const name of ['SCN26-OTT-20261130 · 월간 손익', 'SCN26-OTT-20261130 · 이연 검토 원문',
       'SCN26-OTT-20261130 · 경영진 월간 검토', 'SCN26-OTT-20261130 PDF 추출 손익 검토']) {

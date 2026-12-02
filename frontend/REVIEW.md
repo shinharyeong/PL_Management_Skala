@@ -1,5 +1,7 @@
 # 프론트 임시v1 · PRD 점검 및 1차 고도화
 
+> 2026-12-01: 데모 파일(`HomePanel`·`ManagementPanels`·`OrgPanel`·`store.js` 등)과 `check:prototype`은 실제 앱에서 쓰이지 않아 삭제했습니다. 아래는 과거 기록이며 필요하면 git 이력에서 복원합니다.
+
 최초 점검일: 2026-11-23. 구현 기반: develop `56f2cf28a006f576a3213af1fcf57bb043b8d7e4`.
 
 2026-11-23 PR 리뷰 반영: 아래 파일 제한·세션 항목은 이후 병합된 [#35](https://github.com/shinharyeong/PL_Management_Skala/pull/35), [#39](https://github.com/shinharyeong/PL_Management_Skala/pull/39)의 기준으로 정정했다. 구현 기반 커밋과 최신 백엔드 상태를 구분하며, 최신 develop을 병합해 통합 검증했다는 의미는 아니다.
@@ -33,7 +35,7 @@ Figma 로그인·홈·월간 계산기의 디자인 컨텍스트와 렌더를 �
 
 ```sh
 npm ci
-npm run test:prototype
+npm test
 npm run check:prototype
 npm run build
 ```

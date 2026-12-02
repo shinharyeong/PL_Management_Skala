@@ -111,6 +111,8 @@ class HomePnlIntegrationTest extends PostgresIntegrationTest {
                 octA, promotion, year, "a".repeat(64), "b".repeat(64));
         jdbc.update("INSERT INTO review_explanation(review_item_id, round, answer, verdict) VALUES (?, 1, '판촉 행사', 'ACCEPTED')", reviewItem);
 
+        jdbc.update("UPDATE review_item SET reflected_at=now() WHERE id=?", reviewItem);
+
         // B가 아직 승인 전이면 A 승인본만으로 잠정 계산
         mvc.perform(auth(get("/api/v1/home/pnl").param("year", y()).param("month", "10"), planner))
                 .andExpect(status().isOk())
