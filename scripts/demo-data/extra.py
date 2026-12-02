@@ -2,6 +2,7 @@
 import uuid, urllib.request, urllib.parse
 from datetime import datetime, timedelta, timezone
 from seed import call, login, BASE
+import events as E
 
 P = login("kim.plan@sk.com")
 T = {"F12": login("park.media@sk.com"), "F37": login("seo.mkt@sk.com")}
@@ -70,15 +71,26 @@ if sub["status"] == "PENDING":
          "comment": "Biz Data 11월 실적이 IoT 개통 집계 기준(개통일)과 다르게 들어갔습니다. 정산 기준으로 고쳐 다시 제출해 주세요.", "rejectedReviewItemIds": [bad["reviewItemId"]]})
 print("F16:", call("GET", f"/submissions/{t['submission']['id']}", P)["status"])
 
-# 보고서 소명 분류(실적 비교): 의미에 맞게 일부만 분류
+# 보고서 소명 분류(실적 비교). 2026년 10월까지는 사건 유형으로 분류하고, 사건 없는 소명은 분류하지 않고 둔다.
 cats = {c["name"]: c["id"] for c in call("GET", "/report/explanation-categories", P)["items"] if c.get("assignable")}
+inv = {v: k for k, v in cats.items()}
+done = 0
+for year in (2024, 2025, 2026):
+    for month in range(1, 13 if year < 2026 else 11):
+        ex = call("GET", f"/report/explanations?year={year}&month={month}&comparison=ACTUAL_VS_PLAN", P)
+        for i in ex["items"]:
+            cat = E.category(year, i["organization"]["code"], i["item"], month)
+            if i.get("categoryId") or not cat: continue
+            call("PUT", f"/report/explanations/{i['explanationId']}/classification?comparison=ACTUAL_VS_PLAN", P, body={"categoryId": cats[cat]})
+            done += 1
+print("보고서 분류(2024-01~2026-10):", done, "건")
+# 2026년 11월: 의미에 맞게 일부만 분류하고 마지막 한 건은 미분류로 둔다
 pick = {"로밍": "일시적 효과", "기타외주용역비": "일시적 효과", "솔루션/수주": "이연 효과", "일반광고비": "이연 효과", "통신시설수선비": "일시적 효과", "고객기변지원금": "월정액 추정 Gap"}
 for month in (10, 11):
     ex = call("GET", f"/report/explanations?year=2026&month={month}&comparison=ACTUAL_VS_PLAN", P)
     for k, i in enumerate(ex["items"]):
-        if i.get("categoryId") or i["item"] not in pick or (month == 11 and k == len(ex["items"]) - 1): continue
+        if month == 10 or i.get("categoryId") or i["item"] not in pick or k == len(ex["items"]) - 1: continue
         call("PUT", f"/report/explanations/{i['explanationId']}/classification?comparison=ACTUAL_VS_PLAN", P, body={"categoryId": cats[pick[i["item"]]]})
     ex = call("GET", f"/report/explanations?year=2026&month={month}&comparison=ACTUAL_VS_PLAN", P)
-    inv = {v: k for k, v in cats.items()}
     print(f"보고서 {month}월:", [(i["organization"]["name"], i["item"], inv.get(i.get("categoryId"))) for i in ex["items"]], "검토중", len(ex.get("reviewing") or []))
 for t in [P, *T.values()]: call("DELETE", "/auth/session", t)

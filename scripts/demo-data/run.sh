@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# 목적: 로컬 Docker(compose) DB를 비우고 실데이터형 시연 데이터(조직 10개·2025~2027)를 처음부터 넣는다.
+# 목적: 로컬 Docker(compose) DB를 비우고 실데이터형 시연 데이터(조직 10개·2024~2027)를 처음부터 넣는다.
 # 주의: 로컬 DB와 업로드 파일(/data/storage)을 지운다. 제출 양식(/data/templates)은 남긴다. 운영 DB에는 쓰지 않는다.
-# 사용: bash scripts/demo-data/run.sh   (저장소 루트의 .env, 실행 중인 로컬 compose 필요. 약 2~3분)
+# 사용: bash scripts/demo-data/run.sh   (저장소 루트의 .env, 실행 중인 로컬 compose 필요. 약 2분)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -26,8 +26,8 @@ python3 -B "$HERE/model.py" | docker compose exec -T postgres psql -q -v ON_ERRO
 
 cd "$HERE"
 # 빈 DB에 여러 조직 파일을 동시에 처음 올리면 답안지 항목 생성이 충돌할 수 있어 한 번 더 시도한다.
-python3 -B seed.py setup y2025 || python3 -B seed.py y2025
-python3 -B seed.py y2026 nov y2027
+python3 -B seed.py setup y2024 || python3 -B seed.py y2024
+python3 -B seed.py y2025 y2026 nov y2027
 python3 -B extra.py
 python3 -B readall.py
 echo "완료: http://localhost:5173/dev 에서 계정을 골라 들어가세요. 2027 연간 기한 경과 알림은 약 5분 안에 생깁니다."
