@@ -18,7 +18,7 @@ import {calculatorConditionsSnapshot,calculatorConditionsError,convertMinimumUni
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useAppStore } from './live-store.js'
 import { valuesFor, seoulPeriod, seoulDeadline } from './domain.js'
-import { monthlyPeriodOptions, samePeriod } from './monthly-period.js'
+import { samePeriod } from './monthly-period.js'
 import { formatMoney } from '../lib/decimal-display.js'
 import './monthly.css'
 import './organization-tables.css'
@@ -58,11 +58,6 @@ const store = useAppStore()
 // 달력의 이번 달과 처리 중인 마감 월을 분리한다(#130). 화면의 연·월은 store가 연 요청의 기간이다.
 const today = seoulPeriod(), { month } = today
 const shown = computed(() => store.monthlyShown || today)
-const periodOptions = computed(() => monthlyPeriodOptions(store.requestOptions, today))
-const periodKey = computed({
-  get: () => `${shown.value.year}-${shown.value.month}`,
-  set: value => { const [y, m] = value.split('-').map(Number); store.monthlyPeriod = { year: y, month: m }; store.run(() => store.loadMonthly()) },
-})
 const expandedOrg = ref(null)
 // Keep each organization's applied comparison across menu navigation and component remounts.
 const session = computed(() => store.monthlySession(store.activeOrg))
@@ -203,7 +198,7 @@ watch(() => props.page, async page => {
   if (page !== 'monthly' || !target?.organizationId) return
   store.notificationTarget = null
   if (target.year && !samePeriod(target, shown.value)) {
-    feedback.value = '알림의 요청 기간을 열지 못했습니다. 위의 기간 선택에서 해당 월을 골라 주세요.'
+    feedback.value = '알림의 요청 기간과 현재 관리 기간이 다릅니다. 아카이브에서 해당 제출본을 확인해 주세요.'
     return
   }
   expandedOrg.value = target.organizationId
@@ -244,7 +239,7 @@ function downloadMonthlySubmission(org) { return store.run(() => store.downloadS
 
 <template>
   <div ref="panelElement" class="page-stack monthly-panel" :data-page="page"><p v-if="store.monthlyLoaded && !store.monthlyRequest && page !== 'monthly-request'" class="notice"><span data-copy-key="monthlyText.text001">{{ copy.monthlyText.text001 }}</span></p>
-    <header class="page-heading"><h1><span :data-copy-key="'pages.'+page">{{ copy.pages[page] }}</span><template v-if="['calculator','workspace'].includes(page)">/{{currentOrg.name}}</template></h1><p v-if="['workspace','cell'].includes(page)">{{ currentOrg.name }} · {{ currentOrg.code }} · {{ shown.year }}<span data-copy-key="monthlyText.text003">{{ copy.monthlyText.text003 }}</span> {{ shown.month }}<span data-copy-key="monthlyText.text004">{{ copy.monthlyText.text004 }}</span></p><div v-if="page==='monthly'" class="monthly-heading-actions"><label class="monthly-period-select"><span class="sr-only">마감 월 선택</span><select v-model="periodKey" :disabled="store.busy" aria-label="마감 월 선택"><option v-for="option in periodOptions" :key="option.year+'-'+option.month" :value="option.year+'-'+option.month">{{ option.year }}년 {{ option.month }}월{{ option.requested ? '' : ' · 요청 전' }}</option></select></label><button class="btn primary" @click="emit('navigate','monthly-request')"><span data-copy-key="monthlyText.text006">{{ copy.monthlyText.text006 }}</span></button></div><button v-if="page==='cell'" class="btn" @click="emit('navigate','calculator')">← Gap 화면</button></header>
+    <header class="page-heading"><h1><span :data-copy-key="'pages.'+page">{{ copy.pages[page] }}</span><template v-if="['calculator','workspace'].includes(page)">/{{currentOrg.name}}</template></h1><p v-if="['workspace','cell'].includes(page)">{{ currentOrg.name }} · {{ currentOrg.code }} · {{ shown.year }}<span data-copy-key="monthlyText.text003">{{ copy.monthlyText.text003 }}</span> {{ shown.month }}<span data-copy-key="monthlyText.text004">{{ copy.monthlyText.text004 }}</span></p><div v-if="page==='monthly'" class="monthly-heading-actions"><button class="btn primary" @click="emit('navigate','monthly-request')"><span data-copy-key="monthlyText.text006">{{ copy.monthlyText.text006 }}</span></button></div><button v-if="page==='cell'" class="btn" @click="emit('navigate','calculator')">← Gap 화면</button></header>
     <p v-if="ai.loading.value" role="status">AI 근거 불러오는 중…</p><p v-if="ai.error.value" role="alert">AI 근거를 불러오지 못했습니다. <button class="btn" @click="ai.reload">다시 시도</button></p><div v-if="feedback" class="notice" role="status">{{ feedback }}</div>
 
 
@@ -256,7 +251,7 @@ function downloadMonthlySubmission(org) { return store.run(() => store.downloadS
     </form>
     <template v-if="page === 'monthly'">
       <section class="card org-status organization-progress"><h2><span data-copy-key="monthlyText.text013">{{ copy.monthlyText.text013 }}</span></h2>
-        <div class="table-scroll" tabindex="0" role="region" v-table-viewport="56" aria-label="월간 시트 조직별 진행 현황"><table><thead><tr><th><span data-copy-key="monthlyText.text014">{{ copy.monthlyText.text014 }}</span></th><th><span data-copy-key="monthlyText.text015">{{ copy.monthlyText.text015 }}</span></th><th><span data-copy-key="monthly.replyDeadline">{{ copy.monthly.replyDeadline }}</span></th><th>수신일(최신 기준)</th><th>수신 담당자</th><th><span data-copy-key="monthly.organizationStatus">{{ copy.monthly.organizationStatus }}</span></th><th><span data-copy-key="monthly.submissionVersion">{{ copy.monthly.submissionVersion }}</span></th></tr></thead><tbody><template v-for="org in store.organizations" :key="org.id"><tr :id="'monthly-org-'+org.id" class="org-row organization-reveal-row organization-progress-row" :class="{expanded:expandedOrg === org.id}" @click="toggleOrganization(org)"><td><button class="text-button" :aria-expanded="expandedOrg === org.id" @click.stop="toggleOrganization(org)">{{ org.name }}</button></td><td>{{ org.code }}</td><td>{{ tableDateTime(org.requestDue,{year:false}) }}</td><td>{{ tableDateTime(org.latestSubmission?.submittedAt,{year:false}) }}</td><td>{{ org.managers?.length ? org.managers.map(m => m.name + ' · ' + m.email).join(', ') : '—' }}</td><td><span class="badge organization-status" :data-status="monthlyOrganizationStatus(org)">{{ monthlyOrganizationStatus(org) }}</span></td><td class="organization-version">{{ org.latestSubmission ? versionLabel(org.latestSubmission.label) || '—' : '—' }}</td></tr>
+        <div class="table-scroll" tabindex="0" role="region" v-table-viewport.fill="32" aria-label="월간 시트 조직별 진행 현황"><table><thead><tr><th><span data-copy-key="monthlyText.text014">{{ copy.monthlyText.text014 }}</span></th><th><span data-copy-key="monthlyText.text015">{{ copy.monthlyText.text015 }}</span></th><th><span data-copy-key="monthly.replyDeadline">{{ copy.monthly.replyDeadline }}</span></th><th>수신일(최신 기준)</th><th>수신 담당자</th><th><span data-copy-key="monthly.organizationStatus">{{ copy.monthly.organizationStatus }}</span></th><th><span data-copy-key="monthly.submissionVersion">{{ copy.monthly.submissionVersion }}</span></th></tr></thead><tbody><template v-for="org in store.organizations" :key="org.id"><tr :id="'monthly-org-'+org.id" class="org-row organization-reveal-row organization-progress-row" :class="{expanded:expandedOrg === org.id}" @click="toggleOrganization(org)"><td><button class="text-button" :aria-expanded="expandedOrg === org.id" @click.stop="toggleOrganization(org)">{{ org.name }}</button></td><td>{{ org.code }}</td><td>{{ tableDateTime(org.requestDue,{year:false}) }}</td><td>{{ tableDateTime(org.latestSubmission?.submittedAt,{year:false}) }}</td><td>{{ org.managers?.length ? org.managers.map(m => m.name + ' · ' + m.email).join(', ') : '—' }}</td><td><span class="badge organization-status" :data-status="monthlyOrganizationStatus(org)">{{ monthlyOrganizationStatus(org) }}</span></td><td class="organization-version">{{ org.latestSubmission ? versionLabel(org.latestSubmission.label) || '—' : '—' }}</td></tr>
         <tr v-if="expandedOrg === org.id"><td colspan="7" class="reply-cell"><div class="reply-card"><div class="row-between"><strong>{{ org.author }} · {{ org.department }}</strong><small class="muted">{{ org.fileName ? dateLabel(org.submittedAt) : org.monthlyRequested ? '제출 대기' : org.submissionStatus }}</small></div><p :data-copy-key="!org.message &amp;&amp; !org.monthlyRequested &amp;&amp; !!store.monthlyRequest ? 'monthly.notRequestedMessage' : undefined">{{ org.message || (org.monthlyRequested ? '아직 회신이 없습니다.' : !!store.monthlyRequest ? copy.monthly.notRequestedMessage : '이번 달 월간 시트 요청이 없습니다.') }}</p><div class="row-between"><button v-if="org.fileName" class="btn subtle" @click="store.run(()=>store.downloadSubmission(org.submission.id,org.fileName))" :disabled="!org.submission || store.busy">{{ org.fileName }} ↓</button><div class="actions"><button v-if="org.submission?.status==='PENDING'" type="button" class="btn primary" :disabled="store.busy" @click="decideMonthly(org,'APPROVE')">제출본 승인</button><button v-if="org.fileName" class="btn primary" @click="openCalculator(org.id)"><span data-copy-key="monthlyText.text020">{{ copy.monthlyText.text020 }}</span></button></div></div>
 
         </div></td></tr></template></tbody></table></div>

@@ -95,8 +95,12 @@
 /* App-wide scrollbar chrome only: retain native scrolling and focus behavior.
    The document-wide selector also covers PrimeVue overlays teleported to body. */
 @media screen {
- html, body, * { scrollbar-width:none !important; }
- html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width:0 !important; height:0 !important; display:none !important; }
+ html, body, * { scrollbar-width:auto !important; }
+ html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width:0 !important; height:10px !important; display:block !important; }
+ *::-webkit-scrollbar:vertical { width:0 !important; }
+ *::-webkit-scrollbar-track:horizontal { background:#f0f2ee; }
+ *::-webkit-scrollbar-thumb:horizontal { background:#a5afa0; border:2px solid #f0f2ee; border-radius:8px; }
+ *::-webkit-scrollbar-thumb:horizontal:hover { background:#788773; }
 }
 
 #app .home-live .hp-kpi-label::before { display:none; }
@@ -145,3 +149,16 @@
 #app .home-live :is(.hp-financial-table,.hp-business-table) :is(td,th):not(:first-child) { text-align:right; padding-right:10px; }
 #app .home-live .hp-cause-heading { align-items:baseline; }
 #app .home-live .hp-work-panel .hp-close-steps li { align-items:center; }
+
+/* Progress lists fill the remaining screen; horizontal overflow stays discoverable. */
+#app .organization-progress > :is(.table-scroll,.mg-table-scroll) {
+ overflow:auto; overscroll-behavior:contain; min-height:0; scrollbar-width:auto !important;
+}
+#app .organization-progress > :is(.table-scroll,.mg-table-scroll)::-webkit-scrollbar {
+ display:block !important; width:0 !important; height:10px !important;
+}
+#app .organization-progress > :is(.table-scroll,.mg-table-scroll)::-webkit-scrollbar-track { background:#f1f3ef; }
+#app .organization-progress > :is(.table-scroll,.mg-table-scroll)::-webkit-scrollbar-thumb {
+ background:#a5afa0; border:2px solid #f1f3ef; border-radius:8px;
+}
+#app .organization-progress > :is(.table-scroll,.mg-table-scroll)::-webkit-scrollbar-thumb:hover { background:#788773; }
