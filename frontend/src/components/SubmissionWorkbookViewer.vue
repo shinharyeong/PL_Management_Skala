@@ -21,7 +21,7 @@ const props = defineProps({
 const emit = defineEmits(['located'])
 const store = useAppStore()
 const loading = ref(false), error = ref(''), workbook = ref(null), review = ref(null), details = ref(new Map()), active = ref('')
-const tip = ref(null), scroller = ref(null)
+const tip = ref(null), tipEl = ref(null), scroller = ref(null)
 // 소명 원문 표: 고른 칸('시트!셀'), 그 칸에 연결된 원문 행 키(특정 못 하면 null), 복사 안내 글.
 const picked = ref(''), pickedRow = ref(null), copyNote = ref(''), historyTable = ref(null), focusLocation = ref('')
 let XLSX = null, generation = 0
@@ -307,8 +307,23 @@ function hover(event) {
   const td = event.target.closest?.('td[data-addr]')
   const change = td ? changes.value.get(`${active.value}!${td.dataset.addr}`) : null
   if (!change) { tip.value = null; return }
-  const x = Math.min(event.clientX + 14, window.innerWidth - 340), y = Math.min(event.clientY + 14, window.innerHeight - 180)
-  tip.value = { x, y, addr: td.dataset.addr, lines: tooltipLines(change, sheetUnits.value[change.sheet] || '원') }
+  const cx = event.clientX, cy = event.clientY
+  // 화면 왼쪽 위에 숨겨 그려 원래 폭으로 잰 뒤 자리를 잡는다(오른쪽 끝에서 그리면 폭이 줄어 높이를 잘못 잰다).
+  tip.value = { x: 0, y: 0, placed: false, addr: td.dataset.addr, lines: tooltipLines(change, sheetUnits.value[change.sheet] || '원') }
+  nextTick(() => placeTip(cx, cy))
+}
+
+/** 그려진 말풍선 크기를 재서 화면 밖으로 나가면 커서 위쪽(왼쪽)으로 옮긴다. 사유가 길어 높이가 커져도 잘리지 않는다. */
+function placeTip(cx, cy) {
+  const el = tipEl.value
+  if (!el || !tip.value) return
+  const { width: w, height: h } = el.getBoundingClientRect(), gap = 14, edge = 8
+  const maxX = window.innerWidth - edge - w, maxY = window.innerHeight - edge - h
+  const x = cx + gap <= maxX ? cx + gap : cx - gap - w
+  const y = cy + gap <= maxY ? cy + gap : cy - gap - h
+  tip.value.x = Math.max(edge, Math.min(x, maxX))
+  tip.value.y = Math.max(edge, Math.min(y, maxY))
+  tip.value.placed = true
 }
 </script>
 
@@ -365,7 +380,7 @@ function hover(event) {
         </table>
       </div>
     </section>
-    <div v-if="tip" class="wb-tip" role="tooltip" :style="{ left: tip.x + 'px', top: tip.y + 'px' }">
+    <div v-if="tip" ref="tipEl" class="wb-tip" role="tooltip" :style="{ left: tip.x + 'px', top: tip.y + 'px', visibility: tip.placed ? 'visible' : 'hidden' }">
       <strong>{{ active }}!{{ tip.addr }}</strong>
       <div v-for="line in tip.lines" :key="line.label"><span>{{ line.label }}</span>{{ line.text }}</div>
     </div>
