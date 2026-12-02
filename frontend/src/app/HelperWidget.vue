@@ -9,8 +9,7 @@ import './helper.css'
 /** 셀장고 헬퍼: 우측 하단 `?` 말풍선. 메뉴·화면 위치와 승인본 소명 위치를 짧은 경로와 바로가기 버튼으로 안내한다.
  * 규칙으로 처리하고, 규칙이 알아보지 못한 자유 입력에만 서버의 AI 해석(/api/v1/helper/interpret)을 쓴다.
  * 업무 변경(추적 제외·재개 등)은 실행하지 않고 위치만 안내한다. 모델에는 질문 한 줄만 보낸다.
- * Emits: update:open 열림 상태(화면 오른쪽 여백 조정용). */
-const emit = defineEmits(['update:open'])
+ * 본문 폭을 바꾸지 않는 고정 오버레이로 표시한다. */
 const store = useAppStore(), route = useRoute(), router = useRouter()
 const open = ref(false), input = ref(''), busy = ref(false), log = ref([]), chat = ref(null), query = ref(null), launcher = ref(null), panel = ref(null)
 const context = computed(() => contextFor(String(route.name || '')))
@@ -23,7 +22,6 @@ onBeforeUnmount(() => { generation++; document.removeEventListener('keydown', on
 function onEscape(event) { if (event.key === 'Escape' && open.value) hide() }
 onMounted(() => document.addEventListener('keydown', onEscape))
 
-watch(open, value => emit('update:open', value), { immediate: true })
 
 /** 대화 한 줄을 추가하고 아래로 내린다. Args: item {kind, ...}. Side Effects: log 갱신, 스크롤. */
 async function push(item) {

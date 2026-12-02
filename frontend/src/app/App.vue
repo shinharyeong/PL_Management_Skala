@@ -47,7 +47,6 @@ watch(()=>store.error,value=>{if(value&&store.toast?.message!==value)store.notif
 const page = computed(() => String(route.name || 'login'))
 const email = ref(''), code = ref(''), authStep = ref('email'), authError = ref('')
 const logoutVisible = ref(false)
-const helperOpen = ref(false)
 const logoutDialog = ref(null)
 const sentAt = ref(null), now = ref(Date.now())
 const authResponse = ref(null)
@@ -230,7 +229,7 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
     </main>
     <footer class="muted"><span data-copy-key="login.footer">{{ copy.login.footer }}</span></footer>
   </div>
-  <div v-else-if="store.actor" class="app-layout top-layout" :class="{'development-workspace':developmentEntry,'helper-open':helperOpen&&store.actor.role==='planner'}">
+  <div v-else-if="store.actor" class="app-layout top-layout" :class="{'development-workspace':developmentEntry}">
     <a class="skip-link" href="#main-content" @click.prevent="focusMain"><span data-copy-key="shellText.text015">{{ copy.shellText.text015 }}</span></a>
     <div class="topbar-shell">
       <a class="brand standalone-brand" :href="store.actor.role === 'org' ? '#/org-requests' : '#/home'"><img class="brand-logo" src="/assets/sheetfridge-logo-transparent.svg" alt="셀장고" width="145" height="56"></a>
@@ -266,7 +265,7 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
       <ReportPanel v-else-if="page==='reports'" /><ManagementPanels v-else :page="page" @navigate="navigate" />
     </main>
     </div>
-    <HelperWidget v-if="store.actor.role==='planner'" @update:open="helperOpen=$event" />
+    <HelperWidget v-if="store.actor.role==='planner'" />
   </div>
   <dialog ref="logoutDialog" class="confirm-dialog" aria-labelledby="logout-title"><h2 id="logout-title"><span data-copy-key="login.logoutTitle">{{ copy.login.logoutTitle }}</span></h2><p class="muted"><span data-copy-key="login.logoutHelp">{{ copy.login.logoutHelp }}</span></p><div class="actions"><button class="btn" @click="logoutDialog.close()"><span data-copy-key="login.cancel">{{ copy.login.cancel }}</span></button><button class="btn primary" @click="logout"><span data-copy-key="login.logout">{{ copy.login.logout }}</span></button></div></dialog>
 </template>
