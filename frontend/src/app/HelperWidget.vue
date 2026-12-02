@@ -279,13 +279,13 @@ function submit() { const text = input.value; input.value = ''; answer(text) }
       <template v-for="item in log" :key="item.id">
         <div v-if="item.kind === 'user'" class="hp-bubble hp-user">{{ item.text }}</div>
         <div v-else-if="item.kind === 'text'" class="hp-bubble">{{ item.text }}</div>
-        <div v-else-if="item.kind === 'place'" class="hp-bubble"><b>{{ item.path }}</b><div class="hp-result"><button type="button" class="hp-go" @click="go(item.dest)">{{ item.label }} →</button></div><small v-if="item.note" class="hp-more">{{ item.note }}</small></div>
+        <div v-else-if="item.kind === 'place'" class="hp-bubble"><b>{{ item.path }}</b><div class="hp-result"><button type="button" class="hp-go" @click="go(item.dest)">{{ item.label }}</button></div><small v-if="item.note" class="hp-more">{{ item.note }}</small></div>
         <div v-else-if="item.kind === 'procedure'" class="hp-bubble"><b>{{ item.title }}</b>
           <ol class="hp-steps"><li v-for="step in item.steps" :key="step">{{ step }}</li></ol>
-          <div class="hp-result"><button v-for="button in item.buttons" :key="button.label" type="button" class="hp-go" @click="go(button.dest)">{{ button.label }} →</button></div>
+          <div class="hp-result"><button v-for="button in item.buttons" :key="button.label" type="button" class="hp-go" @click="go(button.dest)">{{ button.label }}</button></div>
           <small v-if="item.note" class="hp-more">{{ item.note }}</small></div>
         <div v-else-if="item.kind === 'places'" class="hp-bubble">{{ item.text }}
-          <div class="hp-result"><button v-for="button in item.buttons" :key="button.label" type="button" class="hp-go" @click="go(button.dest)">{{ button.label }} →</button></div></div>
+          <div class="hp-result"><button v-for="button in item.buttons" :key="button.label" type="button" class="hp-go" @click="go(button.dest)">{{ button.label }}</button></div></div>
         <div v-else-if="item.kind === 'candidates'" class="hp-bubble">{{ item.text }}<div class="hp-choices"><button v-for="candidate in item.candidates" :key="candidate.word" type="button" class="hp-quick" :disabled="busy" @click="chooseCandidate(item, candidate)">‘{{ candidate.word }}’로 찾기 ({{ candidate.count }}건)</button></div></div>
         <div v-else-if="item.kind === 'orgchoice'" class="hp-bubble">{{ item.text }}<div class="hp-choices"><button v-for="org in item.orgs" :key="org.id" type="button" class="hp-quick" :disabled="busy" @click="chooseOrg(item, org)">{{ org.name }}</button></div></div>
         <div v-else-if="item.kind === 'yearchoice'" class="hp-bubble">{{ item.text }}<small v-if="item.conditions" class="hp-cond">조건 · {{ item.conditions }}</small><div class="hp-choices"><button v-for="year in item.years" :key="year" type="button" class="hp-quick" :disabled="busy" @click="chooseYear(item, year)">{{ year }}년</button></div></div>
@@ -295,7 +295,7 @@ function submit() { const text = input.value; input.value = ''; answer(text) }
             <small>{{ hitPath(hit) }} · {{ hitTarget(hit) }} 소명</small>
             <small>{{ hitRound(hit) }}</small>
             <small class="hp-snippet">“{{ hit.explanation }}”</small>
-            <button type="button" class="hp-go" :aria-label="`${hit.organizationName} ${hit.year}년 ${hit.submissionMonth}월 ${hit.itemName} 소명 위치로 이동`" @click="go(hitDestination(hit))">소명 위치로 이동 →</button>
+            <button type="button" class="hp-go" :aria-label="`${hit.organizationName} ${hit.year}년 ${hit.submissionMonth}월 ${hit.itemName} 소명 위치로 이동`" @click="go(hitDestination(hit))">소명 위치로 이동</button>
           </div>
           <small v-if="item.truncated" class="hp-more">결과가 많아 일부만 보여 드려요. 연월이나 항목명을 더 적어 주세요.</small>
         </div>
