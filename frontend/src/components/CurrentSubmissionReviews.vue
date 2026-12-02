@@ -216,6 +216,7 @@ onBeforeUnmount(dispose)
           </PDataTable>
         </PPanel>
         <section v-if="detail.previousExplanation" class="previous-explanation"><h4>지난 승인 소명</h4><p class="preserve-lines">{{detail.previousExplanation.answer}}</p><small>{{detail.previousExplanation.approvedLabel || '승인된 소명'}} · {{detail.previousExplanation.answeredBy?.name || '—'}} · {{dateTime(detail.previousExplanation.answeredAt)}}</small></section>
+        <p v-if="submission.status==='DRAFT' && !latest" class="muted">소명 작성 대상이 아닙니다.</p>
         <form v-if="editable" @submit.prevent="command('answer')">
           <p v-if="draftRestored" class="muted" role="status">작성하던 내용을 유지했습니다. ‘{{ answerLabel }}’ 버튼을 눌러 {{ sendingReply ? '회신해' : '반영해' }} 주세요.</p>
           <label :for="`review-answer-${detail.id}`">소명 작성<PTextarea :id="`review-answer-${detail.id}`" v-model="answer" rows="5" autoResize required maxlength="4000" :disabled="busy" /></label>

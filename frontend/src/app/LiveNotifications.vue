@@ -62,9 +62,16 @@ async function openNotification(item){
   // 알림의 요청 연월을 그대로 연다. 달이 바뀌어도 지난달 요청으로 이동한다(#130).
   if(request?.request.year&&request?.request.month)store.monthlyPeriod={year:request.request.year,month:request.request.month}
   if(!annual)await store.loadMonthly()
-  await store.api('/api/v1/notifications/read',{method:'POST',body:{ids:[item.id]}})
-  await Promise.all([store.refreshBadge(),load(false,true),loadRead(false,true)])
   emit('navigate',annual?'annual':'monthly')
+ })
+}
+async function archiveNotification(item){
+ await store.run(async()=>{
+  const archived=item.read
+  if(archived)await store.unarchiveNotification(item.id)
+  else await store.archiveNotification(item.id)
+  await Promise.all([load(false,true),loadRead(false,true)])
+  store.notify(archived?'보관을 해제했습니다.':'알림을 보관했습니다.')
  })
 }
 </script>
@@ -72,29 +79,29 @@ async function openNotification(item){
  <div ref="content" class="notification-inbox">
  <header class="mg-heading"><div><h1><span data-copy-key="pages.notifications">{{copy.pages.notifications}}</span></h1></div></header>
  <div class="notification-inbox-toolbar">
-  <div v-if="firstGroup" class="notification-date-heading"><h2>{{notificationDate(firstGroup.date)}}</h2><span>{{firstGroup.items.length}}건</span><span v-if="firstGroup.unreadCount" class="notification-date-unread">안 읽음 {{firstGroup.unreadCount}}</span></div>
+  <div v-if="firstGroup" class="notification-date-heading"><h2>{{notificationDate(firstGroup.date)}}</h2><span>{{firstGroup.items.length}}건</span></div>
   <div class="mg-tabs" role="group" aria-label="알림 유형"><button v-for="(label,key) in types" :key="key" class="btn" :class="[type===key?'primary':'','mg-type-'+tones[key]]" :aria-pressed="type===key" @click="type=key">{{label}} {{page?.typeCounts[key]??'—'}}</button></div>
 
  </div>
- <div class="notification-card-list" tabindex="0" role="region" aria-label="안 읽은 알림 목록">
+ <div class="notification-card-list" tabindex="0" role="region" aria-label="미보관 알림 목록">
  <p v-if="error" class="notice error" role="alert">{{error}}</p><p v-if="loading" class="muted" role="status"><span data-copy-key="notificationText.text004">{{ copy.notificationText.text004 }}</span></p>
  <section v-for="(group,index) in page?.groups" :key="group.date" class="mg-notification-group">
-  <div v-if="index>0" class="notification-date-heading"><h2>{{notificationDate(group.date)}}</h2><span>{{group.items.length}}건</span><span v-if="group.unreadCount" class="notification-date-unread">안 읽음 {{group.unreadCount}}</span><span class="notification-date-line" aria-hidden="true"></span></div>
-  <div class="task-card-grid task-unread-grid"><NotificationCard v-for="item in group.items" :key="item.id" :item="item" :busy="store.busy" @open="openNotification" /></div>
+  <div v-if="index>0" class="notification-date-heading"><h2>{{notificationDate(group.date)}}</h2><span>{{group.items.length}}건</span><span class="notification-date-line" aria-hidden="true"></span></div>
+  <div class="task-card-grid task-unread-grid"><NotificationCard v-for="item in group.items" :key="item.id" :item="item" :busy="store.busy" @open="openNotification" @archive="archiveNotification" /></div>
  </section>
- <p v-if="page&&!page.groups.length&&!loading" class="card mg-empty">안 읽은 알림이 없습니다.</p>
+ <p v-if="page&&!page.groups.length&&!loading" class="card mg-empty">미보관 알림이 없습니다.</p>
  <button v-if="page?.nextCursor" class="btn" :disabled="loading" @click="load(true)"><span data-copy-key="notificationText.text007">{{ copy.notificationText.text007 }}</span></button>
  </div>
- <section ref="dock" class="notification-read-dock" :style="dockStyle" aria-label="읽은 알림">
-  <button class="notification-read-toggle" type="button" :aria-expanded="readOpen" aria-controls="read-notification-list" @click="readOpen=!readOpen"><span>읽은 알림 <b>{{readPage?.typeCounts[type]??'—'}}</b></span><span class="notification-read-toggle-hint">{{readOpen?'접기':'펼치기'}} <span aria-hidden="true">{{readOpen?'⌄':'⌃'}}</span></span></button>
-  <div v-if="readOpen" id="read-notification-list" class="notification-read-list" tabindex="0" aria-label="읽은 알림 목록 · 최신순">
+ <section ref="dock" class="notification-read-dock" :style="dockStyle" aria-label="보관한 알림">
+  <button class="notification-read-toggle" type="button" :aria-expanded="readOpen" aria-controls="read-notification-list" @click="readOpen=!readOpen"><span>보관한 알림 <b>{{readPage?.typeCounts[type]??'—'}}</b></span><span class="notification-read-toggle-hint">{{readOpen?'접기':'펼치기'}} <span aria-hidden="true">{{readOpen?'⌄':'⌃'}}</span></span></button>
+  <div v-if="readOpen" id="read-notification-list" class="notification-read-list" tabindex="0" aria-label="보관한 알림 목록 · 최신순">
    <p v-if="readError" class="notice error" role="alert">{{readError}} <button class="btn" @click="loadRead()">다시 불러오기</button></p>
    <p v-if="readLoading" class="muted" role="status">불러오는 중입니다.</p>
    <section v-for="group in readPage?.groups" :key="group.date" class="mg-notification-group">
     <div class="notification-date-heading"><h2>{{notificationDate(group.date)}}</h2><span>{{group.items.length}}건</span><span class="notification-date-line" aria-hidden="true"></span></div>
-    <div class="task-card-grid task-read-grid"><NotificationCard v-for="item in group.items" :key="item.id" :item="item" :busy="store.busy" @open="openNotification" /></div>
+    <div class="task-card-grid task-read-grid"><NotificationCard v-for="item in group.items" :key="item.id" :item="item" :busy="store.busy" @open="openNotification" @archive="archiveNotification" /></div>
    </section>
-   <p v-if="readPage&&!readPage.groups.length&&!readLoading" class="mg-empty">읽은 알림이 없습니다.</p>
+   <p v-if="readPage&&!readPage.groups.length&&!readLoading" class="mg-empty">보관한 알림이 없습니다.</p>
    <button v-if="readPage?.nextCursor" class="btn" :disabled="readLoading" @click="loadRead(true)">더 보기</button>
   </div>
  </section>

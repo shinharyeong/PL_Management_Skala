@@ -1,3 +1,4 @@
+import {submissionGapLabel} from './submission-gap-criteria.js'
 import {confirmBusinessAction,settleBusinessConfirmation} from './business-confirm.js'
 import { defineStore } from 'pinia'
 import { createMonthlySession, seoulPeriod } from './domain.js'
@@ -144,10 +145,10 @@ export const useAppStore = defineStore('connected-frontend', {
     async excludeItems(org,ids,note){await this.reviewAction(org,(this.items[org]||[]).filter(r=>ids.includes(r.id)),'APPROVE',{note});this.carts[org]=(this.carts[org]||[]).filter(r=>!ids.includes(r.id));this.notify(ids.length+'개 항목을 승인했습니다.')},
     removeCartItem(org,id,note){return this.excludeItems(org,[id],note)},
     async sendExplanation(org,message,due){const rows=(this.carts[org]||[]).filter(canSelectForReview);if(!rows.length)throw new Error('새로 소명을 요청할 항목이 없습니다.');await this.reviewAction(org,rows,'REQUEST_EXPLANATION',{message,dueAt:new Date(due+':00+09:00').toISOString()});await this.loadMonthly();await this.refreshBadge();return true},
-    async createRequest(type,organizationIds,due,message,year){
+    async createRequest(type,organizationIds,due,message,year,gapCriteria){
       const annual=type==='ANNUAL_PLAN'
-      await confirmBusinessAction({title:annual?'연간 계획 요청을 보낼까요?':'월간 시트 요청을 보낼까요?',confirmLabel:'요청 발송',message:organizationIds.length+'개 조직의 담당자에게 제출 요청을 보냅니다.',details:[{label:'대상 기간',value:annual?(year||seoulPeriod().year)+'년':seoulPeriod().year+'년 '+seoulPeriod().month+'월'},{label:'대상 조직',value:organizationIds.map(id=>this.organizations.find(o=>o.id===id)?.name||id).join(', ')},{label:'회신 기한',value:due.replace('T',' ')},{label:'요청 메시지',value:message}]})
-      const p=seoulPeriod();const dueAt=new Date(due+':00+09:00').toISOString();if(type==='MONTHLY_ACTUAL'&&this.monthlyRequest){await this.api('/api/v1/submission-requests/'+this.monthlyRequest.request.id+'/targets',{method:'POST',body:{organizationIds,dueAt,message}})}else{await this.api('/api/v1/submission-requests',{method:'POST',body:{type,year:year||p.year,month:type==='MONTHLY_ACTUAL'?p.month:null,organizationIds,dueAt,message}})};if(type==='MONTHLY_ACTUAL')await this.loadMonthly();else await this.loadAnnual(year)},
+      await confirmBusinessAction({title:annual?'연간 계획 요청을 보낼까요?':'월간 시트 요청을 보낼까요?',confirmLabel:'요청 발송',message:organizationIds.length+'개 조직의 담당자에게 제출 요청을 보냅니다.',details:[{label:'대상 기간',value:annual?(year||seoulPeriod().year)+'년':seoulPeriod().year+'년 '+seoulPeriod().month+'월'},{label:'대상 조직',value:organizationIds.map(id=>this.organizations.find(o=>o.id===id)?.name||id).join(', ')},{label:'회신 기한',value:due.replace('T',' ')},{label:'요청 메시지',value:message},...(!annual?[{label:'제출 전 소명 작성 기준',value:submissionGapLabel(gapCriteria)}]:[])]})
+      const p=seoulPeriod();const dueAt=new Date(due+':00+09:00').toISOString();if(type==='MONTHLY_ACTUAL'&&this.monthlyRequest){await this.api('/api/v1/submission-requests/'+this.monthlyRequest.request.id+'/targets',{method:'POST',body:{organizationIds,dueAt,message}})}else{await this.api('/api/v1/submission-requests',{method:'POST',body:{type,year:year||p.year,month:type==='MONTHLY_ACTUAL'?p.month:null,organizationIds,dueAt,message,...(gapCriteria?{gapCriteria}:{})}})};if(type==='MONTHLY_ACTUAL')await this.loadMonthly();else await this.loadAnnual(year)},
     async openDetail(id){const current=latestRequest(this,'detail');this.activeReviewId=id;const r=await Promise.all([this.api('/api/v1/review-items/'+id),this.api('/api/v1/review-items/'+id+'/evidence'),this.api('/api/v1/review-items/'+id+'/versions')]);if(current()&&this.activeReviewId===id){
       [this.reviewDetail,this.evidence,this.versions]=r
       const org=this.activeOrg, source=(this.carts[org]||[]).find(row=>String(row.id)===String(id)) || (this.items[org]||[]).find(row=>String(row.id)===String(id)) || (this.recentCellTarget?.id===id?this.recentCellTarget.item:null)
@@ -170,6 +171,8 @@ export const useAppStore = defineStore('connected-frontend', {
     // 서버는 올라온 원본(xlsx/xlsb) 바이트를 그대로 준다. 파일명이 없을 때도 원본 형식(xlsb면 .xlsb)으로 저장한다.
     async downloadSubmission(id,name){const blob=await this.api(`/api/v1/submissions/${id}/file`,{blob:true});saveFile(blob,name||('제출본'+(/binary/i.test(blob?.type||'')?'.xlsb':'.xlsx')))},
     async loadNotifications(){this.notificationPage=await this.api('/api/v1/notifications?limit=100');this.notifications=this.notificationPage.groups.flatMap(g=>g.items.map(n=>({...n,day:g.date,org:n.organization?.name,code:n.organization?.code,author:n.actor?.name,time:n.occurredAt})));this.unreadCount=this.notificationPage.summary.unreadCount},
+    async unarchiveNotification(id){await this.api('/api/v1/notifications/unread',{method:'POST',body:{ids:[id]}});await this.refreshBadge()},
+    async archiveNotification(id){await this.api('/api/v1/notifications/read',{method:'POST',body:{ids:[id]}});await this.refreshBadge()},
     async markAllRead(){await this.api('/api/v1/notifications/read',{method:'POST',body:{all:true}});await this.loadNotifications()},
     async loadAnnual(year=seoulPeriod().year){
       const current=latestRequest(this,'annual')
@@ -180,15 +183,6 @@ export const useAppStore = defineStore('connected-frontend', {
       this.organizations=organizationRows(this,orgs);this.activeOrg ||=orgs[0]?.id||''
       this.annualRequest=annual;this.annualRows=annualProgressRows(this.organizations,annual?.targets)
     },
-    async markSubmissionNotificationsRead(submissionId){
-      const ids=[];let cursor
-      do{const page=await this.api('/api/v1/notifications?limit=100'+(cursor?'&cursor='+encodeURIComponent(cursor):''));
-        for(const group of page.groups)for(const item of group.items)if(!item.read&&item.type==='SUBMISSION'&&item.link?.query?.submissionId===String(submissionId))ids.push(item.id)
-        cursor=page.nextCursor
-      }while(cursor)
-      if(ids.length)await this.api('/api/v1/notifications/read',{method:'POST',body:{ids}})
-      await this.refreshBadge()
-    },
     async decideSubmission(s,decision,comment,rejectedReviewItemIds=[],options={}){
       // 승인하면 그 순간 Gap 검토 '승인됨'(소명 수락) 항목만 반영된다. Gap 기준에 따라 바뀌지 않는 승인됨 개수를 서버에서 받아 보여 준다.
       const annual=String(s.kind||s.type||'').startsWith('ANNUAL')
@@ -196,7 +190,7 @@ export const useAppStore = defineStore('connected-frontend', {
       if(decision==='APPROVE'&&!options.confirmed){try{const detail=await this.api(`/api/v1/submissions/${s.id}`);approvedItems=String(detail.kind||'').startsWith('ANNUAL')?null:detail.approvedItemCount??null}catch{approvedItems=null}}
       const approveMessage=approvedItems===null?'이 제출본을 승인합니다.':`지금 승인됨 ${approvedItems}개 항목만 아카이브에 반영됩니다. 선택하지 않은 미승인 항목은 반영되지 않습니다. 진행 중인 선택 검토·소명은 먼저 완료해 주세요.`
       if(!options.confirmed)await confirmBusinessAction({title:decision==='APPROVE'?'제출본을 승인할까요?':'재제출을 요청할까요?',confirmLabel:decision==='APPROVE'?'제출본 승인':'재제출 요청',tone:decision==='REJECT'?'danger':'primary',message:decision==='APPROVE'?approveMessage+(annual?' 모든 대상 조직의 승인이 완료되면 연간 취합본이 만들어집니다.':' 모든 대상 조직의 승인이 완료되면 월별 취합본이 만들어집니다.'):'조직 담당자에게 파일 재제출을 요청합니다.',impact:decision==='APPROVE'?'승인 후 이 제출본의 소명 작성·검토는 종료됩니다.':'요청 사유가 조직 담당자에게 전달됩니다.',details:[{label:'조직',value:s.organization?.name||this.organizations.find(o=>o.latestSubmission?.id===s.id)?.name||'—'},{label:'버전',value:s.label||'—'},...(comment?[{label:'코멘트',value:comment}]:[])]})
-      const result=await this.api(`/api/v1/submissions/${s.id}/decisions`,{method:'POST',body:{decision,comment:comment||null,rejectedReviewItemIds,expectedStateToken:s.stateToken}});try{await this.markSubmissionNotificationsRead(s.id)}catch{this.notify('제출본 처리는 완료됐지만 알림 읽음 갱신에 실패했습니다. 알림 화면에서 다시 확인해 주세요.','error')};return result},
+      const result=await this.api(`/api/v1/submissions/${s.id}/decisions`,{method:'POST',body:{decision,comment:comment||null,rejectedReviewItemIds,expectedStateToken:s.stateToken}});try{await this.refreshBadge()}catch{this.notify('제출본 처리는 완료됐지만 알림 갱신에 실패했습니다. 알림 화면에서 다시 확인해 주세요.','error')};return result},
     async loadInbox(){
       const current=latestRequest(this,'inbox'),[inbox,history]=await Promise.all([this.api('/api/v1/inbox'),this.pages('/api/v1/submissions')])
       if(!current())return

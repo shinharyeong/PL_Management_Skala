@@ -1,0 +1,43 @@
+/* A persistent narrow rail, with a non-modal panel over the financial content. */
+.app-layout .main-content.home-overview { padding-right:104px; }
+.hp-work-rail { position:fixed; z-index:28; right:16px; top:220px; display:flex; flex-direction:column; gap:8px; width:64px; padding:6px; background:#fff; border:1px solid #dce2d4; border-radius:14px; }
+.hp-work-rail-button { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; min-height:72px; padding:10px 2px; background:transparent; color:#6b7463; border:0; border-radius:9px; font:inherit; font-size:11px; white-space:nowrap; }
+.hp-work-rail-button:hover { background:#f1f4ec; color:#30441b; }
+.hp-work-rail-button.active { background:#30441b; color:#fff; }
+.hp-work-rail-button svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+.hp-rail-count { position:absolute; top:4px; right:1px; min-width:19px; padding:0 4px; border-radius:10px; background:#eaf0e1; color:#30441b; font-size:10px; line-height:19px; }
+.hp-work-panel { position:fixed; top:220px; right:96px; z-index:29; width:min(430px,calc(100vw - 112px)); max-height:calc(100dvh - 240px); display:flex; flex-direction:column; background:#fff; border:1px solid #dce2d4; border-radius:14px; overflow:hidden; }
+.hp-work-panel-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px 20px; border-bottom:1px solid #e7ebe2; flex-shrink:0; }
+.hp-work-panel-heading h2 { margin:0; font-size:16px; }
+.hp-work-panel-close { border:0; background:transparent; color:#6b7463; width:32px; height:32px; font-size:22px; line-height:1; border-radius:6px; }
+.hp-work-panel-close:hover { background:#f1f4ec; }
+.hp-work-panel-content { padding:20px; overflow:auto; overscroll-behavior:contain; min-height:0; scrollbar-width:none; }
+.hp-work-panel-content::-webkit-scrollbar { display:none; }
+#app .home-live .hp-work-panel .hp-close-card { display:flex; flex-direction:column; align-items:stretch; gap:16px; min-height:0; }
+#app .home-live .hp-work-panel .hp-close-card h2 { white-space:normal; }
+#app .home-live .hp-work-panel .hp-progress-stack { overflow:visible; }
+#app .home-live .hp-work-panel .hp-close-steps { display:grid; grid-template-columns:minmax(0,1fr)!important; min-width:0; gap:0; padding:0; }
+#app .home-live .hp-work-panel .hp-close-steps li { display:grid; grid-template-columns:36px minmax(0,1fr) max-content; align-items:center; gap:12px; min-height:66px; padding:12px 0; border:0; border-bottom:1px solid #edf0e8; white-space:normal; }
+#app .home-live .hp-work-panel .hp-close-steps li:last-child { border-bottom:0; }
+#app .home-live .hp-work-panel .hp-close-steps li::after { display:none; }
+#app .home-live .hp-work-panel .hp-step-dot { width:36px; height:36px; }
+#app .home-live .hp-work-panel .hp-step-name { order:0; text-align:left; white-space:nowrap; }
+.hp-dock-step-value { color:#757d6e; font-size:12px; white-space:nowrap; }
+.hp-dock-todos { display:flex; flex-direction:column; gap:0; }
+#app .home-live .hp-dock-todos .hp-todo-row { grid-template-columns:minmax(0,1fr) max-content; gap:14px; min-height:58px; border-bottom:1px solid #edf0e8; }
+#app .home-live .hp-dock-todos .hp-todo-row:last-child { border-bottom:0; }
+#app .home-live .hp-dock-todos .hp-todo-text { white-space:normal; text-align:left; line-height:1.6; }
+.hp-work-rail-button:focus-visible,.hp-work-panel-close:focus-visible { outline:2px solid #648c35; outline-offset:2px; }
+@media(max-width:760px) {
+ .app-layout .main-content.home-overview { padding-right:82px; }
+ .hp-work-rail { right:8px; width:60px; top:190px; }
+ .hp-work-panel { right:78px; top:190px; width:calc(100vw - 90px); max-height:calc(100dvh - 206px); }
+ .hp-work-panel-content { padding:12px; }
+}
+#app .home-live .hp-work-panel .hp-close-steps li { background:transparent; border-radius:0; }
+#app .home-live .hp-work-panel .hp-step-dot { grid-column:1; grid-row:1; order:0; }
+#app .home-live .hp-work-panel .hp-step-name { grid-column:2; grid-row:1; order:0; }
+#app .home-live .hp-work-panel .hp-dock-step-value { grid-column:3; grid-row:1; order:0; }
+
+.hp-work-period { display:flex; flex-direction:column; gap:4px; padding-bottom:8px; border-bottom:1px solid #e7ebe2; }
+.hp-work-period-button { min-height:40px; width:100%; font-size:11px; padding:6px 0; }

@@ -3,7 +3,11 @@ import './viewport-screen.css'
 const observers=new WeakMap()
 export default {
  mounted(element,binding){
-  const resize=()=>{element.style.maxHeight=Math.max(80,window.innerHeight-element.getBoundingClientRect().top-(binding.value||64))+'px'}
+  const resize=()=>{
+   const height=Math.max(80,window.innerHeight-element.getBoundingClientRect().top-(binding.value??64))+'px'
+   element.style.maxHeight=height
+   if(binding.modifiers.fill)element.style.height=height
+  }
   const observer=new ResizeObserver(resize)
   observer.observe(element.parentElement)
   const header=document.querySelector('.topbar');if(header)observer.observe(header)

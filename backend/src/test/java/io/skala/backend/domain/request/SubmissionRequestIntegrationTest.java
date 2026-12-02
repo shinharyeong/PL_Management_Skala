@@ -134,6 +134,27 @@ class SubmissionRequestIntegrationTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void monthlyCriteriaArePersistedAnnouncedAndReusedForAdditionalDispatch() throws Exception {
+        jdbc.update("INSERT INTO annual_plan(year,status,confirmed_by,confirmed_at) VALUES (?,'CONFIRMED',?,now())",year,plannerId);
+        Map<String,Object> body=new LinkedHashMap<>(Map.of("type","MONTHLY_ACTUAL","year",year,"month",11,
+                "dueAt",OffsetDateTime.now(ZoneOffset.UTC).plusDays(3).toString(),"message","월간 제출", "organizationIds",List.of(orgA)));
+        body.put("gapCriteria",Map.of("percentEnabled",true,"percent","5","amountEnabled",true,"amount","10000000"));
+        JsonNode created=read(mvc.perform(auth(post("/api/v1/submission-requests"),planner).header("Idempotency-Key",UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body))).andExpect(status().isCreated()));
+        String id=created.get("id").asText();
+        assertThat(created.at("/gapCriteria/amount").asText()).isEqualTo("10000000");
+        JsonNode inbox=read(mvc.perform(auth(get("/api/v1/inbox"),managerA)).andExpect(status().isOk()));
+        assertThat(inbox.at("/items/0/gapCriteria/percent").asText()).isEqualTo("5");
+        mvc.perform(auth(post("/api/v1/submission-requests/"+id+"/targets"),planner).header("Idempotency-Key",UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(Map.of("organizationIds",List.of(orgB),"dueAt",OffsetDateTime.now(ZoneOffset.UTC).plusDays(4).toString(),"message","추가 제출"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.gapCriteria.amount").value("10000000"));
+        body.put("month",12);
+        body.put("gapCriteria",Map.of("percentEnabled",false,"percent","5","amountEnabled",false,"amount","10000000"));
+        mvc.perform(auth(post("/api/v1/submission-requests"),planner).header("Idempotency-Key",UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body))).andExpect(status().isBadRequest());
+    }
+
+    @Test
     void inboxShowsOpenSubmissionAndResubmitCards() throws Exception {
         String id = createRequest("ANNUAL_PLAN", null, OffsetDateTime.now(ZoneOffset.UTC).plusDays(3), List.of(orgA))
                 .andReturn().getResponse().getHeader("Location").replaceAll(".*/", "");

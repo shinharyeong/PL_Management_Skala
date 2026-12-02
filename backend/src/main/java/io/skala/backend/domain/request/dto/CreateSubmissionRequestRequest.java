@@ -16,6 +16,7 @@ public record CreateSubmissionRequestRequest(
         @Min(1) @Max(12) Integer month,
         @NotNull OffsetDateTime dueAt,
         @Size(max = 5000) String message,
-        @NotEmpty List<@NotNull Long> organizationIds
+        @NotEmpty List<@NotNull Long> organizationIds,
+        @jakarta.validation.Valid SubmissionGapCriteria gapCriteria
 ) {
 }

@@ -151,6 +151,7 @@ AUTH-03은 인증 확인 후 현재 토큰만 메모리에서 폐기한다. 멱�
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | NOTI-01 | GET | `/notifications` | 알림 목록(날짜 묶음) + 요약 지표 + 유형별 건수 | `type`=ALL·SUBMISSION·REPLY·OVERDUE, `unreadOnly`, `sort`=LATEST | `summary{unreadCount, replyPendingCount, overdueOrganizationCount}`, `typeCounts`, `groups[{date, items[{id,type,title,organization,actor,occurredAt,read,link{path,query}}]}]` | P | NOTI-A-001, 002, 003, 005 | notification |
 | NOTI-02 | POST | `/notifications/read` | 읽음 처리. 모두 읽음 또는 선택 | `ids[]` 또는 `all: true` | `unreadCount` | P | NOTI-A-004 | notification.read_at |
+| NOTI-03 | POST | `/notifications/unread` | 선택 알림 보관 해제. 로그인한 담당자의 알림만 처리하고 재시도 시 같은 결과 | `ids[]`(1~200개), `Idempotency-Key`; `all`은 허용하지 않음 | `unreadCount` | P | NOTI-A-004 | notification.read_at |
 
 `link`는 [검토하기]·[현황 보기]로 이동할 화면 경로와 선택할 요청·조직·항목 ID를 담는다(FR-NOTI-A-005). 수락·재요청은 이동한 화면의 API로 한다.
 
@@ -607,3 +608,20 @@ Flyway `V20261125_1800__shared_ui_copy.sql`: `ui_copy_override` 테이블. 기�
 ### 알림 읽음/안 읽음 분리 조회
 
 `GET /notifications?unreadOnly=true`는 본문의 안 읽은 알림, `readOnly=true`는 하단 읽은 알림 영역에 사용한다. 둘 다 true이면 400이다. 각 목록은 occurredAt DESC, id DESC로 정렬하며 페이지 커서는 읽음 필터별로 분리한다. typeCounts는 선택한 읽음 상태의 유형별 전체 건수, summary.unreadCount는 기존처럼 사용자 전체 안 읽음 배지 건수다. 하단 읽은 알림은 기본 접힘이며 화면 하단에 고정하고 펼친 목록은 내부 스크롤과 독립적인 더 보기를 제공한다. 알림 제목은 생성 시 저장한 값을 유지한다.
+
+### 월간 제출 전 소명 작성 기준 (2026-12-02)
+
+- `POST /submission-requests`에 월간 요청의 `gapCriteria`를 함께 보낸다: `{percentEnabled: true, percent: "5", amountEnabled: true, amount: "10000000"}`. 금액 단위는 원이며 숫자는 문자열이다.
+- 켠 조건을 모두 충족하고 실제 금액이 변경된 항목만 최초 소명 작성 필수다. 경계값은 `>=`이며 증감의 절댓값으로 판정한다. 비교 값이 없으면 기준 충족으로 보지 않는다.
+- 기준은 요청에 저장되며 발송 후 변경하지 않는다. 추가 대상 발송은 같은 기준을 사용한다. 계산기의 조회 필터 변경은 제출 전 작성 의무에 영향을 주지 않는다.
+- 요청 요약·상세, 조직 요청함의 제출 요청 카드, 제출본 응답에 `gapCriteria`를 제공한다. 두 조건을 모두 끄거나 연간 요청에 기준을 지정하면 400이다.
+- 구형 클라이언트가 월간 생성 요청에서 생략하면 현재 `ACTUAL_VS_PLAN` 기준을 요청에 복사한다(설정이 없으면 5%·1천만원). 이후 전역 설정을 참조하지 않는다.
+- 배포 전에 발송된 요청의 `gapCriteria=null`은 기존 변경 항목 소명 의무를 유지한다. 기존 초안·회신·승인 내역을 소급 수정하지 않는다.
+- 기준 미만 변경 항목은 초안의 변경 확인 목록에 `answerState=NOT_REQUIRED`로 표시한다. 소명 필수 건수·제출 차단은 필수 항목만 계산한다. 재제출 요청 시 명시적으로 반려한 항목은 금액 조건과 관계없이 보완한다.
+
+### 알림 보관 표시 (2026-12-02)
+
+- 화면에서 `read=true`를 보관됨, `read=false`를 미보관으로 표시한다. 기존 필드와 저장 형식은 유지한다.
+- 카드 클릭은 해당 업무 화면으로 이동만 하며 보관하지 않는다. 보관 버튼은 `/notifications/read`에 선택 ID를, 해제 버튼은 `/notifications/unread`에 선택 ID를 보낸다.
+- 본인 소유 알림만 변경하며 다른 담당자의 ID는 변경하지 않는다. 알림 카드와 메뉴 배지는 API를 다시 읽어 갱신한다.
+- 업무 완료 후 알림 노출 여부는 기존 서버의 가시성 정책을 유지한다. 보관 해제가 완료된 업무의 알림까지 다시 노출시키지는 않는다.

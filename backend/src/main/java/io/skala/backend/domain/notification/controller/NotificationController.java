@@ -44,4 +44,11 @@ public class NotificationController {
         return idempotency.execute(actor.id(), "POST /api/v1/notifications/read", idempotencyKey, request,
                 () -> ResponseEntity.ok(notificationService.markRead(actor, request)));
     }
+    @PostMapping("/unread")
+    public ResponseEntity<String> markUnread(@RequestHeader(IdempotentCommandExecutor.HEADER) String idempotencyKey,
+                                             @Valid @RequestBody MarkNotificationsReadRequest request) {
+        AuthenticatedUser actor = currentUser.get();
+        return idempotency.execute(actor.id(), "POST /api/v1/notifications/unread", idempotencyKey, request,
+                () -> ResponseEntity.ok(notificationService.markUnread(actor, request)));
+    }
 }

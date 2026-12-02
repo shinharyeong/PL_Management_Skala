@@ -38,4 +38,7 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     @Modifying
     @Query("update Notification n set n.readAt = :at where n.recipient.id = :recipientId and n.readAt is null")
     int markAllRead(@Param("recipientId") Long recipientId, @Param("at") OffsetDateTime at);
+    @Modifying
+    @Query("update Notification n set n.readAt = null where n.recipient.id = :recipientId and n.readAt is not null and n.id in :ids")
+    int markUnread(@Param("recipientId") Long recipientId, @Param("ids") Collection<Long> ids);
 }

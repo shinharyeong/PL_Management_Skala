@@ -134,6 +134,17 @@ public class NotificationQueryService {
         return new UnreadCountResponse(notificationRepository.countVisibleUnread(actor.id()));
     }
 
+    /** 보관 해제: 로그인한 경영기획 담당자 본인의 선택 알림만 미보관으로 되돌린다. */
+    @Transactional
+    public UnreadCountResponse markUnread(AuthenticatedUser actor, MarkNotificationsReadRequest input) {
+        actor.requireRole(UserRole.PLANNER);
+        if (input.all() != null || input.ids() == null || input.ids().isEmpty()) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "보관을 해제할 알림 ids를 보내 주세요.");
+        }
+        notificationRepository.markUnread(actor.id(), input.ids());
+        return new UnreadCountResponse(notificationRepository.countVisibleUnread(actor.id()));
+    }
+
     private Summary summary(Long recipientId) {
         long replyPending = count("""
                 SELECT count(*) FROM review_explanation e
