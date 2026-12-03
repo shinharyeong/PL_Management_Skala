@@ -1,11 +1,11 @@
 /* Live API content in the original design hierarchy and cell grid. */
-/* Nine shared columns: three fixed hierarchy rails + item + five value/status columns. */
-.monthly-panel .hierarchy-table.live-gap-table table { width: 100%; min-width: 1200px; table-layout: fixed; border-collapse: collapse; }
+/* Three hierarchy rails + item + four values + Gap + status. */
+.monthly-panel .hierarchy-table.live-gap-table table { width: 100%; min-width: 1284px; table-layout: fixed; border-collapse: collapse; }
 .monthly-panel .hierarchy-table.live-gap-table .live-hierarchy-gutter { width: 10px; }
 .monthly-panel .hierarchy-table.live-gap-table .live-hierarchy-name { width: calc(32% - 30px); }
-.monthly-panel .hierarchy-table.live-gap-table .live-hierarchy-amount { width: 14%; }
+.monthly-panel .hierarchy-table.live-gap-table .live-hierarchy-amount { width: 11%; }
 .monthly-panel .hierarchy-table.live-gap-table .live-hierarchy-rate { width: 10%; }
-.monthly-panel .hierarchy-table.live-gap-table .live-hierarchy-status { width: 12%; }
+.monthly-panel .hierarchy-table.live-gap-table .live-hierarchy-status { width: 8%; }
 .monthly-panel .hierarchy-table.live-gap-table th,
 .monthly-panel .hierarchy-table.live-gap-table td { vertical-align: middle; }
 .monthly-panel .hierarchy-table.live-gap-table thead th { height: 52px; padding: 12px 18px; font-size: 12px; font-weight: 600; background: #f6f6f5; }
@@ -173,3 +173,32 @@
 .monthly-panel .table-scroll.live-gap-table::-webkit-scrollbar { display:none; }
 .monthly-panel .table-scroll.live-gap-table { scrollbar-width:none; }
 .monthly-panel .table-scroll.live-gap-table::-webkit-scrollbar { display:none; }
+
+/* Keep comparison basis and signed values visible together in the Gap column. */
+.monthly-panel .live-gap-table .live-hierarchy-gap { width: 16%; }
+.monthly-panel .live-gap-table .gap-result-line > span { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.monthly-panel .live-gap-table .gap-result-line > .is-increase { color: #c2414c; }
+.monthly-panel .live-gap-table .gap-result-line > .is-decrease { color: #2563b8; }
+.monthly-panel .live-gap-table .gap-result-line > .is-neutral { color: #747b86; }
+
+.monthly-panel .hierarchy-table.live-gap-table thead th,
+.monthly-panel .hierarchy-table.live-gap-table tbody th,
+.monthly-panel .hierarchy-table.live-gap-table .live-hierarchy-item > span,
+.monthly-panel .hierarchy-table.live-gap-table .cell-link,
+.monthly-panel .hierarchy-table.live-gap-table .major-collapse-button,
+.monthly-panel .hierarchy-table.live-gap-table .gap-result-line small { white-space: nowrap; overflow-wrap: normal; flex-shrink: 0; }
+
+/* Compact, stable comparison columns: basis / percentage / signed amount. */
+.monthly-panel .hierarchy-table.live-gap-table .gap-result-cell { background: #fafbfc; }
+.monthly-panel .hierarchy-table.live-gap-table .major-row .gap-result-cell,
+.monthly-panel .hierarchy-table.live-gap-table .middle-row .gap-result-cell,
+.monthly-panel .hierarchy-table.live-gap-table .minor-row .gap-result-cell { background: inherit; }
+.monthly-panel .hierarchy-table.live-gap-table .gap-result-line { display: grid; grid-template-columns: 44px 66px minmax(0, 1fr); gap: 6px; align-items: baseline; line-height: 1.8; font-size: 12px; }
+.monthly-panel .hierarchy-table.live-gap-table .gap-result-line small { min-width: 0; font-size: 11px; font-weight: 400; text-align: left; color: #80858c; }
+.monthly-panel .hierarchy-table.live-gap-table .gap-result-rate { text-align: right; font-weight: 600; }
+.monthly-panel .hierarchy-table.live-gap-table .gap-result-amount { text-align: right; color: #626b76; font-weight: 400; }
+.monthly-panel .hierarchy-table.live-gap-table .cell-link { appearance: none; background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 0; color: inherit; font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+.monthly-panel .hierarchy-table.live-gap-table .cell-link:hover { color: #3f5730; text-decoration: underline; text-underline-offset: 3px; }
+.monthly-panel .hierarchy-table.live-gap-table .cell-link:focus-visible { outline: 2px solid #647849; outline-offset: 4px; }
+.monthly-panel .hierarchy-table.live-gap-table .detail-row:hover td:not(.hierarchy-rail) { background: #f5f7f3; }
