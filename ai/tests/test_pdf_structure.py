@@ -671,8 +671,8 @@ def test_fill_chart_types_numbercard_and_unit_are_code_computed(monkeypatch):
 def test_vlm_table_with_missing_header_row_is_replaced_by_pdf_table_and_flagged():
     from app.pdf_structure import vlm as V
     T = lambda *r: [{"type": "text", "text": x} if x else {"type": "number"} for x in r]
-    vb = [{"kind": "table", "page": 1, "needs_review": [], "table": {"columns": 3, "header_rows": 1, "rows": [T("매출", "", ""), T("영업이익", "", "")], "number_cells": 4, "unit_hint": None}}]
-    rb = [{"kind": "table", "page": 1, "needs_review": [], "table": {"columns": 3, "header_rows": 1, "unit_hint": "(단위: 억원)", "number_cells": 4, "rows": [T("(단위: 억원)", "실적", "계획"), T("매출", "", ""), T("영업이익", "", "")]}}]
+    vb = [{"kind": "table", "page": 1, "needs_review": [], "line_ids": [1, 2], "bbox": [50, 120, 300, 160], "table": {"columns": 3, "header_rows": 1, "rows": [T("매출", "", ""), T("영업이익", "", "")], "number_cells": 4, "unit_hint": None}}]
+    rb = [{"kind": "table", "page": 1, "needs_review": [], "line_ids": [0, 1, 2], "bbox": [50, 100, 300, 160], "table": {"columns": 3, "header_rows": 1, "unit_hint": "(단위: 억원)", "number_cells": 4, "rows": [T("(단위: 억원)", "실적", "계획"), T("매출", "", ""), T("영업이익", "", "")]}}]
     assert V.reconcile_tables(vb, rb) == 1
     assert len(vb[0]["table"]["rows"]) == 3 and vb[0]["needs_review"][0]["code"] == "table_shape"
 

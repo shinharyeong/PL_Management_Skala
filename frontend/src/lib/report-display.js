@@ -41,13 +41,20 @@ export function reportBodyCell(row, column) {
  * Raises: 없음. Side Effects: 없음.
  */
 export function reportChartModel(block) {
-  const rows = (block?.rows || []).map((row, id) => ({ id, name: String(row.name ?? ''), text: row.text ?? (row.won == null ? '데이터 없음' : String(row.won)), won: row.won }))
-  const raw = rows.map(row => row.won == null || row.won === '' || !Number.isFinite(Number(row.won)) ? null : Number(row.won))
+  const toRow = (row, id) => ({ id, name: String(row.name ?? ''), text: row.text ?? (row.won == null ? '데이터 없음' : String(row.won)), won: row.won, type: row.type })
+  const num = row => row.won == null || row.won === '' || !Number.isFinite(Number(row.won)) ? null : Number(row.won)
+  const rows = (block?.rows || []).map(toRow)
+  const raw = rows.map(num)
+  const hasTypes = rows.some(row => row.type === 'total' || row.type === 'delta')
   let total = 0
-  const values = block?.chart_type === 'waterfall' ? raw.map(value => {
+  const values = block?.chart_type === 'waterfall' ? raw.map((value, i) => {
     if (value == null) return null
+    if (hasTypes && rows[i].type === 'total') { total = value; return [0, value] }          // 시작·끝 합계 막대는 0부터, 중간 차이만 이어 쌓는다
     const start = total; total += value
     return [start, total]
   }) : raw
-  return { rows, labels: rows.map(row => row.name), values, type: block?.chart_type === 'donut' ? 'doughnut' : block?.chart_type === 'line' ? 'line' : 'bar' }
+  const sets = Array.isArray(block?.datasets) && block.datasets.length > 1 && block?.chart_type !== 'waterfall' && block?.chart_type !== 'donut'
+    ? block.datasets.map(set => { const r = (set.rows || []).map(toRow); return { label: String(set.label ?? ''), rows: r, values: r.map(num) } })
+    : null                                                                                     // 지표별 계획·실적처럼 묶음 막대로 그릴 때만 여러 계열을 쓴다
+  return { rows, labels: rows.map(row => row.name), values, sets, type: block?.chart_type === 'donut' ? 'doughnut' : block?.chart_type === 'line' ? 'line' : 'bar' }
 }

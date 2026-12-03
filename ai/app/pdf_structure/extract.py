@@ -416,7 +416,7 @@ def _table(lines: list[_Line], unit_rx=re.compile(r"단위")) -> tuple[dict, lis
     for l in lines:
         rows.append([{"type": "number"} if NUM_CELL.match(c["text"]) else {"type": "text", "text": mask(c["text"])[0]} for c in l.cells])
     if any(len(l.cells) != ncols for l in lines):
-        flags.append(_flag("table_alignment", f"행마다 칸 수가 다릅니다(대부분 {ncols}칸)"))
+        flags.append(_flag("table_alignment", f"줄마다 칸 수가 달라요(대부분 {ncols}칸)"))
     bad = []
     for j in range(ncols):
         cs = [l.cells[j] for l in lines if len(l.cells) == ncols]
@@ -425,7 +425,7 @@ def _table(lines: list[_Line], unit_rx=re.compile(r"단위")) -> tuple[dict, lis
         if not any(max(v) - min(v) <= 4.0 for v in (L, R, C)):
             bad.append(j + 1)
     if bad:
-        flags.append(_flag("table_alignment", f"열 {', '.join(map(str, bad))} 의 칸 위치가 왼쪽·오른쪽·가운데 어느 쪽으로도 맞지 않습니다"))
+        flags.append(_flag("table_alignment", f"열 {', '.join(map(str, bad))} 번째 열의 칸이 한 줄로 정렬되지 않아요"))
     header_rows = 1 if not any(c["type"] == "number" for c in rows[0]) and any(c["type"] == "number" for r in rows[1:] for c in r) else 0
     unit = next((c["text"] for c in rows[0] if c["type"] == "text" and unit_rx.search(c["text"])), None)
     return {"columns": ncols, "header_rows": header_rows, "unit_hint": unit, "rows": rows,
@@ -604,7 +604,7 @@ def _page_blocks(ls: list[_Line], pi: int, body: float, page_h: float, first_pag
             kind, level = "title", 2
         elif l.all_bold and l.size >= body and len(l.cells) == 1:
             kind, level = "title", 2
-            flags.append(_flag("kind_ambiguous", "굵은 글씨 한 줄이라 소제목인지 강조 문장인지 코드로 가를 수 없습니다"))
+            flags.append(_flag("kind_ambiguous", "굵은 글씨 한 줄이라 소제목인지 강조 문장인지 알 수 없어요"))
         else:
             kind, level = "paragraph", None
         if kind == "paragraph":
@@ -614,7 +614,7 @@ def _page_blocks(ls: list[_Line], pi: int, body: float, page_h: float, first_pag
                 j += 1
             grp = ls[i:j + 1]
             if len(l.cells) == 2:
-                flags.append(_flag("kind_ambiguous", "한 줄에 간격이 큰 두 덩어리가 있어 문장인지 표의 한 줄인지 가를 수 없습니다"))
+                flags.append(_flag("kind_ambiguous", "한 줄에 떨어진 두 덩어리가 있어 문장인지 표의 한 줄인지 알 수 없어요"))
             text, cnt = mask(" ".join(g.raw for g in grp))
             out.append({"kind": "paragraph", "page": pi, "bbox": _bbox(grp), "text": text, "numbers_masked": cnt, "needs_review": flags, "line_ids": [g.lid for g in grp]})
             i = j + 1
@@ -640,9 +640,6 @@ def _link(blocks: list[dict], body: float) -> None:
             b["attached_list"] = nxt["id"]
             nxt["footnote_of"] = b["id"]
         if not explicit:
-            why = "본문에 같은 번호 기호가 없어 어느 블록에 붙은 각주인지 확정할 수 없습니다"
-            if b["link"] is None:
-                why += "(바로 앞에 이어지는 블록도 없음)"
-            else:
-                why += f"(바로 앞 블록 {b['link']['to']} 에 붙은 것으로 추측)"
+            why = "본문에서 같은 번호를 찾지 못해 어느 내용에 붙은 각주인지 알 수 없어요"
+            why += "(바로 앞에 이어지는 내용도 없음)" if b["link"] is None else "(바로 앞 내용에 붙은 것으로 짐작)"
             b["needs_review"].append(_flag("footnote_link", why))

@@ -107,3 +107,9 @@ AI_PDF_DEV=1 AI_VLM_MODEL=gpt-4o AI_TIMEOUT_SECONDS=120 AI_DAILY_CALL_LIMIT=1000
 - **삭제:** 업로드 → 파싱 → Gap → 소명 → master 파이프라인(`app/pipeline/`, `services/pipeline_run`·`uploads`·`report_view`), 두 번째 엑셀 파서(`app/generic/`), 적재기·데이터 묶음(`chat/loader*`, `chat/datasets`), 틀 파일 저장소(`report_template/store`, `/v1/templates`, 백엔드 RPT-03~06 으로 대체), 옛 화면(`api/ui`, `web/`), 경로 `/v1/pipeline/*`·`/v1/report/latest`·`/v1/chat/load`·`/v1/dev/report-data/{datasets,dataset,upload}`, 파이프라인 전용 설정.
 - **남김(2단계에서 정리):** 데모 화면(`demo/ai_report_studio.html`)과 데모가 쓰는 `/v1/dev/pdf-structure`·`/v1/dev/report-data/*`. Vue 프론트(`frontend/`)에 보고서 화면을 옮긴 뒤 지운다. `/v1/chat`(그래프 개발 입구), `/v1/report/key-messages`, `report_authoring`(옛 내부 경로, 프론트 #63 정리 때).
 - 위 1~7차 기록의 적재기·데이터 묶음 설명은 당시 기록이다.
+
+## 4차: 표 대조 위치 근거 · 문제 영역 확대 재질문
+- **표 대조(`vlm.reconcile_tables`)**: VLM 표와 PDF 글자 표를 셀 글자만으로 짝짓지 않는다. 같은 PDF 줄을 쓰는지(줄 번호 겹침)·박스가 겹치는지(작은 표가 큰 표 안에 든 비율)로 같은 자리의 같은 표인지 먼저 보고, 위치와 글자가 모두 맞는 후보가 하나일 때만 VLM 표가 놓친 줄을 제 순서에 끼워 넣는다(열 수 일치·VLM 줄이 모두 같은 순서로 찾아짐·병합 머리 자리 아님·규칙 표 정렬 경고 없음). 행·열 수가 다르다는 이유만으로는 바꾸지 않고, 후보가 여럿이거나 위치를 모르면 `table_shape` 에 근거만 남긴다. 같은 머리글을 쓰는 떨어진 표는 서로의 줄을 가져오지 않는다. `_best_rule_box` 도 비슷한 후보가 둘이면 박스를 고르지 않는다.
+- **영역 재질문(`region_reask.py`)**: 구조 오류(`header_ambiguous`·`table_alignment`·표 모양 불일치, 차트 유형·범례·축 라벨 불명확)가 남은 표·차트의 **신뢰할 수 있는 박스만** 여백을 포함해 잘라 200dpi 로 다시 읽는다. 그림은 페이지 읽기와 같은 숫자 가림(`extract._mask_image`)을 적용한 쪽에서 잘라 만들고, 가려야 할 단어가 모두 검은지 확인한 것만 보낸다(글자층 없음·이미지 파일·확인 실패·다른 표/차트가 섞인 영역은 건너뜀). 표는 행·열·머리 병합, 차트는 유형·축·범례·항목명만 묻고 좌표는 묻지 않는다(좌표 변환 없음). 블록당 1회, 쪽마다 `AI_REVIEW_MAX_ROUNDS` 예산 안에서 쓰며(줄이 너무 많아 검수 루프가 없던 쪽은 1회), 정상 블록에는 부르지 않는다. 그래프의 `missing_lines` 점검 문제는 페이지 전체 재질문 대신 이쪽으로 넘긴다.
+- **채택 조건**: PDF 글자층 대조 — 새 글자·라벨이 원문에서 확인되고, 원문에 있던 기존 항목이 사라지지 않고, 대상 문제 코드가 실제로 줄고(`needs_review` 개수가 아님), 새 칸 정렬 문제·중복 줄이 없을 때만 교체. 응답 오류·시간 초과·검증 실패면 이전 블록을 그대로 둔다.
+- 끄기: `AI_REGION_REASK=0`. 기록: 추출 메타 `vlm.region`(후보·시도·채택·유지·건너뛴 이유와 쪽·종류·트리거·결과·dpi). 글·숫자·이미지는 남기지 않는다.
