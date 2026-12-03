@@ -1,0 +1,21 @@
+{
+  "kind": "WORKFORCE_BASELINES",
+  "source": "MOCK",
+  "datasetId": "workforce-demo-2026-v1",
+  "label": "2026 인력 기준 (목업)",
+  "year": 2026,
+  "asOf": "2026-01-01",
+  "items": [
+    {"organizationId": null, "organizationName": "전사", "organizationCode": null, "headcount": 4000, "annualCostPerPersonWon": "91500000", "annualCostWon": "366000000000"},
+    {"organizationId": "12", "organizationName": "경영지원부문", "organizationCode": "F39", "headcount": 200, "annualCostPerPersonWon": "84000000", "annualCostWon": "16800000000"},
+    {"organizationId": "8", "organizationName": "AI사업부", "organizationCode": "F25", "headcount": 300, "annualCostPerPersonWon": "108000000", "annualCostWon": "32400000000"},
+    {"organizationId": "10", "organizationName": "마케팅부문", "organizationCode": "F37", "headcount": 150, "annualCostPerPersonWon": "84000000", "annualCostWon": "12600000000"},
+    {"organizationId": "11", "organizationName": "고객사업부", "organizationCode": "F38", "headcount": 250, "annualCostPerPersonWon": "60000000", "annualCostWon": "15000000000"},
+    {"organizationId": "5", "organizationName": "B2B사업부", "organizationCode": "F13", "headcount": 400, "annualCostPerPersonWon": "96000000", "annualCostWon": "38400000000"},
+    {"organizationId": "2", "organizationName": "미디어사업부", "organizationCode": "F12", "headcount": 300, "annualCostPerPersonWon": "84000000", "annualCostWon": "25200000000"},
+    {"organizationId": "1", "organizationName": "네트워크인프라부문", "organizationCode": "F36", "headcount": 600, "annualCostPerPersonWon": "96000000", "annualCostWon": "57600000000"},
+    {"organizationId": "7", "organizationName": "플랫폼사업부", "organizationCode": "F20", "headcount": 400, "annualCostPerPersonWon": "108000000", "annualCostWon": "43200000000"},
+    {"organizationId": "3", "organizationName": "MNO사업부", "organizationCode": "F10", "headcount": 800, "annualCostPerPersonWon": "84000000", "annualCostWon": "67200000000"},
+    {"organizationId": "6", "organizationName": "엔터프라이즈사업부", "organizationCode": "F16", "headcount": 600, "annualCostPerPersonWon": "96000000", "annualCostWon": "57600000000"}
+  ]
+}
