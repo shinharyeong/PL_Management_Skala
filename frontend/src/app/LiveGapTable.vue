@@ -86,7 +86,7 @@ const groupedRows = computed(() => hierarchyTableRows(props.rows,collapsedMajors
 </script>
 
 <template>
-  <div ref="container" class="table-scroll hierarchy-table live-gap-table" :class="{'is-resizing':resizing}" tabindex="0" role="region" aria-label="Gap 계산 결과" @scroll="hideComparison" @keydown.esc="hideComparison">
+  <div ref="container" v-overlay-scroll class="table-scroll hierarchy-table live-gap-table" :class="{'is-resizing':resizing}" tabindex="0" role="region" aria-label="Gap 계산 결과" @scroll="hideComparison" @keydown.esc="hideComparison">
     <table ref="table" :style="tableStyle">
       <colgroup><col v-for="level in 3" :key="level" class="live-hierarchy-gutter" /><col v-for="(_,index) in columns" :key="index" :class="index===0?'live-hierarchy-name':index<5?'live-hierarchy-amount':index===5?'live-hierarchy-gap':'live-hierarchy-status'" :style="columnStyle(index)" /></colgroup>
       <thead><tr><th v-for="(label,index) in columns" :key="index" :colspan="index===0?4:1" :class="{number:index>0&&index<6}" :title="index===5?'계산에 사용된 비교 기준별 차이율과 차액 · 금액은 표의 선택 단위':label">

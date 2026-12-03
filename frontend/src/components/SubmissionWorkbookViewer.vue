@@ -331,9 +331,25 @@ function placeTip(cx, cy) {
   <section class="card wb-viewer" aria-label="제출본 엑셀 보기">
     <div class="wb-head">
       <h3>{{ fileName || '제출 원본' }}</h3>
-      <span class="muted wb-legend"><template v-if="unit">단위 {{ unit }}</template><template v-if="submissionId"><span><i class="wb-key wb-key-answer"></i>소명 칸</span><span><i class="wb-key wb-key-source"></i>근거 칸</span><span>칸에 마우스를 올리면 사유가 보이고, 누르면 아래 소명 원문이 강조됩니다</span></template></span>
+      <span class="muted wb-legend"><template v-if="unit">단위 {{ unit }}</template><template v-else-if="loading">단위 억원</template><template v-if="submissionId"><span><i class="wb-key wb-key-answer"></i>소명 칸</span><span><i class="wb-key wb-key-source"></i>근거 칸</span><span>칸에 마우스를 올리면 사유가 보이고, 누르면 아래 소명 원문이 강조됩니다</span></template></span>
     </div>
-    <p v-if="loading" class="muted" role="status">엑셀을 여는 중입니다…</p>
+    <template v-if="loading"><p class="sr-only" role="status">엑셀을 여는 중입니다…</p>
+      <!-- 실제 엑셀 표와 같은 틀(시트 탭·행 번호·격자·고정 머리행)에 값 자리만 반짝이는 막대로 채운다. -->
+      <div class="wb-skeleton" aria-hidden="true">
+        <div class="wb-tabs"><button v-for="w in [64, 52, 76]" :key="w" type="button" tabindex="-1" disabled :class="{ on: w === 64 }"><span class="skeleton-line" :style="{ width: w + 'px', height: '10px' }" /></button></div>
+        <div class="wb-scroll wb-skeleton-scroll">
+          <table class="wb-grid wb-skeleton-grid">
+            <colgroup><col style="width:36px"><col style="width:220px"><col v-for="n in 7" :key="n" style="width:110px"></colgroup>
+            <tbody>
+              <tr v-for="r in 16" :key="r" :class="{ 'wb-frozen': r <= 2 }" :style="{ height: '24px', '--top': r <= 2 ? (r - 1) * 24 + 'px' : undefined }">
+                <th>{{ r }}</th>
+                <td class="wb-label"><span v-if="r !== 3" class="skeleton-line" :style="{ width: r <= 2 ? '40%' : (55 - (r * 7) % 30) + '%', marginLeft: r > 3 && r % 4 ? '14px' : 0 }" /></td>
+                <td v-for="c in 7" :key="c" class="wb-num"><span v-if="r !== 3" class="skeleton-line" :style="{ width: r <= 2 ? '50%' : (45 + (r * c * 11) % 35) + '%' }" /></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div></template>
     <p v-else-if="error" class="error" role="alert">{{ error }}</p>
     <template v-else-if="workbook">
       <div class="wb-tabs" role="tablist" aria-label="시트">

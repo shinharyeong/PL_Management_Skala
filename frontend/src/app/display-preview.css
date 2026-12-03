@@ -8,7 +8,7 @@
 
 /* Room for the +2pt type, keeping labels together and columns aligned. */
 @media screen {
- #app :is(.btn,.button,.p-button-label,.rs-btn,.top-link,.workspace-tab,.badge,.p-tag,.organization-status) { white-space:nowrap; flex-shrink:0; }
+ #app :is(.btn,.button,.p-button-label,.rs-btn,.top-link,.badge,.p-tag,.organization-status) { white-space:nowrap; flex-shrink:0; }
  #app :is(.btn,.button,.p-button,.rs-btn) { min-height:38px; height:auto; line-height:1.5; }
  #app :is(input:not([type=checkbox]):not([type=radio]):not([type=file]),select) { min-height:38px; line-height:1.5; }
  #app :is(.row-between,.mg-section-heading,.org-section-heading,.hp-section-heading) { gap:12px; }
@@ -199,3 +199,73 @@ button.hp-close > svg, #app button.hp-work-panel-close > svg { display:block; }
 .overlay-scrollbar { position:absolute; z-index:5; width:4px; border-radius:6px; background:rgba(75,92,83,.4); opacity:0; transition:opacity .36s ease-out, width .12s; cursor:default; touch-action:none; }
 .overlay-scrollbar.visible { opacity:1; transition:opacity .16s ease-out, width .12s; }
 .overlay-scrollbar:hover, .overlay-scrollbar:active { width:6px; background:#7d8e85; }
+
+/* 시트 요청 버튼은 표 카드 제목줄 오른쪽에 둔다(월간·연간). */
+#app .table-card-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:14px !important; }
+#app .table-card-heading > h2 { margin:0; }
+#app .table-card-heading .annual-heading-year { font-size:13px; font-weight:500; color:var(--muted); }
+#app .table-card-heading + * { margin-top:0 !important; }
+#app .mg-annual-progress > .table-card-heading { margin-bottom:4px !important; } /* 카드 자체 gap 10px과 합쳐 월간과 같은 14px */
+
+/* 월간·연간 표에서 조직 줄을 눌러 펼칠 때, 아래 내용이 높이·투명도로 부드럽게 열린다. */
+:root { interpolate-size:allow-keywords; }
+@keyframes table-row-open { from { height:0; opacity:0; transform:translateY(-4px); clip-path:inset(0); } to { height:auto; opacity:1; transform:none; clip-path:inset(0); } }
+#app :is(td.reply-cell, tr.mg-expanded > td) > * { animation:table-row-open .26s cubic-bezier(.22,1,.36,1); }
+@media (prefers-reduced-motion: reduce) { #app :is(td.reply-cell, tr.mg-expanded > td) > * { animation:none; } }
+
+/* '처리 중' 안내: 화면을 밀어내지 않게 아래쪽에 떠 있고, 금방 끝나는 작업에서는 아예 보이지 않도록 늦게 나타난다. */
+/* 처리 중: 떠 있는 안내 대신, 데이터 자리는 스켈레톤으로 보여 주고 그 밖의 처리는 커서로만 알린다. */
+#app .app-busy, #app .app-busy * { cursor:progress; }
+@keyframes skeleton-shimmer { from { background-position:100% 0; } to { background-position:0 0; } }
+#app .skeleton-line { display:block; height:12px; border-radius:6px; background:linear-gradient(90deg,#edf1ee 0%,#e1e8e4 40%,#edf1ee 80%) 0 0/300% 100%; animation:skeleton-shimmer 1.3s ease-in-out infinite; }
+#app .skeleton-card { display:flex; flex-direction:column; gap:10px; }
+#app tr.skeleton-row:hover > td { background:transparent; }
+#app tr.skeleton-row > td { padding-block:14px; }
+@media (prefers-reduced-motion: reduce) { #app .skeleton-line { animation:none; } }
+
+/* 연간 펼침: 왼쪽은 회신·파일·이력(읽기), 오른쪽은 코멘트·처리 */
+#app .mg-reply.mg-reply-split { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:28px; align-items:start; }
+#app .mg-reply-split :is(.mg-reply-read,.mg-reply-decide) { display:flex; flex-direction:column; gap:8px; min-width:0; }
+#app .mg-reply-split :is(.mg-reply-read,.mg-reply-decide) > * { margin:0; }
+#app .mg-reply-read { align-items:flex-start; }
+#app .mg-reply-read > small { margin-top:-4px; }
+#app .mg-reply-read .mg-file-btn { width:auto; max-width:100%; padding-inline:14px; }
+#app .mg-reply-read .mg-history-note { align-self:stretch; margin-top:4px; }
+#app .mg-reply-decide .mg-actions { justify-content:flex-end; margin-top:6px; }
+@media (max-width: 900px) { #app .mg-reply.mg-reply-split { grid-template-columns:minmax(0,1fr); gap:16px; } }
+#app .mg-history-list { list-style:none; margin:4px 0 0; padding:0; display:grid; gap:3px; }
+#app .mg-history-list li { display:flex; gap:10px; }
+#app .mg-history-list time { flex:none; color:var(--muted); font-variant-numeric:tabular-nums; }
+
+/* 검토 중인 조직 탭: 상단 바에서 메뉴와 내 정보 사이, 반투명 */
+#app .monthly-tabs { display:flex; align-items:center; gap:6px; flex:1 1 0; min-width:0; overflow-x:auto; scrollbar-width:none; }
+#app .topbar:has(.monthly-tabs) .top-nav { flex:0 0 auto; }
+#app .monthly-tabs::-webkit-scrollbar { display:none; }
+#app .monthly-tab { display:flex; align-items:center; gap:7px; height:34px; min-width:0; max-width:180px; padding:0 8px 0 12px; border:1px solid rgba(255,255,255,.7); border-radius:10px;
+  background:rgba(255,255,255,.42); -webkit-backdrop-filter:blur(10px) saturate(1.2); backdrop-filter:blur(10px) saturate(1.2); box-shadow:0 1px 2px rgba(24,33,28,.04);
+  color:#4b5c53; font:inherit; font-size:13px; font-weight:600; cursor:pointer; transition:background .15s, border-color .15s; }
+#app .monthly-tab:hover { background:rgba(255,255,255,.7); }
+#app .monthly-tab.active { background:rgba(255,255,255,.92); border-color:rgba(14,132,72,.28); color:#0b7540; }
+#app .monthly-tab:focus-visible { outline:2px solid #0e8448; outline-offset:2px; }
+#app .monthly-tab:first-child { margin-left:auto; }
+#app .monthly-tab-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#app .monthly-tab-count { flex:none; background:rgba(255,243,224,.9); color:#a35500; border-radius:8px; padding:0 6px; font-size:11.5px; line-height:18px; }
+@media (max-width: 760px) { #app .monthly-tabs { order:2; margin-left:auto; } }
+/* 월간 시트 화면의 제목 줄은 화면에 보이는 내용이 없어(h1은 화면 읽기용) 빈 줄이 간격만 만든다. 다른 화면과 표 시작 높이를 맞춘다. */
+#app .monthly-panel[data-page="monthly"] > .page-heading { display:contents; }
+#app .notification-skeleton { min-height:104px; padding:18px; }
+#app .hp-flow-skeleton { padding:6px 0; gap:12px; }
+#app .hp-kpi.skeleton-card { gap:12px; }
+#app .skeleton-inline { display:inline-block; width:44px; height:16px; vertical-align:-2px; }
+
+/* 화면 읽기 프로그램에만 들리는 상태 문구. monthly.css에만 있던 규칙을 전역으로 둔다(월간을 거치지 않고 들어와도 숨김). */
+.sr-only { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
+
+/* 엑셀 뷰어 로딩: 실제 표 틀을 그대로 쓰고 값 자리만 스켈레톤 */
+#app .wb-skeleton { display:flex; flex-direction:column; gap:10px; }
+#app .wb-skeleton .wb-tabs button { cursor:default; padding:7px 12px; }
+#app .wb-skeleton-scroll { overflow:hidden; }
+#app .wb-skeleton-grid { width:1026px; }
+#app .wb-skeleton-grid .skeleton-line { height:8px; border-radius:4px; }
+#app .wb-skeleton-grid td.wb-num .skeleton-line { margin-left:auto; }
+#app .wb-skeleton-grid tr.wb-frozen .skeleton-line { background-color:#e3e9e6; }

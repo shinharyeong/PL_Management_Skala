@@ -34,6 +34,7 @@ import { clockText } from './auth-timer.js'
 import { seoulPeriod } from './domain.js'
 import { pageTitles } from './router.js'
 import FeedbackToast from './FeedbackToast.vue'
+import MonthlyTabs from './MonthlyTabs.vue'
 import HelperWidget from './HelperWidget.vue'
 import BusinessConfirm from './BusinessConfirm.vue'
 import {settleBusinessConfirmation} from './business-confirm.js'
@@ -135,7 +136,6 @@ function menuSelected(id) { return id === 'monthly' ? monthlyPages.includes(page
  * Raises: 라우터 오류. Side Effects: 브라우저 경로 변경.
  */
 function navigate(id) { router.push({ name: id }) }
-async function openWorkspace(org){store.activeOrg=org;if(await store.run(()=>store.loadGap(org,store.monthlySession(org).applied?.type)))navigate('cell')}
 /** 건너뛰기 링크의 본문에 초점을 둔다.
  * Args: 없음. Returns: 없음.
  * Raises: 없음. Side Effects: DOM 초점 변경.
@@ -231,7 +231,7 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
     </main>
     <footer class="muted"><span data-copy-key="login.footer">{{ copy.login.footer }}</span></footer>
   </div>
-  <div v-else-if="store.actor" class="app-layout top-layout" :class="{'development-workspace':developmentEntry}">
+  <div v-else-if="store.actor" class="app-layout top-layout" :class="{'development-workspace':developmentEntry,'app-busy':store.busy}">
     <a class="skip-link" href="#main-content" @click.prevent="focusMain"><span data-copy-key="shellText.text015">{{ copy.shellText.text015 }}</span></a>
     <div class="topbar-shell">
       <a class="brand standalone-brand" :href="store.actor.role === 'org' ? '#/org-requests' : '#/home'"><img class="brand-logo" src="/assets/sheetfridge-logo-transparent.svg" alt="셀장고" width="145" height="56"></a>
@@ -248,6 +248,7 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
         </button>
         <PMenu v-if="store.actor.role==='planner'" id="top-ai-menu" ref="aiMenu" class="top-ai-menu" :model="aiMenuModel" popup @show="aiMenuOpen=true" @hide="aiMenuOpen=false" />
       </nav>
+      <MonthlyTabs v-if="monthlyPages.includes(page)" :page="page" @navigate="navigate" />
       <button class="topbar-user" type="button" :aria-label="`내 정보 (${store.actor.name})`" aria-haspopup="menu" aria-controls="top-user-menu" :aria-expanded="userMenuOpen" @click="userMenu.toggle($event)"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="4.2" fill="currentColor"/><path d="M3.8 20.2c.6-4 4-6.7 8.2-6.7s7.6 2.7 8.2 6.7c.1.5-.3.8-.7.8H4.5c-.4 0-.8-.3-.7-.8Z" fill="currentColor"/></svg></button>
       <PMenu id="top-user-menu" ref="userMenu" class="top-user-menu" :model="userMenuModel" popup @show="userMenuOpen=true" @hide="userMenuOpen=false">
         <template #start><div class="top-user-menu-head"><strong>{{ store.actor.name }}</strong><small>{{ store.actor.role === 'org' ? store.actor.department : '경영기획팀' }}</small><small>{{ store.actor.email }}</small></div></template>
@@ -255,13 +256,9 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
       </PMenu>
     </header>
     </div>
-    <div v-if="monthlyPages.includes(page) && store.workspaces.length" class="workspace-tabs" role="group" aria-label="검토 중인 조직">
-      <span class="workspace-tabs-label">검토 중인 조직</span>
-      <button v-for="work in store.workspaces" :key="work.org" class="workspace-tab" :class="{ active: ['workspace','cell'].includes(page) && store.activeOrg === work.org }" @click="openWorkspace(work.org)"><span>{{ work.name }}</span><span class="top-count">{{ work.count }}</span></button>
-    </div>
     <div class="workspace-shell">
     <main id="main-content" class="main-content" :class="{ 'home-overview': page === 'home', 'notifications-overview': page === 'notifications' }" tabindex="-1">
-      <p v-if="store.error" class="notice error" role="alert">{{ store.error }}</p><p v-if="store.busy" class="muted" role="status"><span data-copy-key="shellText.text016">{{ copy.shellText.text016 }}</span></p>
+      <p v-if="store.error" class="notice error" role="alert">{{ store.error }}</p><p v-if="store.busy" class="sr-only" role="status"><span data-copy-key="shellText.text016">{{ copy.shellText.text016 }}</span></p>
       <HomePanel v-if="page === 'home'" @navigate="navigate" />
       <DecisionAgentPanel v-else-if="page === 'decision-agent'" />
       <MonthlyPanel v-else-if="monthlyPages.includes(page)" :page="page" @navigate="navigate" />

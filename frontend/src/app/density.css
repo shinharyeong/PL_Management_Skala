@@ -19,7 +19,7 @@
 .app-layout .main-content:not(.home-overview) :is(.notice,.mg-feedback) { padding:8px 12px; font-size:13px; }
 .app-layout .main-content:not(.home-overview) :is(.empty-state,.mg-empty,.org-empty) { padding:24px 16px; min-height:0; }
 .app-layout .main-content:not(.home-overview) :is(.mg-small-note,.caption) { font-size:12px; line-height:18px; }
-.app-layout .main-content:not(.home-overview) :is(.table-scroll,.mg-table-scroll,.org-table-scroll) { min-width:0; scrollbar-gutter:stable; }
+.app-layout .main-content:not(.home-overview) :is(.table-scroll,.mg-table-scroll,.org-table-scroll) { min-width:0; }
 .app-layout .main-content:not(.home-overview) :is(.mg-table,.org-history-table) { font-size:13px; }
 .app-layout .main-content:not(.home-overview) :is(.mg-table,.org-history-table,.org-status table,.monthly-request-form table,.monthly-panel[data-page=workspace] table) :is(th,td) { padding:8px 12px; vertical-align:middle; line-height:22px; }
 .app-layout .main-content:not(.home-overview) :is(.mg-table,.org-history-table,.org-status table,.monthly-request-form table) thead { position:sticky; top:0; z-index:2; }
