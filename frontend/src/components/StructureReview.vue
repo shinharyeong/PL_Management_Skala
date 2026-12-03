@@ -100,7 +100,7 @@ function remove(id) { if (selected.value === id) selected.value = null; emit('re
           <textarea :id="`sr-text-${current.block.id}`" v-model="current.block.text" rows="5" :disabled="busy" @input="emit('edited')"></textarea></div>
         <div v-else><label class="l" :for="`sr-title-${current.block.id}`">제목(다음 단계에서 이 이름으로 보입니다)</label>
           <input :id="`sr-title-${current.block.id}`" v-model="current.block.title" type="text" :disabled="busy" @input="emit('edited')" /></div>
-        <div v-if="tidyNotes(current.block).length" class="rs-hint">코드 정리: {{ tidyNotes(current.block).join(' · ') }}</div>
+        <div v-if="tidyNotes(current.block).length" class="rs-hint">자동으로 정리한 내용: {{ tidyNotes(current.block).join(' · ') }}</div>
         <div class="rs-acts">
           <button v-if="current.reasons.length" type="button" class="rs-btn" :disabled="busy" @click="confirm(current)">확인했습니다</button>
           <button v-else-if="current.done" type="button" class="rs-btn ghost" :disabled="busy" @click="unconfirm(current)">확인 취소</button>

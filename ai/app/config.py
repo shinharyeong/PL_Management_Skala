@@ -85,12 +85,14 @@ class Settings:
     ai_temperature: float = 0.2
     ai_max_output_tokens: int = 500
     ai_timeout_seconds: float = 30.0
+    ai_vlm_timeout_seconds: float = 120.0         # PDF 페이지 그림 읽기(VLM) 호출 한 번의 제한 시간. 추론 모델은 그림 한 쪽에 30초를 넘기기도 한다
     ai_max_retries: int = 0
     ai_daily_call_limit: int = 30
     assistant_max_model_calls: int = 16
     assistant_max_tool_calls: int = 32
     assistant_max_seconds: float = 180.0
-    ai_review_max_rounds: int = 2               # PDF 박스 확인 루프의 재질문 상한(0 이면 루프를 끈다)
+    ai_review_max_rounds: int = 2               # PDF 박스 확인 루프의 재질문 상한(0 이면 루프를 끈다). 영역 재질문도 쪽마다 이 예산 안에서만 쓴다
+    ai_region_reask: bool = True                # 구조 오류가 남은 표·차트 영역만 확대해 다시 읽기(끄면 기존 흐름과 같다)
     # 아래 경로 값은 기존 호출부의 메모리 캐시·사용량 그룹 식별자이며 파일을 만들지 않는다.
     ai_cache_dir: Path = REPO_ROOT / "ai" / ".cache"
     output_dir: Path = REPO_ROOT / "ai" / "output"
@@ -155,12 +157,14 @@ def get_settings() -> Settings:
         ai_temperature=float(_read("AI_TEMPERATURE", "0.2")[0]),
         ai_max_output_tokens=int(_read("AI_MAX_OUTPUT_TOKENS", "500")[0]),
         ai_timeout_seconds=float(_read("AI_TIMEOUT_SECONDS", "30")[0]),
+        ai_vlm_timeout_seconds=float(_read("AI_VLM_TIMEOUT_SECONDS", "120")[0]),
         ai_max_retries=int(_read("AI_MAX_RETRIES", "0")[0]),
         ai_daily_call_limit=_daily_call_limit(),
         assistant_max_model_calls=max(4, min(32, int(_read("AI_ASSISTANT_MAX_MODEL_CALLS", "16")[0]))),
         assistant_max_tool_calls=max(8, min(64, int(_read("AI_ASSISTANT_MAX_TOOL_CALLS", "32")[0]))),
         assistant_max_seconds=max(30.0, min(480.0, float(_read("AI_ASSISTANT_MAX_SECONDS", "180")[0]))),
         ai_review_max_rounds=max(0, min(5, int(_read("AI_REVIEW_MAX_ROUNDS", "2")[0]))),
+        ai_region_reask=str(_read("AI_REGION_REASK", "1")[0]).strip().lower() in ("1", "true", "yes", "on"),
         ai_cache_dir=_path(_read("AI_CACHE_DIR", "ai/.cache")[0]),
         output_dir=_path(_read("OUTPUT_DIR", "ai/output")[0]),
         log_dir=_path(_read("AI_LOG_DIR")[0]),
