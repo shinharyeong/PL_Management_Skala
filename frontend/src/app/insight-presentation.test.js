@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { filteredInsightSignals, insightCategory, insightListOf, isInsightExcluded, groupInsightEvidence, insightMonthState, insightStage, selectedInsightSignal } from '../insight/source/insight-presentation.js'
+import {
+  INSIGHT_STAGE, amountState, filteredInsightSignals, insightCardAmount, insightCategory, insightEvidenceList, insightListOf, insightMonthState, insightPeriodLine,
+  insightReason, insightStage, isInsightExcluded, parseSignalSummary, selectedInsightSignal, unconfirmedFollowups,
+} from '../insight/source/insight-presentation.js'
 
 /** 저장 상태별 목록을 메모리에서만 준비한다. Args: 없음. Returns: 신호 목록. Raises: 없음. Side Effects: 없음. */
 function signals() {
@@ -16,11 +19,13 @@ function signals() {
  */
 test('active filters retain upstream categories while completed tracks stay accessible', function completedHistory() {
   const items = signals(), before = JSON.stringify(items)
-  assert.deepEqual(filteredInsightSignals(items).map(item => item.id), ['waiting', 'partial', 'late', 'review'])
+  assert.deepEqual(filteredInsightSignals(items).map(item => item.id), ['partial', 'late', 'review', 'waiting'])   // 확인 필요가 위, 진행 중이 아래(같은 상태 안에서는 받은 순서)
   assert.deepEqual(filteredInsightSignals(items, 'DONE', 'history').map(item => item.id), ['reflected', 'normalized'])
-  assert.deepEqual(filteredInsightSignals(items, 'PARTIAL').map(item => item.id), ['partial'])
-  assert.deepEqual(filteredInsightSignals(items, 'OVERDUE').map(item => item.id), ['late'])
-  assert.equal(insightStage('OPPOSITE_OBSERVED'), 'WAITING')
+  assert.deepEqual(filteredInsightSignals(items, 'REVIEW').map(item => item.id), ['partial', 'late', 'review'])
+  assert.deepEqual(filteredInsightSignals(items, 'PROGRESS').map(item => item.id), ['waiting'])
+  assert.equal(insightStage('OPPOSITE_OBSERVED'), 'REVIEW')
+  assert.equal(insightStage('WAITING'), 'PROGRESS')
+  assert.equal(insightStage('NORMALIZED'), 'DONE')
   assert.equal(JSON.stringify(items), before)
 })
 
@@ -44,36 +49,89 @@ test('monthly rows show source confirmation without reconstructing realization o
   assert.equal(insightMonthState({ state: 'MISSING' }), '확정 자료 없음')
 })
 
-/** 같은 마지막 문장이거나 다른 조직인 근거를 한 원인으로 합치지 않는다.
+/** 근거 소명은 소명 ID 단위로 한 번씩만, 문장이 같아도 ID가 다르면 따로, 월 → 처음 소명 → 후속 순으로 둔다.
  * Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: 메모리 검증만.
  */
-test('timeline grouping preserves organization and full explanation context', function distinctEvidence() {
+test('evidence list renders each explanation id once in time order and keeps same-text records with different ids', function evidenceById() {
   const items = [
-    { explanationId: '1', role: 'RELATED', orgName: '미디어', month: '2026-09', text: 'OTT 정산입니다. 다음 달 확인합니다.' },
-    { explanationId: '2', role: 'RELATED', orgName: '미디어', month: '2026-10', text: '외주 비용입니다. 다음 달 확인합니다.' },
-    { explanationId: '3', role: 'RELATED', orgName: 'AI', month: '2026-09', text: 'OTT 정산입니다. 다음 달 확인합니다.' },
+    { explanationId: '3', role: 'FOLLOWUP', orgName: '미디어', month: '2026-08', text: '남은 금액 반영' },
+    { explanationId: '1', role: 'ORIGIN', orgName: '미디어', month: '2026-05', text: '<script>같은 문장</script>' },
+    { explanationId: '2', role: 'RELATED', orgName: '미디어', month: '2026-06', text: '<script>같은 문장</script>' },
+    { explanationId: '1', role: 'ORIGIN', orgName: '미디어', month: '2026-05', text: '<script>같은 문장</script>' },
   ]
-  const result = groupInsightEvidence(items)
-  assert.equal(result.related.length, 3)
-  assert.deepEqual(result.related.map(item => item.reason), items.map(item => item.text))
+  const before = JSON.stringify(items), list = insightEvidenceList(items)
+  assert.deepEqual(list.map(item => item.explanationId), ['1', '2', '3'])
+  assert.equal(list[0].text, list[1].text)
+  assert.equal(JSON.stringify(items), before)
 })
 
-/** 실제 중복만 묶어 원문·달·모든 소명 ID를 남긴다.
+/** 같은 건으로 검증된 후속 소명은 근거 목록에 있고, 후보 영역에는 연결을 확인하지 못한 것만 남는다.
  * Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: 메모리 검증만.
  */
-test('duplicate evidence retains all source identifiers and month order without mutation', function exactDuplicates() {
-  const items = [
-    { explanationId: '1', role: 'RELATED', orgName: '미디어', month: '2026-10', text: '<script>합성 회신</script>', category: '이연 효과' },
-    { explanationId: '2', role: 'RELATED', orgName: '미디어', month: '2026-09', text: '<script>합성 회신</script>', category: '이연 효과' },
-    { explanationId: '3', role: 'FOLLOWUP', orgName: '미디어', month: '2026-12', text: '남은 금액 확인', category: '이연 효과' },
-    { explanationId: '4', role: 'FOLLOWUP', orgName: '미디어', month: '2026-12', text: '남은 금액 확인', category: '이연 효과' },
-  ]
-  const before = JSON.stringify(items), result = groupInsightEvidence(items)
-  assert.equal(result.related.length, 1); assert.equal(result.main.length, 1)
-  assert.deepEqual(result.related[0].months.map(([month]) => month), ['2026-09', '2026-10'])
-  assert.deepEqual(result.related[0].ids, ['1', '2']); assert.deepEqual(result.main[0].ids, ['3', '4'])
-  assert.equal(result.related[0].reason, '<script>합성 회신</script>')
-  assert.equal(JSON.stringify(items), before)
+test('only unconfirmed follow-up candidates stay in the collapsed candidate list', function candidatesOnly() {
+  const track = { followups: [{ explanationId: 1, result: 'same', verified: true }, { explanationId: 2, result: 'same', verified: false }, { explanationId: 3, result: 'different', verified: true }, { explanationId: 4, result: 'unsure' }] }
+  assert.deepEqual(unconfirmedFollowups(track).map(item => item.explanationId), [2, 3, 4])
+  assert.deepEqual(unconfirmedFollowups(null), [])
+})
+
+/** 상태 태그 표는 목록과 상세가 같은 것을 쓰고, 담당자 제외가 자료 판정보다 먼저다.
+ * Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: 메모리 검증만.
+ */
+test('one stage table maps every server status to the four screen tags', function stageTable() {
+  assert.deepEqual(Object.values(INSIGHT_STAGE).map(item => item.label), ['확인 필요', '진행 중', '확인 완료', '추적 제외'])
+  for (const status of ['PARTIAL', 'NEEDS_REVIEW', 'OPPOSITE_OBSERVED', 'NOT_REFLECTED', 'NOT_NORMALIZED']) assert.equal(insightStage(status), 'REVIEW')
+  assert.equal(insightStage('WAITING'), 'PROGRESS')
+  assert.equal(insightStage('REFLECTED'), 'DONE'); assert.equal(insightStage('NORMALIZED'), 'DONE')
+})
+
+/** 기간은 한 줄로, 연도가 바뀔 때만 연도를, 최초 예정월이 다를 때만 최초 일정을 보인다. 예정월이 없으면 날짜를 만들지 않는다.
+ * Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: 메모리 검증만.
+ */
+test('period line shows one sentence with years only across years and the original target only when it changed', function periodLine() {
+  assert.equal(insightPeriodLine({ baseMonth: '2026-04', targetMonth: '2026-06' }, { targetMonth: '2026-06' }), '4월 소명 → 6월 반영 예정')
+  assert.equal(insightPeriodLine({ baseMonth: '2026-09', targetMonth: '2026-12' }, { targetMonth: '2026-10' }), '9월 소명 → 12월 반영 예정 (최초 예정 10월)')
+  assert.equal(insightPeriodLine({ baseMonth: '2025-12', targetMonth: '2026-01' }, null), '25년 12월 소명 → 26년 1월 반영 예정')
+  assert.equal(insightPeriodLine({ baseMonth: '2026-04', targetMonth: null }, null), '4월 소명 · 반영 예정월 미확인')
+  assert.equal(insightPeriodLine({}, null), '')
+})
+
+/** 목록 카드 금액은 소명 기준월 계획 차이로 이름을 붙이고, 0과 값 없음을 구분하며, 의미를 모르면 숫자 줄을 만들지 않는다.
+ * Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: 메모리 검증만.
+ */
+test('card amount is labeled as the plan difference of the claim month and distinguishes zero from missing', function cardAmount() {
+  const summary = '미디어사업부 · 제휴상품 · 2026-07 → 2026-08'
+  assert.deepEqual(parseSignalSummary(summary), { text: '미디어사업부 · 제휴상품', baseMonth: '2026-07', targetMonth: '2026-08' })
+  assert.deepEqual(parseSignalSummary('모양이 다른 요약'), { text: '모양이 다른 요약', baseMonth: null, targetMonth: null })
+  assert.deepEqual(insightCardAmount({ orgSummary: summary, impact: { kind: 'MONTHLY', amountWon: '0' } }), { label: '7월 계획 차이', won: '0', zero: true })
+  assert.equal(insightCardAmount({ orgSummary: summary, impact: { kind: 'MONTHLY', amountWon: '-2100000000' } }).zero, false)
+  assert.equal(insightCardAmount({ orgSummary: summary, impact: null }), null)
+  assert.equal(insightCardAmount({ orgSummary: summary, impact: { kind: 'DEFERRED', amountWon: '900000000' } }), null)
+  assert.equal(insightCardAmount({ orgSummary: summary, impact: { kind: 'MONTHLY', amountWon: undefined } }), null)
+  assert.deepEqual(['0', '0.00', null, '', 'x', '-5'].map(amountState), ['zero', 'zero', 'missing', 'missing', 'missing', 'value'])
+})
+
+/** 같은 확인 필요 태그라도 실제 판정값에 따라 이유가 다르고, 자료 부족을 미반영으로 단정하지 않는다.
+ * Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: 메모리 검증만.
+ */
+test('review reasons differ by the real verdict and never claim non-reflection for missing evidence', function reasons() {
+  const claim = { baseMonth: '2026-07', targetMonth: '2026-08', comparedTo: '불명' }
+  const make = (status, statusReason = '', extra = {}) => ({ status, track: { claim: { ...claim, ...extra }, statusReason, balance: null } })
+  const texts = {
+    noBasis: insightReason(make('NEEDS_REVIEW', '이 추적은 확정 계획 비교만 지원합니다. 소명의 비교 기준을 확인해야 해요.')),
+    missing: insightReason(make('NEEDS_REVIEW', '2026-08 확정 실적 자료가 없어 확인이 필요해요.')),
+    previous: insightReason(make('NEEDS_REVIEW', '이 추적은 확정 계획 비교만 지원합니다.', { comparedTo: 'PREVIOUS' })),
+    partial: insightReason(make('PARTIAL')), opposite: insightReason(make('OPPOSITE_OBSERVED')),
+    notReflected: insightReason(make('NOT_REFLECTED')), notNormalized: insightReason(make('NOT_NORMALIZED')),
+  }
+  assert.equal(new Set(Object.values(texts)).size, 7)
+  assert.match(texts.noBasis, /근거가 부족/); assert.match(texts.missing, /26년 8월 확정 실적 자료가 없어/)
+  assert.match(texts.opposite, /같은 건임을 확인하지 못했어요/)
+  assert.ok(!/반영되지 않았|반영 안 됨/.test(Object.values(texts).join(' ')))
+  assert.match(insightReason(make('WAITING')), /8월 실적이 확정되면 시스템이 다시 확인해요/)
+  assert.match(insightReason({ ...make('WAITING'), track: { claim, balance: { progress: 'PARTIAL' } } }), /일부 차이 감소는 확인됐어요/)
+  assert.match(insightReason(make('REFLECTED')), /반영이 확인됐어요/); assert.match(insightReason(make('NORMALIZED')), /정상화가 확인됐어요/)
+  assert.match(insightReason({ ...make('NOT_REFLECTED'), decision: { action: 'EXCLUDE' } }), /담당자가 추적을 제외했어요/)
+  assert.match(insightReason({ status: 'UNKNOWN_STATUS', track: null }), /확인할 근거가 부족해요/)
 })
 
 /** 담당자 제외가 자료 판정보다 우선해 처리 이력으로 가고, 판정과 재개 후 분류는 그대로 유지된다.
@@ -86,15 +144,15 @@ test('excluded tracks move to history without changing their data status and res
     { id: 'done', status: 'REFLECTED' }, { id: 'doneExcluded', status: 'NORMALIZED', decision: excluded },
     { id: 'resumed', status: 'PARTIAL', decision: { action: 'RESUME' } },
   ]
-  assert.deepEqual(filteredInsightSignals(items).map(item => item.id), ['waiting', 'resumed'])
-  assert.deepEqual(filteredInsightSignals(items, 'PARTIAL').map(item => item.id), ['resumed'])
-  assert.deepEqual(filteredInsightSignals(items, 'OVERDUE').map(item => item.id), [])
+  assert.deepEqual(filteredInsightSignals(items).map(item => item.id), ['resumed', 'waiting'])
+  assert.deepEqual(filteredInsightSignals(items, 'REVIEW').map(item => item.id), ['resumed'])
+  assert.deepEqual(filteredInsightSignals(items, 'PROGRESS').map(item => item.id), ['waiting'])
   assert.deepEqual(filteredInsightSignals(items, 'ALL', 'history').map(item => item.id), ['late', 'done', 'doneExcluded'])
   assert.deepEqual(filteredInsightSignals(items, 'EXCLUDED', 'history').map(item => item.id), ['late', 'doneExcluded'])
   assert.deepEqual(filteredInsightSignals(items, 'DONE', 'history').map(item => item.id), ['done'])
   assert.equal(items[0].status, 'NOT_REFLECTED')
   assert.equal(isInsightExcluded(items[4]), false)
   assert.equal(insightCategory(items[0]), 'EXCLUDED')
-  assert.deepEqual(insightListOf({ ...items[0], decision: { action: 'RESUME' } }), { mode: 'active', filter: 'OVERDUE' })
+  assert.deepEqual(insightListOf({ ...items[0], decision: { action: 'RESUME' } }), { mode: 'active', filter: 'REVIEW' })
   assert.deepEqual(insightListOf(items[2]), { mode: 'history', filter: 'DONE' })
 })
