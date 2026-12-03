@@ -202,3 +202,21 @@
 .monthly-panel .hierarchy-table.live-gap-table .cell-link:hover { color: #0e8448; text-decoration: underline; text-underline-offset: 3px; }
 .monthly-panel .hierarchy-table.live-gap-table .cell-link:focus-visible { outline: 2px solid #49785a; outline-offset: 4px; }
 .monthly-panel .hierarchy-table.live-gap-table .detail-row:hover td:not(.hierarchy-rail) { background: #f4f7f6; }
+
+/* 계산기 Gap 표 분류 단계: 답안지 시트의 단계 구조를 앱 초록으로 옮김 (대 #0b5e35, 중 #d5ecdd, 소 #eef6f1, 세부 항목은 색 없음)
+   클래스 두 번은 기존 규칙보다 우선하려는 것 */
+.monthly-panel .hierarchy-table.live-gap-table .major-row.major-row { background:#0b5e35; color:#fff; font-weight:700; }
+.monthly-panel .hierarchy-table.live-gap-table .major-row.major-row th,
+.monthly-panel .hierarchy-table.live-gap-table .major-row.major-row .number,
+.monthly-panel .hierarchy-table.live-gap-table .major-row.major-row .major-collapse-button { color:#fff; font-weight:700; }
+.monthly-panel .hierarchy-table.live-gap-table .major-row.major-row .major-collapse-button:hover { color:#c9e3d4; }
+.monthly-panel .hierarchy-table.live-gap-table .major-row.major-row .major-collapse-button:focus-visible { outline-color:#a9cdff; }
+.monthly-panel .hierarchy-table.live-gap-table .major-row.major-row td.number,
+.monthly-panel .hierarchy-table.live-gap-table .major-row.major-row td:last-child { border-left-color:#3a7a58; }
+.monthly-panel .hierarchy-table.live-gap-table .middle-row.middle-row { background:#d5ecdd; color:#0b3d24; font-weight:700; }
+.monthly-panel .hierarchy-table.live-gap-table .minor-row.minor-row { background:#eef6f1; color:#0b3d24; font-weight:700; }
+.monthly-panel .hierarchy-table.live-gap-table .middle-row.middle-row th,
+.monthly-panel .hierarchy-table.live-gap-table .minor-row.minor-row th { color:inherit; font-weight:inherit; }
+.monthly-panel .hierarchy-table.live-gap-table .major-rail.major-rail { background:#0b5e35; }
+.monthly-panel .hierarchy-table.live-gap-table .middle-rail.middle-rail { background:#8fc7a5; }
+.monthly-panel .hierarchy-table.live-gap-table .minor-rail.minor-rail { background:#c3dccb; }

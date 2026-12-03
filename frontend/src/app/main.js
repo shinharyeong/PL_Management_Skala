@@ -13,6 +13,7 @@ import './legacy-design-bridge.css'
 import './density.css'
 import './display-preview.css'
 import './login-page.css'
+import './scrollbar-hover.js'
 import {refreshSharedCopy,startSharedCopySync} from './copy-text.js'
 
 const pinia = createPinia()

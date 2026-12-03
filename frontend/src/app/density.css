@@ -1,7 +1,6 @@
 @media screen {
 /* Shared work-screen density. Financial values, messages and controls remain readable. */
 .app-layout { --workspace-chrome:0px; font-size:14px; line-height:1.5; min-height:calc(100dvh - var(--workspace-chrome)); }
-.app-layout.development-workspace { --workspace-chrome:37px; }
 .app-layout .main-content:not(.home-overview) { max-width:1720px; padding:18px 24px 24px; }
 .app-layout .main-content:not(.home-overview) :is(.page-stack,.management-panels,.org-panel) { gap:12px; }
 .app-layout .main-content:not(.home-overview) h1 { font-size:23px; line-height:32px; letter-spacing:-.7px; }
