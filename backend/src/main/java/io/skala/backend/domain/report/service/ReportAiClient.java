@@ -6,6 +6,7 @@ import io.skala.backend.domain.report.exception.ReportErrorCode;
 import java.time.Duration;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.MediaType;
@@ -22,12 +23,16 @@ import org.springframework.web.client.RestClientResponseException;
  * backend → report-ai 내부 호출(명세 12절). 프론트는 report-ai를 직접 부르지 않는다.
  * 헤더: X-Internal-Token(REPORT_AI_TOKEN), X-User-Id(감사·호출 한도), X-Request-Id.
  * 연결 실패·시간 초과·5xx는 REPORT_AI_UNAVAILABLE(503), 4xx는 REPORT_AI_REJECTED(400).
+ * 의사결정 에이전트(/v1/decision-agent/*)는 오래 걸리므로 agent-base-url이 있으면 그 전용 Pod로 보낸다(없으면 base-url과 같음).
  */
 @Slf4j
 @Component
 public class ReportAiClient {
 
+    private static final String AGENT_PATH = "/v1/decision-agent/";
+
     private final RestClient client;
+    private final RestClient agentClient;
     private final String token;
     private final boolean requireToken;
 
@@ -39,7 +44,9 @@ public class ReportAiClient {
      * Raises: 잘못된 URL 또는 timeout 설정의 IllegalArgumentException.
      * Side Effects: 토큰 필수 설정이 비어 있으면 경고 로그. 네트워크 호출·공용 mapper 변경 없음.
      */
+    @Autowired
     public ReportAiClient(@Value("${app.report-ai.base-url}") String baseUrl,
+                          @Value("${app.report-ai.agent-base-url:}") String agentBaseUrl,
                           @Value("${app.report-ai.token:}") String token,
                           @Value("${app.report-ai.timeout-seconds:240}") int timeoutSeconds,
                           @Value("${app.report-ai.require-token:false}") boolean requireToken,
@@ -47,16 +54,27 @@ public class ReportAiClient {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(5));
         factory.setReadTimeout(Duration.ofSeconds(timeoutSeconds));
-        this.client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory)
-                .messageConverters(converters -> {
-                    converters.removeIf(MappingJackson2HttpMessageConverter.class::isInstance);
-                    converters.add(new MappingJackson2HttpMessageConverter(objectMapper));
-                }).build();
+        this.client = restClient(baseUrl, factory, objectMapper);
+        this.agentClient = agentBaseUrl == null || agentBaseUrl.isBlank()
+                ? client : restClient(agentBaseUrl, factory, objectMapper);
         this.token = token;
         this.requireToken = requireToken;
         if (requireToken && !hasToken()) {
             log.warn("REPORT_AI_TOKEN이 없어 보고서 AI 호출과 내부 보고를 모두 거부합니다(app.report-ai.require-token=true).");
         }
+    }
+
+    /** 에이전트 주소 없이 만든다(모든 경로를 base-url로 보냄). 테스트·로컬용 */
+    public ReportAiClient(String baseUrl, String token, int timeoutSeconds, boolean requireToken, ObjectMapper objectMapper) {
+        this(baseUrl, "", token, timeoutSeconds, requireToken, objectMapper);
+    }
+
+    private static RestClient restClient(String baseUrl, SimpleClientHttpRequestFactory factory, ObjectMapper objectMapper) {
+        return RestClient.builder().baseUrl(baseUrl).requestFactory(factory)
+                .messageConverters(converters -> {
+                    converters.removeIf(MappingJackson2HttpMessageConverter.class::isInstance);
+                    converters.add(new MappingJackson2HttpMessageConverter(objectMapper));
+                }).build();
     }
 
     private boolean hasToken() {
@@ -65,7 +83,8 @@ public class ReportAiClient {
 
     /** JSON 요청 → JSON 응답(/v1/data, /v1/nl-query, /v1/edit) */
     public JsonNode post(String path, Object body, long userId) {
-        return call(() -> client.post().uri(path).headers(h -> headers(h, userId))
+        RestClient target = path.startsWith(AGENT_PATH) ? agentClient : client;
+        return call(() -> target.post().uri(path).headers(h -> headers(h, userId))
                 .contentType(MediaType.APPLICATION_JSON).body(body).retrieve().body(JsonNode.class), path);
     }
 

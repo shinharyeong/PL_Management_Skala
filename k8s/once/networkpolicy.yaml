@@ -12,3 +12,17 @@ spec:
   ingress:
     - from: [{ podSelector: { matchLabels: { app: backend } } }]
       ports: [{ port: 8000, protocol: TCP }]
+---
+# 에이전트 전용 report-ai(ai-agent)도 backend만 부를 수 있게 한다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ai-agent-from-backend-only
+  namespace: p1-2
+  labels: { app.kubernetes.io/part-of: pl-management }
+spec:
+  podSelector: { matchLabels: { app: ai-agent } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: backend } } }]
+      ports: [{ port: 8000, protocol: TCP }]

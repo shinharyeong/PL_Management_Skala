@@ -19,6 +19,8 @@ data:
   SUBMISSION_TEMPLATE_LOCATION: file:/data/templates/submission-template.xlsb
   # 보고서 AI(명세 12절). 토큰 REPORT_AI_TOKEN은 app-secrets에 두고 ai와 같은 값을 쓴다.
   REPORT_AI_URL: http://ai:8000
+  # 의사결정 에이전트는 오래 걸려(최대 180초) 같은 이미지의 전용 Pod로 나눈다. 챗봇·인사이트가 막히지 않게 한다(k8s/ai-agent.yaml).
+  REPORT_AI_AGENT_URL: http://ai-agent:8000
 ---
 apiVersion: apps/v1
 kind: Deployment
