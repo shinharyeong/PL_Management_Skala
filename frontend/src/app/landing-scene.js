@@ -20,6 +20,7 @@ export function createLandingScene(host, { reducedMotion = false, onContextLost 
   const floaters = [], cells = [], shadows = []
   let renderer, environmentTarget, frame = 0, disposed = false, visible = true
   let enabled = !reducedMotion, lastTime = 0, elapsed = 0
+  let scrollPosition = 0, scrollTarget = 0
   const pointer = new Vector2(), target = new Vector2()
   let hovered = -1
   const camera = new OrthographicCamera(-4, 4, 4, -4, .1, 60)
@@ -84,7 +85,7 @@ export function createLandingScene(host, { reducedMotion = false, onContextLost 
   function float(group, x, y, z, phase, amplitude = .06) {
     group.position.set(x, y, z)
     assembly.add(group)
-    floaters.push({ group, y, phase, amplitude, rotation: group.rotation.z })
+    floaters.push({ group, x, y, z, phase, amplitude, rotation: group.rotation.z })
   }
 
   function makeWorkbook() {
@@ -170,14 +171,19 @@ export function createLandingScene(host, { reducedMotion = false, onContextLost 
     elapsed += delta
     const ease = delta ? 1 - Math.exp(-delta * 5) : 1
     pointer.lerp(target, ease)
-    assembly.rotation.y = -.16 + pointer.x * .13
-    assembly.rotation.x = .02 - pointer.y * .07
+    scrollPosition += (scrollTarget - scrollPosition) * ease
+    assembly.rotation.y = -.16 + pointer.x * .13 - scrollPosition * .18
+    assembly.rotation.x = .02 - pointer.y * .07 + scrollPosition * .09
+    assembly.rotation.z = -.07 - scrollPosition * .035
+    assembly.scale.setScalar(1 - scrollPosition * .035)
     for (const item of floaters) {
-      item.group.position.y = item.y + (enabled ? Math.sin(elapsed * .85 + item.phase) * item.amplitude : 0)
+      item.group.position.x = item.x + Math.sign(item.x) * scrollPosition * .18
+      item.group.position.y = item.y + (enabled ? Math.sin(elapsed * .85 + item.phase) * item.amplitude : 0) + Math.sign(item.y) * scrollPosition * .15
+      item.group.position.z = item.z + scrollPosition * .12
       item.group.rotation.z = item.rotation + (enabled ? Math.sin(elapsed * .6 + item.phase) * .014 : 0)
     }
     cells.forEach((cell, index) => {
-      const z = cell.baseZ + (index === hovered ? .16 : 0)
+      const z = cell.baseZ + (index === hovered ? .16 : 0) + (cell.selected ? scrollPosition * .12 : 0)
       cell.group.position.z += (z - cell.group.position.z) * ease
     })
     renderer.render(scene, camera)
@@ -211,9 +217,13 @@ export function createLandingScene(host, { reducedMotion = false, onContextLost 
     hovered = raycaster.intersectObjects(cells.map(cell => cell.mesh), false)[0]?.object.userData.cellIndex ?? -1
   }
   function resetPointer() { target.set(0, 0); hovered = -1 }
+  function setScroll(value = 0) {
+    if (disposed || !enabled) return
+    scrollTarget = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0))
+  }
   function setEnabled(value) {
     enabled = value
-    if (!enabled) resetPointer()
+    if (!enabled) { resetPointer(); scrollTarget = 0 }
     syncLoop()
   }
   let observer, sizeObserver
@@ -305,5 +315,5 @@ export function createLandingScene(host, { reducedMotion = false, onContextLost 
     dispose()
     throw error
   }
-  return { setPointer, resetPointer, setEnabled, dispose }
+  return { setPointer, resetPointer, setScroll, setEnabled, dispose }
 }

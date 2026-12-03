@@ -35,11 +35,11 @@ const gapRows = [
       <div class="lp-demo-title"><div><span class="lp-preview-eyebrow">경영기획팀 · 월간 시트 관리 계산기</span><h3>확인할 항목만 남기기</h3></div><span class="lp-preview-unit">단위 억원</span></div>
       <div class="lp-gap-filters"><span><i></i> 차이율 <strong>± 5%</strong></span><span><i></i> 차이 금액 <strong>0.5억원</strong></span></div>
       <div class="lp-gap-table"><div class="lp-gap-row lp-gap-head"><span>항목</span><span>계획</span><span>실적</span><span>차액</span></div><div v-for="row in gapRows" :key="row.name" class="lp-gap-row"><strong><i></i>{{ row.name }}</strong><span>{{ row.plan }}</span><span>{{ row.actual }}</span><b>{{ row.diff }}</b></div></div>
-      <div class="lp-demo-bottom"><span>3개 항목 선택</span><span class="lp-faux-button">선택 항목 검토하기 <LandingIcon /></span></div>
+      <div class="lp-demo-bottom"><span>3개 항목 선택</span><span class="lp-faux-button">선택 항목 검토하기 </span></div>
     </div>
     <div v-else-if="mode === 'explanation'" class="lp-demo-body">
       <div class="lp-demo-title"><div><span class="lp-preview-eyebrow">제휴상품 · 11월 실적</span><h3>숫자 옆에 남는 대화</h3></div><span class="lp-status lp-status--purple">소명 검토</span></div>
-      <div class="lp-cell-values"><div><span>계획</span><strong>18.0<small>억원</small></strong></div><LandingIcon /><div><span>실적</span><strong>20.4<small>억원</small></strong></div><span>+2.4억원</span></div>
+      <div class="lp-cell-values"><div><span>계획</span><strong>18.0<small>억원</small></strong></div><div><span>실적</span><strong>20.4<small>억원</small></strong></div><span>+2.4억원</span></div>
       <div class="lp-conversation"><div class="lp-chat-avatar">기</div><div><strong>경영기획팀 <span>소명 요청</span></strong><p>계획 대비 매출이 증가한 사유를 확인해 주세요.</p></div></div>
       <div class="lp-conversation lp-conversation--reply"><div class="lp-chat-avatar">조</div><div><strong>조직 담당자 <span>소명 회신</span></strong><p>신규 제휴 계약 매출 2.4억원을 반영했습니다.</p><span class="lp-chat-file"><LandingIcon name="sheet" /> 제휴계약_산출근거.xlsx</span></div></div>
     </div>
