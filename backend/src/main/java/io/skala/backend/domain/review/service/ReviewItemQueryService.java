@@ -88,7 +88,8 @@ public class ReviewItemQueryService {
         grouped.put(ReportItemKind.COST, new TreeMap<>());
         List<ReviewItem> items = reviewItemRepository.findAllWithReportItemBySubmissionId(submissionId).stream()
                 .filter(i -> Boolean.TRUE.equals(i.getActive()) && (currentExplanations.containsKey(i.getId())
-                        || (view.kind() == BaselineKind.NONE && view.request().getMonth() != null)))
+                        || (view.kind() == BaselineKind.NONE && view.request().getMonth() != null)
+                        || (submission.getStatus() == SubmissionStatus.DRAFT && view.request().gapCriteria() != null && Boolean.TRUE.equals(i.getChangeDetected()))))
                 .sorted(Comparator.comparing((ReviewItem i) -> i.getReportItem().getDisplayOrder())
                         .thenComparing(ReviewItem::getId))
                 .toList();

@@ -18,7 +18,8 @@ public record SubmissionRequestResponse(
         UserRef requestedBy,
         long submittedCount,
         long targetCount,
-        String stateToken
+        String stateToken,
+        SubmissionGapCriteria gapCriteria
 ) {
     public record UserRef(String id, String name) {
     }

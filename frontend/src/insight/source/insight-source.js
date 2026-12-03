@@ -12,9 +12,15 @@ async function get(path) {
   return useAppStore().api(`${BASE}${path}`)
 }
 
+/** 결정 저장 요청(경영기획팀만). 인증·오류 처리는 앱의 api 를 그대로 쓴다. */
+async function post(path, body) {
+  const { useAppStore } = await import('../../app/live-store.js')
+  return useAppStore().api(`${BASE}${path}`, { method: 'POST', body })
+}
+
 // 칩은 보고서 4단계에서 사람이 분류한 4종(월정액 추정 Gap · 이연 효과 · 일시적 효과 · 기타 과추정 등)만 그린다.
 const chipsOf = tags => (tags || []).filter(name => REASON_BY_NAME[name]).map(name => ({ type: REASON_BY_NAME[name], label: name }))
-const cardOf = signal => ({ id: String(signal.id), signalType: signal.signalType, status: signal.status, title: signal.title, chips: chipsOf(signal.tags), orgSummary: signal.orgSummary || '', impact: signal.impact })
+const cardOf = signal => ({ id: String(signal.id), signalType: signal.signalType, status: signal.status, title: signal.title, chips: chipsOf(signal.tags), orgSummary: signal.orgSummary || '', impact: signal.impact, decision: signal.decision || null })
 
 /** @type {import('./types.js').InsightSource} */
 export const apiSource = {
@@ -36,9 +42,13 @@ export const apiSource = {
       orgRows: (d.orgRows || []).map(r => ({ ...r, orgId: String(r.organizationId ?? r.orgId) })),
       evidences: d.evidences.map(e => ({ orgName: e.orgName, month: e.month, text: e.quote || '', role: e.role, similarity: e.similarity,
         category: e.category, explanationId: e.explanationId })),
-      track: d.track || null, runId: d.runId, explanationSource: d.explanationSource || 'rule',
+      decisions: d.decisions || [], track: d.track || null, runId: d.runId, explanationSource: d.explanationSource || 'rule',
     }
   },
+  /** 추적 제외(메모 선택). 서버가 같은 건의 중복 요청을 한 번만 저장한다. 판정 status 는 바꾸지 않는다. */
+  excludeSignal: (id, memo = '') => post(`/signals/${encodeURIComponent(id)}/exclusion`, { memo }),
+  /** 추적 재개. 제외 기록이 없으면 null. 이전 결정 이력은 남는다. */
+  resumeSignal: id => post(`/signals/${encodeURIComponent(id)}/resumption`),
 }
 
 export const source = apiSource

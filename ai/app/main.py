@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .api import chat, contract, health, pdf_structure, report
+from .api import helper as helper_api
 from .api import insight as insight_api
 from .config import get_settings, log_key_source
 
@@ -42,6 +43,7 @@ def create_app() -> FastAPI:
     app.include_router(report.router)
     app.include_router(chat.router)
     app.include_router(contract.router)
+    app.include_router(helper_api.router)         # 셀장고 헬퍼 질문 해석(backend 전용)
     app.include_router(insight_api.router)        # 전사 소명 인사이트 내부 API(backend 전용)
     app.include_router(pdf_structure.router)
     return app

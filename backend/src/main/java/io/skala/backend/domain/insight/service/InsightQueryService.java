@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.skala.backend.domain.insight.dto.InsightResponses.Card;
 import io.skala.backend.domain.insight.dto.InsightResponses.Check;
 import io.skala.backend.domain.insight.dto.InsightResponses.Chip;
+import io.skala.backend.domain.insight.dto.InsightResponses.Decision;
 import io.skala.backend.domain.insight.dto.InsightResponses.Evidence;
 import io.skala.backend.domain.insight.dto.InsightResponses.GapNote;
 import io.skala.backend.domain.insight.dto.InsightResponses.Impact;
@@ -44,6 +45,11 @@ public class InsightQueryService {
                     + "WHERE ar.status='DONE' ORDER BY ap.year DESC,aq.month DESC,am.seq DESC,ar.id DESC LIMIT 1)";
     /** 확인이 끝난 상태(신호 개수에서 뺀다) */
     static final String FINAL_STATUSES = "('REFLECTED','NORMALIZED')";
+    /** 담당자가 추적 제외한 건(가장 최근 결정이 EXCLUDE)은 후속 확인 대상·건수·질문 초안에서 뺀다. 신호 별칭 s 가 있는 질의에 붙인다. */
+    static final String NOT_EXCLUDED = " AND coalesce((SELECT d.action FROM insight_track_decision d WHERE d.track_key = s.group_key ORDER BY d.id DESC LIMIT 1), 'RESUME') <> 'EXCLUDE' ";
+    /** 신호 s 의 가장 최근 담당자 결정을 dec_* 열로 붙인다. */
+    static final String LATEST_DECISION = " LEFT JOIN LATERAL (SELECT d.action AS dec_action, d.memo AS dec_memo, u.name AS dec_by, d.decided_at AS dec_at "
+            + "FROM insight_track_decision d JOIN app_user u ON u.id = d.decided_by WHERE s.window_key = 'track' AND d.track_key = s.group_key ORDER BY d.id DESC LIMIT 1) dec ON true ";
     /** 기간 필터: 추적 건의 기간(first_month~last_month)이 [기준 월 - (N-1)개월, 기준 월]과 겹치면 보인다. 기준 월 = 실행한 마스터의 월. 필터는 AI 를 다시 부르지 않는다. */
     private static final String PERIOD = " AND s.first_month <= w.asof AND s.last_month >= w.start ";
     private static final String WINDOW_CTE = "WITH w AS (SELECT make_date(p.year, q.month, 1) AS asof, CASE WHEN ?::int IS NULL THEN make_date(p.year, 1, 1) "
@@ -69,7 +75,7 @@ public class InsightQueryService {
         user.requireRole(UserRole.PLANNER);
         Integer n = monthsOf(window(period));
         List<Map<String, Object>> rows = jdbc.queryForList(WINDOW_CTE + "SELECT r.master_id, to_char(w.asof, 'YYYY-MM') AS m, "
-                + "(SELECT count(*) FROM insight_signal s WHERE s.run_id = r.id AND s.window_key = 'track' AND s.status NOT IN " + FINAL_STATUSES + PERIOD + ") AS n "
+                + "(SELECT count(*) FROM insight_signal s WHERE s.run_id = r.id AND s.window_key = 'track' AND s.status NOT IN " + FINAL_STATUSES + PERIOD + NOT_EXCLUDED + ") AS n "
                 + "FROM insight_analysis_run r CROSS JOIN w WHERE r.id = " + CURRENT_RUN, n, n);
         if (rows.isEmpty()) {
             return new Summary(0, null, null);
@@ -94,7 +100,7 @@ public class InsightQueryService {
                 + "          AND g.month = e.month AND g.scenario = 'ACTUAL' ORDER BY (g.basis = 'PREVIOUS') DESC, g.gap_id DESC LIMIT 1) AS gap_won, "
                 + "       EXISTS (SELECT 1 FROM insight_signal_evidence ev JOIN insight_signal s ON s.id = ev.signal_id "
                 + "               WHERE ev.explanation_id = ec.review_explanation_id AND s.window_key = 'track' AND s.run_id = " + CURRENT_RUN
-                + "                 AND s.status NOT IN " + FINAL_STATUSES + " AND ?::text IS NOT NULL) AS has_signal, "
+                + "                 AND s.status NOT IN " + FINAL_STATUSES + NOT_EXCLUDED + " AND ?::text IS NOT NULL) AS has_signal, "
                 + "       (EXISTS (SELECT 1 FROM report.explanation z WHERE z.org_code = e.org_code AND z.item = e.item AND z.scenario = 'ACTUAL' "
                 + "                AND make_date(z.year, z.month, 1) > make_date(e.year, e.month, 1)) "
                 + "        OR EXISTS (SELECT 1 FROM report.gap g2 WHERE g2.org_code = e.org_code AND g2.item = e.item AND g2.scenario = 'ESTIMATE' "
@@ -123,14 +129,14 @@ public class InsightQueryService {
         user.requireRole(UserRole.PLANNER);
         Integer n = monthsOf(window(period));
         String run = masterId == null ? CURRENT_RUN : "(SELECT id FROM insight_analysis_run WHERE status = 'DONE' AND master_id = " + masterId.longValue() + " ORDER BY id DESC LIMIT 1)";
-        return jdbc.queryForList(WINDOW_CTE.replace(CURRENT_RUN, run) + "SELECT s.* FROM insight_signal s CROSS JOIN w WHERE s.window_key = 'track' AND s.run_id = " + run + PERIOD
+        return jdbc.queryForList(WINDOW_CTE.replace(CURRENT_RUN, run) + "SELECT s.*, dec.dec_action, dec.dec_memo, dec.dec_by, dec.dec_at FROM insight_signal s CROSS JOIN w " + LATEST_DECISION + "WHERE s.window_key = 'track' AND s.run_id = " + run + PERIOD
                         + "ORDER BY (s.status IN " + FINAL_STATUSES + "), (s.status = 'WAITING'), abs(s.impact_won) DESC NULLS LAST, s.id", n, n)
                 .stream().map(this::card).toList();
     }
 
     public SignalDetail signal(AuthenticatedUser user, long id) {
         user.requireRole(UserRole.PLANNER);
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM insight_signal WHERE id = ?", id);
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT s.*, dec.dec_action, dec.dec_memo, dec.dec_by, dec.dec_at FROM insight_signal s " + LATEST_DECISION + "WHERE s.id = ?", id);
         if (rows.isEmpty()) {
             throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
         }
@@ -152,7 +158,8 @@ public class InsightQueryService {
         return new SignalDetail(card(row), new ArrayList<>(orgs.values()), (String) row.get("item_path"),
                 String.valueOf(row.get("first_month")).substring(0, 7), String.valueOf(row.get("last_month")).substring(0, 7),
                 json(row.get("trend_json")), (String) row.get("ai_explanation"), json(row.get("org_rows_json")), evidences,
-                json(row.get("track_json")), row.get("run_id") == null ? null : ((Number) row.get("run_id")).longValue(), (String) row.get("explanation_model"));
+                json(row.get("track_json")), row.get("run_id") == null ? null : ((Number) row.get("run_id")).longValue(), (String) row.get("explanation_model"),
+                decisions((String) row.get("group_key"), (String) row.get("window_key")));
     }
 
     /** 조직·요청의 월간 시트 행에 붙일 AI 표시. 행은 reviewItemId 로 찾는다(이름 매칭 금지). */
@@ -165,7 +172,7 @@ public class InsightQueryService {
                         + "  WHERE s2.run_id = s.run_id AND s2.window_key = 'track' AND e2.organization_id = e.organization_id) AS org_signals "
                         + "FROM insight_signal_evidence e JOIN insight_signal s ON s.id = e.signal_id AND s.superseded_by IS NULL "
                         + "JOIN review_item ri ON ri.id = e.review_item_id JOIN submission sub ON sub.id = ri.submission_id "
-                        + "WHERE e.organization_id = ? AND s.window_key = 'track' AND s.run_id = " + CURRENT_RUN + " AND (?::bigint IS NULL OR sub.request_id = ?) "
+                        + "WHERE e.organization_id = ? AND s.window_key = 'track' AND s.run_id = " + CURRENT_RUN + NOT_EXCLUDED + " AND (?::bigint IS NULL OR sub.request_id = ?) "
                         + "ORDER BY e.review_item_id, s.id", organizationId, requestId, requestId);
         Map<Long, List<Map<String, Object>>> byItem = new LinkedHashMap<>();
         for (Map<String, Object> r : rows) {
@@ -206,7 +213,17 @@ public class InsightQueryService {
         Object impact = row.get("impact_won");
         return new SignalCard(id, (String) row.get("signal_type"), (String) row.get("status"), (String) row.get("title"), tags,
                 (String) row.get("org_summary"), impact == null ? null : new Impact((String) row.get("impact_kind"), impact.toString()),
-                ((Number) row.get("months_count")).intValue());
+                ((Number) row.get("months_count")).intValue(), row.get("dec_action") == null ? null
+                : new Decision((String) row.get("dec_action"), (String) row.get("dec_memo"), (String) row.get("dec_by"), String.valueOf(row.get("dec_at"))));
+    }
+
+    /** 목적: 한 추적 건의 담당자 결정 이력을 최신순으로 읽는다. 재개 후에도 이전 결정이 남아 있다.
+     * Args: trackKey 추적 식별자, windowKey 신호 구분. Returns: 결정 목록(추적 신호가 아니면 빈 목록). Raises: JDBC 오류. Side Effects: 읽기만. */
+    private List<Decision> decisions(String trackKey, String windowKey) {
+        if (!"track".equals(windowKey)) return List.of();
+        return jdbc.queryForList("SELECT d.action, d.memo, u.name, d.decided_at FROM insight_track_decision d JOIN app_user u ON u.id = d.decided_by "
+                + "WHERE d.track_key = ? ORDER BY d.id DESC", trackKey).stream()
+                .map(r -> new Decision((String) r.get("action"), (String) r.get("memo"), (String) r.get("name"), String.valueOf(r.get("decided_at")))).toList();
     }
 
     private JsonNode json(Object value) {

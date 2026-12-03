@@ -368,3 +368,5 @@
 .monthly-panel .monthly-confirm-info{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
 .monthly-panel .monthly-confirm-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .monthly-panel .monthly-confirm-actions input{min-width:240px;padding:8px 12px;border:1px solid var(--line,#e9e9e9);border-radius:8px;font:inherit}
+
+.submission-gap-notice{margin-block:0 12px}

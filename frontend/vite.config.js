@@ -1,4 +1,5 @@
 import { copyEditorPlugin } from './scripts/copy-editor-plugin.js'
+import { displayTypePlugin } from './scripts/display-type-plugin.js'
 import { fileURLToPath, URL } from 'node:url'
 
 import vue from '@vitejs/plugin-vue'
@@ -8,6 +9,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   return {
   plugins: [vue(), copyEditorPlugin()],
+  css: { postcss: { plugins: [displayTypePlugin()] } },
   build: {
     rollupOptions: {
       input: {

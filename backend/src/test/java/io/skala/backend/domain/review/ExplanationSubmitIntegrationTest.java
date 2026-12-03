@@ -215,6 +215,35 @@ class ExplanationSubmitIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(jsonPath("$.code").value("EXPLANATION_LOCKED"));
     }
 
+    @Test
+    void 요청에_고정된_기준_이상만_소명하고_나머지는_작성하지_않아도_제출된다() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+        orgCode = "G" + suffix; orgName = "기준사업부" + suffix;
+        orgId = insert("insert into organization(code,name) values (?,?) returning id", orgCode, orgName);
+        long plannerId = insert("insert into app_user(email,name,role) values (?,'기획','PLANNER') returning id", "p"+suffix+"@gap.io");
+        managerId = insert("insert into app_user(email,name,role,organization_id) values (?,'담당','ORG_MANAGER',?) returning id", "m"+suffix+"@gap.io", orgId);
+        manager = as(new AuthenticatedUser(managerId, UserRole.ORG_MANAGER, orgId));
+        planner = as(new AuthenticatedUser(plannerId, UserRole.PLANNER, null));
+        long plan = insert("insert into annual_plan(year,status) values (2026,'CONFIRMED') on conflict(year) do update set year=excluded.year returning id");
+        long oct = request(plan,10,plannerId,suffix), nov = request(plan,11,plannerId,suffix);
+        jdbc.update("update submission_request set submission_gap_percent_enabled=true,submission_gap_percent=5,submission_gap_amount_enabled=true,submission_gap_amount=50 where id=?",nov);
+        long previous = draft(oct,"oct",data(List.of(line(10,SALES_KEY,"REVENUE",value(11,"ESTIMATE","1000","O10"),value(12,"ESTIMATE","1000","P10")))));
+        validate(previous);
+        jdbc.update("update submission set status='APPROVED',seq=1,approved_seq=1 where id=?",previous);
+        long current = draft(nov,"nov",data(List.of(line(10,SALES_KEY,"REVENUE",value(11,"ACTUAL","1050","O10"),value(12,"ESTIMATE","1001","P10")))));
+        validate(current).andExpect(jsonPath("$.progress.required").value(1));
+        JsonNode list=json(mvc.perform(get("/api/v1/review-items").param("view","ORG").param("submissionId",String.valueOf(current)).with(manager)).andExpect(status().isOk()));
+        JsonNode required=find(list,"11","ACTUAL","제품매출");
+        assertThat(required.get("answerState").asText()).isEqualTo("EMPTY");
+        assertThat(find(list,"12","ESTIMATE","제품매출").get("answerState").asText()).isEqualTo("NOT_REQUIRED");
+        submit(current,submissionToken(current)).andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("ANSWER_REQUIRED"));
+        answer(required.get("reviewItemId").asText(),required.get("stateToken").asText(),"수주 증가").andExpect(status().isOk());
+        mvc.perform(get("/api/v1/submissions/{id}",current).with(manager)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.gapCriteria.amount").value("50")).andExpect(jsonPath("$.validation.canSubmit").value(true));
+        submit(current,submissionToken(current)).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("select count(*) from review_explanation e join review_item ri on ri.id=e.review_item_id where ri.submission_id=?",Integer.class,current)).isEqualTo(1);
+    }
+
     private ResultActions validate(long submissionId) throws Exception {
         return mvc.perform(post("/api/v1/submissions/{id}/validation", submissionId).with(manager)
                         .header("Idempotency-Key", key()).contentType(MediaType.APPLICATION_JSON)

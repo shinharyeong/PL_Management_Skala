@@ -466,7 +466,7 @@ function goto(next) {
 
         <template v-else-if="step === 2">
           <div class="rs-bar"><div class="rs-bar-acts"><button type="button" class="rs-btn ghost" :disabled="busy" @click="goto(1)">← 구성 확인</button></div>
-            <div class="rs-bar-acts"><button type="button" class="rs-btn" :disabled="busy || !validBase" @click="goto(3)">소명 분류 →</button></div></div>
+            <div class="rs-bar-acts"><button type="button" class="rs-btn" :disabled="busy || !validBase" @click="goto(3)">소명 분류</button></div></div>
           <ReportDataSelect :definition="definition" :base="base" :periods="periods" :metrics="metrics" :busy="busy"
             @year="changeYearValue" @month="changeMonth" @period="changePeriod" @offset="changeOffset" @edited="invalidate" @addMetric="addMetric" />
           <div class="rs-extra rs-panel">
@@ -486,7 +486,7 @@ function goto(next) {
 
         <template v-else-if="step === 3">
           <div class="rs-bar"><div class="rs-bar-acts"><button type="button" class="rs-btn ghost" :disabled="busy" @click="goto(2)">← 데이터 선택</button></div>
-            <div class="rs-bar-acts"><button type="button" class="rs-btn" :disabled="busy || !validBase || !explanations" @click="run(fill)">보고서 생성 →</button></div></div>
+            <div class="rs-bar-acts"><button type="button" class="rs-btn" :disabled="busy || !validBase || !explanations" @click="run(fill)">보고서 생성</button></div></div>
           <ReportClassify :explanations="explanations" :categories="assignable" :unit="reportUnit" :busy="busy"
             @classify="(item, id) => run(() => classify(item, id))" @load="run(loadExplanations)" />
         </template>

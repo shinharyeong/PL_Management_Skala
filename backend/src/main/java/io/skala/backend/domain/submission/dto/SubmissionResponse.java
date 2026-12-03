@@ -1,5 +1,6 @@
 package io.skala.backend.domain.submission.dto;
 
+import io.skala.backend.domain.request.dto.SubmissionGapCriteria;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.skala.backend.domain.request.value.RequestType;
 import io.skala.backend.domain.submission.value.SubmissionStatus;
@@ -31,7 +32,8 @@ public record SubmissionResponse(
         Validation validation,
         BaselineResponse baseline,
         SummaryRef previousSubmission,
-        SummaryRef nextSubmission
+        SummaryRef nextSubmission,
+        SubmissionGapCriteria gapCriteria
 ) {
 
     public record OrganizationRef(String id, String code, String name) {

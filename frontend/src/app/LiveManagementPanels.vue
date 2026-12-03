@@ -1,6 +1,9 @@
 <script setup>
 import vTableViewport from './table-viewport.js'
-import {ref,watch,computed,onMounted,onBeforeUnmount} from 'vue'
+import {ref,watch,computed,nextTick,onMounted,onBeforeUnmount} from 'vue'
+import {useRoute,useRouter} from 'vue-router'
+import {helperTarget,helperTargetFresh,settleHelperTarget} from './helper-target.js'
+import {archiveTargetFromQuery} from './helper-guide.js'
 import {useAppStore} from './live-store.js'
 import {seoulPeriod,seoulDeadline} from './domain.js'
 import {status,saveFile} from './live-api.js'
@@ -24,7 +27,7 @@ import PTextarea from 'primevue/textarea'
 import './management.css'
 import './management-live.css'
 import './organization-tables.css'
-const props=defineProps({page:String}),emit=defineEmits(['navigate']),store=useAppStore()
+const props=defineProps({page:String}),emit=defineEmits(['navigate']),store=useAppStore(),route=useRoute(),router=useRouter()
 const year=ref(store.notificationTarget?.year||seoulPeriod().year),archiveYear=ref(seoulPeriod().year),month=ref(seoulPeriod().month)
 const recipients=ref([]),due=ref(''),message=ref('연간 계획을 작성해 제출해 주세요.'),expanded=ref(''),reply=ref(null),comment=ref(''),formError=ref('')
 const annualMasters=ref(null),annualMasterError=ref('')
@@ -38,6 +41,9 @@ const acceptedCount=computed(()=>store.annualRows.filter(t=>t.latestSubmission?.
 const allRecipients=computed({get:()=>!!store.organizations.length&&recipients.value.length===store.organizations.length,set:value=>recipients.value=value?store.organizations.map(o=>o.id):[]})
 const expandedAnnualRows=computed(annualExpansion)
 const archiveChanges=computed(flattenArchiveChanges)
+// 셀장고 헬퍼 바로가기: focusExplanation 강조할 소명 ID, archiveFocus 'row'(소명 행)·'version'(승인본만), archiveNotice 안내
+const focusExplanation=ref(null),archiveFocus=ref(''),archiveNotice=ref(''),orgReady=ref(false)
+let targetGeneration=0
 const archiveRoot=ref(null),archiveStickyTop=ref(100),archivePanelHeight=ref(640)
 let archiveHeaderObserver
 function measureArchive(){if(archiveRoot.value)archivePanelHeight.value=Math.max(280,window.innerHeight-Math.max(archiveStickyTop.value,archiveRoot.value.getBoundingClientRect().top)-24)}
@@ -48,7 +54,11 @@ onMounted(()=>{const header=document.querySelector('.topbar');if(header){archive
 onBeforeUnmount(()=>archiveHeaderObserver?.disconnect())
 const archiveMonths=Array.from({length:12},(_,i)=>({label:(i+1)+'월',value:i+1}))
 const archiveMaxYear=seoulPeriod().year+1
-const archiveYears=[seoulPeriod().year-1,seoulPeriod().year,archiveMaxYear].map(value=>({label:value+'년',value}))
+// 연도 선택: 기본(전년·올해·내년)에 서버에서 확인한 실제 승인본 연도와 현재 선택 연도를 합친다. 특정 연도를 코드에 고정하지 않는다.
+const knownYears=ref([])
+const archiveYears=computed(()=>[...new Set([seoulPeriod().year-1,seoulPeriod().year,archiveMaxYear,...knownYears.value,archiveYear.value].filter(validYear))].sort((a,b)=>a-b).map(value=>({label:value+'년',value})))
+/** 승인된 소명이 있는 제출 연도를 읽어 연도 선택에 더한다. Raises: 없음(실패하면 기본 연도만 쓴다). Side Effects: 읽기 전용 HTTP 요청. */
+async function loadArchiveYears(){try{const result=await store.api('/api/v1/archive/explanations?limit=1');knownYears.value=[...new Set([...knownYears.value,...(result.years||[])])]}catch{/* 기본 연도만 쓴다 */}}
 const dateTime=value=>value?new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(value)):'—'
 let masterGeneration=0,generation=0,archiveGeneration=0,replyGeneration=0,changeGeneration=0,disposed=false
 onBeforeUnmount(()=>{disposed=true;masterGeneration++;generation++;archiveGeneration++;replyGeneration++;changeGeneration++})
@@ -65,11 +75,22 @@ async function load(){
    await store.loadAnnual(year.value);if(g!==generation)return
    recipients.value=store.organizations.map(o=>o.id)
    const target=store.notificationTarget
-   if(props.page==='annual'&&target?.organizationId){const row=store.annualRows.find(t=>t.organization.id===target.organizationId);if(row){await openRow(row);await revealOrganization('annual-org-'+row.organization.id,()=>g===generation&&props.page==='annual'&&expanded.value===row.organization.id)}store.notificationTarget=null}
+   if(props.page==='annual'&&target?.organizationId){const row=store.annualRows.find(t=>t.organization.id===target.organizationId);if(row){if(expanded.value===row.organization.id)await openRow(row);await revealOrganization('annual-org-'+row.organization.id,()=>g===generation&&props.page==='annual',expanded.value===row.organization.id?undefined:()=>openRow(row))}store.notificationTarget=null}
    // 홈 To Do에서 연도만 넘긴 경우(#135): 연도는 화면에 반영했으니 비워 다음 진입에 남지 않게 한다
    else if(props.page==='annual'&&target&&!target.organizationId)store.notificationTarget=null
   }
-  if(props.page==='organizations'){await store.loadOrganizations();if(g!==generation)return;org.value ||=store.organizations[0]?.id||'';await Promise.all([loadArchive(),loadArchiveMasters()])}
+  if(props.page==='organizations'){
+   orgReady.value=false
+   await store.loadOrganizations();if(g!==generation)return
+   loadArchiveYears()
+   const target=pendingArchiveTarget()
+   // 헬퍼·새로고침으로 목적지가 정해진 경우 그 조직·연월을 먼저 연다. 아니면 기존 기본 조회.
+   if(target){org.value=target.org;archiveYear.value=target.year;month.value=target.month;knownYears.value=[...new Set([...knownYears.value,target.year])]}
+   else org.value ||=store.organizations[0]?.id||''
+   await Promise.all([loadArchive(),loadArchiveMasters()]);if(g!==generation)return
+   orgReady.value=true
+   if(target)await applyArchiveTarget(target,{loaded:true})
+  }
  }catch(e){if(g===generation)store.error=e.message}
 }
 watch([()=>props.page,year],load,{immediate:true})
@@ -116,10 +137,49 @@ async function loadArchiveMasters(){
  if(monthly.status==='fulfilled')masters.value=monthly.value.items;else store.error=monthly.reason.message
  if(annual.status==='fulfilled')annualMasters.value=annual.value;else annualMasterError.value=annual.reason.message
 }
-async function selectMonth(value){month.value=value;await Promise.all([archiveView.value==='organization'?loadArchive():Promise.resolve(),loadArchiveMasters()])}
-async function selectOrganization(id){archiveView.value='organization';org.value=id;await loadArchive()}
+/** 헬퍼 요청(10초 이내) 또는 라우트 쿼리에서 아카이브 목적지를 읽는다. 요청은 여기서 처리했다고 표시해 다시 쓰이지 않게 한다. */
+function pendingArchiveTarget(){
+ const request=helperTarget.value
+ if(request&&request.page==='organizations'&&request.id==='archive-explanation'&&helperTargetFresh(request)){
+  const target=archiveTargetFromQuery(request);settleHelperTarget(request);if(target)return target
+ }
+ return route.query.org&&(route.query.version||route.query.explanation)?archiveTargetFromQuery(route.query):null
+}
+/** 목적지의 승인본을 열고 소명 행을 강조한다: 사업부 → 제출 연월 → 승인 버전 펼치기 → 소명 행.
+ * 조직·버전·소명 ID의 관계는 조회 결과(버전 이력·변경 이력)에서 확인한 것만 쓰고, 행을 특정할 수 없으면 승인본 열기까지만 한다.
+ * 이미 열린 버전은 닫지 않는다. Args: target {org, year, month, version, explanation}, loaded 같은 조직·연월을 이미 불러왔는지. Side Effects: 읽기 전용 조회와 화면 상태. */
+async function applyArchiveTarget(target,{loaded=false}={}){
+ const g=++targetGeneration
+ archiveView.value='organization';focusExplanation.value=null;archiveFocus.value='';archiveNotice.value=''
+ if(!store.organizations.some(o=>o.id===target.org)){archiveNotice.value='해당 사업부를 찾지 못했어요.';return}
+ const moved=!loaded&&(org.value!==target.org||archiveYear.value!==target.year||month.value!==target.month||!archive.value)
+ org.value=target.org;archiveYear.value=target.year;month.value=target.month
+ if(!knownYears.value.includes(target.year))knownYears.value=[...knownYears.value,target.year]
+ if(moved)await Promise.all([loadArchive(),loadArchiveMasters()])
+ if(disposed||g!==targetGeneration)return
+ const history=archive.value?.history||[]
+ const version=target.version?history.find(item=>item.submissionId===target.version):null
+ if(!version){archiveNotice.value=history.length?'해당 승인본을 찾지 못해 이 달의 승인본 목록을 보여 드려요.':'이 달의 승인본이 없어요.';return}
+ await ensureChanges(version)
+ if(disposed||g!==targetGeneration)return
+ const ids=(changeHistory.value?.dates||[]).flatMap(date=>date.items.map(item=>String(item.explanationId)))
+ if(target.explanation&&ids.filter(id=>id===target.explanation).length===1){focusExplanation.value=target.explanation;archiveFocus.value='row'}
+ else{archiveFocus.value='version';if(target.explanation)archiveNotice.value='소명 행을 특정하지 못해 승인본만 열었어요.'}
+}
+// 이 화면이 이미 열려 있을 때 헬퍼가 같은 목적지를 다시 요청해도(또는 다른 소명을 고를 때) 반응한다.
+watch(helperTarget,()=>{if(props.page==='organizations'&&orgReady.value){const target=pendingArchiveTarget();if(target)applyArchiveTarget(target)}})
+/** 수동 탐색을 시작하면 라우트 쿼리의 헬퍼 목적지를 지워, 새로고침이 사용자의 현재 선택을 되돌리지 않게 한다. */
+function clearArchiveTarget(){focusExplanation.value=null;archiveFocus.value='';archiveNotice.value='';if(route.query.org||route.query.version||route.query.explanation)router.replace({name:'organizations'})}
+async function selectMonth(value){clearArchiveTarget();month.value=value;await Promise.all([archiveView.value==='organization'?loadArchive():Promise.resolve(),loadArchiveMasters()])}
+async function selectOrganization(id){clearArchiveTarget();archiveView.value='organization';org.value=id;await loadArchive()}
 /** 버전 행을 누르면 그 아래에 제출 엑셀을 펼치고, 펼친 행을 다시 누르면 접는다(한 번에 한 버전만 펼친다). */
-async function showChanges(version){
+/** 버전 행을 열린 상태로 맞춘다. 이미 열려 있으면 닫거나 다시 불러오지 않는다(헬퍼 바로가기용). */
+async function ensureChanges(version){
+ if(selectedVersion.value===version.submissionId&&changeHistory.value)return
+ const g=++changeGeneration;selectedVersion.value=version.submissionId;changeHistory.value=null
+ await store.run(async()=>{const result=await store.api('/api/v1/submissions/'+version.submissionId+'/change-history');if(g===changeGeneration)changeHistory.value=result})
+}
+async function showChanges(version){clearArchiveTarget()
  if(selectedVersion.value===version.submissionId){changeGeneration++;selectedVersion.value='';changeHistory.value=null;return}
  const g=++changeGeneration;selectedVersion.value=version.submissionId;changeHistory.value=null
  await store.run(async()=>{const result=await store.api('/api/v1/submissions/'+version.submissionId+'/change-history');if(g===changeGeneration)changeHistory.value=result})
@@ -150,7 +210,7 @@ function validYear(value){return Number.isInteger(value)&&value>=2000&&value<=99
  * Returns: Promise<void>. Raises: 없음; 조회 오류는 기존 화면 상태로 처리한다.
  * Side Effects: 기준 연도·이력 표시 갱신과 읽기 전용 HTTP 조회.
  */
-async function changeArchiveYear(value){if(!validYear(value)||value>archiveMaxYear)return;archiveYear.value=value;await Promise.all([loadArchive(),loadArchiveMasters()])}
+async function changeArchiveYear(value){if(!validYear(value)||value>archiveMaxYear)return;clearArchiveTarget();archiveYear.value=value;await Promise.all([loadArchive(),loadArchiveMasters()])}
 
 /** 펼친 조직 행을 PrimeVue 표에서 강조한다.
  * Args: target 조직별 제출 상태.
@@ -184,7 +244,7 @@ function flattenArchiveChanges(){return (changeHistory.value?.dates||[]).flatMap
   <template v-else-if="page==='annual'">
 
 
-   <section class="card mg-annual-progress mg-annual-organizations organization-progress"><div class="mg-section-heading"><h2><span data-copy-key="managementText.text023">{{ copy.managementText.text023 }}</span></h2></div><div class="mg-table-scroll" tabindex="0" role="region" v-table-viewport="88" aria-label="연간 계획 조직별 진행 현황"><table class="mg-table"><thead><tr><th><span data-copy-key="managementText.text028">{{ copy.managementText.text028 }}</span></th><th><span data-copy-key="managementText.text029">{{ copy.managementText.text029 }}</span></th><th><span data-copy-key="managementText.text031">{{ copy.managementText.text031 }}</span></th><th>수신일(최신 기준)</th><th>수신 담당자</th><th>상태</th><th>버전</th></tr></thead><tbody>
+   <section class="card mg-annual-progress mg-annual-organizations organization-progress"><div class="mg-section-heading"><h2><span data-copy-key="managementText.text023">{{ copy.managementText.text023 }}</span></h2></div><div class="mg-table-scroll" tabindex="0" role="region" v-table-viewport.fill="32" aria-label="연간 계획 조직별 진행 현황"><table class="mg-table"><thead><tr><th><span data-copy-key="managementText.text028">{{ copy.managementText.text028 }}</span></th><th><span data-copy-key="managementText.text029">{{ copy.managementText.text029 }}</span></th><th><span data-copy-key="managementText.text031">{{ copy.managementText.text031 }}</span></th><th>수신일(최신 기준)</th><th>수신 담당자</th><th>상태</th><th>버전</th></tr></thead><tbody>
      <template v-for="target in store.annualRows" :key="target.organization.id">
       <tr :id="'annual-org-'+target.organization.id" class="organization-reveal-row organization-progress-row" :class="{'mg-selected-row':expanded===target.organization.id}" @click="toggleRow(target)"><td><button class="mg-row-link" :aria-expanded="expanded===target.organization.id" @click.stop="toggleRow(target)">{{target.organization.name}}</button></td><td>{{target.organization.code}}</td><td>{{tableDateTime(target.dueAt,{year:false})}}</td><td>{{tableDateTime(target.latestSubmission?.submittedAt,{year:false})}}</td><td>{{managerOf(target.organization.id)}}</td><td><span class="badge organization-status" :data-status="annualTargetStatus(target).label">{{annualTargetStatus(target).label}}</span></td><td class="organization-version">{{target.latestSubmission ? versionLabel(target.latestSubmission.label)||'—' : '—'}}</td></tr>
       <tr v-if="expanded===target.organization.id" class="mg-expanded"><td colspan="7"><article v-if="reply" class="mg-reply"><h3>{{reply.submittedBy?.name||'—'}} · {{reply.organization.name}}</h3><small class="muted">{{dateTime(reply.submittedAt)}} <span data-copy-key="managementText.text033">{{ copy.managementText.text033 }}</span></small><p>{{reply.replyMessage||'회신 메시지 없음'}}</p><button class="btn mg-file-btn" @click="store.run(()=>store.downloadSubmission(reply.id,reply.file.name))">{{reply.file.name}} ↓</button><div class="mg-history-note"><strong><span data-copy-key="managementText.text034">{{ copy.managementText.text034 }}</span></strong><p>{{tableDateTime(target.requestedAt,{year:false})}} <span data-copy-key="managementText.text035">{{ copy.managementText.text035 }}</span></p><p>{{dateTime(reply.submittedAt)}} · {{reply.label}} · {{reply.file.name}}</p></div><label class="mg-field"><span data-copy-key="managementText.text036">{{ copy.managementText.text036 }}</span><textarea v-model="comment" rows="3" :placeholder="reply.status==='PENDING' ? '회신에 대한 경영기획 코멘트를 입력하세요.' : '저장된 코멘트가 없습니다.'" :readonly="reply.status!=='PENDING'" aria-describedby="annual-comment-help"></textarea></label><p id="annual-comment-help" class="mg-small-note" role="status">{{ reply.status==='PENDING' ? '코멘트는 승인 또는 재요청할 때 함께 저장됩니다.' : '현재 상태: '+annualTargetStatus(target).label+' · 처리가 완료된 제출본입니다. 코멘트 추가·수정은 현재 서버에서 지원하지 않습니다.' }}</p><div class="mg-actions"><button class="btn" :disabled="store.busy||!comment.trim()||reply.status!=='PENDING'" @click="decide('REJECT')"><span data-copy-key="managementText.text037">{{ copy.managementText.text037 }}</span></button><button class="btn primary" :disabled="store.busy||reply.status!=='PENDING'" @click="decide('APPROVE')">{{reply.status==='APPROVED'?'승인 완료':'제출본 승인'}}</button></div></article><p v-else class="mg-empty">{{target.latestSubmission?'회신을 불러오는 중입니다.':target.selected?'아직 회신한 내용이 없습니다.':'아직 연간 계획 요청을 보내지 않았습니다.'}}</p></td></tr>
@@ -206,8 +266,8 @@ function flattenArchiveChanges(){return (changeHistory.value?.dates||[]).flatMap
     <div class="mg-archive-main"><div class="mg-section-heading mg-archive-heading"><div class="mg-archive-title"><h2>{{archiveTitle}}</h2><span v-if="archiveView==='organization'" class="mg-archive-manager"><span data-copy-key="managementText.text049">{{ copy.managementText.text049 }}</span> {{selectedOrg?.author||'—'}}</span></div><div class="mg-archive-selectors"><PSelect class="mg-month-toggle mg-year-toggle" aria-label="조회 연도 선택" :model-value="archiveYear" :options="archiveYears" option-label="label" option-value="value" @update:model-value="changeArchiveYear" /><PSelect v-if="archiveView!=='annual-master'" class="mg-month-toggle" aria-label="조회 월 선택" :model-value="month" :options="archiveMonths" option-label="label" option-value="value" @update:model-value="selectMonth" /></div></div>
      <div class="mg-archive-content" tabindex="0" role="region" aria-label="아카이브 이력">
      <template v-if="archiveView==='organization'">
-     <p v-if="archiveLoading" class="muted" role="status"><span data-copy-key="managementText.text052">{{ copy.managementText.text052 }}</span></p><h2>{{month}}<span data-copy-key="managementText.text053">{{ copy.managementText.text053 }}</span></h2>
-     <div class="mg-table-scroll"><table class="mg-table"><thead><tr><th><span data-copy-key="managementText.text054">{{ copy.managementText.text054 }}</span></th><th><span data-copy-key="managementText.text055">{{ copy.managementText.text055 }}</span></th><th><span data-copy-key="managementText.text019">{{ copy.managementText.text019 }}</span></th><th><span data-copy-key="managementText.text056">{{ copy.managementText.text056 }}</span></th></tr></thead><tbody><template v-for="version in archive?.history" :key="version.submissionId"><tr class="mg-version-row" :class="{'mg-blue-row':selectedVersion===version.submissionId}" @click="showChanges(version)"><td><button class="mg-row-link" :aria-expanded="selectedVersion===version.submissionId" @click.stop="showChanges(version)"><span class="mg-version-caret" aria-hidden="true">{{selectedVersion===version.submissionId?'▾':'▸'}}</span>{{versionLabel(version.label)}}</button></td><td>{{dateTime(version.lastModifiedAt)}}</td><td><button class="mg-icon-button" :disabled="store.busy" :aria-label="(version.file?.name||version.label)+' 다운로드'" @click.stop="store.run(()=>store.downloadSubmission(version.submissionId,version.file?.name))">↓</button></td><td><span class="badge" :class="'mg-status-'+statusTone(status(version.status))">{{status(version.status)}}</span></td></tr><tr v-if="selectedVersion===version.submissionId" class="mg-version-detail"><td colspan="4"><SubmissionWorkbookViewer :key="version.submissionId" :submission-id="version.submissionId" :file-name="version.file?.name||''" :change-history="changeHistory" :format-date="dateTime" /></td></tr></template><tr v-if="archive&&!archive.history.length"><td colspan="4" class="mg-empty"><span data-copy-key="managementText.text057">{{ copy.managementText.text057 }}</span></td></tr></tbody></table></div>
+     <p v-if="archiveLoading" class="muted" role="status"><span data-copy-key="managementText.text052">{{ copy.managementText.text052 }}</span></p><p v-if="archiveNotice" class="muted" role="status">{{archiveNotice}}</p><h2>{{month}}<span data-copy-key="managementText.text053">{{ copy.managementText.text053 }}</span></h2>
+     <div class="mg-table-scroll"><table class="mg-table"><thead><tr><th><span data-copy-key="managementText.text054">{{ copy.managementText.text054 }}</span></th><th><span data-copy-key="managementText.text055">{{ copy.managementText.text055 }}</span></th><th><span data-copy-key="managementText.text019">{{ copy.managementText.text019 }}</span></th><th><span data-copy-key="managementText.text056">{{ copy.managementText.text056 }}</span></th></tr></thead><tbody><template v-for="version in archive?.history" :key="version.submissionId"><tr class="mg-version-row" :class="{'mg-blue-row':selectedVersion===version.submissionId}" @click="showChanges(version)"><td><button class="mg-row-link" :data-helper-target="selectedVersion===version.submissionId&&archiveFocus==='version'?'archive-explanation':undefined" :aria-expanded="selectedVersion===version.submissionId" @click.stop="showChanges(version)"><span class="mg-version-caret" aria-hidden="true">{{selectedVersion===version.submissionId?'▾':'▸'}}</span>{{versionLabel(version.label)}}</button></td><td>{{dateTime(version.lastModifiedAt)}}</td><td><button class="mg-icon-button" :disabled="store.busy" :aria-label="(version.file?.name||version.label)+' 다운로드'" @click.stop="store.run(()=>store.downloadSubmission(version.submissionId,version.file?.name))">↓</button></td><td><span class="badge" :class="'mg-status-'+statusTone(status(version.status))">{{status(version.status)}}</span></td></tr><tr v-if="selectedVersion===version.submissionId" class="mg-version-detail"><td colspan="4"><SubmissionWorkbookViewer :key="version.submissionId" :submission-id="version.submissionId" :file-name="version.file?.name||''" :change-history="changeHistory" :format-date="dateTime" :focus-explanation-id="selectedVersion===version.submissionId?focusExplanation:null" /></td></tr></template><tr v-if="archive&&!archive.history.length"><td colspan="4" class="mg-empty"><span data-copy-key="managementText.text057">{{ copy.managementText.text057 }}</span></td></tr></tbody></table></div>
      </template>
      <!-- 월별 취합본: 조직별 버전 이력과 같은 표(버전명·최종 수정 일시·파일·상태)로 보이고, 행을 눌러야 엑셀이 펼쳐진다. -->
      <template v-if="archiveView==='monthly-master'">

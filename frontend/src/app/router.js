@@ -6,10 +6,14 @@ export const pageTitles = copy.pages
 // Client navigation guards complement server authorization.
 export function createAppRouter(history, store) {
   const router = createRouter({ history, routes: [
+    { path: '/', name: 'landing', component: { render: () => null } },
     ...Object.keys(pageTitles).map(name => ({ path: `/${name}`, name, component: { render: () => null } })),
     { path: '/:pathMatch(.*)*', redirect: '/login' },
   ] })
   router.beforeEach(to => {
+    if (to.name === 'landing') {
+      return store.actor ? { name: store.actor.role === 'org' ? 'org-requests' : 'home', replace: true } : true
+    }
     if (to.name === 'login') return store.actor ? { name: store.actor.role === 'org' ? 'org-requests' : 'home', replace: true } : true
     if (!store.actor) return { name: 'login', replace: true }
     const isOrgPage = String(to.name).startsWith('org-')

@@ -151,6 +151,7 @@ AUTH-03은 인증 확인 후 현재 토큰만 메모리에서 폐기한다. 멱�
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | NOTI-01 | GET | `/notifications` | 알림 목록(날짜 묶음) + 요약 지표 + 유형별 건수 | `type`=ALL·SUBMISSION·REPLY·OVERDUE, `unreadOnly`, `sort`=LATEST | `summary{unreadCount, replyPendingCount, overdueOrganizationCount}`, `typeCounts`, `groups[{date, items[{id,type,title,organization,actor,occurredAt,read,link{path,query}}]}]` | P | NOTI-A-001, 002, 003, 005 | notification |
 | NOTI-02 | POST | `/notifications/read` | 읽음 처리. 모두 읽음 또는 선택 | `ids[]` 또는 `all: true` | `unreadCount` | P | NOTI-A-004 | notification.read_at |
+| NOTI-03 | POST | `/notifications/unread` | 선택 알림 보관 해제. 로그인한 담당자의 알림만 처리하고 재시도 시 같은 결과 | `ids[]`(1~200개), `Idempotency-Key`; `all`은 허용하지 않음 | `unreadCount` | P | NOTI-A-004 | notification.read_at |
 
 `link`는 [검토하기]·[현황 보기]로 이동할 화면 경로와 선택할 요청·조직·항목 ID를 담는다(FR-NOTI-A-005). 수락·재요청은 이동한 화면의 API로 한다.
 
@@ -216,9 +217,10 @@ HOME-03~06 계산 기준:
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | ARCH-01 | GET | `/organizations` | 조직 검색·선택 (REQ-01과 같음) | `q` | 조직 목록 | P | ARCH-001 | organization |
 | ARCH-02 | GET | `/organizations/{organizationId}/versions` | 월별 최종 버전, 월을 고르면 그 달 버전 이력 | `year`, `month`(선택) | `months[{month, finalLabel}]`, `history[{submissionId, label, status, lastModifiedAt, file{name, url}}]` | P | ARCH-002 | submission |
-| ARCH-03 | GET | `/submissions/{submissionId}/change-history` | 버전의 변경 이력(변경 일자별 항목·소명 사유, 소명/재소명). 아카이브 화면은 승인된 제출본만 보이고, 이 값과 PROOF-02의 answerCell·reflected로 제출 원본 엑셀에서 승인됨 항목의 답안지 칸에만 사유를 표시한다 | — | `dates[{changedAt, state: EXPLAINED·RE_EXPLAINED, items[{no, code, name, month, scenario, explanation}]}]` | P | ARCH-003 | review_item, review_explanation |
+| ARCH-03 | GET | `/submissions/{submissionId}/change-history` | 버전의 변경 이력(변경 일자별 항목·소명 사유, 소명/재소명). 아카이브 화면은 승인된 제출본만 보이고, 이 값과 PROOF-02의 answerCell·reflected로 제출 원본 엑셀에서 승인됨 항목의 답안지 칸에만 사유를 표시한다 | — | `dates[{changedAt, state: EXPLAINED·RE_EXPLAINED, items[{no, code, name, month, scenario, explanation, explanationId, round}]}]` (`explanationId`는 review_explanation.id로 ARCH-06 검색 결과와 같은 값, `round` 1 = 최초 소명·2 이상 = 재소명) | P | ARCH-003 | review_item, review_explanation |
 | ARCH-04 | GET | `/masters` | 월별 master 목록과 상태 | `year` | `items[{id, month, label, state: WAITING·CONFIRMED, createdAt}]` | P | ARCH-004 | master_version |
 | ARCH-05 | GET | `/masters/{masterId}/file` | master 엑셀 다운로드 | — | xlsx 스트림 | P | ARCH-004 | master_source |
+| ARCH-06 | GET | `/archive/explanations` | 승인된 월간 제출본의 소명 검색(셀장고 헬퍼). 승인(APPROVED) 제출본의 답변 있는 소명만, 읽기 전용 | `organizationId`, `year`, `month`(제출 월 또는 소명 대상 월), `q`(공백 구분 검색어 최대 5개, 모두 항목명·소명 글에 포함), `limit`(1~50, 기본 20) | `items[{explanationId, submissionId, organizationId, organizationName, year, submissionMonth, versionLabel, approvedLabel, itemCode, itemName, targetMonth, scenario, round, answeredAt, explanation}]`, `years[]`(걸린 제출 연도), `truncated` | P | — | review_explanation, review_item, submission |
 
 ## 7. 요청함 (FR-NOTI-U) — 조직 담당자
 
@@ -446,6 +448,21 @@ APPROVE 기록에는 최신 계산에서 같은 REVIEWED 후보가 포함되어�
 운영 DB는 허용된 조회만 사용한다. 단위·mock·대역 검증과 실제 DB 통합 검증을 구분하며,
 실제 DB migration 및 업무 흐름 통합은 아직 검증하지 않았다. 실행 결과는 개발 문서에 기록한다.
 
+## 11-1. 셀장고 헬퍼 (경영기획팀)
+
+우측 하단 `?` 말풍선. 메뉴·화면 위치와 업무 절차, 승인본 소명 위치를 짧은 경로와 바로가기로 안내한다. 화면 이동·펼치기·포커스까지만 하며
+추적 제외·재개·승인 같은 업무 변경 API는 연결하지 않는다. 등록된 문구와 규칙으로 처리하고, 그렇게 풀리지 않는 자유 입력에만 AI 해석을 쓴다.
+
+| 메서드 | 경로 | 동작 |
+| --- | --- | --- |
+| GET | `/archive/explanations` | ARCH-06 승인본 소명 검색(위 표). 결과의 `explanationId`는 ARCH-03 변경 이력과 같은 값이며 화면이 소명 행을 정확히 강조하는 데 쓴다 |
+| POST | `/helper/interpret` | 자유 입력 해석(PLANNER). 본문 `{question, lastSearch?, failedKeywords?}`. 응답 `{intent, organization, year, month, keywords, page, changes, suggestions}`. AI 실패 시 503 `HELPER_AI_UNAVAILABLE` |
+
+- `intent`: `find_explanation`·`follow_up`(직전 검색에서 바뀐 값만 `changes`)·`procedure`·`status_question`·`navigate`·`unknown`.
+- 모델에는 질문 한 줄, 기준 연도, 직전 검색 조건, 결과 없던 검색어와 항목 이름만 보낸다. 소명 원문은 보내지 않으며 응답은 서버가 다시 검증한다.
+- 직전 검색 조건은 화면 메모리에만 두고 새 검색이나 로그아웃에서 지운다. 값이 확정되지 않은 조건은 추정하지 않는다.
+- 결과가 없을 때만 대체 검색어 후보(최대 2개)로 같은 승인본 검색을 다시 한다. 수치·반영 여부 질문은 해당 화면으로 안내만 하고 판정·계산하지 않는다.
+
 ## 11-2. 전사 소명 인사이트의 과거 분석·실행 이력
 
 기획팀(`PLANNER`) 전용이며 상세 계약은 [insight-analysis.yaml](insight-analysis.yaml),
@@ -457,6 +474,15 @@ APPROVE 기록에는 최신 계산에서 같은 REVIEWED 후보가 포함되어�
 | GET | `/insight/runs?offset=0&limit=50` | 실행 ID 내림차순 배열. offset은 0 이상, limit은 1~200. 이전 20건 고정 한도를 제거 |
 | GET | `/insight/runs/{id}` | QUEUED·RUNNING·DONE·FAILED, 처리 건수·오류·시작/완료 시각 |
 | POST | `/insight/runs?masterId=` | 기존 결과를 보존하며 지정 기준본의 새 MANUAL 분석 생성 |
+| POST | `/insight/signals/{id}/exclusion` | 추적 건을 후속 확인 대상에서 제외. 본문 `{memo?}`(선택, 500자 이하). 현재 결정 `{action,memo,decidedBy,decidedAt}` 반환 |
+| POST | `/insight/signals/{id}/resumption` | 제외한 추적 건을 다시 추적. 제외 기록이 없으면 204 |
+
+추적 제외·재개는 자료 기준 판정(`status`)과 소명 원문을 바꾸지 않고 담당자 결정을 `insight_track_decision`에
+이력으로 추가한다. 결정은 추적 식별자(`group_key`)에 묶여 재분석 후에도 유지되고, 이미 제외된 건의 반복 요청은
+새 행 없이 현재 결정을 돌려준다. 이미 반영 완료된 건의 제외는 400이고 `PLANNER`가 아니면 403이다.
+`GET /insight/signals`의 각 항목은 `decision`(가장 최근 결정, 없으면 null), `GET /insight/signals/{id}`는
+추가로 `decisions`(최신순 이력)를 포함한다. 제외 건은 `/insight/summary` 건수, `/insight/monthly-marks`의
+질문 초안, `/insight/checks`의 신호 상태에서 빠진다.
 
 backfill은 2000~2100년 중 연속 최대 5년을 받고 트랜잭션 잠금으로 동시 중복 예약을 막는다.
 `{fromYear,toYear,selectedMasters,queuedRuns,skippedMasters}`는 예약 결과이며 분석 완료가 아니다.
@@ -582,3 +608,20 @@ Flyway `V20261125_1800__shared_ui_copy.sql`: `ui_copy_override` 테이블. 기�
 ### 알림 읽음/안 읽음 분리 조회
 
 `GET /notifications?unreadOnly=true`는 본문의 안 읽은 알림, `readOnly=true`는 하단 읽은 알림 영역에 사용한다. 둘 다 true이면 400이다. 각 목록은 occurredAt DESC, id DESC로 정렬하며 페이지 커서는 읽음 필터별로 분리한다. typeCounts는 선택한 읽음 상태의 유형별 전체 건수, summary.unreadCount는 기존처럼 사용자 전체 안 읽음 배지 건수다. 하단 읽은 알림은 기본 접힘이며 화면 하단에 고정하고 펼친 목록은 내부 스크롤과 독립적인 더 보기를 제공한다. 알림 제목은 생성 시 저장한 값을 유지한다.
+
+### 월간 제출 전 소명 작성 기준 (2026-12-02)
+
+- `POST /submission-requests`에 월간 요청의 `gapCriteria`를 함께 보낸다: `{percentEnabled: true, percent: "5", amountEnabled: true, amount: "10000000"}`. 금액 단위는 원이며 숫자는 문자열이다.
+- 켠 조건을 모두 충족하고 실제 금액이 변경된 항목만 최초 소명 작성 필수다. 경계값은 `>=`이며 증감의 절댓값으로 판정한다. 비교 값이 없으면 기준 충족으로 보지 않는다.
+- 기준은 요청에 저장되며 발송 후 변경하지 않는다. 추가 대상 발송은 같은 기준을 사용한다. 계산기의 조회 필터 변경은 제출 전 작성 의무에 영향을 주지 않는다.
+- 요청 요약·상세, 조직 요청함의 제출 요청 카드, 제출본 응답에 `gapCriteria`를 제공한다. 두 조건을 모두 끄거나 연간 요청에 기준을 지정하면 400이다.
+- 구형 클라이언트가 월간 생성 요청에서 생략하면 현재 `ACTUAL_VS_PLAN` 기준을 요청에 복사한다(설정이 없으면 5%·1천만원). 이후 전역 설정을 참조하지 않는다.
+- 배포 전에 발송된 요청의 `gapCriteria=null`은 기존 변경 항목 소명 의무를 유지한다. 기존 초안·회신·승인 내역을 소급 수정하지 않는다.
+- 기준 미만 변경 항목은 초안의 변경 확인 목록에 `answerState=NOT_REQUIRED`로 표시한다. 소명 필수 건수·제출 차단은 필수 항목만 계산한다. 재제출 요청 시 명시적으로 반려한 항목은 금액 조건과 관계없이 보완한다.
+
+### 알림 보관 표시 (2026-12-02)
+
+- 화면에서 `read=true`를 보관됨, `read=false`를 미보관으로 표시한다. 기존 필드와 저장 형식은 유지한다.
+- 카드 클릭은 해당 업무 화면으로 이동만 하며 보관하지 않는다. 보관 버튼은 `/notifications/read`에 선택 ID를, 해제 버튼은 `/notifications/unread`에 선택 ID를 보낸다.
+- 본인 소유 알림만 변경하며 다른 담당자의 ID는 변경하지 않는다. 알림 카드와 메뉴 배지는 API를 다시 읽어 갱신한다.
+- 업무 완료 후 알림 노출 여부는 기존 서버의 가시성 정책을 유지한다. 보관 해제가 완료된 업무의 알림까지 다시 노출시키지는 않는다.

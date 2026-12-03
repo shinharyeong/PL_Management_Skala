@@ -9,6 +9,6 @@ defineProps({ note: { type: Object, required: true } })
 <template>
   <div class="ai-strip" role="note">
     <span class="ai-mark">AI</span><strong>지난 소명 확인</strong><span>{{ note.confirmText }}</span>
-    <button v-if="note.signalId" type="button" class="ai-link" @click="goInsight(note.signalId)">이 조직이 포함된 전사 신호 {{ note.signalCount }}건 →</button>
+    <button v-if="note.signalId" type="button" class="ai-link" @click="goInsight(note.signalId)">이 조직이 포함된 전사 신호 {{ note.signalCount }}건</button>
   </div>
 </template>

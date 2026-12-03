@@ -66,7 +66,9 @@ public class ExplanationTargetService {
         Map<Key, Aggregate> before = baseline == null ? null : ChangeDetector.aggregate(
                 financialValueRepository.findRequestYearValuesBySubmissionId(baseline.getId()));
         boolean monthly = monthlyPolicy.request(submission).getMonth() != null;
-        List<Detection> detections = monthly ? monthlyPolicy.load(submission, baseline).detections() : ChangeDetector.detect(current, before);
+        MonthlyReviewPolicy.Context monthlyContext = monthly ? monthlyPolicy.load(submission, baseline) : null;
+        List<Detection> detections = monthly ? monthlyContext.detections() : ChangeDetector.detect(current, before);
+        var submissionCriteria = monthly ? monthlyContext.request().gapCriteria() : null;
         String policy = monthly ? MonthlyReviewPolicy.VERSION : POLICY_VERSION;
         if (monthly) submission.recordReviewBaseline(baseline, policy);
 
@@ -100,7 +102,9 @@ public class ExplanationTargetService {
             ReviewItem baseItem = baselineItems.get(d.key());
             boolean rejectedItem = rejectedBase && baseItem != null && Boolean.TRUE.equals(baseItem.getRejected());
             ReviewExplanation round1 = existingRound1.get(item.getId());
-            if (d.changed() || rejectedItem) {
+            boolean requiresAnswer = d.changed() && (submissionCriteria == null || monthlyContext.comparisons(d.key()).stream()
+                    .anyMatch(c -> submissionCriteria.requiresAnswer(c.amount(), d.current())));
+            if (requiresAnswer || rejectedItem) {
                 String note = rejectedItem ? rejectNote : null;
                 if (round1 == null) {
                     existingRound1.put(item.getId(),
@@ -111,7 +115,7 @@ public class ExplanationTargetService {
                 continue;
             }
             ReviewExplanation accepted = baseItem == null ? null : baselineLatest.get(baseItem.getId());
-            boolean inheritable = accepted != null && accepted.getVerdict() == ExplanationVerdict.ACCEPTED
+            boolean inheritable = !d.changed() && accepted != null && accepted.getVerdict() == ExplanationVerdict.ACCEPTED
                     && accepted.isAnswered();
             if (round1 == null) {
                 if (inheritable) {
