@@ -176,6 +176,6 @@
 
 /* Fixed request criteria and editable filters share one compact horizontal row. */
 #app .monthly-panel .calculator-condition-row { flex-wrap:nowrap; overflow-x:auto; gap:16px; }
-#app .monthly-panel .calculator-sent-criteria { flex:0 0 auto; flex-direction:row; align-items:center; gap:12px; min-height:44px; padding:0 20px 0 0; border-bottom:0; border-right:1px solid var(--line); }
+#app .monthly-panel .calculator-sent-criteria { flex:0 0 auto; flex-direction:row; align-items:center; justify-content:space-between; gap:48px; min-width:300px; box-sizing:border-box; min-height:44px; padding:0 20px 0 0; border-bottom:0; border-right:1px solid var(--line); }
 #app .monthly-panel .calculator-sent-criteria strong { white-space:nowrap; }
 #app .monthly-panel .calculator-condition-fields { flex:0 0 auto; flex-wrap:nowrap; min-width:max-content; }

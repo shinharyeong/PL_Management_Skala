@@ -49,7 +49,7 @@ final class MasterExcelTemplate {
                  WHERE ms.master_id=? AND v.year=p.year %s AND NOT EXISTS (SELECT 1 FROM review_item approval_item
  WHERE approval_item.submission_id=l.submission_id AND approval_item.report_item_id=l.report_item_id
  AND approval_item.year=v.year AND approval_item.month=v.month AND approval_item.scenario=v.scenario
- AND approval_item.active=true AND approval_item.reflected_at IS NULL)
+ AND approval_item.scenario<>'PLAN' AND approval_item.active=true AND approval_item.reflected_at IS NULL)
                  ORDER BY o.code, ri.display_order, ri.code, l.source_sheet, l.source_row, l.id, v.scenario, v.month
                 """.formatted(source, master, annual ? "AND v.scenario='PLAN'" : ""),
                 (rs, i) -> new Entry(rs.getLong("id"), rs.getString("org_code"), rs.getString("org_name"),

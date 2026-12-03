@@ -89,7 +89,7 @@ const sentGapCriteriaLabel=computed(()=>{
  const parts=[]
  if(criteria.percentEnabled)parts.push(`±${criteria.percent}%`)
  if(criteria.amountEnabled)parts.push(`${formatMoney(convertMinimumUnit(criteria.amount,'KRW','HUNDRED_MILLION'))}억원`)
- return parts.join(' · ')+' 이상'+(parts.length===2?' (모두 충족)':'')
+ return parts.join(' · ')
 })
 const currentOrg = computed(() => store.currentOrg)
 // Start on all states so selected workspace items remain visible on return.
