@@ -435,3 +435,18 @@
 .home-live .hp-work-summary .hp-close-steps li:not(:last-child)::after { top:18px; left:calc(50% + 24px); width:calc(100% - 48px); background:#dae7de; }
 .home-live .hp-work-summary .hp-close-steps li.hp-step-complete:not(:last-child)::after { background:#0e8448; }
 @media (prefers-reduced-motion: reduce) { .hp-step-ring .ring-fill { transition:none; } }
+
+/* 손익표 분류 단계: 대분류는 굵고 진하게, 중분류는 보통, 세부 항목은 연하게 (클래스 두 번은 고정 행 규칙보다 우선하려는 것) */
+.home-live .hp-financial-table tbody tr.hp-level-1.hp-level-1 > th,
+.home-live .hp-financial-table tbody tr.hp-level-1.hp-level-1 > td { background:#e5ebe7; color:#1a231e; font-weight:700; }
+.home-live .hp-financial-table tbody tr.hp-level-2.hp-level-2 > th,
+.home-live .hp-financial-table tbody tr.hp-level-2.hp-level-2 > td { background:#f4f7f5; font-weight:600; }
+.home-live .hp-financial-table tbody tr.hp-level-2.hp-level-2 > th,
+.home-live .hp-financial-table tbody tr.hp-level-2.hp-level-2 > td:nth-child(2) { color:#323f38; }
+.home-live .hp-financial-table tbody tr.hp-level-3.hp-level-3 > th,
+.home-live .hp-financial-table tbody tr.hp-level-3.hp-level-3 > td { background:#fff; font-weight:400; }
+.home-live .hp-financial-table tbody tr.hp-level-3.hp-level-3 > th,
+.home-live .hp-financial-table tbody tr.hp-level-3.hp-level-3 > td:nth-child(2) { color:#657a6f; }
+.home-live .hp-financial-table tbody tr[class*="hp-level-"] > td.hp-increase { color:#dc2a36; }
+.home-live .hp-financial-table tbody tr[class*="hp-level-"] > td.hp-decrease { color:#1d6ae5; }
+.home-live .hp-financial-table tbody tr[class*="hp-level-"] > td.muted { color:#657a6f; }
