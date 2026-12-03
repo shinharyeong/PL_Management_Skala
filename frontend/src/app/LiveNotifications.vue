@@ -84,7 +84,7 @@ async function archiveNotification(item){
 
  </div>
  <div class="notification-card-list" tabindex="0" role="region" aria-label="미보관 알림 목록">
- <p v-if="error" class="notice error" role="alert">{{error}}</p><p v-if="loading" class="muted" role="status"><span data-copy-key="notificationText.text004">{{ copy.notificationText.text004 }}</span></p>
+ <p v-if="error" class="notice error" role="alert">{{error}}</p><p v-if="loading" class="sr-only" role="status"><span data-copy-key="notificationText.text004">{{ copy.notificationText.text004 }}</span></p><div v-if="loading && !page" class="task-card-grid task-unread-grid" aria-hidden="true"><div v-for="n in 4" :key="n" class="card skeleton-card notification-skeleton"><span class="skeleton-line" style="width:40%" /><span class="skeleton-line" style="width:85%" /><span class="skeleton-line" style="width:25%" /></div></div>
  <section v-for="(group,index) in page?.groups" :key="group.date" class="mg-notification-group">
   <div v-if="index>0" class="notification-date-heading"><h2>{{notificationDate(group.date)}}</h2><span>{{group.items.length}}건</span><span class="notification-date-line" aria-hidden="true"></span></div>
   <div class="task-card-grid task-unread-grid"><NotificationCard v-for="item in group.items" :key="item.id" :item="item" :busy="store.busy" @open="openNotification" @archive="archiveNotification" /></div>
@@ -96,7 +96,7 @@ async function archiveNotification(item){
   <button class="notification-read-toggle" type="button" :aria-expanded="readOpen" aria-controls="read-notification-list" @click="readOpen=!readOpen"><span>보관한 알림 <b>{{readPage?.typeCounts[type]??'—'}}</b></span><span class="notification-read-toggle-hint">{{readOpen?'접기':'펼치기'}} <span aria-hidden="true">{{readOpen?'⌄':'⌃'}}</span></span></button>
   <div v-if="readOpen" id="read-notification-list" class="notification-read-list" tabindex="0" aria-label="보관한 알림 목록 · 최신순">
    <p v-if="readError" class="notice error" role="alert">{{readError}} <button class="btn" @click="loadRead()">다시 불러오기</button></p>
-   <p v-if="readLoading" class="muted" role="status">불러오는 중입니다.</p>
+   <p v-if="readLoading" class="sr-only" role="status">불러오는 중입니다.</p><div v-if="readLoading && !readPage" class="task-card-grid" aria-hidden="true"><div v-for="n in 2" :key="n" class="card skeleton-card notification-skeleton"><span class="skeleton-line" style="width:40%" /><span class="skeleton-line" style="width:85%" /><span class="skeleton-line" style="width:25%" /></div></div>
    <section v-for="group in readPage?.groups" :key="group.date" class="mg-notification-group">
     <div class="notification-date-heading"><h2>{{notificationDate(group.date)}}</h2><span>{{group.items.length}}건</span><span class="notification-date-line" aria-hidden="true"></span></div>
     <div class="task-card-grid task-read-grid"><NotificationCard v-for="item in group.items" :key="item.id" :item="item" :busy="store.busy" @open="openNotification" @archive="archiveNotification" /></div>
@@ -116,7 +116,7 @@ async function archiveNotification(item){
 .notification-read-list { scrollbar-width:none; }
 .notification-read-list::-webkit-scrollbar { display:none; }
 .notification-card-list > * { flex-shrink:0; }
-.notification-card-list:focus-visible { outline:2px solid #a9b398; outline-offset:-2px; border-radius:8px; }
+.notification-card-list:focus-visible { outline:2px solid #98b3a0; outline-offset:-2px; border-radius:8px; }
 
 .notification-inbox-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px 24px; flex-wrap:wrap; }
 .notification-inbox-toolbar .notification-date-heading { flex-shrink:0; margin:0; }

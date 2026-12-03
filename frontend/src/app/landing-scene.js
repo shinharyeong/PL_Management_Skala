@@ -8,7 +8,7 @@ import {
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 
-const palette = { ink: '#304528', green: '#587c36', lime: '#c5df91', cream: '#f4f7ed', line: '#dce5ce', white: '#ffffff' }
+const palette = { ink: '#28453b', green: '#0e8448', lime: '#91dfa6', cream: '#edf7ef', line: '#cee5d5', white: '#ffffff' }
 
 /**
  * 소개 화면 전용 3D 일러스트. 업무 데이터/API와 연결하지 않는 화면 예시다.
@@ -96,10 +96,10 @@ export function createLandingScene(host, { reducedMotion = false, onContextLost 
     box(board, 5.12, 3.45, .13, paper, 0, -.035, -.22, .06)
     box(board, 5.0, 3.35, .1, moss, 0, -.08, -.33, .05)
     label(board, '전사 손익', -1.22, 1.3, .2, 1.65, .35, { weight: 600, align: 'left' })
-    label(board, '11월', 2.0, 1.3, .2, .55, .28, { color: '#8d9b7d' })
+    label(board, '11월', 2.0, 1.3, .2, .55, .28, { color: '#7d9b89' })
     const xs = [-1.8, -.6, .6, 1.8]
     for (const [index, text] of ['항목', '계획', '실적', '차액'].entries()) {
-      label(board, text, xs[index], .79, .2, 1.0, .23, { color: '#839173' })
+      label(board, text, xs[index], .79, .2, 1.0, .23, { color: '#73917f' })
     }
     const rows = [
       ['매출', '220.0', '240.0', '+20.0'],
@@ -112,13 +112,13 @@ export function createLandingScene(host, { reducedMotion = false, onContextLost 
       const baseZ = selected ? .35 : .22
       tile.position.set(xs[columnIndex], .29 - rowIndex * .61, baseZ)
       const mesh = box(tile, 1.1, .52, selected ? .22 : .065, selected ? (rowIndex === 2 ? moss : lime) : paper, 0, 0, 0, .07)
-      const color = selected && rowIndex === 2 ? '#ffffff' : columnIndex === 0 ? '#7d8c6c' : palette.ink
+      const color = selected && rowIndex === 2 ? '#ffffff' : columnIndex === 0 ? '#6c8c79' : palette.ink
       label(tile, text, 0, 0, (selected ? .11 : .0325) + .009, 1.0, columnIndex === 0 ? .23 : .31, { color, weight: columnIndex === 0 ? 400 : 600 })
       mesh.userData.cellIndex = cells.length
       cells.push({ group: tile, mesh, baseZ, selected })
       board.add(tile)
     }))
-    label(board, '단위 억원 · 화면 예시', -1.08, -1.4, .2, 2, .2, { align: 'left', color: '#a2af91' })
+    label(board, '단위 억원 · 화면 예시', -1.08, -1.4, .2, 2, .2, { align: 'left', color: '#91af9c' })
   }
 
   function makeFiles() {
@@ -128,8 +128,8 @@ export function createLandingScene(host, { reducedMotion = false, onContextLost 
     box(files, 1.32, 1.65, .13, white, .04, -.02, -.06, .06)
     box(files, 1.32, 1.65, .17, moss, 0, 0, .07, .08)
     box(files, .1, 1.46, .04, lime, -.51, 0, .18, .02)
-    label(files, 'X', .08, .1, .17, .73, .82, { color: '#f4f8ed', weight: 600 })
-    label(files, 'XLSX', .08, -.54, .17, .67, .2, { color: '#d1e4b4' })
+    label(files, 'X', .08, .1, .17, .73, .82, { color: '#edf8f0', weight: 600 })
+    label(files, 'XLSX', .08, -.54, .17, .67, .2, { color: '#b4e4c4' })
     float(files, -2.65, 1.6, -.15, 1.1, .09)
   }
 
@@ -147,8 +147,8 @@ export function createLandingScene(host, { reducedMotion = false, onContextLost 
     box(reply, 3.65, .93, .16, ceramic, 0, 0, 0, .08)
     box(reply, .49, .49, .085, lime, -1.34, 0, .11, .04)
     label(reply, '조', -1.34, 0, .165, .3, .29, { weight: 600 })
-    label(reply, '소명 회신', -.05, .19, .091, 1.84, .19, { color: '#84976b', align: 'left' })
-    label(reply, '신규 제휴 계약 매출을 반영했습니다.', .25, -.1, .091, 2.46, .22, { color: '#45593a', align: 'left' })
+    label(reply, '소명 회신', -.05, .19, .091, 1.84, .19, { color: '#6b977b', align: 'left' })
+    label(reply, '신규 제휴 계약 매출을 반영했습니다.', .25, -.1, .091, 2.46, .22, { color: '#3a594c', align: 'left' })
     float(reply, .66, -1.97, 1.25, 4.2, .075)
   }
 
@@ -247,7 +247,7 @@ export function createLandingScene(host, { reducedMotion = false, onContextLost 
 
   try {
     renderer = new WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
-    renderer.setClearColor(new Color('#f0f4e9'), 0)
+    renderer.setClearColor(new Color('#e9f4ec'), 0)
     renderer.outputColorSpace = SRGBColorSpace
     renderer.toneMapping = ACESFilmicToneMapping
     renderer.toneMappingExposure = 1.16
@@ -276,7 +276,7 @@ export function createLandingScene(host, { reducedMotion = false, onContextLost 
     key.shadow.bias = -.0002
     key.shadow.radius = 4
     scene.add(key)
-    const fill = new DirectionalLight('#dceacb', 1.2)
+    const fill = new DirectionalLight('#cbead7', 1.2)
     fill.position.set(6, 2, -4)
     scene.add(fill)
     // 부드러운 접지 그림자만 남겨 캔버스 끝에 날카로운 투사 그림자가 잘리지 않게 한다.

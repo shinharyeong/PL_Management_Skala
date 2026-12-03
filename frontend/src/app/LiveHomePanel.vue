@@ -1,10 +1,20 @@
 <script setup>
 import copy from './copy-text.js'
-import { computed, ref, watch, nextTick, onBeforeUnmount, onMounted } from 'vue'
+import { computed, ref, watch, nextTick, onBeforeUnmount, onMounted, onUpdated } from 'vue'
 import { pickMonthlyRequest } from './monthly-period.js'
 const homeRoot=ref(null)
 let homeLayoutObserver
-function sizeHome(){if(homeRoot.value)homeRoot.value.style.setProperty('--home-height',Math.max(160,window.innerHeight-homeRoot.value.getBoundingClientRect().top-16)+'px')}
+// 사업부별 손익의 미승인 줄: 최신 제출 상태를 짧은 문구로
+const PENDING_LABELS = { NOT_SUBMITTED: '제출 전', DRAFT: '제출 전', PENDING: '검토 중', REJECTED: '재제출 요청', APPROVED: '확정본 반영 전' }
+function pendingLabel(status) { return PENDING_LABELS[status] || '승인 전' }
+function sizeHome(){
+ const root=homeRoot.value;if(!root)return
+ root.style.setProperty('--home-height',Math.max(160,window.innerHeight-root.getBoundingClientRect().top-16)+'px')
+ // 전사 요약은 첫 화면 아래 끝까지 채워 영업이익률 줄이 화면 맨 아래에 오게 한다. 사업부별 손익은 그 아래로 스크롤해서 본다.
+ const content=root.querySelector('.hp-scroll-content'),summary=root.querySelector('.hp-main-column .hp-summary:not(.hp-summary-expanded)')
+ if(content&&summary){const offset=summary.getBoundingClientRect().top-content.getBoundingClientRect().top+content.scrollTop;root.style.setProperty('--hp-summary-fill',Math.max(320,Math.floor(content.clientHeight-offset))+'px')}
+}
+onUpdated(sizeHome)
 onMounted(()=>{homeLayoutObserver=new ResizeObserver(sizeHome);homeLayoutObserver.observe(document.querySelector('.topbar'));window.addEventListener('resize',sizeHome);sizeHome()})
 onBeforeUnmount(()=>{homeLayoutObserver?.disconnect();window.removeEventListener('resize',sizeHome)})
 
@@ -12,10 +22,11 @@ import { useAppStore } from './live-store.js'
 import { seoulPeriod } from './domain.js'
 import {homeMoney} from './home-money.js'
 import { compare, subtract } from './exact-money.js'
-import {layoutHomeWaterfall, waterfallStepDescription} from './home-waterfall-layout.js'
+import {layoutHomeWaterfall, layoutHomeFlowRows, waterfallStepDescription} from './home-waterfall-layout.js'
 import {annualProgress} from './home-annual-progress.js'
 import {closingStep} from './home-closing.js'
 import {homeTodoItems,homeTodoDestination,annualWorkYears,annualFocusYear,annualTodoItems} from './home-todos.js'
+import vOverlayScroll from './overlay-scrollbar.js'
 import './home.css'
 import './home-live.css'
 import './home-work-dock.css'
@@ -169,6 +180,7 @@ async function openRecentCell(cell) {
 // Compact chart coordinates include negative profit without colliding with category labels.
 const waterfallPlot = computed(() => layoutHomeWaterfall(waterfall.value?.steps || [], {plotHeight:160}))
 const bars = computed(() => waterfallPlot.value.bars)
+const flowRows = computed(() => layoutHomeFlowRows(waterfall.value?.steps || []))
 const detailRows = computed(() => (pnl.value?.rows || []).filter(row => row.kind !== 'OP'))
 const parentLevels = computed(() => new Map(detailRows.value.filter((row,index) => detailRows.value[index+1]?.level > row.level).map(row => [row.reportItemId,row.level])))
 const profitRows = computed(() => (pnl.value?.rows || []).filter(row => row.kind === 'OP'))
@@ -183,7 +195,7 @@ const driverMax = computed(() => Math.max(1, ...driverGroups.value.flatMap(group
   <div ref="homeRoot" class="home-panel home-live">
     <header class="hp-header"><h1><span data-copy-key="pages.home">{{ copy.pages.home }}</span></h1>
 
-    <p v-if="loading" class="muted hp-caption hp-data-notice" role="status"><span data-copy-key="homeText.text004">{{ copy.homeText.text004 }}</span></p>
+    <p v-if="loading" class="sr-only" role="status"><span data-copy-key="homeText.text004">{{ copy.homeText.text004 }}</span></p>
     <p v-else-if="pnl?.dataStatus === 'NONE'" class="notice hp-data-notice"><span data-copy-key="homeText.text005">{{ copy.homeText.text005 }}</span></p>
 
     </header>
@@ -202,8 +214,10 @@ const driverMax = computed(() => Math.max(1, ...driverGroups.value.flatMap(group
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 2 2 3-4m3 2h10M3 13l2 2 3-4m3 2h10M3 20l2 2 3-4m3 2h10"/></svg><span>To Do</span><span v-if="todos.length" class="hp-rail-count">{{todos.length}}</span>
         </button>
       </nav>
+      <!-- 오른쪽 업무 레일에서 패널이 살짝 밀려 나오고 닫을 때는 같은 방향으로 빠르게 사라진다(home-work-dock.css). -->
+      <Transition name="hp-work-panel">
       <section v-if="workDock" id="home-work-panel" class="hp-work-panel" role="dialog" aria-modal="false" aria-labelledby="home-work-panel-title">
-        <header class="hp-work-panel-heading"><h2 id="home-work-panel-title">{{workDock==='closing'?'마감 진행':'To Do'}}</h2><button ref="workDockClose" type="button" class="hp-work-panel-close" aria-label="업무 패널 닫기" @click="closeWorkDock()">×</button></header>
+        <header class="hp-work-panel-heading"><h2 id="home-work-panel-title">{{workDock==='closing'?'마감 진행':'To Do'}}</h2><button ref="workDockClose" type="button" class="hp-work-panel-close" aria-label="업무 패널 닫기" @click="closeWorkDock()"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg></button></header>
         <div class="hp-work-panel-content">
       <div v-if="workDock === 'closing'" class="hp-progress-stack">
       <section v-for="group in progressGroups" :key="group.key" class="hp-close-card" :class="'hp-progress-'+group.key" :aria-labelledby="'close-title-'+group.key">
@@ -224,11 +238,13 @@ const driverMax = computed(() => Math.max(1, ...driverGroups.value.flatMap(group
           </section>
         </div>
       </section>
+      </Transition>
     </div>
 
     <div class="hp-scroll-content" tabindex="0" role="region" aria-label="전사 손익 콘텐츠">
     <div class="hp-kpi-top">
     <div class="hp-kpis">
+      <template v-if="loading && !pnl"><section v-for="n in 3" :key="'sk'+n" class="card hp-kpi skeleton-card" aria-hidden="true"><span class="skeleton-line" style="width:30%" /><span class="skeleton-line" style="width:65%;height:26px" /><span class="skeleton-line" style="width:45%" /></section></template>
       <section v-for="kpi in pnl?.kpis" :key="kpi.key" class="card hp-kpi">
         <p class="hp-kpi-label">{{ { REVENUE: '매출', COST: '영업비용', OP: '영업이익' }[kpi.key] }}</p>
         <strong>{{ money(kpi.actual) }}<span class="hp-kpi-unit" data-copy-key="homeText.text006">{{ copy.homeText.text006 }}</span></strong>
@@ -243,11 +259,12 @@ const driverMax = computed(() => Math.max(1, ...driverGroups.value.flatMap(group
         <Teleport to="body" :disabled="!summaryExpanded"><div class="home-live hp-summary-portal" style="display:contents">
         <div v-if="summaryExpanded" class="hp-summary-backdrop" aria-hidden="true" @click="closeSummary"></div>
         <section ref="summaryPanel" class="hp-summary" :class="{'hp-summary-expanded':summaryExpanded}" :role="summaryExpanded ? 'dialog' : undefined" :aria-modal="summaryExpanded ? 'true' : undefined" aria-labelledby="summary-title">
-      <div class="hp-section-heading"><h2 id="summary-title">{{ periodName }} <span data-copy-key="homeText.text016">{{ copy.homeText.text016 }}</span></h2><span class="hp-caption muted">단위 억원</span><button v-if="!summaryExpanded" ref="summaryExpandButton" type="button" class="hp-summary-expand" aria-haspopup="dialog" :aria-expanded="false" @click="expandSummary">확대 보기 <span aria-hidden="true">⤢</span></button><button v-else ref="summaryCloseButton" type="button" class="hp-summary-expand" @click="closeSummary">닫기 <span aria-hidden="true">×</span></button></div>
-      <div class="hp-table-scroll" tabindex="0" role="region" aria-labelledby="summary-title"><table class="hp-financial-table"><colgroup><col style="width:24%"><col v-for="column in 5" :key="column" style="width:15.2%"></colgroup>
+      <div class="hp-section-heading"><h2 id="summary-title"><span v-if="loading && !closingPeriod" class="skeleton-line skeleton-inline" aria-hidden="true" /><template v-else>{{ periodName }}</template> <span data-copy-key="homeText.text016">{{ copy.homeText.text016 }}</span></h2><span class="hp-caption muted hp-summary-unit">단위 억원</span><button v-if="!summaryExpanded" ref="summaryExpandButton" type="button" class="hp-summary-expand hp-icon-button" aria-label="확대 보기" title="확대 보기" aria-haspopup="dialog" :aria-expanded="false" @click="expandSummary"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></button><button v-else ref="summaryCloseButton" type="button" class="hp-summary-expand hp-icon-button" aria-label="닫기" title="닫기" @click="closeSummary"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg></button></div>
+      <div v-overlay-scroll class="hp-table-scroll" tabindex="0" role="region" aria-labelledby="summary-title"><table class="hp-financial-table"><colgroup><col style="width:24%"><col v-for="column in 5" :key="column" style="width:15.2%"></colgroup>
         <thead ref="summaryHead"><tr><th rowspan="2" scope="col"><span data-copy-key="homeText.text018">{{ copy.homeText.text018 }}</span></th><th scope="col">{{ period === 'YEAR' ? '연간 전망 (실적 + 추정)' : month + '월 실적' }}</th><th colspan="2" scope="colgroup"><span data-copy-key="homeText.text007">{{ copy.homeText.text007 }}</span></th><th colspan="2" scope="colgroup"><span>{{ period === 'YEAR' ? '전년 실적 대비' : copy.homeText.text019 }}</span></th></tr><tr><th scope="col"><span data-copy-key="homeText.text020">{{ copy.homeText.text020 }}</span></th><th scope="col"><span data-copy-key="homeText.text021">{{ copy.homeText.text021 }}</span></th><th scope="col"><span data-copy-key="homeText.text022">{{ copy.homeText.text022 }}</span></th><th scope="col"><span data-copy-key="homeText.text021">{{ copy.homeText.text021 }}</span></th><th scope="col"><span data-copy-key="homeText.text022">{{ copy.homeText.text022 }}</span></th></tr></thead>
         <tbody>
-          <tr v-for="(row, index) in detailRows" :key="row.reportItemId || row.kind + ':' + index" :class="{ 'hp-subrow': row.level > 1, 'hp-emphasis-row': row.level <= 1, 'hp-sticky-parent': parentLevels.has(row.reportItemId) }" :style="{ '--hp-parent-top': (summaryHeadHeight + (row.level - 1) * 32) + 'px' }"><th scope="row" :style="{ paddingLeft: (12 + row.level * 12) + 'px' }">{{ row.name }}</th><td>{{ money(row.actual) }}</td><td :class="tone(row.vsPlanAmount)">{{ signedMoney(row.vsPlanAmount) }}</td><td :class="tone(row.vsPlanAmount)">{{ pct(row.vsPlanRate) }}</td><td :class="tone(row.vsPrevEstimateAmount)">{{ signedMoney(row.vsPrevEstimateAmount) }}</td><td :class="tone(row.vsPrevEstimateAmount)">{{ pct(row.vsPrevEstimateRate) }}</td></tr>
+          <template v-if="loading && !detailRows.length"><tr v-for="n in 8" :key="'sk'+n" class="skeleton-row" aria-hidden="true"><td v-for="c in 6" :key="c"><span class="skeleton-line" :style="{width: c===1 ? '55%' : '60%', marginLeft: c===1 ? 0 : 'auto'}" /></td></tr></template>
+          <tr v-for="(row, index) in detailRows" :key="row.reportItemId || row.kind + ':' + index" :class="['hp-level-' + Math.min(Math.max(row.level, 1), 3), { 'hp-subrow': row.level > 1, 'hp-emphasis-row': row.level <= 1, 'hp-sticky-parent': parentLevels.has(row.reportItemId) }]" :style="{ '--hp-parent-top': (summaryHeadHeight + (row.level - 1) * 32) + 'px' }"><th scope="row" :style="{ paddingLeft: (12 + row.level * 12) + 'px' }">{{ row.name }}</th><td>{{ money(row.actual) }}</td><td :class="tone(row.vsPlanAmount)">{{ signedMoney(row.vsPlanAmount) }}</td><td :class="tone(row.vsPlanAmount)">{{ pct(row.vsPlanRate) }}</td><td :class="tone(row.vsPrevEstimateAmount)">{{ signedMoney(row.vsPrevEstimateAmount) }}</td><td :class="tone(row.vsPrevEstimateAmount)">{{ pct(row.vsPrevEstimateRate) }}</td></tr>
 
         </tbody>
         <tfoot v-if="profitRows.length || pnl?.opMargin">
@@ -259,7 +276,7 @@ const driverMax = computed(() => Math.max(1, ...driverGroups.value.flatMap(group
         </div></Teleport>
         <section class="card hp-businesses" aria-labelledby="business-title">
         <div class="hp-section-heading"><h2 id="business-title"><span data-copy-key="homeText.text033">{{ copy.homeText.text033 }}</span></h2><span class="hp-caption muted">단위 억원</span></div>
-        <div class="hp-table-scroll" tabindex="0" role="region" aria-labelledby="business-title"><table class="hp-business-table"><colgroup><col style="width:24%"><col v-for="column in 4" :key="column" style="width:19%"></colgroup><thead><tr><th scope="col">사업부</th><th scope="col">매출</th><th scope="col">영업비용</th><th scope="col">영업이익</th><th scope="col" title="영업이익의 계획 대비 차액">계획 대비</th></tr></thead><tbody><tr v-for="item in divisions?.columns" :key="item.organization.id"><th scope="row">{{ item.organization.name }}</th><td>{{ money(item.revenue) }}</td><td>{{ money(subtract(item.revenue, item.op)) }}</td><td>{{ money(item.op) }}</td><td :class="tone(item.vsPlanAmount)">{{ signedMoney(item.vsPlanAmount) }}</td></tr><tr v-if="!divisions?.columns?.length && !loading"><td colspan="5" class="hp-table-empty"><span data-copy-key="homeText.text038">{{ copy.homeText.text038 }}</span></td></tr></tbody></table></div>
+        <div v-overlay-scroll class="hp-table-scroll" tabindex="0" role="region" aria-labelledby="business-title"><table class="hp-business-table"><colgroup><col style="width:24%"><col v-for="column in 4" :key="column" style="width:19%"></colgroup><thead><tr><th scope="col">사업부</th><th scope="col">매출</th><th scope="col">영업비용</th><th scope="col">영업이익</th><th scope="col" title="영업이익의 계획 대비 차액">계획 대비</th></tr></thead><tbody><template v-if="loading && !divisions"><tr v-for="n in 5" :key="'sk'+n" class="skeleton-row" aria-hidden="true"><td v-for="c in 5" :key="c"><span class="skeleton-line" :style="{width: c===1 ? '65%' : '60%', marginLeft: c===1 ? 0 : 'auto'}" /></td></tr></template><tr v-for="item in divisions?.columns" :key="item.organization.id"><th scope="row">{{ item.organization.name }}</th><td>{{ money(item.revenue) }}</td><td>{{ money(subtract(item.revenue, item.op)) }}</td><td>{{ money(item.op) }}</td><td :class="tone(item.vsPlanAmount)">{{ signedMoney(item.vsPlanAmount) }}</td></tr><tr v-for="item in divisions?.pending" :key="'pending:' + item.organization.id" class="hp-business-pending"><th scope="row" :title="`${pendingLabel(item.status)} · 손익에 아직 반영되지 않았습니다`">{{ item.organization.name }}</th><td v-for="column in 4" :key="column">-</td></tr><tr v-if="!divisions?.columns?.length && !divisions?.pending?.length && !loading"><td colspan="5" class="hp-table-empty"><span data-copy-key="homeText.text038">{{ copy.homeText.text038 }}</span></td></tr></tbody></table></div>
       </section>
       </div>
       <aside class="hp-side-column" aria-label="주요 손익 지표와 분석">
@@ -272,9 +289,9 @@ const driverMax = computed(() => Math.max(1, ...driverGroups.value.flatMap(group
 
         <section class="card hp-waterfall" :class="{ 'hp-is-empty': !bars.length }" aria-labelledby="waterfall-title">
       <div class="hp-section-heading"><h2 id="waterfall-title"><span data-copy-key="homeText.text024">{{ copy.homeText.text024 }}</span></h2><span class="hp-caption muted">단위 억원</span></div>
-      <div v-if="bars.length" class="hp-waterfall-scroll" tabindex="0" role="region" aria-labelledby="waterfall-title"><div class="hp-waterfall-chart" :style="{ '--hp-stage-count': bars.length, '--hp-zero': waterfallPlot.zero + 'px', '--hp-label-top': waterfallPlot.labelTop + 'px', '--hp-chart-height': waterfallPlot.chartHeight + 'px' }" role="list" aria-label="매출에서 비용 분류별 금액을 차감한 영업이익 흐름"><div v-for="(bar, index) in bars" :key="bar.reportItemId || bar.key + ':' + index" class="hp-waterfall-stage" role="listitem" tabindex="0" :title="waterfallStepDescription(bar)" :aria-label="waterfallStepDescription(bar)" :class="bar.cost ? 'hp-waterfall-cost' : bar.key === 'OP' ? 'hp-waterfall-profit' : 'hp-waterfall-total'"><span class="hp-waterfall-value" :title="(bar.cost ? '−' : '') + money(bar.amount) + '억원'" :style="{ top: (bar.top - 22) + 'px' }">{{ bar.cost ? '−' : '' }}{{ money(bar.amount) }}</span><div class="hp-waterfall-bar" :style="{ top: bar.top + 'px', height: bar.height + 'px' }"></div><div v-if="index < bars.length - 1" class="hp-waterfall-connector" :style="{ top: bar.end + 'px' }"></div><span class="hp-waterfall-name">{{ bar.name }}</span></div></div></div>
-      <div v-if="bars.length" class="hp-waterfall-legend"><span><i class="hp-legend-total"></i><span data-copy-key="homeText.text025">{{ copy.homeText.text025 }}</span></span><span><i class="hp-legend-profit"></i><span data-copy-key="homeText.text026">{{ copy.homeText.text026 }}</span></span><span><i class="hp-legend-cost"></i><span data-copy-key="homeText.text027">{{ copy.homeText.text027 }}</span></span></div>
-      <p v-if="!bars.length && !loading" class="muted hp-caption hp-empty"><span data-copy-key="homeText.text028">{{ copy.homeText.text028 }}</span></p>
+      <div v-if="loading && !bars.length" class="skeleton-card hp-flow-skeleton" aria-hidden="true"><span v-for="n in 6" :key="n" class="skeleton-line" :style="{width: [92,70,54,40,30,62][n-1]+'%', height:'18px'}" /></div>
+      <ol v-if="bars.length" class="hp-flow" aria-label="매출에서 비용 분류별 금액을 차감한 영업이익 흐름"><li v-for="(bar, index) in flowRows" :key="bar.reportItemId || bar.key + ':' + index" class="hp-flow-row" tabindex="0" :title="waterfallStepDescription(bar)" :aria-label="waterfallStepDescription(bar)" :class="bar.cost ? 'hp-flow-cost' : bar.key === 'OP' ? 'hp-flow-profit' : 'hp-flow-total'"><span class="hp-flow-name">{{ bar.name }}</span><span class="hp-flow-track"><i :style="{ left: bar.left + '%', width: bar.width + '%' }"></i></span><span class="hp-flow-value">{{ bar.cost ? '−' : '' }}{{ money(bar.amount) }}</span></li></ol>
+            <p v-if="!bars.length && !loading" class="muted hp-caption hp-empty"><span data-copy-key="homeText.text028">{{ copy.homeText.text028 }}</span></p>
     </section>
         <section class="card hp-causes" :class="{ 'hp-is-empty': !driverGroups.some(group => group.items.length) }" aria-labelledby="causes-title">
         <div class="hp-section-heading"><h2 id="causes-title"><span data-copy-key="homeText.text029">{{ copy.homeText.text029 }}</span></h2><span class="hp-caption muted">단위 억원</span></div>

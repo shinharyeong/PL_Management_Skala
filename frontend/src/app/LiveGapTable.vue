@@ -22,13 +22,24 @@ let drag = null
 const columns = computed(() => [copy.gapTableText.text001, '계획', '이전 추정', '실적', '추정', 'Gap', copy.gapTableText.text004])
 const amountFields = ['planAmount','previousEstimate','actualAmount','estimateAmount']
 const tooltip=ref(null),tooltipId=useId()
-function showComparison(event,row){
-  if(row.level!==3)return
+function tooltipStyle(event){
   const rect=event.currentTarget.getBoundingClientRect(),width=Math.min(360,window.innerWidth-24)
   const x=event.clientX ?? rect.left+24,y=event.clientY ?? rect.bottom
-  tooltip.value={row,comparisons:calculatorComparisons(row),style:{width:width+'px',left:Math.max(12,Math.min(x+14,window.innerWidth-width-12))+'px',top:Math.max(12,Math.min(y+14,window.innerHeight-240))+'px'}}
+  return {width:width+'px',left:Math.max(12,Math.min(x+14,window.innerWidth-width-12))+'px',top:Math.max(12,Math.min(y+14,window.innerHeight-240))+'px'}
 }
-function hideComparison(){tooltip.value=null}
+function showComparison(event,row){
+  if(row.level!==3)return
+  tooltip.value={row,comparisons:calculatorComparisons(row),style:tooltipStyle(event)}
+}
+// 마우스를 따라 움직이되, 프레임마다 한 번만 위치를 바꾼다
+let tooltipFrame=0
+function moveComparison(event,row){
+  if(tooltip.value?.row.key!==row.key)return
+  const style=tooltipStyle(event)
+  cancelAnimationFrame(tooltipFrame)
+  tooltipFrame=requestAnimationFrame(()=>{if(tooltip.value?.row.key===row.key)tooltip.value.style=style})
+}
+function hideComparison(){cancelAnimationFrame(tooltipFrame);tooltip.value=null}
 const tableStyle = computed(() => columnWidths.value ? { width: columnWidths.value.reduce((a,b)=>a+b,0)+'px', minWidth:'0' } : {})
 const columnStyle = index => columnWidths.value ? { width: (columnWidths.value[index] - (index === 0 ? 30 : 0))+'px' } : {}
 function measuredWidths() {
@@ -75,7 +86,7 @@ const groupedRows = computed(() => hierarchyTableRows(props.rows,collapsedMajors
 </script>
 
 <template>
-  <div ref="container" class="table-scroll hierarchy-table live-gap-table" :class="{'is-resizing':resizing}" tabindex="0" role="region" aria-label="Gap 계산 결과" @scroll="hideComparison" @keydown.esc="hideComparison">
+  <div ref="container" v-overlay-scroll class="table-scroll hierarchy-table live-gap-table" :class="{'is-resizing':resizing}" tabindex="0" role="region" aria-label="Gap 계산 결과" @scroll="hideComparison" @keydown.esc="hideComparison">
     <table ref="table" :style="tableStyle">
       <colgroup><col v-for="level in 3" :key="level" class="live-hierarchy-gutter" /><col v-for="(_,index) in columns" :key="index" :class="index===0?'live-hierarchy-name':index<5?'live-hierarchy-amount':index===5?'live-hierarchy-gap':'live-hierarchy-status'" :style="columnStyle(index)" /></colgroup>
       <thead><tr><th v-for="(label,index) in columns" :key="index" :colspan="index===0?4:1" :class="{number:index>0&&index<6}" :title="index===5?'계산에 사용된 비교 기준별 차이율과 차액 · 금액은 표의 선택 단위':label">
@@ -84,7 +95,7 @@ const groupedRows = computed(() => hierarchyTableRows(props.rows,collapsedMajors
         <span v-if="index<columns.length-1" class="column-resizer" role="separator" aria-orientation="vertical" tabindex="0" :aria-label="label+' 열 너비 조절'" :aria-valuemin="gapColumnMinimums[index]" :aria-valuemax="Math.max(10000,columnWidths?.[index] || 0)" :aria-valuetext="columnWidths ? Math.round(columnWidths[index])+'픽셀' : '자동 너비'" :aria-valuenow="columnWidths ? Math.round(columnWidths[index]) : undefined" title="드래그하여 열 너비 조절 · ← → 키로 조절" @pointerdown.stop.prevent="startResize($event,index)" @pointermove="moveResize" @pointerup="finishResize" @pointercancel="finishResize" @lostpointercapture="finishResize" @keydown.left.stop.prevent="resizeBy(index,$event.shiftKey?-1:-10)" @keydown.right.stop.prevent="resizeBy(index,$event.shiftKey?1:10)" @click.stop.prevent />
       </th></tr></thead>
       <tbody>
-        <tr v-for="row in groupedRows" :key="row.key" :class="row.close ? 'hierarchy-close' : [['major-row','middle-row','minor-row','detail-row'][row.level], {checked:row.id && selected.includes(row.id)}]" :tabindex="row.level===3&&!row.close?0:undefined" :aria-describedby="tooltip?.row.key===row.key?tooltipId:undefined" @mouseenter="showComparison($event,row)" @mouseleave="hideComparison" @focusin="showComparison($event,row)" @focusout="hideComparison">
+        <tr v-for="row in groupedRows" :key="row.key" :class="row.close ? 'hierarchy-close' : [['major-row','middle-row','minor-row','detail-row'][row.level], {checked:row.id && selected.includes(row.id)}]" :tabindex="row.level===3&&!row.close?0:undefined" :aria-describedby="tooltip?.row.key===row.key?tooltipId:undefined" @mouseenter="showComparison($event,row)" @mousemove="moveComparison($event,row)" @mouseleave="hideComparison" @focusin="showComparison($event,row)" @focusout="hideComparison">
           <template v-if="row.close"><td :colspan="columns.length + 2 - row.level" :class="['major-rail','middle-rail','minor-rail'][row.level]" aria-hidden="true"></td></template>
           <template v-else>
             <td v-for="rail in row.rails" :key="rail.level" :rowspan="rail.span" class="hierarchy-rail" :class="['major-rail','middle-rail','minor-rail'][rail.level]" aria-hidden="true"></td>

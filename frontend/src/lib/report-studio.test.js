@@ -67,14 +67,14 @@ test('layout width is clamped to 15..100', () => {
 
 test('style css only accepts known safe values', () => {
   assert.deepEqual(styleCss({}), {})
-  const css = styleCss({ style: { family: 'serif', size: 12, color: '#336699', bold: true, italic: true, underline: true, strike: true, case: 'uppercase', align: 'center', lh: '1.5', ls: 1 } })
-  assert.equal(css.fontSize, '12pt'); assert.equal(css.color, '#336699'); assert.equal(css.fontWeight, '700'); assert.equal(css.textDecoration, 'underline line-through')
+  const css = styleCss({ style: { family: 'serif', size: 12, color: '#1d6ae5', bold: true, italic: true, underline: true, strike: true, case: 'uppercase', align: 'center', lh: '1.5', ls: 1 } })
+  assert.equal(css.fontSize, '12pt'); assert.equal(css.color, '#1d6ae5'); assert.equal(css.fontWeight, '700'); assert.equal(css.textDecoration, 'underline line-through')
   assert.equal(css.textTransform, 'uppercase'); assert.equal(css.textAlign, 'center'); assert.equal(css.lineHeight, '1.5'); assert.equal(css.letterSpacing, '1px')
   const bad = styleCss({ style: { size: 99, color: 'red; background:url(x)', case: 'x', align: 'x', lh: 9, ls: 99 } })
   assert.deepEqual(bad, {})
 })
 
 test('with style merges a patch and drops empty values', () => {
-  assert.deepEqual(withStyle({ style: { bold: true, size: 12 } }, { bold: false, color: '#112233' }), { size: 12, color: '#112233' })
+  assert.deepEqual(withStyle({ style: { bold: true, size: 12 } }, { bold: false, color: '#1d6ae5' }), { size: 12, color: '#1d6ae5' })
   assert.deepEqual(withStyle({}, { size: 10 }), { size: 10 })
 })
