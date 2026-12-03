@@ -116,7 +116,7 @@ async function archiveNotification(item){
 .notification-read-list { scrollbar-width:none; }
 .notification-read-list::-webkit-scrollbar { display:none; }
 .notification-card-list > * { flex-shrink:0; }
-.notification-card-list:focus-visible { outline:2px solid #a9b398; outline-offset:-2px; border-radius:8px; }
+.notification-card-list:focus-visible { outline:2px solid #98b3a0; outline-offset:-2px; border-radius:8px; }
 
 .notification-inbox-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px 24px; flex-wrap:wrap; }
 .notification-inbox-toolbar .notification-date-heading { flex-shrink:0; margin:0; }

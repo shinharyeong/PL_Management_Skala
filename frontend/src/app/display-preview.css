@@ -98,20 +98,20 @@
  html, body, * { scrollbar-width:auto !important; }
  html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { width:0 !important; height:10px !important; display:block !important; }
  *::-webkit-scrollbar:vertical { width:0 !important; }
- *::-webkit-scrollbar-track:horizontal { background:#f0f2ee; }
- *::-webkit-scrollbar-thumb:horizontal { background:#a5afa0; border:2px solid #f0f2ee; border-radius:8px; }
- *::-webkit-scrollbar-thumb:horizontal:hover { background:#788773; }
+ *::-webkit-scrollbar-track:horizontal { background:#eff3f0; }
+ *::-webkit-scrollbar-thumb:horizontal { background:#a0afa9; border:2px solid #eff3f0; border-radius:8px; }
+ *::-webkit-scrollbar-thumb:horizontal:hover { background:#738781; }
 }
 
 #app .home-live .hp-kpi-label::before { display:none; }
 /* Archive is an explicit secondary action, isolated from card navigation. */
 #app .task-card-grid .mg-notification-meta { align-items:center; flex-wrap:nowrap; gap:12px; }
-.notification-archive-button { display:inline-flex; align-items:center; gap:5px; flex-shrink:0; margin-left:auto; padding:5px 8px; min-height:32px; border:1px solid #e0e5db; border-radius:7px; background:#fff; color:#66725c; font:inherit; font-size:11px; cursor:pointer; white-space:nowrap; }
+.notification-archive-button { display:inline-flex; align-items:center; gap:5px; flex-shrink:0; margin-left:auto; padding:5px 8px; min-height:32px; border:1px solid #dbe5df; border-radius:7px; background:#fff; color:#5c7267; font:inherit; font-size:11px; cursor:pointer; white-space:nowrap; }
 .notification-archive-button svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
-.notification-archive-button:hover { background:#edf2e6; border-color:#a9bb96; color:#30441b; }
-.notification-archive-button:focus-visible { outline:2px solid #648c35; outline-offset:2px; }
+.notification-archive-button:hover { background:#e6f2ea; border-color:#96bba6; color:#0e8448; }
+.notification-archive-button:focus-visible { outline:2px solid #0e8448; outline-offset:2px; }
 .notification-archive-button:disabled { opacity:.5; cursor:wait; }
-.notification-archived-label { margin-left:auto; color:#88917f; font-size:11px; white-space:nowrap; }
+.notification-archived-label { margin-left:auto; color:#7f9187; font-size:11px; white-space:nowrap; }
 /* Give the waterfall plot breathing room below its card heading. */
 #app .home-live .hp-waterfall { min-height:300px; padding-bottom:8px; }
 #app .home-live .hp-waterfall-scroll { margin-top:0; padding-top:0; flex-shrink:0; }
@@ -157,11 +157,11 @@
 #app .organization-progress > :is(.table-scroll,.mg-table-scroll)::-webkit-scrollbar {
  display:block !important; width:0 !important; height:10px !important;
 }
-#app .organization-progress > :is(.table-scroll,.mg-table-scroll)::-webkit-scrollbar-track { background:#f1f3ef; }
+#app .organization-progress > :is(.table-scroll,.mg-table-scroll)::-webkit-scrollbar-track { background:#f0f3f2; }
 #app .organization-progress > :is(.table-scroll,.mg-table-scroll)::-webkit-scrollbar-thumb {
- background:#a5afa0; border:2px solid #f1f3ef; border-radius:8px;
+ background:#a0afa9; border:2px solid #f0f3f2; border-radius:8px;
 }
-#app .organization-progress > :is(.table-scroll,.mg-table-scroll)::-webkit-scrollbar-thumb:hover { background:#788773; }
+#app .organization-progress > :is(.table-scroll,.mg-table-scroll)::-webkit-scrollbar-thumb:hover { background:#738781; }
 
 /* Transparent logo assets sit directly on each page surface. */
 #app :is(.standalone-brand,.auth-brand,.lp-brand),#app :is(.standalone-brand,.auth-brand,.lp-brand) img { background:transparent; border:0; box-shadow:none; }
@@ -169,7 +169,7 @@
 /* Keep full comparison labels readable, including the native select arrow area. */
 #app .monthly-panel .sort-field { flex:0 0 auto; }
 #app .monthly-panel .sort-field select { width:30ch; min-width:280px; max-width:none; padding-right:36px; flex-shrink:0; }
-#app .calculator-sent-criteria { display:flex; align-items:baseline; flex-wrap:wrap; gap:8px 16px; padding-bottom:12px; border-bottom:1px solid var(--line,#e2e6dd); }
+#app .calculator-sent-criteria { display:flex; align-items:baseline; flex-wrap:wrap; gap:8px 16px; padding-bottom:12px; border-bottom:1px solid var(--line,#dde6e0); }
 #app .calculator-sent-label { display:inline-flex; align-items:center; gap:6px; color:var(--muted); font-size:12px; white-space:nowrap; }
 #app .calculator-sent-criteria strong { font-size:13px; font-weight:600; color:var(--text); font-variant-numeric:tabular-nums; }
 #app .calculator-filter-label { color:var(--muted); font-size:12px; white-space:nowrap; }

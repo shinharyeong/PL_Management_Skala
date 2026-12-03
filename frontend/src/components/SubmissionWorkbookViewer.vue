@@ -395,32 +395,32 @@ function placeTip(cx, cy) {
 .wb-tabs { display:flex; gap:4px; overflow-x:auto; border-bottom:1px solid var(--line); }
 .wb-tabs button { border:1px solid var(--line); border-bottom:0; background:var(--canvas); border-radius:6px 6px 0 0; padding:5px 10px; font-size:12px; white-space:nowrap; display:flex; gap:6px; align-items:center; }
 .wb-tabs button.on { background:#fff; font-weight:600; box-shadow:inset 0 2px 0 var(--accent); }
-.wb-tabs b { background:#d92d20; color:#fff; border-radius:9px; padding:0 6px; font-size:11px; }
-.wb-tabs em { font-style:normal; background:#fde2df; color:#b42318; border-radius:9px; padding:0 6px; font-size:11px; }
+.wb-tabs b { background:#d22030; color:#fff; border-radius:9px; padding:0 6px; font-size:11px; }
+.wb-tabs em { font-style:normal; background:#ffeeee; color:#d22030; border-radius:9px; padding:0 6px; font-size:11px; }
 .wb-key { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px; }
-.wb-key-answer { background:#e5372a; outline:1px solid #912018; }
-.wb-key-source { background:#ffd9d4; outline:1px solid #f04438; }
+.wb-key-answer { background:#d22030; outline:1px solid #d22030; }
+.wb-key-source { background:#f7b4b9; outline:1px solid #d22030; }
 .wb-scroll { overflow:scroll; max-height:65vh; border:1px solid var(--line); border-radius:6px; background:#fff; }
 /* 엑셀처럼 가로·세로 이동 막대를 늘 보이게 한다(맥은 기본적으로 숨김). 표를 누른 뒤 방향키로도 움직인다. */
 .wb-scroll::-webkit-scrollbar { width:14px; height:14px; }
-.wb-scroll::-webkit-scrollbar-track { background:#f2f4f7; }
-.wb-scroll::-webkit-scrollbar-thumb { background:#98a2b3; border-radius:7px; border:3px solid #f2f4f7; }
-.wb-scroll::-webkit-scrollbar-thumb:hover { background:#667085; }
-.wb-scroll::-webkit-scrollbar-corner { background:#f2f4f7; }
+.wb-scroll::-webkit-scrollbar-track { background:#f1f5f3; }
+.wb-scroll::-webkit-scrollbar-thumb { background:#95a69d; border-radius:7px; border:3px solid #f1f5f3; }
+.wb-scroll::-webkit-scrollbar-thumb:hover { background:#61756a; }
+.wb-scroll::-webkit-scrollbar-corner { background:#f1f5f3; }
 .wb-grid { border-collapse:separate; border-spacing:0; table-layout:fixed; font-size:12px; line-height:1.3; font-variant-numeric:tabular-nums; }
-.wb-grid th { position:sticky; left:0; z-index:1; background:#f6f7f9; color:#98a2b3; font-weight:400; font-size:10px; text-align:right; padding:0 6px 0 0; border-right:1px solid #e4e7ec; }
-.wb-grid td { border-right:1px solid #f0f2f5; border-bottom:1px solid #f0f2f5; background:#fff; padding:0 5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.wb-grid tr.wb-frozen td, .wb-grid tr.wb-frozen th { position:sticky; top:var(--top); z-index:2; background:#f8fafc; color:#344054; font-weight:600; }
+.wb-grid th { position:sticky; left:0; z-index:1; background:#f5f8f6; color:#95a69d; font-weight:400; font-size:10px; text-align:right; padding:0 6px 0 0; border-right:1px solid #e2e9e5; }
+.wb-grid td { border-right:1px solid #eff3f0; border-bottom:1px solid #eff3f0; background:#fff; padding:0 5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.wb-grid tr.wb-frozen td, .wb-grid tr.wb-frozen th { position:sticky; top:var(--top); z-index:2; background:#f9fafa; color:#344054; font-weight:600; }
 .wb-grid tr.wb-frozen th { z-index:3; }
 .wb-grid td.wb-label { color:#344054; }
 .wb-parts { display:inline-flex; align-self:flex-start; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
 .wb-parts button { border:0; background:#fff; padding:5px 14px; font-size:12px; display:flex; gap:6px; align-items:center; }
 .wb-parts button + button { border-left:1px solid var(--line); }
-.wb-parts button.on { background:#1d2939; color:#fff; font-weight:600; }
-.wb-parts b { background:#d92d20; color:#fff; border-radius:9px; padding:0 6px; font-size:11px; }
+.wb-parts button.on { background:#1d6ae5; color:#fff; font-weight:600; }
+.wb-parts b { background:#d22030; color:#fff; border-radius:9px; padding:0 6px; font-size:11px; }
 .wb-grid td.wb-pin { position:sticky; left:var(--left); z-index:1; }
 .wb-grid tr.wb-frozen td.wb-pin { z-index:3; }
-.wb-grid td.wb-pin-edge { box-shadow:inset -1px 0 0 #d0d5dd, 4px 0 6px -4px #1018281f; }
+.wb-grid td.wb-pin-edge { box-shadow:inset -1px 0 0 #ced7d2, 4px 0 6px -4px #1d6ae51f; }
 .wb-grid td.wb-num { text-align:right; }
 .wb-grid td.wb-merged { text-align:center; vertical-align:middle; white-space:normal; }
 /* 여러 달에 걸친 묶음 머리글('2026년 실적')은 가운데 두면 화면 밖에 있을 수 있어 왼쪽에 붙인다. */
@@ -428,14 +428,14 @@ function placeTip(cx, cy) {
 /* 엑셀에서 Alt+Enter로 줄을 나눈 글자(산출근거 등)는 엑셀처럼 여러 줄로 보여 준다. */
 .wb-grid td.wb-multiline { white-space:pre-line; vertical-align:top; padding-top:2px; padding-bottom:2px; }
 /* 바뀐 줄은 옅게 칠하고 행 번호에 표시해, 넓은 시트에서도 어느 줄인지 먼저 보이게 한다. */
-.wb-grid tr.wb-row-changed td { background:#fff6f5; }
-.wb-grid tr.wb-row-changed th { background:#d92d20; color:#fff; font-weight:700; }
-.wb-grid td.wb-changed { background:#e5372a !important; color:#fff; font-weight:700; box-shadow:inset 0 0 0 2px #912018; cursor:help; }
-.wb-grid td.wb-source { background:#ffd9d4 !important; color:#912018; font-weight:600; box-shadow:inset 0 0 0 1px #f04438; cursor:help; }
-.wb-grid td.wb-unanswered { background:#f79009 !important; color:#fff; box-shadow:inset 0 0 0 2px #93370d; }
+.wb-grid tr.wb-row-changed td { background:#ffeeee; }
+.wb-grid tr.wb-row-changed th { background:#d22030; color:#fff; font-weight:700; }
+.wb-grid td.wb-changed { background:#d22030 !important; color:#fff; font-weight:700; box-shadow:inset 0 0 0 2px #d22030; cursor:help; }
+.wb-grid td.wb-source { background:#f7b4b9 !important; color:#d22030; font-weight:600; box-shadow:inset 0 0 0 1px #d22030; cursor:help; }
+.wb-grid td.wb-unanswered { background:#f5cf99 !important; color:#fff; box-shadow:inset 0 0 0 2px #a35500; }
 .wb-grid td[tabindex] { cursor:pointer; }
-.wb-grid td[tabindex]:focus-visible { outline:2px solid #1d2939; outline-offset:-2px; }
-.wb-grid td.wb-picked { box-shadow:inset 0 0 0 3px #1d2939 !important; }
+.wb-grid td[tabindex]:focus-visible { outline:2px solid #1d6ae5; outline-offset:-2px; }
+.wb-grid td.wb-picked { box-shadow:inset 0 0 0 3px #1d6ae5 !important; }
 .wb-history { display:flex; flex-direction:column; gap:6px; }
 .wb-history-head { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
 .wb-history-head > div { display:flex; align-items:baseline; gap:8px; }
@@ -446,15 +446,15 @@ function placeTip(cx, cy) {
 .wb-history-scroll { overflow:auto; max-height:320px; border:1px solid var(--line); border-radius:6px; }
 .wb-history-table { width:100%; min-width:520px; border-collapse:collapse; font-size:12px; text-align:left; }
 .wb-history-table th, .wb-history-table td { padding:6px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
-.wb-history-table thead th { position:sticky; top:0; z-index:1; background:#f6f7f9; color:#475467; font-weight:600; }
+.wb-history-table thead th { position:sticky; top:0; z-index:1; background:#f5f8f6; color:#46574e; font-weight:600; }
 .wb-history-table thead th:first-child { width:150px; }
 .wb-history-table thead th:nth-child(2) { width:200px; }
 .wb-history-table tbody th { font-weight:600; color:#344054; }
-.wb-history-date { white-space:nowrap; color:#475467; font-variant-numeric:tabular-nums; }
+.wb-history-date { white-space:nowrap; color:#46574e; font-variant-numeric:tabular-nums; }
 .wb-history-text { white-space:pre-wrap; overflow-wrap:anywhere; }
 .wb-history-table tr.on { background:#eef4ff; }
-.wb-history-table tr.on th { box-shadow:inset 3px 0 #1d2939; }
-.wb-tip { position:fixed; z-index:50; max-width:320px; background:#1d2939; color:#fff; border-radius:8px; padding:10px 12px; font-size:12px; line-height:1.6; box-shadow:0 8px 24px #0004; pointer-events:none; white-space:pre-wrap; }
+.wb-history-table tr.on th { box-shadow:inset 3px 0 #1d6ae5; }
+.wb-tip { position:fixed; z-index:50; max-width:320px; background:#1d6ae5; color:#fff; border-radius:8px; padding:10px 12px; font-size:12px; line-height:1.6; box-shadow:0 8px 24px #0004; pointer-events:none; white-space:pre-wrap; }
 .wb-tip strong { display:block; margin-bottom:4px; }
-.wb-tip span { display:inline-block; min-width:34px; color:#98a2b3; margin-right:6px; }
+.wb-tip span { display:inline-block; min-width:34px; color:#95a69d; margin-right:6px; }
 </style>
