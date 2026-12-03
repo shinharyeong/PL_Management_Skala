@@ -194,10 +194,8 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
 
 <template>
   <CopyEditor v-if="developmentEntry" />
-  <div v-if="developmentEntry" class="dev-entry-notice">개발용 화면 · 계정 선택 로그인 · 공통 문구 편집 <a href="/">일반 화면</a></div>
   <FeedbackToast />
   <BusinessConfirm />
-  <div v-if="developmentEntry && !store.actor" class="app-banner"><span data-copy-key="shellText.text001">{{ copy.shellText.text001 }}</span> <span><span data-copy-key="shellText.text002">{{ copy.shellText.text002 }}</span></span></div>
   <LandingPage v-if="page === 'landing'" />
   <div v-else-if="page === 'login'" class="auth-page" :class="{'public-auth':!developmentEntry}">
     <a v-if="developmentEntry" class="brand auth-brand" href="#/" aria-label="셀장고 소개로 돌아가기"><img class="brand-logo" src="/assets/sheetfridge-logo-transparent.svg" alt="셀장고" width="124" height="48"></a>
@@ -276,7 +274,6 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
 
 .app-layout .workspace-shell .main-content:is(.notifications-overview,.home-overview){padding-bottom:0}
 
-.dev-entry-notice{padding:8px 20px;background:#fff3e0;color:#a35500;font:13px/1.6 system-ui;display:flex;gap:16px;flex-wrap:wrap;align-items:center}.dev-entry-notice a{color:inherit;text-decoration:underline}
 .topbar .top-ai-trigger{gap:8px;padding:8px 15px;border:1px solid #cbb9ea;background:linear-gradient(115deg,#f1ebff,#eef4ff);color:#65439e;font-family:inherit;font-size:14px;font-weight:700;line-height:1.2;box-shadow:0 2px 7px #7650a51a;cursor:pointer;transition:background .15s,box-shadow .15s}
 .topbar .top-ai-trigger:hover{background:linear-gradient(115deg,#e9ddff,#eef4ff);color:#533184;box-shadow:0 3px 10px #7650a52b}
 .topbar .top-ai-trigger.active{background:#6946a2;color:#fff;border-color:#6946a2;box-shadow:0 2px 8px #6946a22b}
