@@ -69,7 +69,7 @@ public class MasterArtifactService {
              WHERE ms.master_id=? AND v.year=p.year %s AND NOT EXISTS (SELECT 1 FROM review_item approval_item
  WHERE approval_item.submission_id=l.submission_id AND approval_item.report_item_id=l.report_item_id
  AND approval_item.year=v.year AND approval_item.month=v.month AND approval_item.scenario=v.scenario
- AND approval_item.active=true AND approval_item.reflected_at IS NULL)
+ AND approval_item.scenario<>'PLAN' AND approval_item.active=true AND approval_item.reflected_at IS NULL)
              GROUP BY ri.code,ri.name,ri.display_order,v.year,v.month,v.scenario
              ORDER BY ri.display_order,ri.code,v.year,v.month,v.scenario
             """.formatted(isAnnual?"annual_master_source":"master_source",table(isAnnual),isAnnual?"AND v.scenario='PLAN'":""),

@@ -165,6 +165,7 @@ class PnlSnapshotLoader {
         return new Values(sum);
     }
 
+    /** 승인본 값 합계. 실적·추정은 승인 때 반영되지 않은 검토 항목 칸을 빼고, 계획(PLAN)은 칸별 검토 반영 대상이 아니라 그대로 쓴다. */
     private Values values(Collection<Long> submissionIds, String scenario, int year, int fromMonth, int toMonth) {
         if (submissionIds.isEmpty()) {
             return Values.empty();
@@ -188,7 +189,7 @@ class PnlSnapshotLoader {
                 ) AND v.scenario = ? AND v.year = ? AND v.month BETWEEN ? AND ? AND NOT EXISTS (SELECT 1 FROM review_item approval_item
  WHERE approval_item.submission_id=l.submission_id AND approval_item.report_item_id=l.report_item_id
  AND approval_item.year=v.year AND approval_item.month=v.month AND approval_item.scenario=v.scenario
- AND approval_item.active=true AND approval_item.reflected_at IS NULL AND s.status='APPROVED')
+ AND approval_item.scenario<>'PLAN' AND approval_item.active=true AND approval_item.reflected_at IS NULL AND s.status='APPROVED')
                  GROUP BY s.organization_id, l.report_item_id""",
                 rs -> {
                     byOrg.computeIfAbsent(rs.getLong(1), k -> new HashMap<>()).put(rs.getLong(2), rs.getBigDecimal(3));

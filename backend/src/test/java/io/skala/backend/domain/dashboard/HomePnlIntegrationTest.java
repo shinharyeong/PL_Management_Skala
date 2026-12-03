@@ -113,6 +113,13 @@ class HomePnlIntegrationTest extends PostgresIntegrationTest {
 
         jdbc.update("UPDATE review_item SET reflected_at=now() WHERE id=?", reviewItem);
 
+        // 연간 계획 칸에 반영되지 않은 검토 항목이 남아 있어도 계획값은 그대로 쓴다
+        jdbc.update("""
+                INSERT INTO review_item(submission_id, report_item_id, year, month, scenario, amount_present, current_amount,
+                    change_detected, gap_exceeded, source_fingerprint, context_fingerprint, current_round)
+                VALUES (?, ?, ?, 10, 'PLAN', true, 800, true, false, ?, ?, 1)""",
+                planA, product, year, "d".repeat(64), "e".repeat(64));
+
         // B가 아직 승인 전이면 A 승인본만으로 잠정 계산
         mvc.perform(auth(get("/api/v1/home/pnl").param("year", y()).param("month", "10"), planner))
                 .andExpect(status().isOk())
