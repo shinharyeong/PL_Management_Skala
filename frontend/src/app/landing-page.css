@@ -22,3 +22,50 @@
 @media(max-width:520px){.lp-hero-visual.lp-hero-three{width:calc(100% + 38px);margin-inline:-19px}}
 
 .lp-brand>img.lp-brand-logo{width:124px;height:48px;object-fit:contain}.lp-footer-brand .lp-brand>img.lp-brand-logo{width:104px;height:40px}
+
+/* Scroll follows native input; only the presentation responds to its position. */
+.lp-header::after{content:'';position:absolute;inset:auto 0 0;height:2px;background:#6d8b4d;transform:scaleX(var(--lp-page-progress,0));transform-origin:left;pointer-events:none}
+.lp-header{transition:background .25s,border-color .25s}
+.lp-has-scrolled .lp-header{background:#fffffffa;border-bottom-color:#e5eadd}
+.lp-nav button{position:relative}
+.lp-nav button::after{content:'';height:2px;position:absolute;bottom:0;left:0;right:0;background:currentColor;transform:scaleX(0);transform-origin:left;transition:transform .25s}
+.lp-nav button.is-active::after{transform:scaleX(1)}
+.lp-hero-copy{transform:translate3d(0,calc(var(--lp-hero-progress,0) * -32px),0);opacity:calc(1 - var(--lp-hero-progress,0) * .25)}
+.lp-hero-visual.lp-hero-three{transform:translate3d(0,calc(var(--lp-hero-progress,0) * 28px),0)}
+.lp-workflow-tabs>button:after{transform:scaleX(var(--lp-step-progress,0));opacity:.4}
+.lp-workflow-tabs>button.is-active:after{transform:scaleX(var(--lp-step-progress,1));opacity:1}
+.lp-copy-enter-active,.lp-copy-leave-active{transition:opacity .18s,transform .18s}
+.lp-copy-enter-from{opacity:0;transform:translateY(10px)}
+.lp-copy-leave-to{opacity:0;transform:translateY(-10px)}
+.lp-role-visual,.lp-request-example{transform:translate3d(0,calc(7px + (1 - var(--lp-section-progress,1)) * 18px),0)}
+.lp-signal-bars>span{transform:scaleY(calc(.35 + var(--lp-section-progress,1) * .65));transform-origin:bottom}
+.lp-final-grid{transform:translate3d(0,calc((1 - var(--lp-section-progress,1)) * 20px),0) rotate(calc(-13deg + var(--lp-section-progress,1) * 7deg)) skew(4deg)}
+
+@media(min-width:1100px) and (min-height:800px){
+ .lp-workflow{padding-top:96px;padding-bottom:100px}
+ .lp-workflow-stage{height:min(790px,calc(100svh - 128px));display:grid;grid-template-rows:auto auto minmax(0,1fr)}
+ .lp-scroll-story .lp-workflow-track{height:var(--lp-story-height,auto)}
+ .lp-scroll-story .lp-workflow-stage{position:sticky;top:var(--lp-sticky-top,96px)}
+ .lp-workflow-stage .lp-section-heading h2{font-size:36px;line-height:1.3;letter-spacing:-1.7px}
+ .lp-workflow-stage .lp-workflow-tabs{margin-top:20px}
+ .lp-workflow-stage .lp-workflow-tabs>button{padding-block:16px}
+ .lp-workflow-stage .lp-workflow-panel{min-height:0;padding-top:24px;gap:56px}
+ .lp-workflow-stage .lp-workflow-demo{padding:18px;width:100%;max-width:580px;justify-self:end}
+ .lp-workflow-stage .lp-workflow-demo :deep(.lp-demo-body){min-height:0;padding:22px 24px}
+ .lp-workflow-stage .lp-workflow-demo :deep(.lp-demo-title){margin-bottom:18px}
+ .lp-workflow-stage .lp-workflow-demo :deep(.lp-gap-filters){margin-bottom:16px}
+ .lp-workflow-stage .lp-workflow-demo :deep(.lp-gap-row){padding-block:12px}
+ .lp-workflow-stage .lp-workflow-demo :deep(.lp-validation-row){padding-block:10px}
+ .lp-workflow-stage .lp-workflow-demo :deep(.lp-preview-note){margin-top:16px}
+ .lp-workflow-stage .lp-workflow-demo :deep(.lp-demo-bottom){margin-top:16px}
+ .lp-workflow-stage .lp-workflow-copy h3{font-size:28px}
+ .lp-workflow-stage .lp-step-indicator{margin-top:26px}
+ .lp-workflow-stage .lp-workflow-demo>.lp-example-label{margin-top:8px}
+}
+@media(prefers-reduced-motion:reduce){
+ .lp-hero-copy,.lp-hero-visual.lp-hero-three{transform:none;opacity:1}
+ .lp-workflow-stage{height:auto;display:block;position:static}
+ .lp-role-visual,.lp-request-example{transform:translateY(7px)}
+ .lp-signal-bars>span{transform:none}
+ .lp-final-grid{transform:rotate(-13deg) skew(4deg)}
+}

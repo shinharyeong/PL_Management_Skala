@@ -1,6 +1,7 @@
 <script setup>
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import LandingPreview from './LandingPreview.vue'
+const props = defineProps({ scrollProgress: { type: Number, default: 0 } })
 
 const host = ref(null), ready = ref(false), failed = ref(false), moving = ref(false)
 let scene, gone = false, motionPreference
@@ -9,8 +10,9 @@ function pointerMove(event) {
   const bounds = host.value.getBoundingClientRect()
   scene.setPointer((event.clientX - bounds.left) / bounds.width * 2 - 1, -((event.clientY - bounds.top) / bounds.height * 2 - 1))
 }
-function setMotion(value) { moving.value = value; scene?.setEnabled(value) }
+function setMotion(value) { moving.value = value; scene?.setEnabled(value); if (value) scene?.setScroll(props.scrollProgress) }
 function preferenceChanged(event) { setMotion(!event.matches) }
+watch(() => props.scrollProgress, value => scene?.setScroll(value))
 
 onMounted(async () => {
   motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -26,6 +28,7 @@ onMounted(async () => {
       reducedMotion: !moving.value,
       onContextLost() { ready.value = false; failed.value = true },
     })
+    scene.setScroll(props.scrollProgress)
     ready.value = true
   } catch { failed.value = true }
 })
@@ -36,7 +39,7 @@ onUnmounted(() => { gone = true; scene?.dispose(); motionPreference?.removeEvent
   <div class="landing-scene" :class="{ 'is-ready': ready, 'is-fallback': failed }">
     <div ref="host" class="landing-scene-canvas" role="img" aria-label="엑셀의 손익 셀, 승인 표시와 소명 회신이 연결되는 3D 일러스트" @pointermove="pointerMove" @pointerleave="scene?.resetPointer()"></div>
     <div v-if="!ready" class="landing-scene-fallback"><LandingPreview mode="overview" /></div>
-    <div class="landing-scene-caption"><span>숫자와 이유가 연결되는 곳</span><button v-if="ready" type="button" :aria-pressed="moving" @click="setMotion(!moving)"><svg v-if="moving" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4v8m5-8v8" /></svg><svg v-else viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 6 5-6 5Z" /></svg>{{ moving ? '움직임 멈추기' : '움직임 켜기' }}</button></div>
+    <div class="landing-scene-caption"><button v-if="ready" type="button" :aria-pressed="moving" @click="setMotion(!moving)"><svg v-if="moving" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4v8m5-8v8" /></svg><svg v-else viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 6 5-6 5Z" /></svg>{{ moving ? '움직임 멈추기' : '움직임 켜기' }}</button></div>
   </div>
 </template>
 
@@ -47,7 +50,7 @@ onUnmounted(() => { gone = true; scene?.dispose(); motionPreference?.removeEvent
 .landing-scene-canvas :deep(canvas){display:block;width:100%;height:100%}
 .landing-scene-fallback{position:absolute;inset:45px 35px 55px;display:flex;align-items:center;transform:rotate(-3deg)}
 .landing-scene-fallback>*{width:100%}
-.landing-scene-caption{position:absolute;bottom:9px;left:40px;right:28px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:10px;color:#8b9a7c}
+.landing-scene-caption{position:absolute;bottom:9px;left:40px;right:28px;display:flex;align-items:center;justify-content:flex-end;gap:12px;font-size:10px;color:#8b9a7c}
 .landing-scene-caption button{display:inline-flex;align-items:center;gap:5px;padding:7px 0;background:none;border:0;color:#849474;font:inherit;font-size:10px;cursor:pointer}
 .landing-scene-caption button:hover{color:#3e572c}
 .landing-scene-caption svg{height:12px;width:12px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
