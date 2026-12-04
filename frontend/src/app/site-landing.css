@@ -121,13 +121,21 @@
 
 #app .main-content:not(.home-overview) .empty-state { border-radius: var(--lp-radius); }
 
-/* 셀 상세: 원본 셀·버전 비교 표. 칸 색(현재 버전 초록, 새 제출본 주황)은 유지하고 회색 면·선만 옅게 */
-#app .main-content:not(.home-overview) .version-grid.live-version-grid { border-color: var(--lp-line); border-radius: var(--lp-radius); box-shadow: var(--lp-shadow); }
-#app .main-content:not(.home-overview) .version-grid.live-version-grid :is(th, td) { border-color: #f0f2f1; }
-#app .main-content:not(.home-overview) .version-grid.live-version-grid thead th:not(.current-version):not(.new-version) { background: var(--lp-soft); color: var(--lp-ink-3); }
-#app .main-content:not(.home-overview) .version-grid.live-version-grid tbody th { background: #ffffff; color: var(--lp-ink); }
-#app .main-content:not(.home-overview) .version-grid.live-version-grid .source-sheet th { background: var(--lp-soft); color: var(--lp-ink-3); }
-#app .main-content:not(.home-overview) .version-grid.live-version-grid td.current-cell { background: #ffffff; }
+/* 셀 상세: 원본 셀·버전 비교 표. 홈 전사 손익 표와 같은 문법:
+   세로선 없이 옅은 가로선, 작은 회색 머리, 묶음 줄은 옅은 초록, 새 제출본 칸만 아주 옅은 초록으로 구분(주황 없음) */
+#app .main-content:not(.home-overview) .version-grid.live-version-grid { border-color: var(--lp-line); border-radius: var(--lp-radius); box-shadow: var(--lp-shadow); background: #ffffff; }
+#app .main-content:not(.home-overview) .version-grid.live-version-grid :is(th, td) { border-right: 0; border-left: 0; border-bottom: 1px solid #f0f2f1; padding: 10px 14px; }
+#app .main-content:not(.home-overview) .version-grid.live-version-grid thead th, #app .main-content:not(.home-overview) .version-grid.live-version-grid thead th:is(.current-version, .new-version) { background: var(--lp-soft); color: var(--lp-ink-3); font-size: 13px; font-weight: 600; border-bottom-color: var(--lp-line); }
+#app .main-content:not(.home-overview) .version-grid.live-version-grid thead th.new-version { background: var(--lp-green-tint); color: #0b6b32; }
+#app .main-content:not(.home-overview) .version-grid.live-version-grid thead th :is(span, small) { margin-top: 2px; font-size: 12px; color: var(--lp-ink-3); }
+#app .main-content:not(.home-overview) .version-grid.live-version-grid tbody th { background: #ffffff; color: var(--lp-ink); font-weight: 600; }
+#app .main-content:not(.home-overview) .version-grid.live-version-grid .source-sheet th { background: #eef6f1; color: #0b3d24; font-weight: 700; padding-block: 7px; }
+#app .main-content:not(.home-overview) .version-grid.live-version-grid td:is(.current-cell, .new-cell) { background: #ffffff; }
+#app .main-content:not(.home-overview) .version-grid.live-version-grid td.new-cell { background: #f6fbf8; }
+#app .main-content:not(.home-overview) .version-grid.live-version-grid tbody .cell-version-change { background: #ffffff; }
+#app .main-content:not(.home-overview) .version-grid.live-version-grid thead th.cell-version-change { background: var(--lp-soft); }
+#app .main-content:not(.home-overview) .version-grid.live-version-grid .live-version-value { font-size: 16px; font-weight: 700; }
+#app .main-content:not(.home-overview) .version-grid.live-version-grid tbody tr:hover > :is(th, td) { background: #fafbfa; }
 
 /* 보고서 만들기(.rs): 회색 바탕 판을 걷고, 단계·버튼은 초록 알약, 카드는 다른 화면과 같은 흰 카드 */
 #app .main-content:not(.home-overview) .rs { --rs-bg: transparent; --rs-line: var(--lp-line); --rs-ink: var(--lp-ink); --rs-sub: var(--lp-ink-3); border-radius: 0; overflow: visible; }
