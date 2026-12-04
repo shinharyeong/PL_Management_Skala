@@ -9,7 +9,6 @@
 .live-management .mg-file-btn { white-space:normal; overflow-wrap:anywhere; text-align:left; }
 .live-management .mg-org-picker small,.live-management .mg-submission-state { display:block; margin-top:6px; color:var(--muted); font-size:12px; }
 .live-management .mg-org-picker button { overflow-wrap:anywhere; }
-.live-management .mg-back-link { align-self:flex-start; }
 .live-management .mg-field input[type=number] { max-width:140px; }
 .live-management .mg-unavailable,.live-management button:disabled { cursor:not-allowed; }
 .live-management .mg-unavailable:hover { border-color:#b9c5be; background:#f6f9f7; }

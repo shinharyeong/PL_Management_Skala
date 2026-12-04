@@ -182,7 +182,7 @@
 #app .main-content:not(.home-overview) .insight-seg button.on { background: var(--lp-green); color: #ffffff; }
 #app .main-content:not(.home-overview) .insight-custom { border-radius: 999px; }
 
-/* 뒤로가기: 화살표 버튼 대신 '‹ 제목' 글자 링크. 사이트 모든 뒤로가기에 쓴다 */
+/* 뒤로가기: 화면 제목 왼쪽의 '← 제목' 링크. 사이트 모든 뒤로가기에 쓴다 */
 #app .back-link {
   display: inline-flex; align-items: center; gap: 6px;
   min-height: 32px; padding: 0 4px 0 0; margin: 0;
@@ -190,10 +190,15 @@
   font: inherit; font-weight: 700; letter-spacing: -.02em; cursor: pointer;
 }
 #app .back-link::before {
-  content: ''; flex: none; width: .5em; height: .5em; margin-left: .2em;
-  border-left: 2px solid currentColor; border-bottom: 2px solid currentColor;
-  transform: rotate(45deg);
+  content: ''; flex: none; width: 1em; height: 1em;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 12H5M11 6l-6 6 6 6'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 12H5M11 6l-6 6 6 6'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 #app .back-link:hover:not(:disabled) { color: var(--lp-green, #0e8448); }
 #app .back-link:focus-visible { outline: 2px solid var(--lp-green, #0e8448); outline-offset: 2px; border-radius: 6px; }
 #app .back-link:disabled { opacity: .45; cursor: not-allowed; }
+/* 월간 시트 요청 작성: 다른 월간 화면은 제목을 숨기지만, 여기서는 '← 제목' 뒤로가기로 보이게 한다 */
+#app .monthly-panel[data-page="monthly-request"] > .page-heading { margin: 0; align-items: flex-start; justify-content: flex-start; align-self: stretch; }
+#app .monthly-panel[data-page="monthly-request"] > .page-heading > h1 { position: static !important; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal; font-size: 18px; line-height: 28px; }
+#app .back-link-hint { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
