@@ -98,4 +98,40 @@ class ReportAiClientTest {
         assertThatThrownBy(() -> client("", true).post("/v1/data", Map.of(), 1L))   // 토큰 없이 report-ai를 부르지 않는다
                 .isInstanceOf(BusinessException.class).extracting("code").isEqualTo("REPORT_AI_UNAVAILABLE");
     }
+
+    /** 목적: 응답 본문에 받은 서버 이름을 적어 주는 루프백 서버를 연다. Args: name 서버 이름. Returns: 시작된 서버. Raises: IOException. Side Effects: 임시 포트. */
+    private static HttpServer namedServer(String name) throws IOException {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            try {
+                byte[] response = ("{\"server\":\"" + name + "\"}").getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, response.length);
+                exchange.getResponseBody().write(response);
+            } finally {
+                exchange.close();
+            }
+        });
+        server.start();
+        return server;
+    }
+
+    /** 에이전트 주소가 있으면 /v1/decision-agent/*만 그쪽으로, 나머지는 기본 주소로 보낸다. 없으면 모두 기본 주소 */
+    @Test
+    void routesDecisionAgentPathsToAgentUrl() throws IOException {
+        HttpServer main = namedServer("ai"), agent = namedServer("ai-agent");
+        try {
+            ObjectMapper mapper = new ObjectMapper();
+            String mainUrl = "http://127.0.0.1:" + main.getAddress().getPort();
+            String agentUrl = "http://127.0.0.1:" + agent.getAddress().getPort();
+            ReportAiClient split = new ReportAiClient(mainUrl, agentUrl, "", 5, false, mapper);
+            assertThat(split.post("/v1/decision-agent/assistant", Map.of(), 1L).path("server").asText()).isEqualTo("ai-agent");
+            assertThat(split.post("/v1/nl-query", Map.of(), 1L).path("server").asText()).isEqualTo("ai");
+            ReportAiClient single = new ReportAiClient(mainUrl, "", "", 5, false, mapper);
+            assertThat(single.post("/v1/decision-agent/discover", Map.of(), 1L).path("server").asText()).isEqualTo("ai");
+        } finally {
+            main.stop(0);
+            agent.stop(0);
+        }
+    }
 }

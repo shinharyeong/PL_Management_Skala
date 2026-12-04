@@ -9,10 +9,10 @@ import { reportChartModel } from '../lib/report-display.js'
 const props = defineProps({ block: { type: Object, required: true } })
 const model = computed(() => reportChartModel(props.block))
 const tableRows = computed(() => model.value.sets ? model.value.labels.map((name, i) => ({ id: i, name, ...Object.fromEntries(model.value.sets.map((set, k) => [`v${k}`, set.rows[i]?.text ?? '데이터 없음'])) })) : model.value.rows)
-const palette = ['#7ca070', '#0d9488', '#8b5cf6', '#d97706', '#b44a61', '#747e71']
+const palette = ['#70a091', '#0d9488', '#8b5cf6', '#d97706', '#b44a61', '#717e7a']
 const data = computed(() => model.value.sets
   ? { labels: model.value.labels, datasets: model.value.sets.map((set, i) => ({ label: set.label, data: set.values, backgroundColor: palette[(i * 2 + 1) % palette.length] })) }
-  : { labels: model.value.labels, datasets: [{ label: props.block.title || props.block.metric || '금액', data: model.value.values, backgroundColor: model.value.rows.map((row, i) => model.value.type === 'bar' && props.block.chart_type === 'waterfall' ? (row.type === 'total' ? '#747e71' : Number(row.won) < 0 ? '#b44a61' : '#0d9488') : palette[i % palette.length]), borderColor: '#7ca070', borderWidth: 2 }] })
+  : { labels: model.value.labels, datasets: [{ label: props.block.title || props.block.metric || '금액', data: model.value.values, backgroundColor: model.value.rows.map((row, i) => model.value.type === 'bar' && props.block.chart_type === 'waterfall' ? (row.type === 'total' ? '#717e7a' : Number(row.won) < 0 ? '#b44a61' : '#0d9488') : palette[i % palette.length]), borderColor: '#70a091', borderWidth: 2 }] })
 const options = computed(() => ({ responsive: true, maintainAspectRatio: false, animation: false,
   plugins: { legend: { display: model.value.type === 'doughnut' || !!model.value.sets }, tooltip: { callbacks: { label: exactTooltip } } },
   ...(model.value.type === 'doughnut' ? {} : { scales: { y: { beginAtZero: true } } }),

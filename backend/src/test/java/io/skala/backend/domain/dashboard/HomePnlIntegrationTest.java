@@ -234,7 +234,8 @@ class HomePnlIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(jsonPath("$.columns[1].vsPlanAmount").value("-100"))
                 .andExpect(jsonPath("$.total.revenue").value("1500"))
                 .andExpect(jsonPath("$.total.displayOp").value("1"))
-                .andExpect(jsonPath("$.total.opMarginRate").value("60.0"));
+                .andExpect(jsonPath("$.total.opMarginRate").value("60.0"))
+                .andExpect(jsonPath("$.pending").isArray());
 
         mvc.perform(auth(get("/api/v1/home/waterfall").param("year", y()).param("month", "10"), planner))
                 .andExpect(status().isOk())

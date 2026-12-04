@@ -1,8 +1,8 @@
 /* Shared annual/monthly organization tables. */
 .app-layout .main-content:not(.home-overview) .organization-progress { padding:16px; gap:10px; }
-.app-layout .main-content:not(.home-overview) .organization-progress > :is(.table-scroll,.mg-table-scroll) { max-height:clamp(300px,calc(100dvh - 220px),800px); border:1px solid var(--line,#e2e4df); border-radius:9px; }
+.app-layout .main-content:not(.home-overview) .organization-progress > :is(.table-scroll,.mg-table-scroll) { max-height:clamp(300px,calc(100dvh - 220px),800px); border:1px solid var(--line,#dee5e1); border-radius:9px; }
 .app-layout .main-content:not(.home-overview) .organization-progress table { width:100%; min-width:1000px; table-layout:fixed; border-collapse:collapse; }
-.app-layout .main-content:not(.home-overview) .organization-progress table thead th { padding:10px 12px; text-align:left; font-size:12px; font-weight:600; color:#666b63; background:#f3f4f1; white-space:nowrap; }
+.app-layout .main-content:not(.home-overview) .organization-progress table thead th { padding:10px 12px; text-align:left; font-size:12px; font-weight:600; color:#666b63; background:#f1f5f3; white-space:nowrap; }
 .app-layout .main-content:not(.home-overview) .organization-progress table thead th:nth-child(1) { width:18%; }
 .app-layout .main-content:not(.home-overview) .organization-progress table thead th:nth-child(2) { width:9%; }
 .app-layout .main-content:not(.home-overview) .organization-progress table thead th:nth-child(3),
@@ -10,21 +10,21 @@
 .app-layout .main-content:not(.home-overview) .organization-progress table thead th:nth-child(5) { width:25%; }
 .app-layout .main-content:not(.home-overview) .organization-progress table thead th:nth-child(6),
 .app-layout .main-content:not(.home-overview) .organization-progress table thead th:nth-child(7) { width:11%; }
-.app-layout .main-content:not(.home-overview) .organization-progress table .organization-progress-row > td { padding:11px 12px; border-bottom:1px solid var(--line,#e2e4df); font-size:13px; line-height:20px; vertical-align:middle; white-space:normal; overflow-wrap:anywhere; }
+.app-layout .main-content:not(.home-overview) .organization-progress table .organization-progress-row > td { padding:11px 12px; border-bottom:1px solid var(--line,#dee5e1); font-size:13px; line-height:20px; vertical-align:middle; white-space:normal; overflow-wrap:anywhere; }
 .app-layout .main-content:not(.home-overview) .organization-progress .organization-progress-row { cursor:pointer; transition:background .12s; }
-.app-layout .main-content:not(.home-overview) .organization-progress .organization-progress-row:hover { background:#f6f8f2; }
-.app-layout .main-content:not(.home-overview) .organization-progress .organization-progress-row:is(.expanded,.mg-selected-row) { background:#eef3e6; }
-.app-layout .main-content:not(.home-overview) .organization-progress .organization-progress-row:is(.expanded,.mg-selected-row) > td:first-child { box-shadow:inset 3px 0 #526d35; }
+.app-layout .main-content:not(.home-overview) .organization-progress .organization-progress-row:hover { background:#f5f8f6; }
+.app-layout .main-content:not(.home-overview) .organization-progress .organization-progress-row:is(.expanded,.mg-selected-row) { background:#e6f3ea; }
+.app-layout .main-content:not(.home-overview) .organization-progress .organization-progress-row:is(.expanded,.mg-selected-row) > td:first-child { box-shadow:inset 3px 0 #0e8448; }
 .app-layout .main-content:not(.home-overview) .organization-progress .organization-progress-row :is(.text-button,.mg-row-link) { min-height:28px; padding:0; font:inherit; font-weight:600; text-align:left; color:inherit; }
 .app-layout .main-content:not(.home-overview) .organization-progress .organization-status { display:inline-flex; align-items:center; gap:6px; padding:4px 8px; border:1px solid; border-radius:6px; font-size:12px; font-weight:600; line-height:18px; white-space:nowrap; }
 .app-layout .main-content:not(.home-overview) .organization-progress .organization-status::before { content:''; width:5px; height:5px; border-radius:50%; background:currentColor; flex-shrink:0; }
-.app-layout .main-content:not(.home-overview) .organization-progress .organization-status[data-status="요청 필요"] { color:#687166; background:#f2f3ef; border-color:#dce0d5; }
-.app-layout .main-content:not(.home-overview) .organization-progress .organization-status[data-status="제출 대기"] { color:#3566a0; background:#edf4ff; border-color:#cddff4; }
-.app-layout .main-content:not(.home-overview) .organization-progress .organization-status[data-status="검토 필요"] { color:#895900; background:#fff5d9; border-color:#efd891; }
+.app-layout .main-content:not(.home-overview) .organization-progress .organization-status[data-status="요청 필요"] { color:#66716e; background:#f0f4f2; border-color:#d5e0d8; }
+.app-layout .main-content:not(.home-overview) .organization-progress .organization-status[data-status="제출 대기"] { color:#1d6ae5; background:#eef4ff; border-color:#b3cdf7; }
+.app-layout .main-content:not(.home-overview) .organization-progress .organization-status[data-status="검토 필요"] { color:#a35500; background:#fff3e0; border-color:#f5cf99; }
 .app-layout .main-content:not(.home-overview) .organization-progress .organization-status[data-status="승인 완료"] { color:#367152; background:#edf7ef; border-color:#c5e0cc; }
-.app-layout .main-content:not(.home-overview) .organization-progress .organization-version { color:#686e63; font-variant-numeric:tabular-nums; }
-.app-layout .main-content:not(.home-overview) .organization-progress :is(.reply-cell,.mg-expanded > td) { padding:12px; background:#f7f9f3; }
-.app-layout .main-content:not(.home-overview) .organization-progress :is(.reply-card,.mg-reply) { padding:16px; gap:12px; border:1px solid var(--line,#e2e4df); border-radius:8px; background:#fff; }
+.app-layout .main-content:not(.home-overview) .organization-progress .organization-version { color:#636e68; font-variant-numeric:tabular-nums; }
+.app-layout .main-content:not(.home-overview) .organization-progress :is(.reply-cell,.mg-expanded > td) { padding:12px; background:#f6f9f7; }
+.app-layout .main-content:not(.home-overview) .organization-progress :is(.reply-card,.mg-reply) { padding:16px; gap:12px; border:1px solid var(--line,#dee5e1); border-radius:8px; background:#fff; }
 
 .app-layout .main-content .organization-progress > :is(.table-scroll,.mg-table-scroll) { overflow:auto; overscroll-behavior:contain; scrollbar-width:none; }
 .app-layout .main-content .organization-progress > :is(.table-scroll,.mg-table-scroll)::-webkit-scrollbar { display:none; }

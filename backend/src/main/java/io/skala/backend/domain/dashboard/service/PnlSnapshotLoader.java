@@ -9,9 +9,11 @@ import java.time.ZoneId;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -205,6 +207,32 @@ class PnlSnapshotLoader {
                     rs.getInt("display_order")));
         });
         return items;
+    }
+
+    record PendingOrg(Org org, String status) {
+    }
+
+    /** 목적: 그 달 요청 대상(선택·제외 아님) 중 snapshot 손익에 들어가지 않은 조직과 최신 제출 상태를 돌려준다.
+     * Args: s 손익 snapshot. Returns: 조직 코드 순 목록, 요청이 없으면 빈 목록.
+     * Raises: JDBC 조회 오류. Side Effects: DB 읽기만. */
+    List<PendingOrg> pendingTargets(Snapshot s) {
+        Long requestId = requestId(s.year(), s.month());
+        if (requestId == null) {
+            return List.of();
+        }
+        Set<Long> included = new HashSet<>();
+        s.orgs().forEach(org -> included.add(org.id()));
+        return jdbc.query("""
+                SELECT o.id, o.code, o.name, coalesce(la.status, 'NOT_SUBMITTED') AS status
+                  FROM request_target t JOIN organization o ON o.id = t.organization_id
+                  LEFT JOIN LATERAL (SELECT s.status FROM submission s
+                                      WHERE s.request_id = t.request_id AND s.organization_id = t.organization_id
+                                      ORDER BY s.id DESC LIMIT 1) la ON true
+                 WHERE t.request_id = ? AND t.selected AND NOT t.excluded
+                 ORDER BY o.code""",
+                (rs, i) -> new PendingOrg(new Org(rs.getLong("id"), rs.getString("code"), rs.getString("name")),
+                        rs.getString("status")), requestId)
+                .stream().filter(p -> !included.contains(p.org().id())).toList();
     }
 
     private List<Org> orgs(Collection<Long> ids) {

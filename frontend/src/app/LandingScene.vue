@@ -50,9 +50,9 @@ onUnmounted(() => { gone = true; scene?.dispose(); motionPreference?.removeEvent
 .landing-scene-canvas :deep(canvas){display:block;width:100%;height:100%}
 .landing-scene-fallback{position:absolute;inset:45px 35px 55px;display:flex;align-items:center;transform:rotate(-3deg)}
 .landing-scene-fallback>*{width:100%}
-.landing-scene-caption{position:absolute;bottom:9px;left:40px;right:28px;display:flex;align-items:center;justify-content:flex-end;gap:12px;font-size:10px;color:#8b9a7c}
-.landing-scene-caption button{display:inline-flex;align-items:center;gap:5px;padding:7px 0;background:none;border:0;color:#849474;font:inherit;font-size:10px;cursor:pointer}
-.landing-scene-caption button:hover{color:#3e572c}
+.landing-scene-caption{position:absolute;bottom:9px;left:40px;right:28px;display:flex;align-items:center;justify-content:flex-end;gap:12px;font-size:10px;color:#7c9a89}
+.landing-scene-caption button{display:inline-flex;align-items:center;gap:5px;padding:7px 0;background:none;border:0;color:#749482;font:inherit;font-size:10px;cursor:pointer}
+.landing-scene-caption button:hover{color:#0e8448}
 .landing-scene-caption svg{height:12px;width:12px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 @media(min-width:1600px){.landing-scene{height:630px}}
 @media(max-width:1100px){.landing-scene{height:500px}.landing-scene-caption{left:28px;right:20px}}

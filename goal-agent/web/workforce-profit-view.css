@@ -1,0 +1,53 @@
+.workforce-profit { margin: 28px 0; padding: 22px 18px 16px; border: 1px solid #cddfe9; border-radius: 12px; background: #fff; color: #294052; }
+.workforce-profit.is-embedded { margin-top: 0; }
+.workforce-profit-heading { display: flex; justify-content: space-between; align-items: center; gap: 18px; margin-bottom: 20px; }
+.workforce-profit-heading h3 { margin: 5px 0 7px; font-size: 20px; letter-spacing: -.04em; }
+.workforce-profit-kicker { color: #4c809f; font-size: 11px; font-weight: 600; }
+.workforce-profit-heading p { margin: 0; font-size: 11px; color: #7c909e; }
+.workforce-profit-heading label { display: grid; gap: 7px; color: #718b9d; font-size: 10px; }
+.workforce-profit-heading select { min-width: 150px; max-width: 260px; padding: 8px 10px; border: 1px solid #d9e3eb; border-radius: 6px; background: white; color: #294052; font: inherit; font-size: 12px; }
+.workforce-profit-legend { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 16px; margin-bottom: 9px; font-size: 10px; color: #7e929f; }
+.workforce-profit-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.workforce-profit-legend i { display: block; width: 18px; height: 0; border-top: 2px solid #477fa6; }
+.workforce-profit-legend .is-plan { border-top-color: #acb7c1; border-top-style: dashed; }
+.workforce-profit-legend .is-adjusted { border-top-color: #399482; border-top-width: 3px; }
+.workforce-profit-scroll { max-width: 100%; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.workforce-profit-scroll + .workforce-profit-scroll { margin-top: 14px; border: 1px solid #e2eaf0; border-radius: 7px; }
+.workforce-profit-scroll svg { display: block; width: 100%; min-width: 1050px; }
+.workforce-profit-grid line { stroke: #e9eff3; stroke-width: 1; }
+.workforce-profit-grid text, .workforce-profit-month { fill: #8ca0af; font-size: 10px; }
+.workforce-profit-line { --profit-series: #477fa6; }
+.workforce-profit-line.is-plan { --profit-series: #acb7c1; }
+.workforce-profit-line.is-adjusted { --profit-series: #399482; }
+.workforce-profit-line path { fill: none; stroke: var(--profit-series); stroke-width: 1.8; }
+.workforce-profit-line.is-plan path { stroke-dasharray: 5 4; }
+.workforce-profit-line.is-adjusted path { stroke-width: 2.6; }
+.workforce-profit-line circle { fill: var(--profit-series); stroke: #fff; stroke-width: 1; }
+.workforce-profit-line text { fill: var(--profit-series); font-size: 10px; }
+.workforce-profit-table { min-width: 1370px; width: 100%; border-collapse: separate; border-spacing: 0; font-size: 11px; font-variant-numeric: tabular-nums; }
+.workforce-profit-table th, .workforce-profit-table td { padding: 12px 10px; border-bottom: 1px solid #edf1f4; text-align: right; white-space: nowrap; }
+.workforce-profit-table thead th { background: #f5f8fa; color: #708696; font-weight: 500; font-size: 10px; }
+.workforce-profit-table th:first-child { position: sticky; left: 0; z-index: 1; min-width: 150px; background: #fff; text-align: left; }
+.workforce-profit-table thead th:first-child { background: #f5f8fa; }
+.workforce-profit-table tbody th { color: #6a8598; font-size: 10px; font-weight: 500; }
+.workforce-profit-table .is-emphasis > * { background: #f0f8f5; color: #287566; font-weight: 650; }
+.workforce-profit-table .is-emphasis th:first-child { background: #f0f8f5; color: #287566; }
+.workforce-profit-table tr:last-child > * { border-bottom: 0; }
+.workforce-profit-table th small { display: block; margin-top: 5px; color: #a0acb6; font-size: 9px; font-weight: 400; }
+.workforce-profit-note { margin: 12px 0; color: #8197a6; font-size: 10px; line-height: 1.7; }
+.workforce-profit-missing { color: #b5bfc7; }
+.workforce-profit-partial { color: #b18b57; font-size: 9px; font-weight: 400; }
+.workforce-profit-table .workforce-profit-partial { display: block; margin-top: 4px; }
+.workforce-profit-state { color: #8194a3; font-size: 12px; line-height: 1.7; }
+.workforce-profit-sources { padding-top: 12px; border-top: 1px solid #e8eef2; color: #8295a2; font-size: 10px; line-height: 1.8; }
+.workforce-profit-sources summary { cursor: pointer; }
+.workforce-profit-sources ul { padding-left: 17px; }
+.workforce-profit-actions { display: flex; justify-content: flex-end; gap: 14px; margin-top: 12px; }
+.workforce-profit-actions button { font-size: 11px; }
+.workforce-profit select:focus-visible, .workforce-profit-scroll:focus-visible { outline: 2px solid #73a5cb; outline-offset: 3px; }
+@media (max-width: 760px) {
+  .workforce-profit { padding: 18px 12px 12px; }
+  .workforce-profit-heading { align-items: flex-start; flex-direction: column; }
+  .workforce-profit-heading label { width: 100%; }
+  .workforce-profit-heading select { max-width: 100%; }
+}

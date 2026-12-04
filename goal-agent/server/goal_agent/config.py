@@ -1,0 +1,44 @@
+"""파일 생성 없이 독립 서버의 설정을 읽는다."""
+from dataclasses import dataclass, field
+from pathlib import Path
+import os
+from urllib.parse import urlsplit
+from dotenv import dotenv_values
+
+
+@dataclass(frozen=True)
+class Config:
+    """외부 업무 API와 모델 설정. 비밀은 repr에서 제외한다."""
+    business_url: str = "https://p1-2.skala-ai.com"
+    model: str = "gpt-6-luna"
+    api_key: str = field(default="", repr=False)
+    reasoning: str = "low"
+    origin: str = "http://127.0.0.1:18700"
+    dev_login: bool = True
+    max_model_calls: int = 12
+    max_tool_calls: int = 24
+    max_seconds: float = 210
+    session_seconds: int = 7200
+
+
+def load_config() -> Config:
+    """명시한 설정 파일과 환경에서 실행 설정을 읽는다.
+
+    Args: 없음. GOAL_ENV_FILE은 선택한 로컬 설정 경로다.
+    Returns: 비밀 표시를 막은 Config.
+    Raises: ValueError: 잘못된 업무 주소·origin.
+    Side Effects: 설정 파일 읽기만 수행한다.
+    """
+    path = Path(os.environ.get("GOAL_ENV_FILE", Path(__file__).resolve().parents[2] / ".env"))
+    values = {**(dotenv_values(path) if path.is_file() else {}), **os.environ}
+    base = values.get("GOAL_BUSINESS_URL", Config.business_url).rstrip("/")
+    origin = values.get("GOAL_ORIGIN", Config.origin).rstrip("/")
+    for address in (base, origin):
+        parsed = urlsplit(address)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in {"", "/"}:
+            raise ValueError("업무 주소와 origin은 인증값·경로 없는 HTTP(S) origin이어야 합니다.")
+        if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
+            raise ValueError("외부 연결에는 HTTPS가 필요합니다.")
+    return Config(business_url=base, origin=origin, model=values.get("OPENAI_MODEL", Config.model),
+                  api_key=values.get("OPENAI_API_KEY", ""), reasoning=values.get("OPENAI_REASONING_EFFORT", "low"),
+                  dev_login=values.get("GOAL_DEV_LOGIN", "true").lower() == "true")

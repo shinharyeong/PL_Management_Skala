@@ -272,7 +272,7 @@ function submit() { const text = input.value; input.value = ''; answer(text) }
 <template>
   <button v-show="!open" ref="launcher" class="hp-launch" type="button" aria-controls="sheetfridge-helper" :aria-expanded="open" aria-label="셀장고 헬퍼 열기" title="셀장고 헬퍼" @click="show"><span aria-hidden="true">?</span></button>
   <aside v-show="open" id="sheetfridge-helper" ref="panel" class="hp-panel" role="complementary" aria-labelledby="hp-title">
-    <div class="hp-head"><div><h2 id="hp-title">셀장고 헬퍼</h2><p>현재 화면 · {{ context.title }}</p></div><button class="hp-close" type="button" aria-label="헬퍼 닫기" @click="hide">×</button></div>
+    <div class="hp-head"><div><h2 id="hp-title">셀장고 헬퍼</h2><p>현재 화면 · {{ context.title }}</p></div><button class="hp-close" type="button" aria-label="헬퍼 닫기" @click="hide"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg></button></div>
     <div ref="chat" class="hp-chat" role="log" aria-live="polite" aria-label="안내 대화">
       <div class="hp-bubble">{{ context.hint }}</div>
       <div class="hp-choices"><button v-for="ask in context.asks" :key="ask" type="button" class="hp-quick" :disabled="busy" @click="answer(ask)">{{ ask }}</button></div>

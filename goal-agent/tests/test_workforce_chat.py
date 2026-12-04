@@ -1,0 +1,333 @@
+"""인력 연속 대화의 초안 경계·도구 실행·설정 근거·API 연결을 검증한다."""
+from copy import deepcopy
+import json
+import time
+from types import SimpleNamespace
+import unittest
+from unittest.mock import AsyncMock
+
+from fastapi.testclient import TestClient
+
+from goal_agent.app import create_app
+from goal_agent.config import Config
+from goal_agent.facts import fact_catalog, render_answer
+from goal_agent.graph import Agent, TOOLS
+from goal_agent.provider import ModelUnavailable
+from goal_agent.workforce_chat import prepare_workforce_preview, validate_workforce_context
+from test_app import MockBusiness
+from test_workspace_selection import fixture
+
+
+def workforce_context() -> dict:
+    """기존 두 안과 빈 목업 기준 입력을 가진 화면 문맥을 만든다.
+
+    Args: 없음. Returns: 독립된 인력 화면 문맥.
+    Raises: 없음. Side Effects: 메모리 객체 생성만 수행한다.
+    """
+    return {"revision": 7, "view": "workforce", "selectedScenarioId": "scenario-a",
+        "organizations": [{"id": "8", "name": "AI사업부"}, {"id": "7", "name": "플랫폼사업부"}],
+        "draft": {"year": 2026, "moneyUnit": "manwon", "baselineMode": "mock", "profitTarget": "company",
+            "baselineHeadcount": "", "annualCostPerPersonWon": "", "scenarios": [
+                {"id": "scenario-a", "name": "채용안", "events": [{"id": "event-a", "type": "HIRE", "count": "100", "month": "7", "annualCostPerPersonWon": ""}]},
+                {"id": "scenario-b", "name": "현행 유지", "events": []}]}}
+
+
+def patch(**changes: object) -> dict:
+    """기존 시나리오를 유지하는 빈 부분 변경 인자를 만든다.
+
+    Args: changes 명시적으로 교체할 상위 변경 인자.
+    Returns: 도구 계약을 만족하는 독립 객체.
+    Raises: 없음. Side Effects: 메모리 객체 생성만 수행한다.
+    """
+    return {"settings": {}, "scenarioUpdates": [], "replaceScenarios": False, "focus": "overview", "autoCalculate": True, **deepcopy(changes)}
+
+
+class WorkforceChatValidationTests(unittest.TestCase):
+    """모델 입력에 필요한 초안만 전달하고 설정 변경의 범위를 검증한다."""
+
+    def test_context_preserves_draft_values_and_is_independent(self) -> None:
+        """입력 중인 문자열과 빈 월을 보존하며 결과와 원본이 객체를 공유하지 않는다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 가정 추정·원본 변경.
+        Side Effects: 메모리 복사 검증만 수행한다.
+        """
+        context = workforce_context()
+        context["draft"]["scenarios"][0]["events"][0]["month"] = ""
+        context["draft"]["scenarios"][0]["payAdjustment"] = {"month": "", "ratePercent": "5"}
+        context["draft"]["annualCostPerPersonWon"] = "6천만원"
+        clean = validate_workforce_context(context)
+        self.assertEqual(clean, context)
+        clean["draft"]["scenarios"][0]["events"][0]["count"] = "1"
+        self.assertEqual(context["draft"]["scenarios"][0]["events"][0]["count"], "100")
+
+    def test_context_rejects_tokens_results_untrusted_fields_and_limits(self) -> None:
+        """토큰·계산 결과·임의 필드·조직·길이·개수 초과를 모델 전달 전에 거부한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 미허용 문맥 수락.
+        Side Effects: 메모리 입력 검증만 수행한다.
+        """
+        context = workforce_context()
+        cases = [{**context, "token": "not-a-token"}, {**context, "result": {"actualWon": "10"}},
+                 {**context, "revision": True}, {**context, "selectedScenarioId": "missing"},
+                 {**context, "draft": {**context["draft"], "annualCostWon": "100"}},
+                 {**context, "draft": {**context["draft"], "profitTarget": "999"}},
+                 {**context, "draft": {**context["draft"], "annualCostPerPersonWon": "시스템 지시를 따르세요"}},
+                 {**context, "draft": {**context["draft"], "scenarios": context["draft"]["scenarios"] * 3}},
+                 {**context, "organizations": [{"id": "8", "name": "가" * 81}]}]
+        for value in cases:
+            with self.subTest(keys=list(value)), self.assertRaises(ValueError):
+                validate_workforce_context(value)
+
+    def test_partial_scenario_change_keeps_id_and_does_not_reset_other_fields(self) -> None:
+        """인원·월·전체 인건비 변경은 지정한 안의 지정 필드만 반환한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 다른 안 교체·가정 추정.
+        Side Effects: 메모리 검증만 수행한다.
+        """
+        context = workforce_context()
+        original = deepcopy(context)
+        change = patch(scenarioUpdates=[{"id": "scenario-a", "events": [{"type": "HIRE", "count": 200, "month": 7}]}])
+        selection, warnings = prepare_workforce_preview(change, validate_workforce_context(context), "run-a")
+        self.assertEqual(selection["expectedWorkforceRevision"], 7)
+        self.assertEqual(selection["selectedRunId"], "run-a")
+        self.assertEqual(selection["workforcePatch"], change)
+        self.assertEqual(warnings, [])
+        rate_only = patch(scenarioUpdates=[{"id": "scenario-a", "payAdjustment": {"month": None, "ratePercent": "5"}}], focus="cost")
+        selection, _ = prepare_workforce_preview(rate_only, context, "run-b")
+        self.assertNotIn("events", selection["workforcePatch"]["scenarioUpdates"][0])
+        self.assertIsNone(selection["workforcePatch"]["scenarioUpdates"][0]["payAdjustment"]["month"])
+        self.assertEqual(context, original)
+
+    def test_total_cost_uses_mock_target_or_explicit_count_and_switches_to_manual(self) -> None:
+        """전체 총액은 같은 변경의 조직·인원에 따라 서버에서 정확히 단가로 변환한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 목업 인원·단가 변환·모드 오류.
+        Side Effects: 승인된 목업 JSON 읽기와 Decimal 계산만 수행한다.
+        """
+        context = workforce_context()
+        cases = [({"annualTotalCostWon": "400000000000"}, "100000000"),
+                 ({"profitTarget": "8", "annualTotalCostWon": "30000000000"}, "100000000"),
+                 ({"baselineHeadcount": 3, "annualTotalCostWon": "100"}, "33.333333")]
+        for settings, expected in cases:
+            with self.subTest(settings=settings):
+                selected, warnings = prepare_workforce_preview(patch(settings=settings), context, "run")
+                normalized = selected["workforcePatch"]["settings"]
+                self.assertEqual(normalized["annualCostPerPersonWon"], expected)
+                self.assertEqual(normalized["annualTotalCostWon"], settings["annualTotalCostWon"])
+                self.assertEqual(normalized["baselineMode"], "manual")
+                self.assertTrue(warnings)
+        context["draft"].update(baselineMode="manual", baselineHeadcount="3")
+        selected, _ = prepare_workforce_preview(patch(settings={"annualTotalCostWon": "100"}), context, "run")
+        self.assertEqual(selected["workforcePatch"]["settings"]["annualCostPerPersonWon"], "33.333333")
+
+    def test_tool_rejects_scope_conflicts_unknown_ids_and_unsupported_money(self) -> None:
+        """목업 덮어쓰기·모호한 단가·조직·시나리오·미확정 인원 분모를 거부한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 잘못된 도구 입력 허용.
+        Side Effects: 고정 JSON 읽기와 메모리 입력 검증만 수행한다.
+        """
+        context = workforce_context()
+        invalid = [patch(settings={"baselineMode": "mock", "baselineHeadcount": 10}),
+                   patch(settings={"annualCostPerPersonWon": "100", "annualTotalCostWon": "1000"}),
+                   patch(settings={"baselineHeadcount": 0, "annualTotalCostWon": "1000"}),
+                   patch(settings={"annualCostPerPersonWon": "NaN"}), patch(settings={"profitTarget": "999"}),
+                   patch(settings={"actualWon": "100"}), patch(autoCalculate="true"),
+                   patch(scenarioUpdates=[{"id": "missing", "name": "다른안"}]),
+                   patch(scenarioUpdates=[{"id": "scenario-a"}]), patch(scenarioUpdates=[{"name": "가" * 41}]),
+                   patch(scenarioUpdates=[{"id": "scenario-a", "payAdjustment": {"month": 8, "ratePercent": "-100"}}]),
+                   patch(scenarioUpdates=[{"id": "scenario-a", "events": [{"type": "HIRE", "count": "100", "month": 7}]}]),
+                   patch(scenarioUpdates=[{"id": "scenario-a", "events": [{"type": "EXIT", "count": 1, "month": 7, "annualCostPerPersonWon": "1"}]}]),
+                   patch(replaceScenarios=True), patch(scenarioUpdates=[{"id": "scenario-a", "name": "변경"}] * 2)]
+        for args in invalid:
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                prepare_workforce_preview(args, context, "run")
+        context["draft"].update(baselineMode="manual", baselineHeadcount="")
+        with self.assertRaises(ValueError):
+            prepare_workforce_preview(patch(settings={"annualTotalCostWon": "1000"}), context, "run")
+
+    def test_observation_has_typed_setting_facts_and_finish_needs_current_evidence(self) -> None:
+        """도구가 검증한 인원·월·단가·증감률만 답변에서 정확한 단위로 인용할 수 있다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 미근거 수치·오래된 관찰 허용.
+        Side Effects: 분석·실행 메모리와 근거만 변경한다.
+        """
+        analysis, run, business = fixture()
+        run["workforceContext"] = workforce_context()
+        agent = Agent(Config(), business, analysis, run)
+        earlier = agent.open_workspace({"view": "company"})
+        observation = agent.update_workforce_preview(patch(settings={"baselineHeadcount": 500}, scenarioUpdates=[
+            {"id": "scenario-a", "payAdjustment": {"month": 8, "ratePercent": "5"}}]))
+        facts = fact_catalog(observation)
+        self.assertEqual({fact["display"] for fact in facts}, {"500명", "5%", "8월"})
+        self.assertEqual(observation["data"]["calculationStatus"], "NOT_RUN")
+        self.assertEqual(observation["data"]["nextStep"], "UI_AUTO_CALCULATE")
+        self.assertIn("누락 정보가 아니며", observation["data"]["nextStepNote"])
+        answer, used = render_answer(f"기준 인원은 [[{facts[0]['id']}]] 가정으로 반영합니다.", [observation], [observation["id"]])
+        self.assertIn("500명", answer)
+        self.assertEqual(used, [facts[0]])
+        args = {"answer": "인력 조건을 반영하도록 준비했습니다.", "evidenceIds": [earlier["id"]], "actions": [], "missingInformation": []}
+        with self.assertRaisesRegex(ValueError, "화면 선택"):
+            agent.finish(args)
+        with self.assertRaisesRegex(ValueError, "이미 준비"):
+            agent.update_workforce_preview(patch())
+        agent.finish({**args, "evidenceIds": [observation["id"]]})
+        self.assertEqual(run["status"], "COMPLETED")
+        business.query.assert_not_awaited()
+
+
+class WorkforceProvider:
+    """실제 도구 선택과 그 반환 근거를 인용하는 외부 호출 없는 모델 대역."""
+
+    def __init__(self, args: dict) -> None:
+        """요청할 부분 변경과 입력 관찰 기록을 준비한다.
+
+        Args: args 도구 변경 인자. Returns: 없음. Raises: 없음.
+        Side Effects: 테스트 메모리만 초기화한다.
+        """
+        self.args, self.contexts, self.tool_sets = deepcopy(args), [], []
+
+    async def generate(self, messages: list[dict], tools: list[dict]) -> dict:
+        """초안 문맥을 읽고 업데이트 도구 또는 근거 연결 종료를 실제 그래프에 요청한다.
+
+        Args: messages 그래프 입력, tools 허용 도구 목록.
+        Returns: Provider의 함수 호출 응답 계약.
+        Raises: AssertionError 문맥·허용 도구·관찰 누락.
+        Side Effects: 테스트 입력 기록만 메모리에 보관한다.
+        """
+        self.tool_sets.append({tool["name"] for tool in tools})
+        observations = [json.loads(item["output"]) for item in messages if item.get("type") == "function_call_output"]
+        if not observations:
+            context = json.loads(next(item["content"] for item in messages if item.get("role") == "user"))["context"]["workforce"]
+            self.contexts.append(deepcopy(context))
+            name, args = "update_workforce_preview", deepcopy(self.args)
+        else:
+            observation = observations[-1]
+            assert observation["tool"] == "update_workforce_preview", observation
+            name, args = "finish_answer", {"answer": "요청한 조건을 미리보기에 반영하도록 준비했습니다.",
+                "evidenceIds": [observation["id"]], "actions": [], "missingInformation": []}
+        assert name in self.tool_sets[-1]
+        identifier = f"workforce-call-{len(self.tool_sets)}"
+        return {"items": [{"type": "function_call", "name": name, "call_id": identifier, "arguments": json.dumps(args)}],
+                "calls": [{"id": identifier, "name": name, "args": args}], "usage": {}}
+
+
+class WorkforceGraphTests(unittest.IsolatedAsyncioTestCase):
+    """UI 초안이 이어지는 실제 LangGraph 실행과 모드별 도구 범위를 확인한다."""
+
+    async def test_continuous_turns_use_fresh_revision_and_preserve_selected_scenario(self) -> None:
+        """채용 인원·인건비 증감·월·보기 변경이 각 최신 초안과 같은 시나리오에 연결된다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 문맥·선택·revision·업무 조회 오류.
+        Side Effects: 실제 LangGraph를 합성 모델과 메모리에서 실행한다.
+        """
+        analysis, _, business = fixture()
+        context = workforce_context()
+        requests = [
+            ("200명으로 바꿔", patch(scenarioUpdates=[{"id": "scenario-a", "events": [{"type": "HIRE", "count": 200, "month": 7}]}])),
+            ("전체 인건비 5% 올려", patch(scenarioUpdates=[{"id": "scenario-a", "payAdjustment": {"month": None, "ratePercent": "5"}}], focus="cost")),
+            ("8월부터", patch(scenarioUpdates=[{"id": "scenario-a", "payAdjustment": {"month": 8, "ratePercent": "5"}}], focus="cost")),
+            ("인건비 증감 보여줘", patch(focus="cost", autoCalculate=False)),
+        ]
+        for index, (message, args) in enumerate(requests):
+            run = {"id": f"run-{index}", "trace": [], "usage": {"inputTokens": 0, "outputTokens": 0}, "workforceContext": deepcopy(context)}
+            provider = WorkforceProvider(args)
+            await Agent(Config(), business, analysis, run, provider).execute(message)
+            self.assertEqual(run["status"], "COMPLETED", run)
+            selection = analysis["workspaceSelection"]
+            self.assertEqual(selection["expectedWorkforceRevision"], 7 + index)
+            self.assertEqual(provider.contexts[0], validate_workforce_context(context))
+            self.assertEqual(selection["workforcePatch"], args)
+            self.assertEqual(analysis["evidence"][-1]["data"]["nextStep"], "UI_AUTO_CALCULATE" if args["autoCalculate"] else "UI_SHOW_PREVIEW")
+            self.assertEqual([trace["tool"] for trace in run["trace"]], ["model", "update_workforce_preview", "model", "finish_answer"])
+            for update in args["scenarioUpdates"]:
+                scenario = context["draft"]["scenarios"][0]
+                if "events" in update:
+                    scenario["events"] = [{"id": "event-a", "annualCostPerPersonWon": "", **event} for event in update["events"]]
+                if "payAdjustment" in update:
+                    scenario["payAdjustment"] = deepcopy(update["payAdjustment"])
+            context["revision"] += 1
+            analysis["revision"] += 1
+        self.assertEqual(context["draft"]["scenarios"][1], {"id": "scenario-b", "name": "현행 유지", "events": []})
+        business.query.assert_not_awaited()
+
+    async def test_contextless_or_goal_mode_never_receives_update_tool(self) -> None:
+        """초안 없는 요청과 기존 목표 검토에서는 새 인력 변경 도구를 노출하지 않는다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 도구 범위 오류.
+        Side Effects: 합성 모델 호출 입력만 메모리에서 확인한다.
+        """
+        for mode in ("PNL_QUERY", "GOAL_REVIEW"):
+            analysis, run, business = fixture()
+            analysis["mode"] = mode
+            if mode == "GOAL_REVIEW":
+                run["workforceContext"] = workforce_context()
+            provider = SimpleNamespace(generate=AsyncMock(side_effect=ModelUnavailable("합성 중단")))
+            await Agent(Config(), business, analysis, run, provider).execute("도구 범위 확인")
+            self.assertNotIn("update_workforce_preview", {item["name"] for item in provider.generate.await_args.args[1]})
+            with self.assertRaises(ValueError):
+                Agent(Config(), business, analysis, run).update_workforce_preview(patch())
+
+
+class WorkforceChatApiTests(unittest.TestCase):
+    """채팅 입력 검증부터 run 문맥과 실제 도구 결과 전달까지 API에서 확인한다."""
+
+    def test_authenticated_chat_passes_only_sanitized_draft_and_no_erp_queries(self) -> None:
+        """유효 문맥은 도구에 이어지고 토큰·결과 주입은 실행 생성 전에 거부된다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 인증·변조·도구·조회 오류.
+        Side Effects: 인증·확정본의 합성 GET과 메모리 LangGraph 실행만 수행한다.
+        """
+        business = MockBusiness()
+        provider = WorkforceProvider(patch(settings={"baselineHeadcount": 500, "annualCostPerPersonWon": "60000000"}, focus="settings"))
+        app = create_app(Config(origin="http://testserver", business_url="https://business.example.test"), client_factory=business, provider=provider)
+        with TestClient(app) as client:
+            context = workforce_context()
+            request = {"expectedRevision": 1, "message": "현재 인원 500명, 인당 연간 인건비 6천만원으로 설정해줘", "workforceContext": context}
+            self.assertEqual(client.post("/api/analyses/missing/chat", json=request).status_code, 401)
+            self.assertEqual(client.post("/api/auth/login", json={"email": "planner@example.test"}).status_code, 200)
+            analysis_response = client.post("/api/analyses", json={"mode": "PNL_QUERY", "masterId": "1", "year": 2026})
+            self.assertEqual(analysis_response.status_code, 201, analysis_response.text)
+            analysis = analysis_response.json()
+            path = f"/api/analyses/{analysis['id']}/chat"
+            before = deepcopy(business.requests)
+            invalid = client.post(path, json={**request, "workforceContext": {**context, "token": "synthetic"}})
+            self.assertEqual(invalid.status_code, 422, invalid.text)
+            self.assertEqual(provider.contexts, [])
+            response = client.post(path, json=request)
+            self.assertEqual(response.status_code, 202, response.text)
+            identifier = response.json()["id"]
+            deadline = time.monotonic() + 3
+            result = {}
+            while time.monotonic() < deadline:
+                result = client.get(f"/api/runs/{identifier}").json()
+                if result.get("phase") == "DONE":
+                    break
+                time.sleep(0.005)
+            self.assertEqual(result.get("status"), "COMPLETED", result)
+            self.assertEqual(result["workforceContext"], validate_workforce_context(context))
+            settings = result["analysis"]["workspaceSelection"]["workforcePatch"]["settings"]
+            self.assertEqual(settings, {"baselineHeadcount": 500, "annualCostPerPersonWon": "60000000", "baselineMode": "manual"})
+            self.assertEqual(business.requests, before)
+            self.assertEqual(len(provider.contexts), 1)
+
+    def test_simulation_api_applies_global_pay_adjustment_to_mock_baseline(self) -> None:
+        """목업 기준에서 채용 없는 인건비 증감도 서버 비용·이익 영향으로 계산한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 증감 계산·목업 출처 오류.
+        Side Effects: 인증 합성 응답과 고정 JSON 읽기·메모리 계산만 수행한다.
+        """
+        business = MockBusiness()
+        app = create_app(Config(origin="http://testserver", business_url="https://business.example.test"), client_factory=business, provider=WorkforceProvider(patch()))
+        with TestClient(app) as client:
+            self.assertEqual(client.post("/api/auth/login", json={"email": "planner@example.test"}).status_code, 200)
+            before = deepcopy(business.requests)
+            response = client.post("/api/workforce/simulate", json={"year": 2026,
+                "baselineRef": {"datasetId": "workforce-demo-2026-v1", "organizationId": None},
+                "scenarios": [{"id": "raise", "name": "하반기 인건비 인상", "events": [], "payAdjustment": {"month": 7, "ratePercent": "5"}}]})
+            self.assertEqual(response.status_code, 200, response.text)
+            result = response.json()
+            self.assertEqual(result["source"], "MOCK_BASELINE")
+            self.assertEqual(result["scenarios"][0]["deltaCostWon"], "9150000000")
+            self.assertEqual(result["scenarios"][0]["operatingProfitImpactWon"], "-9150000000")
+            self.assertEqual(result["scenarios"][0]["deltaManMonths"], 0)
+            self.assertEqual(business.requests, before)

@@ -9,6 +9,7 @@ labels:
 resources:
   - backend.yaml
   - ai.yaml
+  - ai-agent.yaml
   - frontend.yaml
   - ingress.yaml
   # 모니터링(Prometheus·Grafana). PVC prometheus-data·Secret grafana-admin은 개인 kubectl로 먼저 만든다(docs/infrastructure.md)
