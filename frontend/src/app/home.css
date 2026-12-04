@@ -27,7 +27,7 @@
 .hp-todo-row{padding:11px 0;gap:14px;grid-template-columns:minmax(0,1fr) 42px auto;border-bottom:1px solid #eff3f0}.hp-todo-row:last-child{border:0;padding-bottom:0}.hp-todo-row>span:first-child{font-size:14px}.hp-todo-row>span:nth-child(2){font-size:14px;font-weight:600}.hp-todo-row .btn{font-size:13px;padding:8px 12px;min-height:38px}
 .hp-summary{border:1px solid var(--line);border-radius:16px;background:#fff;overflow:hidden;gap:0;padding:0}
 .hp-summary>.hp-section-heading{padding:24px;border-bottom:1px solid var(--line)}.home-panel .hp-financial-table thead th{background:#f4f7f5;font-size:13px;color:#586a61;font-weight:500}.hp-financial-table tbody th,.hp-financial-table tbody td{height:50px}
-.hp-financial-table tbody tr:hover:not(.hp-profit-row){background:#fafcfb}.hp-financial-table .hp-profit-row{background:#eaeeec;border-top:1px solid #d1d9d5}.hp-financial-table .hp-subrow th{border-left:3px solid #e6ece9}
+.hp-financial-table .hp-profit-row{background:#eaeeec;border-top:1px solid #d1d9d5}.hp-financial-table .hp-subrow th{border-left:3px solid #e6ece9}
 .hp-waterfall{gap:16px}.hp-waterfall-chart{border-radius:8px;background:repeating-linear-gradient(to top,transparent 0,transparent 57px,#f2f6f4 58px,#f2f6f4 59px);background-size:100% 230px;background-repeat:no-repeat}
 .hp-waterfall-bar{border-radius:4px 4px 0 0}.hp-waterfall-legend{font-size:13px;gap:20px;padding-top:12px;border-top:1px solid #edf2ef}
 .hp-bottom-grid{gap:20px}.hp-causes,.hp-businesses{gap:18px}.hp-causes>h3{font-size:15px;background:#ffeeee;padding:10px 12px;border-radius:8px}.hp-cause-heading>span:first-child{font-size:14px}.hp-cause-track{height:6px;background:#edf1ef}

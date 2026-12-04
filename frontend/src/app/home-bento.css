@@ -91,7 +91,6 @@
 }
 :is(#app .home-panel.home-live, .home-live.hp-summary-portal) :is(.hp-financial-table, .hp-business-table) :is(tbody, tfoot) :is(th, td) { border-bottom: 1px solid #f0f2f1; }
 :is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-financial-table tbody tr.hp-emphasis-row :is(th, td) { font-weight: 700; color: var(--lp-ink); }
-:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-financial-table tbody tr:hover :is(th, td) { background: #fafbfa; }
 /* 대분류(고정되는 부모 줄)는 옅은 초록 띠, 중분류는 옅은 회색 */
 :is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-financial-table tbody tr.hp-level-1 :is(th, td) { background: var(--lp-green-tint); color: var(--lp-ink); }
 :is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-financial-table tbody tr.hp-level-1 th { box-shadow: inset 3px 0 0 var(--lp-green); }
@@ -109,7 +108,6 @@
 /* 사업부별 손익 */
 :is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-businesses { padding: 16px 20px; }
 :is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-business-table thead { background: var(--lp-soft); }
-:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-business-table tbody tr:hover { background: #fafbfa; }
 
 /* 최근 본 셀 */
 :is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-recent-cell-list button { border-radius: var(--lp-radius-sm); color: var(--lp-ink); }

@@ -465,7 +465,7 @@ function goto(next) {
       <template v-else-if="definition">
         <template v-if="step === 1">
           <div class="rs-bar">
-            <div class="rs-bar-acts"><button type="button" class="rs-btn ghost" :disabled="busy" @click="goto(0)">← 다시 올리기</button>
+            <div class="rs-bar-acts"><button type="button" class="back-link" :disabled="busy" @click="goto(0)">다시 올리기</button>
               <input v-model="definition.name" class="rs-input" style="width:260px" maxlength="120" aria-label="자료 틀 이름" :disabled="busy || !!saved" @input="invalidate" /></div>
             <div class="rs-bar-acts"><button type="button" class="rs-btn" :disabled="busy" @click="goto(2)">구성 확정 → 데이터 선택</button></div>
           </div>
@@ -477,7 +477,7 @@ function goto(next) {
         </template>
 
         <template v-else-if="step === 2">
-          <div class="rs-bar"><div class="rs-bar-acts"><button type="button" class="rs-btn ghost" :disabled="busy" @click="goto(1)">← 구성 확인</button></div>
+          <div class="rs-bar"><div class="rs-bar-acts"><button type="button" class="back-link" :disabled="busy" @click="goto(1)">구성 확인</button></div>
             <div class="rs-bar-acts"><button type="button" class="rs-btn" :disabled="busy || !validBase" @click="goto(3)">소명 분류</button></div></div>
           <ReportDataSelect :definition="definition" :base="base" :periods="periods" :metrics="metrics" :busy="busy"
             @year="changeYearValue" @month="changeMonth" @period="changePeriod" @offset="changeOffset" @edited="invalidate" @addMetric="addMetric" />
@@ -497,7 +497,7 @@ function goto(next) {
         </template>
 
         <template v-else-if="step === 3">
-          <div class="rs-bar"><div class="rs-bar-acts"><button type="button" class="rs-btn ghost" :disabled="busy" @click="goto(2)">← 데이터 선택</button></div>
+          <div class="rs-bar"><div class="rs-bar-acts"><button type="button" class="back-link" :disabled="busy" @click="goto(2)">데이터 선택</button></div>
             <div class="rs-bar-acts"><button type="button" class="rs-btn" :disabled="busy || !validBase || !explanations" @click="run(fill)">보고서 생성</button></div></div>
           <ReportClassify :explanations="explanations" :categories="assignable" :unit="reportUnit" :busy="busy"
             @classify="(item, id) => run(() => classify(item, id))" @load="run(loadExplanations)" />

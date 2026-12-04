@@ -79,7 +79,6 @@
 .home-live .hp-business-table thead { position: sticky; top: 0; z-index: 2; background: #f4f7f5; }
 .home-live .hp-business-table thead th { font-size: 11px; }
 .home-live .hp-business-table tfoot th, .home-live .hp-business-table tfoot td { position: sticky; bottom: 0; z-index: 1; background: #f1f5f3; border-top: 1px solid #dce4e0; font-weight: 600; }
-.home-live .hp-business-table tbody tr:hover { background: #fafcfb; }
 .home-live .hp-table-empty { text-align: center; padding: 15px 10px !important; color: var(--muted); }
 
 .home-live .hp-todos { gap: 0; }
@@ -400,7 +399,6 @@
 .home-live .hp-business-table tr > :nth-child(4) { border-left:2px solid #dce4e0; padding-left:12px; }
 .home-live .hp-business-table thead tr > :nth-child(n+4) { background:#eef2ef; color:#4c5d54; }
 .home-live .hp-business-table tbody tr > :nth-child(n+4) { background:#f7faf8; }
-.home-live .hp-business-table tbody tr:hover > :nth-child(n+4) { background:#f2f6f4; }
 .home-live .hp-business-table tfoot tr > :nth-child(n+4) { background:#eef2f0; }
 
 /* Closing and To Do share the strip; recent cells take the former To Do slot. */

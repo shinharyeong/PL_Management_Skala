@@ -61,7 +61,6 @@
 #app .main-content:not(.home-overview) :not(.live-gap-table) > table > tbody :is(td, th) { border-bottom-color: #f0f2f1; }
 
 /* 월간 시트 목록: 조직 이름은 굵게, 펼친 줄은 옅은 초록 띠 + 왼쪽 초록 선 */
-#app .main-content:not(.home-overview) .organization-progress-row:hover > td { background: #fafbfa; }
 #app .main-content:not(.home-overview) .organization-progress-row .text-button { font-weight: 700; color: var(--lp-ink); }
 #app .main-content:not(.home-overview) .organization-progress-row .text-button:hover { color: var(--lp-green); }
 #app .main-content:not(.home-overview) .organization-progress-row.expanded > td { background: var(--lp-green-tint); }
@@ -135,7 +134,7 @@
 #app .main-content:not(.home-overview) .version-grid.live-version-grid tbody .cell-version-change { background: #ffffff; }
 #app .main-content:not(.home-overview) .version-grid.live-version-grid thead th.cell-version-change { background: var(--lp-soft); }
 #app .main-content:not(.home-overview) .version-grid.live-version-grid .live-version-value { font-size: 16px; font-weight: 700; }
-#app .main-content:not(.home-overview) .version-grid.live-version-grid tbody tr:hover > :is(th, td) { background: #fafbfa; }
+
 
 /* 보고서 만들기(.rs): 회색 바탕 판을 걷고, 단계·버튼은 초록 알약, 카드는 다른 화면과 같은 흰 카드 */
 #app .main-content:not(.home-overview) .rs { --rs-bg: transparent; --rs-line: var(--lp-line); --rs-ink: var(--lp-ink); --rs-sub: var(--lp-ink-3); border-radius: 0; overflow: visible; }
@@ -182,3 +181,19 @@
 #app .main-content:not(.home-overview) .insight-seg button:hover:not(.on) { color: var(--lp-green); }
 #app .main-content:not(.home-overview) .insight-seg button.on { background: var(--lp-green); color: #ffffff; }
 #app .main-content:not(.home-overview) .insight-custom { border-radius: 999px; }
+
+/* 뒤로가기: 화살표 버튼 대신 '‹ 제목' 글자 링크. 사이트 모든 뒤로가기에 쓴다 */
+#app .back-link {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 32px; padding: 0 4px 0 0; margin: 0;
+  border: 0; background: none; color: var(--lp-ink, #0b0d0e);
+  font: inherit; font-weight: 700; letter-spacing: -.02em; cursor: pointer;
+}
+#app .back-link::before {
+  content: ''; flex: none; width: .5em; height: .5em; margin-left: .2em;
+  border-left: 2px solid currentColor; border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+#app .back-link:hover:not(:disabled) { color: var(--lp-green, #0e8448); }
+#app .back-link:focus-visible { outline: 2px solid var(--lp-green, #0e8448); outline-offset: 2px; border-radius: 6px; }
+#app .back-link:disabled { opacity: .45; cursor: not-allowed; }

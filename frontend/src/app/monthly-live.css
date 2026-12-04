@@ -110,7 +110,6 @@
 .monthly-panel .badge.monthly-organization-status.waiting { background:#f1f3f2; color:#52525b; border:0; border-radius:999px; font-weight:600; }
 
 .monthly-panel .org-row { cursor:pointer; }
-.monthly-panel .org-row:hover > td { background:#eaeeec; }
 .monthly-panel .org-row:focus-within > td { background:#eaeeec; }
 
 /* Detailed differences appear without widening the financial table. */
@@ -201,7 +200,6 @@
 .monthly-panel .hierarchy-table.live-gap-table .cell-link { appearance: none; background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 0; color: inherit; font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
 .monthly-panel .hierarchy-table.live-gap-table .cell-link:hover { color: #0e8448; text-decoration: none; }
 .monthly-panel .hierarchy-table.live-gap-table .cell-link:focus-visible { outline: 2px solid #49785a; outline-offset: 4px; }
-.monthly-panel .hierarchy-table.live-gap-table .detail-row:hover td:not(.hierarchy-rail) { background: #f4f7f6; }
 
 /* 계산기 Gap 표 분류 단계: 답안지 시트의 단계 구조를 앱 초록으로 옮김 (대 #0b5e35, 중 #d5ecdd, 소 #eef6f1, 세부 항목은 색 없음)
    클래스 두 번은 기존 규칙보다 우선하려는 것 */
