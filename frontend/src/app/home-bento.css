@@ -137,9 +137,8 @@
 /* 원인 Top 3 */
 :is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-causes > h3 {
   align-self: flex-start;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: #f1f3f2;
+  padding: 0;
+  background: none;
   font-variant-numeric: tabular-nums;
 }
 :is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-cause-track { height: 6px; border-radius: 999px; background: var(--lp-soft); }
