@@ -159,14 +159,18 @@ watch(()=>store.actor,actor=>{if(!actor)router.replace({name:'login'})})
 watch(()=>[page.value,store.actor?.role],([current,role])=>{if(role==='executive'&&current==='executive'&&!window.location.pathname.startsWith('/pl-agent'))window.location.assign('/pl-agent/')},{immediate:true})
 let pageLoad=0
 onUnmounted(()=>pageLoad++)
-watch(page,async value=>{
+// 요청 화면에 들어가기 전에 보던 월간 기간. 요청을 새로 만들지 않고 나오면 이 기간으로 되돌린다(이번 달로 바뀐 채 남지 않게).
+let periodBeforeRequest=null, requestIdOnEntry=null
+watch(page,async (value,old)=>{
   const current=++pageLoad
   if(!store.actor)return
   try{
     await store.refreshBadge()
     // 월간 시트 요청은 달력의 이번 달 요청을 만들거나 보탠다. 지난달 마감을 보던 중이어도 이번 달로 맞춘다(#130).
-    if(value==='monthly-request'){const p=seoulPeriod();store.monthlyPeriod={year:p.year,month:p.month}}
+    if(value==='monthly-request'){periodBeforeRequest=store.monthlyPeriod;const p=seoulPeriod();store.monthlyPeriod={year:p.year,month:p.month}}
+    else if(old==='monthly-request'&&(store.monthlyRequest?.request?.id??null)===requestIdOnEntry)store.monthlyPeriod=periodBeforeRequest
     if(current===pageLoad&&['monthly','monthly-request'].includes(value))await store.loadMonthly()
+    if(current===pageLoad&&value==='monthly-request')requestIdOnEntry=store.monthlyRequest?.request?.id??null
   }catch(error){if(current===pageLoad&&error.name!=='AbortError')store.error=error.message}
 }, { immediate: true })
 watch(() => route.fullPath, () => settleBusinessConfirmation(false))
