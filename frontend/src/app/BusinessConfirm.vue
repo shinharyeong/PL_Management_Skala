@@ -5,8 +5,8 @@ import { businessConfirmation as confirmation, settleBusinessConfirmation as set
 onBeforeUnmount(() => settle(false))
 </script>
 <template>
-  <PDialog :visible="!!confirmation" modal :header="confirmation?.title" :style="{width:'min(520px, calc(100vw - 32px))'}" :draggable="false" :dismissable-mask="false" :close-on-escape="true" aria-describedby="business-confirm-message" @update:visible="value => { if(!value) settle(false) }">
-    <div v-if="confirmation" class="business-confirm-content"><p id="business-confirm-message">{{confirmation.message}}</p><p v-if="confirmation.impact" class="business-confirm-impact">{{confirmation.impact}}</p><dl v-if="confirmation.details?.length"><template v-for="(detail,index) in confirmation.details" :key="index"><dt>{{detail.label}}</dt><dd>{{detail.value}}</dd></template></dl></div>
+  <PDialog :visible="!!confirmation" modal :header="confirmation?.title" :style="{width:'min(520px, calc(100vw - 32px))'}" :draggable="false" :dismissable-mask="false" :close-on-escape="true" :aria-describedby="confirmation?.message ? 'business-confirm-message' : undefined" @update:visible="value => { if(!value) settle(false) }">
+    <div v-if="confirmation" class="business-confirm-content"><p v-if="confirmation.message" id="business-confirm-message">{{confirmation.message}}</p><p v-if="confirmation.impact" class="business-confirm-impact">{{confirmation.impact}}</p><dl v-if="confirmation.details?.length"><template v-for="(detail,index) in confirmation.details" :key="index"><dt>{{detail.label}}</dt><dd>{{detail.value}}</dd></template></dl></div>
     <template #footer><button type="button" class="btn" autofocus @click="settle(false)">취소</button><button type="button" class="btn primary" :class="{'business-confirm-danger':confirmation?.tone==='danger'}" @click="settle(true)">{{confirmation?.confirmLabel}}</button></template>
   </PDialog>
 </template>

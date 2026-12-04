@@ -3,6 +3,7 @@ import {confirmBusinessAction,settleBusinessConfirmation} from './business-confi
 import { defineStore } from 'pinia'
 import { createMonthlySession, seoulPeriod } from './domain.js'
 import { pickMonthlyRequest } from './monthly-period.js'
+import { versionLabel } from './presentation.js'
 import { createApiClient, comparisons, flattenGapTree, status, saveFile } from './live-api.js'
 import { useSession } from '../stores/session.js'
 import { annualProgressRows } from './review-status.js'
@@ -183,12 +184,7 @@ export const useAppStore = defineStore('connected-frontend', {
       this.annualRequest=annual;this.annualRows=annualProgressRows(this.organizations,annual?.targets)
     },
     async decideSubmission(s,decision,comment,rejectedReviewItemIds=[],options={}){
-      // 승인하면 그 순간 Gap 검토 '승인됨'(소명 수락) 항목만 반영된다. Gap 기준에 따라 바뀌지 않는 승인됨 개수를 서버에서 받아 보여 준다.
-      const annual=String(s.kind||s.type||'').startsWith('ANNUAL')
-      let approvedItems=null
-      if(decision==='APPROVE'&&!options.confirmed){try{const detail=await this.api(`/api/v1/submissions/${s.id}`);approvedItems=String(detail.kind||'').startsWith('ANNUAL')?null:detail.approvedItemCount??null}catch{approvedItems=null}}
-      const approveMessage=approvedItems===null?'이 제출본을 승인합니다.':`지금 승인됨 ${approvedItems}개 항목만 아카이브에 반영됩니다. 선택하지 않은 미승인 항목은 반영되지 않습니다. 진행 중인 선택 검토·소명은 먼저 완료해 주세요.`
-      if(!options.confirmed)await confirmBusinessAction({title:decision==='APPROVE'?'제출본을 승인할까요?':'재제출을 요청할까요?',confirmLabel:decision==='APPROVE'?'제출본 승인':'재제출 요청',tone:decision==='REJECT'?'danger':'primary',message:decision==='APPROVE'?approveMessage+(annual?' 모든 대상 조직의 승인이 완료되면 연간 취합본이 만들어집니다.':' 모든 대상 조직의 승인이 완료되면 월별 취합본이 만들어집니다.'):'조직 담당자에게 파일 재제출을 요청합니다.',impact:decision==='APPROVE'?'승인 후 이 제출본의 소명 작성·검토는 종료됩니다.':'요청 사유가 조직 담당자에게 전달됩니다.',details:[{label:'조직',value:s.organization?.name||this.organizations.find(o=>o.latestSubmission?.id===s.id)?.name||'—'},{label:'버전',value:s.label||'—'},...(comment?[{label:'코멘트',value:comment}]:[])]})
+      if(!options.confirmed)await confirmBusinessAction({title:decision==='APPROVE'?'제출본을 승인할까요?':'재제출을 요청할까요?',confirmLabel:decision==='APPROVE'?'확인':'재제출 요청',tone:decision==='REJECT'?'danger':'primary',message:decision==='APPROVE'?'':'조직 담당자에게 파일 재제출을 요청합니다.',impact:decision==='APPROVE'?'':'요청 사유가 조직 담당자에게 전달됩니다.',details:[{label:'조직',value:s.organization?.name||this.organizations.find(o=>o.latestSubmission?.id===s.id)?.name||'—'},{label:'버전',value:versionLabel(s.label)||'—'},...(comment?[{label:'코멘트',value:comment}]:[])]})
       const result=await this.api(`/api/v1/submissions/${s.id}/decisions`,{method:'POST',body:{decision,comment:comment||null,rejectedReviewItemIds,expectedStateToken:s.stateToken}});try{await this.refreshBadge()}catch{this.notify('제출본 처리는 완료됐지만 알림 갱신에 실패했습니다. 알림 화면에서 다시 확인해 주세요.','error')};return result},
     async loadInbox(){
       const current=latestRequest(this,'inbox'),[inbox,history]=await Promise.all([this.api('/api/v1/inbox'),this.pages('/api/v1/submissions')])
