@@ -3,6 +3,10 @@ import { createRouter } from 'vue-router'
 
 export const pageTitles = copy.pages
 
+/** 역할별 첫 화면 이름. 경영진은 본 서비스 메뉴 없이 안내 화면만 본다(P&L Agent 연결 전).
+ * Args: role 화면 역할(planner·org·executive). Returns: 라우트 이름. Raises: 없음. Side Effects: 없음. */
+export function homeOf(role) { return role === 'org' ? 'org-requests' : role === 'executive' ? 'executive' : 'home' }
+
 // Client navigation guards complement server authorization.
 export function createAppRouter(history, store) {
   const router = createRouter({ history, routes: [
@@ -12,10 +16,13 @@ export function createAppRouter(history, store) {
   ] })
   router.beforeEach(to => {
     if (to.name === 'landing') {
-      return store.actor ? { name: store.actor.role === 'org' ? 'org-requests' : 'home', replace: true } : true
+      return store.actor ? { name: homeOf(store.actor.role), replace: true } : true
     }
-    if (to.name === 'login') return store.actor ? { name: store.actor.role === 'org' ? 'org-requests' : 'home', replace: true } : true
+    if (to.name === 'login') return store.actor ? { name: homeOf(store.actor.role), replace: true } : true
     if (!store.actor) return { name: 'login', replace: true }
+    // 경영진은 안내 화면만, 다른 역할은 경영진 화면에 들어가지 않는다(서버가 업무 API도 막는다)
+    if (store.actor.role === 'executive') return to.name === 'executive' ? true : { name: 'executive', replace: true }
+    if (to.name === 'executive') return { name: homeOf(store.actor.role), replace: true }
     const isOrgPage = String(to.name).startsWith('org-')
     if (store.actor.role === 'org' && !isOrgPage) return { name: 'org-requests', replace: true }
     if (store.actor.role !== 'org' && isOrgPage) return { name: 'home', replace: true }

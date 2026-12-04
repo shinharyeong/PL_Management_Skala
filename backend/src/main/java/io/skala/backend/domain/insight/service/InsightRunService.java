@@ -111,7 +111,7 @@ public class InsightRunService {
     }
 
     public Map<String, Object> run(AuthenticatedUser user, long runId) {
-        user.requireRole(UserRole.PLANNER);
+        user.requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
         List<Map<String, Object>> rows = jdbc.queryForList("SELECT id, master_id, trigger_kind, status, input_sha256, explanation_count, candidate_count, "
                 + "track_count, error, created_at, started_at, finished_at FROM insight_analysis_run WHERE id = ?", runId);
         if (rows.isEmpty()) throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
@@ -129,7 +129,7 @@ public class InsightRunService {
      * Returns: 최신 실행부터의 읽기 전용 목록. Raises: 권한·잘못된 페이지 범위.
      * Side Effects: DB SELECT만 수행한다. */
     public List<Map<String, Object>> runs(AuthenticatedUser user, int offset, int limit) {
-        user.requireRole(UserRole.PLANNER);
+        user.requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
         if (offset < 0 || limit < 1 || limit > 200)
             throw new BusinessException(ErrorCode.INVALID_REQUEST, "offset은 0 이상, limit은 1~200입니다.");
         return jdbc.queryForList("SELECT id, master_id, trigger_kind, status, explanation_count, candidate_count, track_count, error, created_at, finished_at "

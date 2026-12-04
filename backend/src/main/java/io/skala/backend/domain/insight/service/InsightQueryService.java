@@ -75,7 +75,7 @@ public class InsightQueryService {
     }
 
     public Summary summary(AuthenticatedUser user, String period) {
-        user.requireRole(UserRole.PLANNER);
+        user.requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
         Integer n = monthsOf(window(period));
         List<Map<String, Object>> rows = jdbc.queryForList(WINDOW_CTE + "SELECT r.master_id, to_char(w.asof, 'YYYY-MM') AS m, "
                 + "(SELECT count(*) FROM insight_signal s WHERE s.run_id = r.id AND s.window_key = 'track' AND s.status NOT IN " + FINAL_STATUSES + PERIOD + NOT_EXCLUDED + ") AS n "
@@ -129,7 +129,7 @@ public class InsightQueryService {
 
     /** 가장 최근 완료 실행의 추적 건. 확인이 필요한 상태를 먼저, 그다음 영향액이 큰 순서. masterId 를 주면 그 마스터의 최근 완료 실행. */
     public List<SignalCard> signals(AuthenticatedUser user, Long masterId, String period) {
-        user.requireRole(UserRole.PLANNER);
+        user.requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
         Integer n = monthsOf(window(period));
         String run = masterId == null ? CURRENT_RUN : "(SELECT id FROM insight_analysis_run WHERE status = 'DONE' AND master_id = " + masterId.longValue() + " ORDER BY id DESC LIMIT 1)";
         return jdbc.queryForList(WINDOW_CTE.replace(CURRENT_RUN, run) + "SELECT s.*, dec.dec_action, dec.dec_memo, dec.dec_by, dec.dec_at FROM insight_signal s CROSS JOIN w " + LATEST_DECISION + "WHERE s.window_key = 'track' AND s.run_id = " + run + PERIOD
@@ -138,7 +138,7 @@ public class InsightQueryService {
     }
 
     public SignalDetail signal(AuthenticatedUser user, long id) {
-        user.requireRole(UserRole.PLANNER);
+        user.requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
         List<Map<String, Object>> rows = jdbc.queryForList("SELECT s.*, dec.dec_action, dec.dec_memo, dec.dec_by, dec.dec_at FROM insight_signal s " + LATEST_DECISION + "WHERE s.id = ?", id);
         if (rows.isEmpty()) {
             throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);

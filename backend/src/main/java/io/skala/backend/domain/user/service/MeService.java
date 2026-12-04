@@ -32,6 +32,9 @@ public class MeService {
             new MeResponse.Menu("INBOX", "요청함", "/requests"),
             new MeResponse.Menu("HISTORY", "제출 이력 관리", "/history"));
 
+    /** 경영진은 본 서비스 메뉴 없이 P&L Agent(/pl-agent/)만 쓴다 */
+    static final String EXECUTIVE_HOME = "/pl-agent/";
+
     private final AppUserRepository userRepository;
     private final NotificationRepository notificationRepository;
     private final JdbcTemplate jdbc;
@@ -43,17 +46,19 @@ public class MeService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHENTICATED));
         Organization organization = user.getOrganization();
         boolean planner = user.getRole() == UserRole.PLANNER;
+        boolean executive = user.getRole() == UserRole.EXECUTIVE;
         return new MeResponse(
                 new MeResponse.User(String.valueOf(user.getId()), user.getName(), user.getEmail()),
                 user.getRole(),
                 organization == null ? null : new MeResponse.OrganizationRef(
                         String.valueOf(organization.getId()), organization.getCode(), organization.getName()),
-                planner ? "/planning" : "/requests",
-                planner ? PLANNER_MENUS : ORG_MENUS);
+                planner ? "/planning" : executive ? EXECUTIVE_HOME : "/requests",
+                planner ? PLANNER_MENUS : executive ? List.of() : ORG_MENUS);
     }
 
     @Transactional(readOnly = true)
     public BadgeResponse badges(AuthenticatedUser user) {
+        if (user.role() == UserRole.EXECUTIVE) return new BadgeResponse(null, null, null, null);
         if (user.isPlanner()) {
             return new BadgeResponse(
                     notificationRepository.countVisibleUnread(user.id()),

@@ -139,7 +139,9 @@ public class ReviewItemQueryService {
 
     @Transactional(readOnly = true)
     public ReviewItemDetailResponse detail(Long reviewItemId, AuthenticatedUser user) {
-        ReviewItem item = load(reviewItemId, user);
+        ReviewItem item = reviewItemRepository.findById(reviewItemId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+        user.requireOrganizationReadAccess(item.getSubmission().getOrganizationId());   // 경영진 조회 허용(쓰기 경로는 load)
         Submission submission = item.getSubmission();
         View view = reviewComparison.build(submission);
         Key key = key(item);

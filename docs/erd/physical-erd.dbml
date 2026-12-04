@@ -25,15 +25,16 @@ Table "app_user" {
   "id" bigint [not null, increment]
   "email" varchar(320) [not null]
   "name" varchar(200) [not null]
-  "role" "varchar(30) · PLANNER / ORG_MANAGER" [not null]
+  "role" "varchar(30) · PLANNER / ORG_MANAGER / EXECUTIVE" [not null]
   "organization_id" bigint
   "active" boolean [not null, default: true]
+  "password_hash" varchar(100) [note: '추가(2026-12-04): BCrypt 비밀번호 해시. NULL이면 비밀번호 로그인 불가']
   "created_at" timestamptz [not null, default: `now()`, note: '추가: 생성 시각']
   "updated_at" timestamptz [not null, default: `now()`, note: '추가: 마지막 수정 시각']
 
   Checks {
-    `(((role = 'PLANNER') AND (organization_id IS NULL)) OR ((role = 'ORG_MANAGER') AND (organization_id IS NOT NULL)))` [name: 'app_user_check']
-    `role IN ('PLANNER', 'ORG_MANAGER')` [name: 'app_user_role_check']
+    `(role = 'PLANNER' AND organization_id IS NULL) OR (role = 'ORG_MANAGER' AND organization_id IS NOT NULL) OR (role = 'EXECUTIVE' AND organization_id IS NULL)` [name: 'app_user_check']
+    `role IN ('PLANNER', 'ORG_MANAGER', 'EXECUTIVE')` [name: 'app_user_role_check']
   }
 
   Indexes {

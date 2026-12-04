@@ -4,6 +4,7 @@ import io.skala.backend.domain.user.dto.LoginResponse;
 import io.skala.backend.domain.user.entity.AppUser;
 import io.skala.backend.domain.user.repository.AppUserRepository;
 import io.skala.backend.domain.user.service.MeService;
+import io.skala.backend.domain.user.value.UserRole;
 import io.skala.backend.global.exception.BusinessException;
 import io.skala.backend.global.exception.ErrorCode;
 import io.skala.backend.global.security.SessionTokenStore;
@@ -25,6 +26,7 @@ public class DevToolsService {
 
     public static final String ACCESS_KEY_HEADER = "X-Dev-Access-Key";
     private static final String PLANNER_TEAM = "경영기획팀";
+    private static final String EXECUTIVE_TEAM = "경영진";
 
     private final boolean enabled;
     private final boolean requireAccessKey;
@@ -100,10 +102,12 @@ public class DevToolsService {
     }
 
     private static String organizationName(AppUser user) {
+        if (user.getRole() == UserRole.EXECUTIVE) return EXECUTIVE_TEAM;
         return user.getOrganization() == null ? PLANNER_TEAM : user.getOrganization().getName();
     }
 
     private static String organizationCode(AppUser user) {
+        if (user.getRole() == UserRole.EXECUTIVE) return EXECUTIVE_TEAM;
         return user.getOrganization() == null ? PLANNER_TEAM : user.getOrganization().getCode();
     }
 }
