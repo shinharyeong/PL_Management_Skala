@@ -1,7 +1,7 @@
 # 운영 배포(skala-pg 클러스터, 네임스페이스 p1-2). main에 push되면 실행한다.
 # 플랫폼 안내(2026-11-25): AWS 인증은 GitHub OIDC로 Role을 받아 쓰고, main 브랜치·캠퍼스 네트워크에서만 허용된다.
 # 그래서 캠퍼스 PC의 self-hosted runner에서 돈다(GitHub-hosted runner는 캠퍼스 밖 IP라 거부됨).
-# 저장소가 공개라 Actions 로그도 공개다 — Pod 로그·Secret·인증코드를 출력하는 단계를 넣지 않는다.
+# 저장소가 공개라 Actions 로그도 공개다 — Pod 로그·Secret·비밀번호를 출력하는 단계를 넣지 않는다.
 name: deploy
 
 on:
@@ -52,7 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           SHA="${GITHUB_SHA::12}"
-          for service in backend ai frontend; do
+          for service in backend ai frontend goal-agent; do
             tag="$service-$SHA"
             if aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids imageTag="$tag" >/dev/null 2>&1; then
               echo "▶ $tag 이미 있음 — 빌드 생략"
@@ -73,11 +73,11 @@ jobs:
           aws eks update-kubeconfig --name "$CLUSTER" --region "$AWS_REGION" --kubeconfig "$KUBECONFIG" >/dev/null
           work="$RUNNER_TEMP/k8s"
           rm -rf "$work" && cp -R k8s "$work"
-          sed -i.bak -E "s/newTag: (backend|ai|frontend)-main/newTag: \1-$SHA/" "$work/kustomization.yaml"
+          sed -i.bak -E "s/newTag: (backend|ai|frontend|goal-agent)-main/newTag: \1-$SHA/" "$work/kustomization.yaml"
           rm -f "$work/kustomization.yaml.bak"
-          grep -c "newTag: .*-$SHA" "$work/kustomization.yaml" | grep -qx 3 || { echo "이미지 태그 치환 실패" >&2; exit 1; }
+          grep -c "newTag: .*-$SHA" "$work/kustomization.yaml" | grep -qx 4 || { echo "이미지 태그 치환 실패" >&2; exit 1; }
           kubectl -n "$NAMESPACE" apply -k "$work"
-          for service in backend ai ai-agent frontend; do
+          for service in backend ai ai-agent frontend goal-agent; do
             kubectl -n "$NAMESPACE" rollout status "deploy/$service" --timeout=8m
           done
           kubectl -n "$NAMESPACE" get pods

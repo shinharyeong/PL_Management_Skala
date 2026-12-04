@@ -4,7 +4,7 @@ import { createSessionPersistence } from '../lib/session-persistence.js'
 
 /** AUTH-02·04의 MeResponse를 기존 역할 라우터에서 사용하는 사용자 형태로 변환한다. */
 function actorFromMe(me) {
-  if (!me?.user?.id || !['PLANNER', 'ORG_MANAGER'].includes(me.role)) throw new Error('로그인 사용자 정보를 확인하지 못했습니다.')
+  if (!me?.user?.id || !['PLANNER', 'ORG_MANAGER', 'EXECUTIVE'].includes(me.role)) throw new Error('로그인 사용자 정보를 확인하지 못했습니다.')
   return { ...me.user, role: me.role, organization: me.organization || null, homePath: me.homePath, menus: me.menus || [] }
 }
 

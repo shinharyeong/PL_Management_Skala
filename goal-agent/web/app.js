@@ -784,7 +784,7 @@ async function bootstrap() {
   state.year = Number(state.config.year) || new Date().getFullYear();
   text('connectionStatus', state.config.modelConfigured ? 'LangGraph 연결' : '모델 설정 필요');
   const session = await request('/api/auth/session');
-  state.actor = session.authenticated ? session.actor : null;
+  state.actor = session.authenticated ? session.actor : await linkMainSession();
   renderAccount();
   $('retryConnection').hidden = true;
   if (state.actor) { await loadBases(); await restoreRecentAnalysis(); }
@@ -837,7 +837,41 @@ async function loadAccounts() {
  */
 async function openAuth() {
   if (!state.config) { await perform(bootstrap); if (!state.config) return; }
-  renderAccount(); openDialog('authDialog'); await loadAccounts();
+  renderAccount(); openDialog('authDialog');
+  if (state.config.devLogin) { await loadAccounts(); return; }
+  // 운영: 개발 계정 선택 대신 같은 도메인 본 서비스(셀장고) 로그인을 그대로 이어받는다.
+  $('reloadAccounts').hidden = true; text('authError', '');
+  if (!state.actor) {
+    text('authInfo', '셀장고에서 로그인한 뒤 이 화면을 다시 열어 주세요.');
+    const link = document.createElement('a'); link.className = 'btn dark small'; link.href = '/'; link.textContent = '셀장고 로그인으로 이동';
+    $('accountList').replaceChildren(link);
+  }
+}
+
+const MAIN_SESSION_KEY = 'management-session-v1';
+
+/**
+ * 같은 도메인 본 서비스가 이 탭에 저장한 로그인 토큰을 읽는다(형식·만료 확인).
+ * Args: storage 세션 저장소(기본 sessionStorage). Returns: 토큰 또는 null. Raises: 없음. Side Effects: 읽기만.
+ */
+function mainServiceToken(storage = globalThis.sessionStorage) {
+  try {
+    const value = JSON.parse(storage?.getItem(MAIN_SESSION_KEY) || 'null');
+    if (typeof value?.token === 'string' && /^[A-Za-z0-9_.-]{1,4096}$/.test(value.token) && Date.parse(value.expiresAt) > Date.now()) return value.token;
+  } catch { /* 저장소 접근 불가·형식 오류는 연결하지 않음으로 처리 */ }
+  return null;
+}
+
+/**
+ * 본 서비스 토큰으로 서버 세션을 만든다. 토큰은 서버에만 보내고 이 앱 저장소에 쓰지 않는다.
+ * Args: 없음. Returns: 연결한 사용자 또는 null. Raises: 없음(실패하면 계정 연결 안내로 넘어감).
+ * Side Effects: POST api/auth/token.
+ */
+async function linkMainSession() {
+  const token = mainServiceToken();
+  if (!token) return null;
+  try { return (await request('/api/auth/token', { method: 'POST', body: { token } })).actor || null; }
+  catch { return null; }
 }
 
 /**

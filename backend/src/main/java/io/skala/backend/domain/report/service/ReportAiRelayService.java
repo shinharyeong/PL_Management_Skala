@@ -22,7 +22,7 @@ public class ReportAiRelayService {
     private final ReportMetricService metrics;
 
     public JsonNode data(AuthenticatedUser user, ReportAiRequests.Data request) {
-        user.requireRole(UserRole.PLANNER);
+        user.requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("base", Map.of("year", request.base().year(), "month", request.base().month()));
         body.put("blocks", metrics.resolveMetrics(request.blocks()));      // metricId → 지표 사전의 SQL

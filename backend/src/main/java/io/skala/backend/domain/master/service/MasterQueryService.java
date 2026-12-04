@@ -41,7 +41,7 @@ public class MasterQueryService {
     /** 월 지정 시 해당 월의 모든 master를 최신 순으로 반환한다. 미지정 시 기존 월별 최신 목록 유지. */
     @Transactional(readOnly = true)
     public MasterResponse.ListResponse list(AuthenticatedUser actor, Integer year, Integer month) {
-        actor.requireRole(UserRole.PLANNER);
+        actor.requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
         int target = year != null ? year : LocalDate.now(clock.withZone(KST)).getYear();
         if (target < 2000 || target > 9999 || (month != null && (month < 1 || month > 12))) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST);

@@ -44,4 +44,8 @@ public class AppUser extends BaseTimeEntity {
 
     @Column(name = "active", nullable = false)
     private Boolean active = true;
+
+    /** BCrypt 해시. NULL이면 비밀번호 로그인을 할 수 없다. */
+    @Column(name = "password_hash", length = 100)
+    private String passwordHash;
 }

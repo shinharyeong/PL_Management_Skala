@@ -73,6 +73,8 @@ class MockBusiness:
         if method != "GET":
             return httpx.Response(405, json={"message": "업무 상태 변경은 허용하지 않습니다."})
         if path == "/api/v1/me":
+            if request.headers.get("authorization") == "Bearer expired-token":
+                return httpx.Response(401, json={"code": "UNAUTHENTICATED"})
             return httpx.Response(200, json={"role": self.planner_role, "user": {"id": "1", "name": "기획 담당자"}})
         if path == "/api/v1/dev/accounts":
             return httpx.Response(200, json=[{"email": "planner@example.test", "name": "경영기획팀", "hint": "테스트"}])

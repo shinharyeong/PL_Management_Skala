@@ -21,6 +21,26 @@ public record AuthenticatedUser(Long id, UserRole role, Long organizationId) imp
         return role == UserRole.PLANNER;
     }
 
+    /** 전 조직 조회가 가능한 역할(경영기획팀·경영진). 쓰기 권한 판단에는 쓰지 않는다(쓰기는 isPlanner·requireRole). */
+    public boolean canReadAllOrganizations() {
+        return role == UserRole.PLANNER || role == UserRole.EXECUTIVE;
+    }
+
+    /** 조회 API용: 허용한 역할 중 하나가 아니면 403 FORBIDDEN */
+    public void requireAnyRole(UserRole... allowed) {
+        for (UserRole candidate : allowed) {
+            if (role == candidate) return;
+        }
+        throw new BusinessException(ErrorCode.FORBIDDEN);
+    }
+
+    /** 조회 API용: 전 조직 조회 역할이거나 자기 조직이 아니면 403 FORBIDDEN. 쓰기 경로는 requireOrganizationAccess를 쓴다 */
+    public void requireOrganizationReadAccess(Long targetOrganizationId) {
+        if (!canReadAllOrganizations() && !Objects.equals(organizationId, targetOrganizationId)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
+    }
+
     /** 역할이 다르면 403 FORBIDDEN */
     public void requireRole(UserRole required) {
         if (role != required) {

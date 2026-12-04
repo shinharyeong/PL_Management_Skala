@@ -2,7 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createMemoryHistory } from 'vue-router'
 import { createAppRouter } from './router.js'
-import { challengeState } from './auth-timer.js'
 
 test('public landing and login stay separate while dev and authenticated entries keep their workflow', async () => {
   const store = { actor: null }
@@ -66,14 +65,6 @@ test('최근 본 셀은 장바구니와 상관없이 클릭한 항목을 연다(
   assert.equal(sessions['1'].activeCell,'another-item')
 })
 
-test('code expiry and resend use elapsed wall time, including inactive tabs', () => {
-  assert.deepEqual(challengeState(null, 1000), { remaining: 0, resendIn: 0, expired: true })
-  assert.deepEqual(challengeState(1000, 1000), { remaining: 180, resendIn: 60, expired: false })
-  assert.deepEqual(challengeState(1000, 61000), { remaining: 120, resendIn: 0, expired: false })
-  assert.deepEqual(challengeState(1000, 181000), { remaining: 0, resendIn: 0, expired: true })
-  assert.equal(challengeState(1000, 900000).expired, true)
-})
-
 test('direct links and browser history cannot enter another role or an invalid workflow', async () => {
   // 라우터 가드가 읽는 필드만 가진 store. 조직 요청 상태는 live-store와 같은 getter 형태로 둔다.
   const orgRequests = [{ id: 'explanation-11', type: 'explanation', status: '작성 필요' }]
@@ -128,4 +119,21 @@ test('Agent routes coexist with report and monthly pages while preserving role b
   store.actor = null
   await router.push('/org-improvements')
   assert.equal(router.currentRoute.value.name, 'login')
+})
+
+test('경영진은 안내 화면만 열고 다른 역할은 경영진 화면에 들어가지 않는다', async () => {
+  const store = { live: true, actor: { role: 'executive' }, items: {}, carts: {} }
+  const router = createAppRouter(createMemoryHistory(), store)
+  for (const page of ['/home', '/monthly', '/org-requests', '/login', '/']) {
+    await router.push(page)
+    assert.equal(router.currentRoute.value.name, 'executive', page)
+  }
+  store.actor = { role: 'planner' }
+  await router.push('/monthly')   // 같은 주소 재이동은 가드를 거치지 않으므로 먼저 다른 화면으로 옮긴다
+  await router.push('/executive')
+  assert.equal(router.currentRoute.value.name, 'home')
+  store.actor = { role: 'org' }
+  await router.push('/org-history')
+  await router.push('/executive')
+  assert.equal(router.currentRoute.value.name, 'org-requests')
 })

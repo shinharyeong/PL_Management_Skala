@@ -24,7 +24,7 @@ public class OrganizationController {
     public PageResponse<OrganizationResponse> list(@RequestParam(required = false) String q,
                                                    @RequestParam(required = false) String cursor,
                                                    @RequestParam(required = false) Integer limit) {
-        currentUser.get().requireRole(UserRole.PLANNER);
+        currentUser.get().requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
         return organizationQueryService.list(q, cursor, limit);
     }
 }

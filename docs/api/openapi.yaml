@@ -565,11 +565,13 @@ components:
               format: email
         role:
           type: string
+          description: 'EXECUTIVE(경영진)는 P&L Agent 조회 전용. homePath는 /pl-agent/, menus는 빈 배열'
           enum:
           - PLANNER
           - ORG_MANAGER
+          - EXECUTIVE
         organization:
-          description: 조직 담당자만. 경영기획팀은 null
+          description: 조직 담당자만. 경영기획팀·경영진은 null
           oneOf:
           - $ref: '#/components/schemas/OrganizationRef'
           - type: 'null'
@@ -1454,78 +1456,13 @@ paths:
         '401': {description: 로그인 필요}
         '403': {description: 경영기획팀 전용}
         '404': {description: 연간 master 없음}
-  /auth/codes:
-    post:
-      operationId: requestAuthCode
-      tags:
-      - 로그인·사용자
-      summary: AUTH-01 인증 메일 요청·재전송
-      description: 등록된 사내 도메인·계정에만 6자리 인증코드를 보냄. 코드 유효시간 3분, 재전송은 1분 후 가능. 로그인 전이라 사용자를 알 수 없어 Idempotency-Key를 받지 않는다(재전송 대기 1분으로 중복 발송을 막음).
-      x-fr:
-      - FR-AUTH-001
-      - FR-AUTH-002
-      x-tables:
-      - app_user
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-              - email
-              properties:
-                email:
-                  type: string
-                  format: email
-                  maxLength: 320
-            example:
-              email: kim.plan@sk.com
-      responses:
-        '202':
-          description: 인증 메일 발송
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  email:
-                    type: string
-                  expiresAt:
-                    $ref: '#/components/schemas/Timestamp'
-                  resendAvailableAt:
-                    $ref: '#/components/schemas/Timestamp'
-              example:
-                email: kim.plan@sk.com
-                expiresAt: '2026-11-12T09:03:00Z'
-                resendAvailableAt: '2026-11-12T09:01:00Z'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '422':
-          description: '`UNREGISTERED_EMAIL` 등록되지 않은 계정·도메인 → ''등록되지 않은 계정입니다. 메일 주소를 확인해주세요'''
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '429':
-          description: '`CODE_RESEND_WAIT` 재전송 대기 시간(1분) 전'
-          headers:
-            Retry-After:
-              $ref: '#/components/headers/RetryAfter'
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '500':
-          $ref: '#/components/responses/ServerError'
   /auth/sessions:
     post:
       operationId: createSession
       tags:
       - 로그인·사용자
-      summary: AUTH-02 인증코드로 로그인
-      description: 성공하면 역할에 따라 홈 경로를 함께 돌려줌(경영기획팀 → 전사 손익 현황, 조직 담당자 → 요청함). 로그인 전이라 Idempotency-Key를 받지 않는다(코드는 한 번만 쓸 수 있음). 토큰 유효시간 기본 12시간.
+      summary: AUTH-02 이메일(아이디)·비밀번호로 로그인
+      description: 등록된 활성 계정의 이메일과 비밀번호(BCrypt 해시 비교)가 맞으면 세션을 발급하고 역할에 따라 홈 경로를 함께 돌려줌(경영기획팀 → 전사 손익 현황, 조직 담당자 → 요청함). 이메일은 대소문자를 구분하지 않는다. 없는 계정·비활성 계정·비밀번호 미설정·불일치는 같은 오류로 응답해 계정 존재 여부를 알려 주지 않는다. 같은 이메일로 5번 연속 실패하면 5분 동안 로그인을 막는다(서버 메모리 기준). 로그인 전이라 Idempotency-Key를 받지 않는다. 토큰 유효시간 기본 12시간. 비밀번호 없는 활성 계정은 서버 시작 시 `APP_AUTH_INITIAL_PASSWORD`(8자 이상)가 있으면 그 값으로 채운다.
       x-fr:
       - FR-AUTH-002
       - FR-AUTH-003
@@ -1541,17 +1478,20 @@ paths:
               type: object
               required:
               - email
-              - code
+              - password
               properties:
                 email:
                   type: string
                   format: email
-                code:
+                  maxLength: 320
+                password:
                   type: string
-                  pattern: ^[0-9]{6}$
+                  format: password
+                  maxLength: 200
+                  description: 72바이트(UTF-8)를 넘으면 비교하지 않고 실패로 처리한다(BCrypt 한도).
             example:
               email: kim.plan@sk.com
-              code: '482913'
+              password: '********'
       responses:
         '201':
           description: 로그인 성공
@@ -1571,7 +1511,13 @@ paths:
                   me:
                     $ref: '#/components/schemas/Me'
         '400':
-          description: '`INVALID_AUTH_CODE` 코드 불일치(''인증 코드가 일치하지 않습니다'') 또는 만료(''유효시간이 경과되어, 코드 재전송을 요청해주세요''). 이유는 `errors[0].code`=MISMATCH·EXPIRED·TOO_MANY_ATTEMPTS(5번 틀리면 재전송 필요)'
+          description: '`INVALID_CREDENTIALS` 이메일 또는 비밀번호가 올바르지 않음(''이메일 또는 비밀번호가 올바르지 않습니다.''). 형식 오류는 `INVALID_REQUEST`(`errors[].code`=INVALID_VALUE)'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          description: '`LOGIN_LOCKED` 같은 이메일로 5번 연속 실패해 5분 동안 로그인할 수 없음'
           content:
             application/problem+json:
               schema:

@@ -50,7 +50,7 @@ public class ReportTemplateService {
 
     @Transactional(readOnly = true)
     public PageResponse<TemplateResponse> list(AuthenticatedUser user, String cursor, Integer limit) {
-        user.requireRole(UserRole.PLANNER);
+        user.requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
         int size = limit == null ? DEFAULT_LIMIT : Math.max(1, Math.min(limit, MAX_LIMIT));
         long after = cursor == null || cursor.isBlank() ? Long.MAX_VALUE : parseId(cursor, "cursor");
         List<TemplateResponse> rows = jdbc.query("""
@@ -106,7 +106,7 @@ public class ReportTemplateService {
 
     @Transactional(readOnly = true)
     public TemplateResponse get(AuthenticatedUser user, long templateId, Integer version) {
-        user.requireRole(UserRole.PLANNER);
+        user.requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
         return jdbc.query("""
                 SELECT t.id, t.name, t.created_at, t.updated_at, v.version, v.definition::text AS definition,
                        (SELECT max(version) FROM report_template_version WHERE template_id = t.id) AS latest
@@ -125,7 +125,7 @@ public class ReportTemplateService {
      */
     @Transactional(readOnly = true)
     public ReportPeriodResponse periods(AuthenticatedUser user, Integer year) {
-        user.requireRole(UserRole.PLANNER);
+        user.requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
         int target = year != null ? year : LocalDate.now(clock.withZone(KST)).getYear();
         if (target < 2000 || target > 9999) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, "year는 2000~9999입니다.");

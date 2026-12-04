@@ -30,9 +30,8 @@ const DecisionAgentPanel = defineAsyncComponent(loadDecisionAgentPanel)
  */
 function loadOrgImprovementPanel() { return import('./OrgImprovementPanel.vue') }
 const OrgImprovementPanel = defineAsyncComponent(loadOrgImprovementPanel)
-import { clockText } from './auth-timer.js'
 import { seoulPeriod } from './domain.js'
-import { pageTitles } from './router.js'
+import { pageTitles, homeOf } from './router.js'
 import FeedbackToast from './FeedbackToast.vue'
 import MonthlyTabs from './MonthlyTabs.vue'
 import HelperWidget from './HelperWidget.vue'
@@ -46,13 +45,9 @@ const store = useAppStore()
 const route = useRoute(), router = useRouter()
 watch(()=>store.error,value=>{if(value&&store.toast?.message!==value)store.notify(value,'error')})
 const page = computed(() => String(route.name || 'login'))
-const email = ref(''), code = ref(''), authStep = ref('email'), authError = ref('')
+const email = ref(''), password = ref(''), authError = ref('')
 const logoutVisible = ref(false)
 const logoutDialog = ref(null)
-const sentAt = ref(null), now = ref(Date.now())
-const authResponse = ref(null)
-const challenge = computed(() => ({remaining: Math.max(0,Math.ceil((Date.parse(authResponse.value?.expiresAt)-now.value)/1000))||0, resendIn:Math.max(0,Math.ceil((Date.parse(authResponse.value?.resendAvailableAt)-now.value)/1000))||0, expired:authResponse.value && now.value >= Date.parse(authResponse.value.expiresAt)}))
-const authNotice = ref('')
 const developmentEntry = isDevelopmentEntry(window.location.pathname)
 const localAccounts=ref([]), devAccountsError=ref('')
 // 배포 환경은 접근 키가 있어야 계정 목록·로그인이 열린다(로컬은 키 없이 열림). 키는 메모리에만 둔다.
@@ -76,12 +71,9 @@ onMounted(()=>{ if(developmentEntry) loadDevAccounts() })
  */
 async function localSignIn(account) {
   if(!developmentEntry || store.busy) return
-  if(await store.run(()=>store.developmentLogin(account.email,devAccessKey.value.trim()))) navigate(store.actor.role==='planner'?'home':'org-requests')
+  if(await store.run(()=>store.developmentLogin(account.email,devAccessKey.value.trim()))) navigate(homeOf(store.actor.role))
 }
 
-let timer
-onMounted(() => { timer = window.setInterval(() => { now.value = Date.now() }, 1000) })
-onUnmounted(() => window.clearInterval(timer))
 const plannerMenus = [{ id: 'notifications', label: '알림 모아보기' }, { id: 'home', label: '전사 손익 현황' }, { id: 'monthly', label: '월간 시트 관리' }, { id: 'annual', label: '연간 계획 관리' }, { id: 'organizations', label: '아카이브' }]
 const aiMenu = ref(null), aiMenuOpen = ref(false)
 const aiPages = ['insights', 'reports', 'decision-agent']
@@ -149,37 +141,19 @@ watch(page, async value => {
   heading?.setAttribute('tabindex', '-1')
   heading?.focus({ preventScroll: true })
 }, { immediate: true })
-/** 입력 이메일로 인증코드를 요청하고 입력 단계로 전환한다.
- * Args: 없음. Returns: Promise<void>.
- * Raises: 없음; 화면 오류로 변환한다. Side Effects: 인증 요청과 입력·로딩·초점 상태 변경.
- */
-async function requestCode() {
-  if(store.busy)return
-  store.busy=true; authError.value=''
-  try {authResponse.value=await store.requestCode(email.value.trim());now.value=Date.now();code.value='';authStep.value='code';authNotice.value='등록된 이메일로 발송한 인증코드를 입력해 주세요.';await nextTick();document.querySelector('#auth-code')?.focus()}
-  catch(e){authError.value=e.message}finally{store.busy=false}
-}
-/** 재전송 대기 시간이 끝나면 새 코드를 요청한다.
- * Args: 없음. Returns: Promise<void>.
- * Raises: 없음. Side Effects: requestCode의 인증 요청과 상태 변경.
- */
-async function resendCode(){if(!challenge.value.resendIn)await requestCode()}
-/** 이메일 입력 단계로 인증 상태를 초기화한다.
- * Args: 없음. Returns: 없음.
- * Raises: 없음. Side Effects: 인증 화면 메모리 상태 변경.
- */
-function changeEmail(){authStep.value='email';code.value='';authResponse.value=null;authError.value='';authNotice.value=''}
-/** 이메일과 인증코드로 로그인한다.
+/** 이메일(아이디)과 비밀번호로 로그인한다. 실패하면 비밀번호 입력만 비운다.
  * Args: 없음. Returns: Promise<void>.
  * Raises: 없음; store.run이 표시한다. Side Effects: 서버 세션 요청과 권한별 화면 이동.
  */
-async function signIn(){if(await store.run(()=>store.login(authResponse.value.email,code.value)))navigate(store.actor.role==='planner'?'home':'org-requests');else authError.value=store.error}
+async function signIn(){if(store.busy)return;authError.value='';if(await store.run(()=>store.login(email.value.trim(),password.value))){password.value='';navigate(homeOf(store.actor.role))}else{password.value='';authError.value=store.error}}
 /** 서버 세션을 해제하고 로그인 화면으로 돌아간다.
  * Args: 없음. Returns: Promise<void>.
  * Raises: 없음; store.run이 표시한다. Side Effects: 로그아웃 요청과 인증 상태·대화상자·경로 변경.
  */
-async function logout(){if(await store.run(()=>store.logout())){changeEmail();email.value='';logoutVisible.value=false;logoutDialog.value?.close();router.replace({name:'login'})}}
+async function logout(){if(await store.run(()=>store.logout())){password.value='';authError.value='';email.value='';logoutVisible.value=false;logoutDialog.value?.close();router.replace({name:'login'})}}
 watch(()=>store.actor,actor=>{if(!actor)router.replace({name:'login'})})
+/** 경영진은 본 서비스 화면 대신 같은 도메인의 P&L Agent(/pl-agent/)로 보낸다. 이미 그 경로라면(P&L Agent 서버에 닿지 못해 이 앱이 열린 경우) 안내만 보여 이동을 반복하지 않는다. */
+watch(()=>[page.value,store.actor?.role],([current,role])=>{if(role==='executive'&&current==='executive'&&!window.location.pathname.startsWith('/pl-agent'))window.location.assign('/pl-agent/')},{immediate:true})
 let pageLoad=0
 onUnmounted(()=>pageLoad++)
 watch(page,async value=>{
@@ -205,31 +179,39 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
     <a v-if="developmentEntry" class="brand auth-brand" href="#/" aria-label="셀장고 소개로 돌아가기"><img class="brand-logo" src="/assets/sheetfridge-logo-transparent.svg" alt="셀장고" width="124" height="48"></a>
     <main class="auth-main">
       <a v-if="!developmentEntry" class="brand auth-brand" href="#/" aria-label="셀장고 소개로 돌아가기"><img class="brand-logo" src="/assets/sheetfridge-logo-transparent.svg" alt="셀장고" width="145" height="56"></a>
-      <section v-if="developmentEntry && authStep === 'email'" class="auth-form local-account-form"><h1><span data-copy-key="shellText.text003">{{ copy.shellText.text003 }}</span></h1><p class="muted"><span data-copy-key="shellText.text004">{{ copy.shellText.text004 }}</span></p><p class="muted">DB에 있는 계정을 선택하면 이메일 인증 없이 로그인합니다.</p><form v-if="devKeyRequired" class="dev-access-key" @submit.prevent="loadDevAccounts"><label for="dev-access-key">접근 키</label><input id="dev-access-key" v-model="devAccessKey" type="password" autocomplete="off" required><button class="btn primary" type="submit" :disabled="!devAccessKey.trim()">확인</button></form><p v-if="devAccountsError" class="error" role="alert">{{devAccountsError}}</p><p v-if="authError" class="error" role="alert">{{authError}}</p><div class="local-account-list"><button v-for="account in localAccounts" :key="account.email" class="local-account-button" :disabled="store.busy" @click="localSignIn(account)"><strong>{{account.name}}</strong><span>{{account.hint}}</span></button></div><p v-if="store.busy" class="muted" role="status"><span data-copy-key="shellText.text005">{{ copy.shellText.text005 }}</span></p><p v-if="store.error" class="error" role="alert">{{store.error}}</p></section>
-      <form v-else class="auth-form" @submit.prevent="authStep === 'email' ? requestCode() : signIn()">
+      <section v-if="developmentEntry" class="auth-form local-account-form"><h1><span data-copy-key="shellText.text003">{{ copy.shellText.text003 }}</span></h1><p class="muted"><span data-copy-key="shellText.text004">{{ copy.shellText.text004 }}</span></p><p class="muted">DB에 있는 계정을 선택하면 이메일 인증 없이 로그인합니다.</p><form v-if="devKeyRequired" class="dev-access-key" @submit.prevent="loadDevAccounts"><label for="dev-access-key">접근 키</label><input id="dev-access-key" v-model="devAccessKey" type="password" autocomplete="off" required><button class="btn primary" type="submit" :disabled="!devAccessKey.trim()">확인</button></form><p v-if="devAccountsError" class="error" role="alert">{{devAccountsError}}</p><p v-if="authError" class="error" role="alert">{{authError}}</p><div class="local-account-list"><button v-for="account in localAccounts" :key="account.email" class="local-account-button" :disabled="store.busy" @click="localSignIn(account)"><strong>{{account.name}}</strong><span>{{account.hint}}</span></button></div><p v-if="store.busy" class="muted" role="status"><span data-copy-key="shellText.text005">{{ copy.shellText.text005 }}</span></p><p v-if="store.error" class="error" role="alert">{{store.error}}</p></section>
+      <form v-else class="auth-form" @submit.prevent="signIn">
         <LoginArtwork v-if="!developmentEntry" />
-        <h1>{{ authStep === 'email' ? '로그인' : '인증코드 입력' }}</h1>
-        <p class="muted auth-description">{{ authStep === 'email' ? '회사 이메일로 인증 메일을 받아\n로그인해 주세요.' : `${email}\n인증코드 6자리를 입력해 주세요.` }}</p>
-        <div v-if="authStep === 'email'" class="field">
+        <h1>로그인</h1>
+        <p class="muted auth-description">회사 이메일과 비밀번호로<br>로그인해 주세요.</p>
+        <div class="field">
           <label for="company-email"><span data-copy-key="login.emailLabel">{{ copy.login.emailLabel }}</span></label>
           <input id="company-email" v-model="email" type="email" autocomplete="email" required placeholder="kim.plan@sk.com" :aria-invalid="!!authError" aria-describedby="auth-help auth-error" @input="authError = ''" />
           <small id="auth-help" class="muted"><span data-copy-key="login.emailHelp">{{ copy.login.emailHelp }}</span></small>
         </div>
-        <div v-else class="field">
-          <div class="row-between"><label for="auth-code"><span data-copy-key="shellText.text006">{{ copy.shellText.text006 }}</span></label><span class="muted"><span data-copy-key="shellText.text007">{{ copy.shellText.text007 }}</span> {{ clockText(challenge.remaining) }}</span></div>
-          <input id="auth-code" v-model="code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" placeholder="6자리 인증코드" required :aria-invalid="!!authError" aria-describedby="auth-error auth-code-help" @input="authError = ''" />
-          <small id="auth-code-help" class="muted"><span data-copy-key="login.codeHelp">{{ copy.login.codeHelp }}</span></small>
-          <p v-if="challenge.expired" class="error" role="status"><span data-copy-key="shellText.text008">{{ copy.shellText.text008 }}</span></p>
-          <div class="row-between"><button type="button" class="text-button" :disabled="challenge.resendIn > 0" @click="resendCode">{{ challenge.resendIn ? `${clockText(challenge.resendIn)} 후 재전송` : '인증코드 다시 받기' }}</button></div>
+        <div class="field">
+          <label for="auth-password"><span data-copy-key="login.passwordLabel">{{ copy.login.passwordLabel }}</span></label>
+          <input id="auth-password" v-model="password" type="password" autocomplete="current-password" required maxlength="200" :aria-invalid="!!authError" aria-describedby="auth-error" @input="authError = ''" />
         </div>
         <p v-if="authError" id="auth-error" class="error" role="alert">{{ authError }}</p>
-        <p v-if="authNotice && authStep === 'code'" class="muted" role="status">{{ authNotice }}</p>
-        <button class="btn primary auth-cta" type="submit" :disabled="store.busy || (authStep === 'code' && challenge.expired)">{{ authStep === 'email' ? '인증 메일 받기' : '로그인' }}</button>
+        <button class="btn primary auth-cta" type="submit" :disabled="store.busy || !email.trim() || !password">로그인</button>
         <p class="muted"><span data-copy-key="login.loginHelp">{{ copy.login.loginHelp }}</span></p>
 
       </form>
     </main>
     <footer class="muted"><span data-copy-key="login.footer">{{ copy.login.footer }}</span></footer>
+  </div>
+  <div v-else-if="store.actor?.role === 'executive'" class="auth-page public-auth executive-page">
+    <main class="auth-main">
+      <section class="auth-form executive-card" aria-labelledby="executive-title">
+        <img class="brand-logo" src="/assets/sheetfridge-logo-transparent.svg" alt="셀장고" width="145" height="56">
+        <h1 id="executive-title"><span data-copy-key="executiveText.title">{{ copy.executiveText.title }}</span></h1>
+        <p class="muted"><strong>{{ store.actor.name }}</strong> · <span data-copy-key="executiveText.role">{{ copy.executiveText.role }}</span></p>
+        <p class="muted auth-description"><span data-copy-key="executiveText.body">{{ copy.executiveText.body }}</span></p>
+        <a class="btn primary auth-cta" href="/pl-agent/"><span data-copy-key="executiveText.open">{{ copy.executiveText.open }}</span></a>
+        <button class="btn auth-cta" type="button" :disabled="store.busy" @click="logout"><span data-copy-key="login.logout">{{ copy.login.logout }}</span></button>
+      </section>
+    </main>
   </div>
   <div v-else-if="store.actor" class="app-layout top-layout" :class="{'development-workspace':developmentEntry,'app-busy':store.busy}">
     <a class="skip-link" href="#main-content" @click.prevent="focusMain"><span data-copy-key="shellText.text015">{{ copy.shellText.text015 }}</span></a>

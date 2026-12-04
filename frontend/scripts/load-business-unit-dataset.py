@@ -1,6 +1,6 @@
 """Load the supplied BusinessUnits v2 files through real APIs into the dedicated local test DB.
 
-No original workbook or fixture is changed. Auth codes and tokens stay in memory.
+No original workbook or fixture is changed. Tokens stay in memory.
 Requires the separately bootstrapped pl_business_units_v2 DB and --apply.
 """
 import argparse
@@ -45,21 +45,9 @@ def main(args):
             if code in self.tokens:
                 return self.tokens[code]
             email = 'kim.plan@sk.com' if code is None else code.lower()+'.test@sk.com'
-            offset = self.local_auth_log.stat().st_size
-            result = self.http.call(self.base, '/api/v1/auth/codes', method='POST',
+            result = self.http.call(self.base, '/api/v1/dev/sessions', method='POST',
                 content_type='application/json', body=json.dumps({'email':email}).encode())
-            assert result.status == 202, 'test login code request failed'
-            match = None
-            for _ in range(30):
-                with self.local_auth_log.open('rb') as log:
-                    log.seek(offset)
-                    match = re.search(r'email='+re.escape(email)+r' code=(\d{6})', log.read().decode(errors='replace'))
-                if match: break
-                time.sleep(.1)
-            assert match, 'local code not observed'
-            result = self.http.call(self.base, '/api/v1/auth/sessions', method='POST',
-                content_type='application/json', body=json.dumps({'email':email,'code':match.group(1)}).encode())
-            assert result.status == 201, 'test login failed'
+            assert result.status == 201, 'local development login failed'
             data = json.loads(result.body)
             assert data['me']['role'] == role
             self.tokens[code] = data['token']
@@ -90,7 +78,7 @@ def main(args):
             assert response.status == 200 and hashlib.sha256(response.body).hexdigest() == digests[name], 'stored original differs'
             return sid
 
-    api = Api(args.base_url,args.repository,args.local_auth_log)
+    api = Api(args.base_url,args.repository)
     server_orgs = api.request('/organizations?active=true&limit=100')['items']
     assert {o['organization_code'] for o in organizations}.issubset({o['code'] for o in server_orgs}), 'organization mismatch'
     server_by_code = {o['code']:o for o in server_orgs}
@@ -229,7 +217,6 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--source',type=Path,required=True)
     p.add_argument('--repository',type=Path,required=True)
-    p.add_argument('--local-auth-log',type=Path,required=True)
     p.add_argument('--base-url',default='http://127.0.0.1:18183')
     p.add_argument('--apply',action='store_true')
     p.add_argument('--annual-pending-only',action='store_true')

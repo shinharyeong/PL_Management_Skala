@@ -43,7 +43,7 @@ public class HomeQueryService {
 
     @Transactional(readOnly = true)
     public HomeStatusResponse status(AuthenticatedUser actor, Integer year, Integer month) {
-        actor.requireRole(UserRole.PLANNER);
+        actor.requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
         int y = year != null ? year : today().getYear();
         int m = requireMonth(month);
         Request request = request("MONTHLY_ACTUAL", y, m);

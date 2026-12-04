@@ -10,7 +10,7 @@ export function createApiClient(credentials) {
     const multipart = body instanceof FormData
     const encoded = body == null ? undefined : multipart ? body : JSON.stringify(body)
     if (encoded && !multipart) headers.set('Content-Type', 'application/json')
-    const command = method !== 'GET' && !['/api/v1/auth/codes', '/api/v1/auth/sessions'].includes(path)
+    const command = method !== 'GET' && !['/api/v1/auth/sessions'].includes(path)
     const fingerprint = `${token}:${method}:${path}:${multipart ? [...body].map(([k,v]) => `${k}:${typeof v === 'string' ? v : `${v.name}:${v.size}:${v.lastModified}`}`).join('|') : encoded || ''}`
     if (command) {
       if (!pendingKeys.has(fingerprint)) pendingKeys.set(fingerprint, crypto.randomUUID())

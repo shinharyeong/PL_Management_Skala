@@ -72,7 +72,7 @@ def environments(readonly: bool = False, local_db: bool = False) -> tuple[dict[s
         "SERVER_PORT": "18080", "SERVER_ADDRESS": "127.0.0.1", "SPRING_FLYWAY_ENABLED": "false",
         "SPRING_SQL_INIT_MODE": "never", "SPRING_JPA_HIBERNATE_DDL_AUTO": "validate",
         "SPRING_DATASOURCE_HIKARI_READ_ONLY": str(readonly).lower(), "SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE": "4",
-        "SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE": "1", "APP_AUTH_DEV_LOG_CODE": "true",
+        "SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE": "1",
         "APP_PARSER_SWEEPER_ENABLED": "false", "NOTIFICATION_OVERDUE_SCAN_CRON": "-",
         "APP_INSIGHT_AUTO_RUN_ENABLED": "false", "APP_DEV_TOOLS_ENABLED": "true",
         "APP_DEV_TOOLS_REQUIRE_ACCESS_KEY": "false", "APP_STORAGE_LOCAL_ROOT": str(WORK / "storage"),
