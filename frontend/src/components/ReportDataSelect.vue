@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { isTextual, monthCell, periodText } from '../lib/report-studio.js'
+import { blockLabel, blockSummary, detectOriginalMonth, isTextual, monthCell, periodWhen } from '../lib/report-studio.js'
 import { kindLabel } from '../lib/structure-review.js'
 
 /** 보고서 만들기 3단계(데이터): 공통 기준 월과 블록별 기간·단위. 서버 호출은 하지 않고 이벤트로 알린다.
@@ -26,36 +26,56 @@ const cells = computed(() => Array.from({ length: 12 }, (_, i) => {
   return { month, ...monthCell((props.periods?.months || []).find(item => item.month === month)) }
 }))
 const dataBlocks = computed(() => props.definition.blocks.filter(block => !isTextual(block)))
-const compareText = block => (block.spec?.compare || []).join(', ') || '—'
+const compareText = block => (block.spec?.compare || []).join(', ')
+/** 블록 한 줄 이름(내부 번호 대신 제목·카드 이름·바로 위 제목). */
+const nameOf = block => blockLabel(block, props.definition.blocks, kindLabel(block.kind))
+/** 이 블록이 채울 내용 요약(읽은 구조 + 추가한 비교 기준). */
+const fillsOf = block => [blockSummary(block), compareText(block) && `비교: ${compareText(block)}`].filter(Boolean).join(' · ')
+/** PDF 원본의 기준 월과, 그 월의 적재 상태. 원본 월과 선택 월이 다르면 알려 주고 원본 월로 맞출 수 있게 한다. */
+const original = computed(() => {
+  const found = detectOriginalMonth(props.definition.blocks)
+  if (!found) return null
+  const cell = found.year === props.base.year ? cells.value.find(c => c.month === found.month) : null
+  return { ...found, same: found.year === props.base.year && found.month === props.base.month, usable: !!cell && cell.cls !== 'none', state: cell ? cell.label : '다른 해' }
+})
 const pick = cell => { if (cell.cls !== 'none' && !props.busy) emit('month', cell.month) }
 const note = computed(() => {
   const state = props.periods?.months?.find(item => item.month === props.base.month)?.state
   return state === 'PROVISIONAL' ? '잠정 자료는 승인된 조직만 포함할 수 있습니다.' : state === 'CONFIRMED' ? '확정 마스터를 기준으로 조회합니다.' : '선택한 월의 데이터가 없습니다.'
 })
+const gotoOriginal = () => { if (!original.value) return; if (original.value.year !== props.base.year) emit('year', original.value.year); else emit('month', original.value.month) }
 </script>
 
 <template>
   <div class="rs-dsel">
     <section class="rs-panel">
       <b style="font-size:16px">공통 기준 월</b>
+      <div class="rs-cap">이 월의 값으로 모든 블록을 채우고, 본문 속 날짜도 이 월로 바꿉니다.</div>
       <div class="rs-picked" :class="picked?.cls"><span class="y">{{ base.year }}년</span><span class="m">{{ base.month }}월</span><span class="st">{{ STATE_LABEL[picked?.cls] || '' }}</span></div>
       <div class="rs-yrs"><button v-for="y in years" :key="y" type="button" :class="{ on: y === base.year }" :disabled="busy" @click="y !== base.year && emit('year', y)">{{ y }}년</button></div>
       <div class="rs-mgrid">
         <button v-for="c in cells" :key="c.month" type="button" class="rs-mbtn" :class="[c.cls, { on: c.month === base.month }]" :disabled="busy || c.cls === 'none'" :aria-pressed="c.month === base.month" @click="pick(c)">{{ c.month }}월<small>{{ c.label }}</small></button>
       </div>
       <div class="rs-hint">{{ note }}</div>
+      <div v-if="original" class="rs-hint rs-orig" :class="{ differs: !original.same }">
+        <template v-if="original.same">PDF 원본도 <b>{{ original.year }}년 {{ original.month }}월</b> 기준입니다.</template>
+        <template v-else>
+          PDF 원본은 <b>{{ original.year }}년 {{ original.month }}월</b> 기준이고(적재 상태: {{ original.state }}), 지금은 {{ base.year }}년 {{ base.month }}월 값으로 채웁니다.
+          <button v-if="original.usable" type="button" class="rs-btn ghost" style="height:30px;margin-top:6px" :disabled="busy" @click="gotoOriginal">원본 월({{ original.month }}월)로 맞추기</button>
+        </template>
+      </div>
     </section>
 
     <section class="rs-panel">
       <div class="rs-row" style="justify-content:space-between"><b style="font-size:16px">블록별 기간 · 단위</b>
         <label class="rs-row rs-cap" for="rs-all-unit">모든 블록 금액 단위
           <select id="rs-all-unit" v-model="allUnit" class="rs-input" style="width:auto;height:34px" :disabled="busy" @change="applyAll(allUnit)"><option value="">선택</option><option v-for="u in UNITS" :key="u" :value="u">{{ u }}</option></select></label></div>
-      <div class="rs-cap">행을 누르면 기간과 단위를 바꿀 수 있습니다. 비워 두면 공통 기준 월을 따릅니다.</div>
+      <div class="rs-cap">각 블록이 어떤 기간의 값을 어떤 단위로 채우는지 보여 줍니다. 행을 누르면 기간(기준 월에서 이동)과 단위를 바꿀 수 있고, 그대로 두면 공통 기준 월을 따릅니다.</div>
       <div class="rs-tbl">
-        <div class="rs-tr th"><span>양식 블록</span><span>기간</span><span>단위</span><span>비교 기준</span></div>
+        <div class="rs-tr th"><span>블록</span><span>채울 내용</span><span>읽을 기간</span><span>단위</span></div>
         <template v-for="block in dataBlocks" :key="block.id">
           <button type="button" class="rs-tr" :class="{ sel: open === block.id }" @click="open = open === block.id ? null : block.id">
-            <span>{{ block.title || `${kindLabel(block.kind)} · ${block.id}` }}</span><span>{{ periodText(block) }}</span><span>{{ block.unit || '억원' }}</span><span>{{ compareText(block) }}</span>
+            <span class="rs-bname">{{ nameOf(block) }}</span><span class="rs-bfill">{{ fillsOf(block) }}</span><span :class="{ shifted: block.period?.rule === 'base_offset' && Number(block.period.offset) }">{{ periodWhen(block, base) }}</span><span>{{ block.unit || '억원' }}</span>
           </button>
           <div v-if="open === block.id" class="rs-pctl">
             <span>기준 월과의 관계</span>

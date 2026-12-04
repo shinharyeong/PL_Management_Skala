@@ -46,7 +46,10 @@ class Interp:
 
 
 def _orgs(con: db.Conn) -> list[tuple[str, str]]:
-    return [(r["org_code"], r["org_name"]) for r in con.execute("SELECT org_code, org_name FROM dim_org ORDER BY org_code")]
+    rows = [(r["org_code"], r["org_name"]) for r in con.execute("SELECT org_code, org_name FROM dim_org ORDER BY org_code")]
+    with_data = {r[0] for r in con.execute("SELECT DISTINCT org_code FROM fact")}
+    # 같은 이름이 코드 둘로 있고 한쪽만 값이 있으면(상위·보조 코드) 값이 있는 쪽만: '미디어사업부가 둘 이상 있습니다' 되묻기와 값 없는 코드로의 연결을 막는다
+    return [(c, n) for c, n in rows if c in with_data or not any(n2 == n and c2 != c and c2 in with_data for c2, n2 in rows)]
 
 
 def _name_prefixes(orgs) -> list[str]:
@@ -133,7 +136,7 @@ def interpret(con: db.Conn, question: str, *, version: str | None = None) -> Int
     unit_words = sorted(set(GENERIC_UNIT_WORDS) | set(_name_prefixes(orgs)), key=len, reverse=True)
     sm = re.search(r"(?:" + "|".join(SELF_PRONOUNS) + r")\s*(?:" + "|".join(re.escape(w) for w in unit_words) + ")", q)
     if not it.orgs and sm:                                                  # (a) 누구인지 알 수 없는 지칭
-        it.clarify = {"question": "어느 조직을 말씀하시나요? 이름으로 고르거나 직접 입력하세요.", "options": [n for _, n in orgs], "slot": "org", "replace": sm.group(0)}
+        it.clarify = {"question": "어느 조직을 말씀하시나요? 이름으로 고르거나 직접 입력하세요.", "options": list(dict.fromkeys(n for _, n in orgs)), "slot": "org", "replace": sm.group(0)}
         return it
     # 지표(메트릭)
     low = q.lower()
@@ -185,6 +188,17 @@ def interpret(con: db.Conn, question: str, *, version: str | None = None) -> Int
     it.version = chosen or default_version(vs)
     it.version_explicit = bool(chosen)
     it.version_note = "질문에서 읽은 시점" if chosen else "기본값(확정 최신)"
+    # 질문이 다른 해를 말하면 그 해가 적재돼 있는 버전으로 옮긴다(한 버전에는 그 버전의 연도만 있다). 어느 버전에도 없을 때만 '적재되지 않음'으로 본다.
+    if it.year is not None and not it.flags:                   # 질문이 마감·잠정·확정 같은 시점을 따로 말하지 않았을 때(caller 가 준 기본 버전은 질문이 고른 것이 아니다)
+        here = {r[0] for r in con.execute("SELECT DISTINCT year FROM fact WHERE version = ?", (it.version,))}
+        if it.year not in here:
+            same_year = [v for v in vs if v["year"] == it.year and v["kind"] in ("master", "provisional", "close")]
+            exact = [v for v in same_year if len(it.months) == 1 and v["month"] == it.months[0] and v["kind"] == "master"]
+            pool = exact or [v for v in same_year if v["kind"] == "master"] or same_year
+            if pool:
+                it.version = pool[-1]["version"]
+                it.version_explicit = True
+                it.version_note = f"질문에서 읽은 해({it.year}년)의 적재 버전"
     # 적재되지 않은 연도·월: 사용 버전의 적재 기간을 알려 준다
     rng = con.execute("SELECT MIN(year*100+month) AS a, MAX(year*100+month) AS b FROM fact WHERE version = ?", (it.version,)).fetchone()
     if rng and rng["a"]:

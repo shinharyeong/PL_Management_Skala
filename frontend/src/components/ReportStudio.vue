@@ -26,7 +26,8 @@ const selected = ref(null), editing = ref(null), highlight = ref(true)
 const dragId = ref(null), dropMark = ref(null), docEl = ref(null), message = ref('')
 const addKind = ref('metric_table'), addMetric = ref('영업이익')
 const kinds = [{ label: '손익 표', value: 'metric_table' }, { label: '조직별 차트', value: 'chart' }, { label: '숫자 카드', value: 'numbercard' }, { label: '문장', value: 'paragraph' }]
-const hints = ['영업이익 차트를 추가해 줘', '맨 앞에 제목 문장을 넣어 줘']
+/** 처음 쓰는 사람을 위한 예시 요청. 누르면 그대로 AI 에게 보낸다. */
+const hints = ['무엇을 할 수 있어?', '영업이익 차트 추가해 줘', '지금 표를 워터폴 차트로 바꿔줘', '이번 달 영업이익은 계획 대비 얼마야?']
 const current = computed(() => props.definition.blocks.find(block => block.id === selected.value) || null)
 const style = computed(() => current.value?.style || {})
 const statusText = computed(() => ({ CONFIRMED: '확정 자료', PROVISIONAL: '잠정 자료', NONE: '조회할 데이터 없음' }[props.results?.dataStatus] || props.results?.dataStatus || ''))
@@ -76,13 +77,14 @@ function resizeStart(event, block) {
 }
 
 /* 대화 기록: 내가 보낸 말과 AI 답(글·표·차트 미리보기·적용 버튼)을 순서대로 쌓는다. */
-const thread = ref([]), threadBox = ref(null)
+const thread = ref([]), threadBox = ref(null), waiting = ref(false)
 const lastPending = computed(() => { const last = [...thread.value].reverse().find(entry => entry.role === 'ai'); return last?.pending ? last : null })
 watch(() => props.editResult, value => {
   if (!value) return
+  waiting.value = false
   thread.value.push({ role: 'ai', status: value.status, message: value.message, table: value.table || null, preview: props.preview.map(p => ({ block: p.block, result: p.result })), pending: value.status === 'EDIT' && !!value.proposals?.length, proposals: value.proposals || [] })
 })
-watch(() => thread.value.length, async () => { await nextTick(); if (threadBox.value) threadBox.value.scrollTop = threadBox.value.scrollHeight })
+watch(() => [thread.value.length, waiting.value], async () => { await nextTick(); if (threadBox.value) threadBox.value.scrollTop = threadBox.value.scrollHeight })
 function applyPending() { const entry = lastPending.value; if (entry) { entry.pending = false; entry.applied = true } emit('accept') }
 function cancelPending() { const entry = lastPending.value; if (entry) { entry.pending = false; entry.cancelled = true } emit('dismiss') }
 /* 블록이 새로 생기면(AI 편집안 적용) 그 블록을 고르고 화면에 보이게 한다. */
@@ -93,10 +95,17 @@ watch(() => props.definition.blocks.map(block => block.id), async (now, before) 
   await nextTick()
   docEl.value?.querySelector(`[data-bid="${added}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
 })
+/* 요청을 보낸 뒤 답 없이 작업이 끝나면(오류) 말풍선으로 알려, 사용자가 무슨 일인지 모르고 기다리지 않게 한다. */
+watch(() => props.busy, busy => {
+  if (!busy && waiting.value) {
+    waiting.value = false
+    thread.value.push({ role: 'ai', status: 'ERROR', message: '답을 받지 못했어요. 잠시 뒤 다시 시도해 주세요. 계속 안 되면 화면 위쪽 안내 문구를 확인해 주세요.', table: null, preview: [], pending: false, proposals: [] })
+  }
+})
 function send(text) {
   const value = String(text ?? message.value).trim()
   if (!value || props.busy) return
-  thread.value.push({ role: 'me', text: value }); message.value = ''
+  thread.value.push({ role: 'me', text: value }); message.value = ''; waiting.value = true
   emit('edit', value)
 }
 </script>
@@ -150,6 +159,7 @@ function send(text) {
                 <h3 v-if="titleOf(block)">{{ titleOf(block) }}</h3>
                 <template v-if="dataOf(block)">
                   <div v-if="dataOf(block).missing" class="rs-mv" style="display:inline-block;margin-bottom:4px">일부 데이터가 없습니다. {{ (dataOf(block).why || dataOf(block).reasons || []).join(' · ') }}</div>
+                  <div v-if="dataOf(block).note" class="rs-cap" style="margin:2px 0 6px">{{ dataOf(block).note }}</div>
                   <ReportDataTable v-if="reportRows(dataOf(block)).length" :data="dataOf(block)" />
                   <div v-if="dataOf(block).cards" class="rs-ncards"><div v-for="(card, i) in dataOf(block).cards" :key="i" class="rs-ncard"><div class="rs-cap">{{ card.label }}</div><div class="nv" :class="{ miss: card.value == null }">{{ card.value ?? '데이터 없음' }}<small v-if="card.value != null"> {{ card.unit }}</small></div><small class="rs-cap">{{ card.delta }}</small></div></div>
                   <ReportChart v-if="block.kind === 'chart' && Array.isArray(dataOf(block).rows)" :block="{ ...block, ...dataOf(block) }" />
@@ -170,7 +180,11 @@ function send(text) {
         <b>AI에게 요청</b>
         <div class="rs-chips"><button v-for="h in hints" :key="h" type="button" :disabled="busy" @click="send(h)">{{ h }}</button></div>
         <div ref="threadBox" class="rs-aimsgs" aria-live="polite">
-          <div v-if="!thread.length" class="rs-cap">데이터를 묻거나(예: “10월 영업비용이 가장 큰 항목 5개”) 차트를 추가해 달라고(예: “조직별 영업이익 막대그래프 추가”) 해 보세요.</div>
+          <div v-if="!thread.length" class="rs-welcome">
+            <b>이렇게 말해 보세요</b>
+            <ul><li>“영업이익 막대그래프 추가해 줘” — 차트·표·숫자 카드 추가</li><li>“이 표를 워터폴 차트로 바꿔줘” — 있는 블록 모양 바꾸기</li><li>“10월 영업비용 큰 항목 5개 알려줘” — 쌓인 데이터 묻기</li><li>“제목 글자 크게” — 글꼴·크기 바꾸기</li></ul>
+            <span>AI가 보기 전에 숫자는 항상 DB에서 코드가 계산합니다. 적용 전에 미리보기를 보여 드리고, 적용 뒤에도 “되돌리기”가 됩니다.</span>
+          </div>
           <template v-for="(entry, i) in thread" :key="i">
             <div v-if="entry.role === 'me'" class="rs-aibox me">{{ entry.text }}</div>
             <div v-else class="rs-aibox">
@@ -191,8 +205,9 @@ function send(text) {
               </div>
             </div>
           </template>
+          <div v-if="waiting" class="rs-aibox rs-typing" role="status" aria-label="AI가 답을 만드는 중"><span class="dot"></span><span class="dot"></span><span class="dot"></span><em>AI가 생각하는 중이에요…</em></div>
         </div>
-        <form class="rs-aiin" @submit.prevent="send()"><input v-model="message" maxlength="1000" placeholder="구성을 바꿀 요청을 입력" aria-label="AI 편집 요청" :disabled="busy" /><button type="submit" aria-label="보내기" :disabled="busy || !message.trim()">↑</button></form>
+        <form class="rs-aiin" @submit.prevent="send()"><input v-model="message" maxlength="1000" placeholder="예: 영업이익 막대그래프 추가해 줘" aria-label="AI 편집 요청" :disabled="busy" /><button type="submit" aria-label="보내기" :disabled="busy || !message.trim()">↑</button></form>
       </aside>
     </div>
   </div>

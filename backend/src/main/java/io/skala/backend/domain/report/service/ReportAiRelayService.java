@@ -42,7 +42,7 @@ public class ReportAiRelayService {
     public JsonNode edit(AuthenticatedUser user, ReportAiRequests.Edit request) {
         user.requireRole(UserRole.PLANNER);
         validator.validate(request.definition());             // 저장 봉투에 맞는 틀만 편집한다
-        return reportAi.post("/v1/edit", Map.of("definition", request.definition(), "instruction", request.instruction()),
-                user.id());
+        return reportAi.post("/v1/edit", Map.of("definition", request.definition(), "instruction", request.instruction(),
+                "conversationId", "u" + user.id()), user.id());     // 짧은 후속 답("워터폴")을 직전 질문에 이어 해석하는 대화 기억(report-ai 서버 메모리)
     }
 }

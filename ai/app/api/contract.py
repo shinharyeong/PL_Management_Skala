@@ -75,6 +75,7 @@ class SqlCheckRequest(BaseModel):
 class EditRequest(BaseModel):
     definition: dict
     instruction: str = Field(min_length=1, max_length=1000)
+    conversationId: str | None = Field(default=None, max_length=64)
 
 
 async def read_decision_request(request: Request) -> DecisionComposeRequest:
@@ -274,7 +275,7 @@ def sql_check(req: SqlCheckRequest):
 
 @router.post("/edit")
 async def edit(req: EditRequest):
-    return await run_in_threadpool(contract.edit, req.definition, req.instruction)
+    return await run_in_threadpool(contract.edit, req.definition, req.instruction, req.conversationId)
 
 
 @router.post("/pdf-jobs", status_code=202)

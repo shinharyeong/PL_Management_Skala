@@ -19,12 +19,14 @@ from . import schema
 FORBIDDEN_WORDS = ("INSERT", "UPDATE", "DELETE", "DROP", "ALTER", "CREATE", "TRUNCATE", "COPY", "GRANT", "REVOKE", "SET", "RESET", "DO", "CALL", "EXECUTE", "LOCK",
                    "LISTEN", "NOTIFY", "INTO", "VACUUM", "ANALYZE", "REINDEX", "BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "TRIGGER", "ATTACH", "DETACH", "PRAGMA")
 ALLOWED_FUNCTIONS = {"SUM", "COUNT", "AVG", "MIN", "MAX", "ROUND", "ABS", "COALESCE", "NULLIF", "SUBSTR", "SUBSTRING", "LOWER", "UPPER", "LENGTH", "TRIM", "LTRIM", "RTRIM",
-                     "STRING_AGG", "ROW_NUMBER", "RANK", "DENSE_RANK", "LAG", "LEAD", "CAST", "GREATEST", "LEAST", "FLOOR", "CEIL", "CEILING"}
+                     "STRING_AGG", "LPAD", "ROW_NUMBER", "RANK", "DENSE_RANK", "LAG", "LEAD", "CAST", "GREATEST", "LEAST", "FLOOR", "CEIL", "CEILING"}
 # 함수 호출처럼 보이지만 SQL 문법인 단어(뒤에 '(' 가 오는 것)와 형 이름(CAST(x AS numeric(10,2)))
 SQL_WORDS = {"IN", "AS", "EXISTS", "OVER", "FILTER", "VALUES", "ON", "AND", "OR", "NOT", "FROM", "JOIN", "WHERE", "SELECT", "USING", "BY", "PARTITION", "ORDER", "WITH", "UNION",
              "ALL", "DISTINCT", "CASE", "WHEN", "THEN", "ELSE", "END", "LIKE", "ILIKE", "BETWEEN", "ANY", "SOME", "INTERSECT", "EXCEPT", "GROUP", "HAVING", "LIMIT", "OFFSET",
              "NUMERIC", "DECIMAL", "VARCHAR", "CHAR", "TEXT", "INTEGER", "BIGINT", "FLOAT", "DOUBLE", "ROWS", "RANGE", "LATERAL", "WITHIN", "IS", "NULL"}
 GUARDED = ("fact", "v_op", "gap", "explanation")      # 이 중 하나라도 쓰면 version 조건이 있어야 한다
+# 여러 달·여러 해에 걸친 질문용: 각 행을 그 행의 연·월과 같은 달의 확정본에서만 읽는 형태(version = 'master-' || year || '-' || LPAD(month, 2, '0')). 행마다 자기 달의 확정본 하나라 한 행이 두 번 세어지지 않는다.
+OWN_MASTER = re.compile(r"\b(?:(\w+)\.)?version\s*=\s*'master-'\s*\|\|\s*(?:\1\.)?year\s*\|\|\s*'-'\s*\|\|\s*LPAD\s*\(\s*(?:CAST\s*\(\s*)?(?:\1\.)?month\s*(?:::\s*text|\s+AS\s+(?:text|varchar)\s*\))?\s*,\s*2\s*,\s*'0'\s*\)", re.I)
 
 
 class SqlRejected(ValueError):
@@ -72,9 +74,12 @@ def validate(sql: str | None) -> str:
     if badf:
         raise SqlRejected("FUNCTION_NOT_ALLOWED", f"허용되지 않은 함수 {', '.join(badf)}. 사용 가능: {', '.join(sorted(ALLOWED_FUNCTIONS))}.")
     if refs & set(GUARDED):
-        if not re.search(r"\bversion\s*=\s*:version\b", bare, re.I):
-            raise SqlRejected("NO_VERSION_FILTER", "fact/v_op/gap/explanation 을 쓰려면 WHERE 에 version = :version 조건이 필요합니다.")
-        if re.search(r"\bversion\s*(=|!=|<>|like|in)\s*'", bare, re.I) or re.search(r"\bversion\s+(?:not\s+)?in\b", bare, re.I):
+        n_guarded = len(re.findall(r"\b(?:FROM|JOIN)\s+(?:fact|v_op|gap|explanation)\b", bare, re.I))
+        own = len(OWN_MASTER.findall(s))
+        if not re.search(r"\bversion\s*=\s*:version\b", bare, re.I) and not (own and own >= n_guarded):
+            raise SqlRejected("NO_VERSION_FILTER", "fact/v_op/gap/explanation 을 쓰려면 WHERE 에 version = :version 조건이 필요합니다(여러 달·해에 걸친 질문은 각 행을 자기 달의 확정본에서 읽는 version = 'master-' || year || '-' || LPAD(month::text, 2, '0') 형태).")
+        checked = _strip_literals(OWN_MASTER.sub("version = :version", s))
+        if re.search(r"\bversion\s*(=|!=|<>|like|in)\s*'", checked, re.I) or re.search(r"\bversion\s+(?:not\s+)?in\b", checked, re.I):
             raise SqlRejected("VERSION_LITERAL", "version 은 문자열로 직접 비교하지 말고 :version(또는 :version_prev)만 쓰세요.")
     return s
 
