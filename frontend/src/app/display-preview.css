@@ -238,18 +238,18 @@ button.hp-close > svg, #app button.hp-work-panel-close > svg { display:block; }
 #app .mg-history-list time { flex:none; color:var(--muted); font-variant-numeric:tabular-nums; }
 
 /* 검토 중인 조직 탭: 상단 바에서 메뉴와 내 정보 사이, 반투명 */
-#app .monthly-tabs { display:flex; align-items:center; gap:6px; flex:1 1 0; min-width:0; overflow-x:auto; scrollbar-width:none; }
+/* 검토 중인 조직 탭: 홈 기간 토글과 같은 알약 묶음. 많으면 '+N' 메뉴로 모은다(MonthlyTabs.vue) */
+#app .monthly-tabs { display:flex; align-items:center; gap:2px; flex:0 1 auto; min-width:0; margin-left:auto; padding:3px; border:1px solid #eceeed; border-radius:999px; background:#f6f8f7; overflow:hidden; }
 #app .topbar:has(.monthly-tabs) .top-nav { flex:0 0 auto; }
-#app .monthly-tabs::-webkit-scrollbar { display:none; }
-#app .monthly-tab { display:flex; align-items:center; gap:7px; height:34px; min-width:0; max-width:180px; padding:0 8px 0 12px; border:1px solid rgba(255,255,255,.7); border-radius:10px;
-  background:rgba(255,255,255,.42); -webkit-backdrop-filter:blur(10px) saturate(1.2); backdrop-filter:blur(10px) saturate(1.2); box-shadow:0 1px 2px rgba(24,33,28,.04);
-  color:#4b5c53; font:inherit; font-size:13px; font-weight:600; cursor:pointer; transition:background .15s, border-color .15s; }
-#app .monthly-tab:hover { background:rgba(255,255,255,.7); }
-#app .monthly-tab.active { background:rgba(255,255,255,.92); border-color:rgba(14,132,72,.28); color:#0b7540; }
-#app .monthly-tab:focus-visible { outline:2px solid #0e8448; outline-offset:2px; }
-#app .monthly-tab:first-child { margin-left:auto; }
+#app .monthly-tab { display:flex; align-items:center; gap:7px; min-height:32px; min-width:0; max-width:180px; padding:4px 8px 4px 14px; border:0; border-radius:999px; background:transparent; color:#52525b; font:inherit; font-size:13px; font-weight:600; cursor:pointer; transition:background-color .18s ease, color .18s ease, box-shadow .18s ease; }
+#app .monthly-tab:hover { color:#0e8448; }
+#app .monthly-tab.active { background:#0e8448; color:#fff; box-shadow:0 2px 8px rgba(14,132,72,.25); }
+#app .monthly-tab:focus-visible { outline:2px solid #0e8448; outline-offset:-2px; }
 #app .monthly-tab-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-#app .monthly-tab-count { flex:none; background:rgba(255,243,224,.9); color:#a35500; border-radius:8px; padding:0 6px; font-size:11.5px; line-height:18px; }
+#app .monthly-tab-count { flex:none; min-width:20px; padding:0 6px; border-radius:999px; background:#fdf1e3; color:#a35500; font-size:11.5px; font-weight:700; line-height:18px; text-align:center; font-variant-numeric:tabular-nums; }
+#app .monthly-tab.active .monthly-tab-count { background:#fff; color:#0b6b32; }
+#app .monthly-tab-more { flex:none; padding:4px 12px; color:#0b0d0e; font-variant-numeric:tabular-nums; }
+@media (prefers-reduced-motion: reduce) { #app .monthly-tab { transition:none; } }
 @media (max-width: 760px) { #app .monthly-tabs { order:2; margin-left:auto; } }
 /* 월간 시트 화면의 제목 줄은 화면에 보이는 내용이 없어(h1은 화면 읽기용) 빈 줄이 간격만 만든다. 다른 화면과 표 시작 높이를 맞춘다. */
 #app .monthly-panel[data-page="monthly"] > .page-heading { display:contents; }
