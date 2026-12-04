@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import base64
+import dataclasses
 import hashlib
 import json
 
@@ -31,6 +32,9 @@ SYSTEM = """당신은 보고서 PDF 의 구성을 읽는 도우미다. 페이지
 - title 이면 level 에 1(문서 제목) 또는 2(소제목)를 적는다.
 규칙: 모든 줄 id 를 정확히 한 번씩, 읽는 순서대로 쓴다. 글자와 숫자는 절대 적지 않는다(줄 id 만).
 JSON 하나만 돌려준다: {"blocks":[{"kind":"title","lines":[0],"level":1},{"kind":"table","lines":[3,4,5],"header_rows":1},{"kind":"footnote","lines":[9],"footnote_of":2}]}"""
+
+
+KIND_KO = {"title": "제목", "paragraph": "문장", "table": "표", "list": "목록", "chart": "차트", "footnote": "각주", "numbercard": "숫자 카드"}
 
 
 VISION_SYSTEM = """당신은 보고서 그림(페이지 한 장)의 구성을 읽는 도우미다. 글자 정보 없이 그림만 받는다.
@@ -125,7 +129,7 @@ def _build(g: dict, by_id: dict, page: int) -> dict:
             b["kind"] = "paragraph"
             text, cnt = X.mask(" ".join(l.raw for l in ls))
             b.update({"text": text, "numbers_masked": cnt})
-            b["needs_review"].append(X._flag("kind_ambiguous", "AI 가 표라고 했지만 칸이 맞춰진 줄이 2줄 미만이라 문장으로 두었습니다"))
+            b["needs_review"].append(X._flag("kind_ambiguous", "표로 보기에는 줄이 부족해 문장으로 두었어요"))
             return b
         t, flags = X._table(ls)
         hr = g.get("header_rows")
@@ -153,9 +157,12 @@ def _compare(ai_blocks: list[dict], rule_blocks: list[dict]) -> None:
     for b in ai_blocks:
         r = by_first.get(b["line_ids"][0])
         if r is None or r["line_ids"] != b["line_ids"]:
-            b["needs_review"].append(X._flag("ai_rule_mismatch", "AI 와 코드 규칙이 줄을 다르게 묶었습니다"))
+            b["needs_review"].append(X._flag("ai_rule_mismatch", "읽는 방법에 따라 줄 묶음이 달랐어요"))
         elif r["kind"] != b["kind"]:
-            b["needs_review"].append(X._flag("ai_rule_mismatch", f"AI 는 {b['kind']}, 코드 규칙은 {r['kind']} 로 봤습니다"))
+            b["needs_review"].append(X._flag("ai_rule_mismatch", f"읽는 방법에 따라 종류가 달랐어요({KIND_KO.get(b['kind'], b['kind'])} / {KIND_KO.get(r['kind'], r['kind'])})"))
+
+
+_VLM_TASKS = ("pdf_structure_vlm", "pdf_structure_review", "pdf_structure_region")      # 그림을 읽는 호출(같은 모델·제한 시간)
 
 
 def _vision_call(s, png: bytes, system: str | None = None, task: str = "pdf_structure_vision", max_tokens: int = 4000, lines=None, ask_text: str | None = None, ask_extra: str | None = None) -> tuple[dict, int, int]:
@@ -163,10 +170,10 @@ def _vision_call(s, png: bytes, system: str | None = None, task: str = "pdf_stru
     ask_text: 요청 글을 통째로 바꾼다(점검 호출). ask_extra: 줄 목록 뒤의 요청 글만 바꾼다(다시 묻기)."""
     _ready(s)
     log = CallLog(s.log_dir or s.output_dir)
-    model = (getattr(s, "vlm_model", "") or s.openai_model) if task in ("pdf_structure_vlm", "pdf_structure_review") else s.openai_model
+    model = (getattr(s, "vlm_model", "") or s.openai_model) if task in _VLM_TASKS else s.openai_model
     rows = json.dumps(_line_rows(lines), ensure_ascii=False) if lines else ""
     pv = PROMPT_VERSION
-    if task in ("pdf_structure_vlm", "pdf_structure_review"):
+    if task in _VLM_TASKS:
         from . import vlm as V
         pv = V.PROMPT_VERSION
     meta = {"task": task, "status": "-", "model": model, "prompt_version": pv, "facts_hash": hashlib.sha256(png + rows.encode("utf-8") + (ask_text or ask_extra or "").encode("utf-8")).hexdigest()[:12]}      # 그림 + 줄 목록 + 요청 글 해시
@@ -174,8 +181,11 @@ def _vision_call(s, png: bytes, system: str | None = None, task: str = "pdf_stru
     ask = ("줄 목록:\n" + rows + "\n" + (ask_extra or "이 페이지의 구성을 읽어 주세요. 박스는 줄 id 로만 알려 주세요.")) if rows else "이 페이지의 구성을 읽어 주세요. (줄 목록 없음)"
     if ask_text is not None:
         ask = ask_text
+    call_s = s
+    if task in _VLM_TASKS and dataclasses.is_dataclass(s):     # 그림 읽기만 제한 시간을 늘린다(다른 AI 호출은 그대로)
+        call_s = dataclasses.replace(s, ai_timeout_seconds=max(s.ai_timeout_seconds, getattr(s, "ai_vlm_timeout_seconds", s.ai_timeout_seconds)))
     try:
-        reply = llm.ask_json(s, system or VISION_SYSTEM, [{"type": "text", "text": ask}, {"type": "image_url", "image_url": {"url": data_url, "detail": "high"}}],
+        reply = llm.ask_json(call_s, system or VISION_SYSTEM, [{"type": "text", "text": ask}, {"type": "image_url", "image_url": {"url": data_url, "detail": "high"}}],
                              max_tokens=max_tokens, temperature=0, model=model)
         out, tin, tout = reply.data, reply.input_tokens, reply.output_tokens
         if not isinstance(out, dict):
@@ -222,7 +232,7 @@ def _vision_blocks(out: dict, page: dict) -> list[dict]:
             n = max(len(r) for r in rows)
             cells = [[({"type": "number"} if (c is None or (isinstance(c, str) and X.NUM_CELL.match(c.strip()))) else {"type": "text", "text": X.mask(str(c))[0]}) for c in (X.cell_value(v) for v in r)] for r in rows]
             if any(len(r) != n for r in rows):
-                b["needs_review"].append(X._flag("table_alignment", "행마다 칸 수가 다릅니다"))
+                b["needs_review"].append(X._flag("table_alignment", "줄마다 칸 수가 달라요"))
             hr = g.get("header_rows") if isinstance(g.get("header_rows"), int) else 1
             unit = next((c["text"] for c in cells[0] if c["type"] == "text" and "단위" in c["text"]), None)
             b["table"] = {"columns": n, "header_rows": max(0, min(hr, len(rows) - 1)), "unit_hint": unit, "rows": cells,
@@ -332,9 +342,8 @@ def refine_with_ai(pdf_bytes: bytes, pages: list[dict], all_lines: list[list], r
             b["needs_review"] = [f for f in b["needs_review"] if f["code"] != "footnote_link"]
             if ai_to is not None:
                 b["link"] = {"to": ai_to, "basis": "ai"}
-            if ai_to is None or guess is None or ai_to != guess:
-                why = "AI 와 위치 기준 추측이 다르거나 연결 대상이 없어 확정할 수 없습니다" if (ai_to or guess) else "연결된 블록이 없습니다"
-                b["needs_review"].append(X._flag("footnote_link", why))
+            if ai_to is not None and guess is not None and ai_to != guess:                  # 둘이 서로 다른 곳을 가리킬 때만 확인을 요청한다(어디에도 안 붙은 일반 각주는 그대로 둔다)
+                b["needs_review"].append(X._flag("footnote_link", "어느 표·문장에 붙는 설명인지 정하지 못했어요"))
     for b in out_blocks:
         b.pop("_tgt", None)
     info["note"] = (info["note"] + f"AI {info['calls']}회 호출 · 입력 {info['input_tokens']} / 출력 {info['output_tokens']} 토큰 · 숫자는 가려서 전송").strip()
@@ -352,11 +361,14 @@ def vlm_primary(pages: list[dict], all_lines: list[list], rule_blocks: list[dict
         info0["note"] = str(e)
         return rule_blocks, info0
     imgs = images if images is not None else X.read_pdf(pdf_bytes, masked_images=True)[3]
+    is_pdf = bool(pdf_bytes) and not X.is_image(pdf_bytes)
+    region_on = bool(getattr(s, "ai_region_reask", True)) and is_pdf
     blocks, info = V.extract_pages(s, pages, all_lines, imgs, rule_blocks, call=lambda png, ls: _vision_call(s, png, V.SYSTEM, "pdf_structure_vlm", 6000, lines=ls),
                                    allow_raw_image=allow_raw_image, max_pages=MAX_AI_PAGES, ready=lambda: _ready(s),
                                    review=lambda png, text: _vision_call(s, png, V.REVIEW_SYSTEM, "pdf_structure_review", 1500, ask_text=text),
                                    reask=lambda png, ls, note: _vision_call(s, png, V.SYSTEM, "pdf_structure_vlm", 6000, lines=ls, ask_extra=note),
-                                   max_rounds=max(0, int(getattr(s, "ai_review_max_rounds", 2))))
+                                   max_rounds=max(0, int(getattr(s, "ai_review_max_rounds", 2))),
+                                   defer=(lambda b, it: b["kind"] == "chart" and it["type"] == "missing_lines") if region_on else None)
     if not info["used"]:
         info["note"] = info["note"] or "VLM 호출 없음"
         return rule_blocks, info
@@ -387,6 +399,17 @@ def vlm_primary(pages: list[dict], all_lines: list[list], rule_blocks: list[dict
     V.cross_check(vb, {i + 1: ls for i, ls in enumerate(all_lines)})
     info["boxes_snapped"] = V.snap_bboxes(vb, {i + 1: ls for i, ls in enumerate(all_lines)}, {p["page"]: (p["width"], p["height"]) for p in pages}, rule_blocks)
     info["boxes_unresolved"] = sum(1 for b in vb if any(f["code"] == "box_unresolved" for f in b["needs_review"]))
+    if region_on:                                                         # 구조 오류가 남은 표·차트만 영역을 확대해 다시 읽는다(블록당 1회, 쪽마다 기존 재질문 예산 안)
+        from . import region_reask as RR
+        budget = max(0, int(getattr(s, "ai_review_max_rounds", 2)))
+        used = {int(pg): v.get("reask_calls", 0) for pg, v in ((info.get("review") or {}).get("pages") or {}).items()}
+        region = RR.improve_regions(vb, pages=pages, all_lines=all_lines, pdf_bytes=pdf_bytes, per_page_budget=budget, used_by_page=used,
+                                    limited_pages=set(info.get("pages_without_lines") or []), ready=lambda: _ready(s),
+                                    ask=lambda png, system, text: _vision_call(s, png, system, RR.REGION_TASK, 3000, ask_text=text))
+        if region["candidates"]:
+            info["region"] = region
+            info["input_tokens"] += region["input_tokens"]
+            info["output_tokens"] += region["output_tokens"]
     V.semantic_flags(blocks, known or {})
     info["coverage"] = V.coverage([b for b in blocks if b.get("from_vlm")], rule_blocks)
     X._link(blocks, body)
@@ -403,8 +426,8 @@ def vlm_primary(pages: list[dict], all_lines: list[list], rule_blocks: list[dict
             b["needs_review"] = [f for f in b["needs_review"] if f["code"] != "footnote_link"]
             if ai_to is not None:
                 b["link"] = {"to": ai_to, "basis": "ai"}
-            if ai_to is None or guess is None or ai_to != guess:
-                b["needs_review"].append(X._flag("footnote_link", "VLM 과 위치 기준 추측이 다르거나 연결 대상이 없어 확정할 수 없습니다" if (ai_to or guess) else "연결된 블록이 없습니다"))
+            if ai_to is not None and guess is not None and ai_to != guess:
+                b["needs_review"].append(X._flag("footnote_link", "어느 표·문장에 붙는 설명인지 정하지 못했어요"))
     for b in blocks:
         b.pop("_tgt", None)
         b.pop("_g", None)

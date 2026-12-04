@@ -261,7 +261,7 @@ class ClaimTrackingScenarioTests(unittest.TestCase):
         ai.extract = Mock(wraps=ai.extract)
         refreshed = tracking.run(1, cache, [], store, ai)
         ai.extract.assert_called_once()
-        self.assertTrue(all(entry["version"] == "track-extract/4" for entry in refreshed["facts"].values()))
+        self.assertTrue(all(entry["version"] == "track-extract/5" for entry in refreshed["facts"].values()))
         ai.extract = Mock(return_value={})
         with self.assertRaisesRegex(ValueError, "소명 ID"):
             tracking.run(1, {}, [], store, ai)
@@ -368,8 +368,8 @@ class ClaimTrackingScenarioTests(unittest.TestCase):
         Args: 없음. Returns: 없음. Raises: AssertionError: 미수락 원문 사용.
         Side Effects: 모의 DB 반환값만 사용하며 실제 연결을 열지 않는다.
         """
-        accepted = (91, "정산은 다음 달로 이연됩니다.", 1001, 41, 2026, 9, "ACTUAL", 8, "합성 조직", "제휴상품", "매출 › 제휴상품", None, "ACCEPTED")
-        pending = (92, "미수락 수정 회신입니다.", 1002, 41, 2026, 9, "ACTUAL", 8, "합성 조직", "제휴상품", "매출 › 제휴상품", None, "PENDING")
+        accepted = (91, "정산은 다음 달로 이연됩니다.", 1001, 41, 2026, 9, "ACTUAL", 8, "합성 조직", "제휴상품", "매출 › 제휴상품", None, "ACCEPTED", "PLAN")
+        pending = (92, "미수락 수정 회신입니다.", 1002, 41, 2026, 9, "ACTUAL", 8, "합성 조직", "제휴상품", "매출 › 제휴상품", None, "PENDING", "PLAN")
         cursor = SimpleNamespace(fetchall=Mock(return_value=[accepted, pending]))
         connection = SimpleNamespace(execute=Mock(return_value=cursor))
         rows = tracking.PgTrackStore(connection).explanations(1)

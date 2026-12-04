@@ -86,7 +86,7 @@ class InsightRunHistoryTest {
     @Test void revisedMonthCarriesLatestClaimAndItsAccumulatedEvidence() throws Exception {
         when(jdbc.queryForObject(contains("to_char"), eq(String.class), eq(4L))).thenReturn("2026-10");
         JsonNode track = result("PARTIAL").path("tracks").get(0);
-        when(jdbc.queryForList(startsWith("WITH basis"), eq(12L), eq(4L), eq(12L))).thenReturn(List.of(
+        when(jdbc.queryForList(startsWith("WITH basis"), eq(12L), eq(4L), eq(12L), eq(4L))).thenReturn(List.of(
                 Map.of("status", "PARTIAL", "track_json", track.toString(), "answer", "9월 정산 18억 이연")));
         List<JsonNode> carried = ReflectionTestUtils.invokeMethod(service, "openTracks", 4L, 12L);
         assertThat(carried).hasSize(1);
@@ -96,7 +96,7 @@ class InsightRunHistoryTest {
         assertThat(carried.getFirst().path("claim").path("targetMonth").asText()).isEqualTo("2026-12");
         String query = mockingDetails(jdbc).getInvocations().stream().map(call -> call.getArgument(0, String.class))
                 .filter(sql -> sql.startsWith("WITH basis")).findFirst().orElseThrow();
-        assertThat(query).contains("DISTINCT ON (s.group_key)", "r.id < ?", "s.first_month<=b.period",
+        assertThat(query).contains("DISTINCT ON (s.group_key)", "r.id < ?", "s.master_id <> ?", "s.first_month<=b.period",
                 "make_date(sp.year,sq.month,1)<b.period", "sm.seq<=b.seq", "r.finished_at<=b.knowledge_at",
                 "ORDER BY s.group_key, r.finished_at DESC,r.id DESC,sp.year DESC,sq.month DESC,sm.seq DESC").doesNotContain("s.master_id <=");
     }
@@ -111,7 +111,7 @@ class InsightRunHistoryTest {
                  "followups":[{"explanationId":3293,"month":"2024-08","result":"same","verified":true,
                  "reason":"재분석에서 원문 연결을 확인했습니다."}]}
                 """);
-        when(jdbc.queryForList(startsWith("WITH basis"),eq(26L),eq(40L),eq(26L))).thenReturn(List.of(
+        when(jdbc.queryForList(startsWith("WITH basis"),eq(26L),eq(40L),eq(26L),eq(40L))).thenReturn(List.of(
                 Map.of("status","NEEDS_REVIEW","track_json",fresh.toString(),"answer","원 소명")));
         List<JsonNode> carried=ReflectionTestUtils.invokeMethod(service,"openTracks",40L,26L);
         assertThat(carried.getFirst().path("followups").get(0).path("result").asText()).isEqualTo("same");
@@ -123,16 +123,18 @@ class InsightRunHistoryTest {
                 .doesNotContain("ORDER BY s.group_key, sp.year DESC");
     }
 
-    /** 목적: 이미 완료된 건은 관련 월 수정 확정에서만 다시 넘기는지 검증한다.
+    /** 목적: 이미 완료된 건은 기간 안 재확정과 마지막 확인 월 뒤 12개월까지만 이어 넘기고, 그 뒤에는 빼는지 검증한다.
      * Args: 없음. Returns: 없음. Raises: JSON·검사 오류. Side Effects: 메모리 JDBC 대역 호출만. */
     @Test void completedClaimIsRecheckedOnlyInsideItsPeriod() throws Exception {
-        when(jdbc.queryForObject(contains("to_char"), eq(String.class), eq(4L))).thenReturn("2026-10", "2027-01");
-        when(jdbc.queryForList(startsWith("WITH basis"), eq(12L), eq(4L), eq(12L))).thenReturn(List.of(
+        when(jdbc.queryForObject(contains("to_char"), eq(String.class), eq(4L))).thenReturn("2026-10", "2027-12", "2028-01");
+        when(jdbc.queryForList(startsWith("WITH basis"), eq(12L), eq(4L), eq(12L), eq(4L))).thenReturn(List.of(
                 Map.of("status", "REFLECTED", "track_json", result("REFLECTED").path("tracks").get(0).toString(), "answer", "정산 완료")));
         List<JsonNode> revision = ReflectionTestUtils.invokeMethod(service, "openTracks", 4L, 12L);
-        List<JsonNode> later = ReflectionTestUtils.invokeMethod(service, "openTracks", 4L, 12L);
+        List<JsonNode> withinYear = ReflectionTestUtils.invokeMethod(service, "openTracks", 4L, 12L);
+        List<JsonNode> afterYear = ReflectionTestUtils.invokeMethod(service, "openTracks", 4L, 12L);
         assertThat(revision).hasSize(1);
-        assertThat(later).isEmpty();
+        assertThat(withinYear).hasSize(1);   // lastMonth 2026-12 >= 2027-12 - 12개월: 처리 이력에 남긴다
+        assertThat(afterYear).isEmpty();     // lastMonth 2026-12 < 2028-01 - 12개월: 자연히 빠진다
     }
 
     /** 목적: 누적 근거와 기한 수정이 포함된 분석 결과를 메모리에 만든다.

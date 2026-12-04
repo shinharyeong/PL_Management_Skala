@@ -209,21 +209,26 @@ def repair_words(blocks: list[dict], page_lines: dict[int, list]) -> int:
 
 
 def _best_rule_box(b: dict, rule_blocks: list[dict] | None) -> list | None:
-    """같은 쪽·같은 종류의 규칙 블록 중 단어가 가장 겹치는 것(Jaccard >= 0.3)의 박스. 없으면 None."""
+    """같은 쪽·같은 종류의 규칙 블록 중 단어가 가장 겹치는 것(Jaccard >= 0.3)의 박스. 없거나, 비슷하게 겹치는 후보가 둘 이상이라 어느 쪽인지 모호하면 None
+    (같은 머리글을 쓰는 비슷한 표 둘 중 엉뚱한 표의 박스를 쓰지 않는다)."""
     if not rule_blocks:
         return None
     mine = {w for t in _texts(b) for w in _WORD.findall(t or "")}
     if not mine:
         return None
-    best, bj = None, 0.0
+    scored = []
     for r in rule_blocks:
         if r["kind"] != b["kind"] or r["page"] != b["page"]:
             continue
         theirs = {w for t in _texts(r) for w in _WORD.findall(t or "")}
-        j = len(mine & theirs) / max(1, len(mine | theirs))
-        if j > bj:
-            best, bj = r, j
-    return list(best["bbox"]) if best is not None and bj >= 0.3 else None
+        scored.append((len(mine & theirs) / max(1, len(mine | theirs)), r))
+    if not scored:
+        return None
+    scored.sort(key=lambda x: -x[0])
+    best_j, best = scored[0]
+    if best_j < 0.3 or (len(scored) > 1 and scored[1][0] >= best_j - 0.08 and scored[1][0] >= 0.3):
+        return None
+    return list(best["bbox"])
 
 
 def fill_missing_lines(missing: dict[int, list], page_lines: dict[int, list], rule_blocks: list[dict], pieces: dict[int, dict] | None = None) -> list[dict]:
@@ -238,7 +243,7 @@ def fill_missing_lines(missing: dict[int, list], page_lines: dict[int, list], ru
             if r["page"] != pg or not r.get("line_ids") or not set(r["line_ids"]) <= left:
                 continue
             nb = dict(r)
-            nb["needs_review"] = list(r["needs_review"]) + [X._flag("vlm_missed", "VLM 이 이 줄들을 블록에 넣지 않아 코드 규칙으로 채운 블록입니다")]
+            nb["needs_review"] = list(r["needs_review"]) + [X._flag("vlm_missed", "읽기에서 빠진 글자를 찾아 넣은 부분이에요")]
             nb.update({"from_vlm": False, "from_rules_fill": True})
             added.append(nb)
             left -= set(r["line_ids"])
@@ -252,7 +257,7 @@ def fill_missing_lines(missing: dict[int, list], page_lines: dict[int, list], ru
                 if ls:
                     text, cnt = X.mask(" ".join(l.raw for l in ls))
                     added.append({"kind": "paragraph", "page": pg, "bbox": X._bbox(ls), "text": text, "numbers_masked": cnt, "line_ids": list(run), "from_ai": True, "from_vlm": False, "from_rules_fill": True,
-                                  "needs_review": [X._flag("vlm_missed", "VLM 이 이 줄을 블록에 넣지 않아 문장으로 채웠습니다. 종류를 확인하세요")]})
+                                  "needs_review": [X._flag("vlm_missed", "읽기에서 빠진 글자를 문장으로 넣었어요. 종류를 확인해 주세요")]})
             run = [i] if i is not None else []
     return added
 
@@ -306,7 +311,7 @@ def snap_bboxes(blocks: list[dict], page_lines: dict[int, list], page_dims: dict
                 b["bbox"] = fb
                 done.add(id(b))
             elif not any(f["code"] == "box_unresolved" for f in b["needs_review"]):
-                b["needs_review"].append(X._flag("box_unresolved", "박스 위치를 PDF 글자와 맞추지 못했습니다. 위치가 부정확할 수 있습니다"))
+                b["needs_review"].append(X._flag("box_unresolved", "표시된 영역이 실제 글자 위치와 조금 어긋날 수 있어요"))
     return len(done)
 
 
@@ -321,9 +326,9 @@ def cross_check(blocks: list[dict], page_lines: dict[int, list]) -> None:
         words = _page_words(lines)
         odd = sorted({w for t in _texts(b) for w in _WORD.findall(t or "") if w not in words})     # PDF 에 없는 단어(1~2글자 오독도 잡는다)
         if not bad and odd and b["kind"] not in ("chart", "numbercard"):
-            b["needs_review"].append(X._flag("text_mismatch", f"VLM 이 읽은 단어 {len(odd)}개가 PDF 글자에 없습니다(예: ‘{odd[0]}’{', ‘' + odd[1] + '’' if len(odd) > 1 else ''})", {"words": odd[:12]}))
+            b["needs_review"].append(X._flag("text_mismatch", f"원본과 다르게 읽힌 글자가 있을 수 있어요(예: ‘{odd[0]}’{', ‘' + odd[1] + '’' if len(odd) > 1 else ''})", {"words": odd[:12]}))
         if bad:
-            b["needs_review"].append(X._flag("text_mismatch", f"VLM 이 읽은 글자 {len(bad)}곳이 PDF 글자와 맞지 않습니다(예: ‘{bad[0][:20]}’)", {"words": [t[:30] for t in bad[:6]]}))
+            b["needs_review"].append(X._flag("text_mismatch", f"원본과 다르게 읽힌 글자가 있을 수 있어요(예: ‘{bad[0][:20]}’)", {"words": [t[:30] for t in bad[:6]]}))
 
 
 def semantic_flags(blocks: list[dict], known: dict) -> None:
@@ -340,13 +345,13 @@ def semantic_flags(blocks: list[dict], known: dict) -> None:
         org_like = [l for l in labels if re.search(r"사업부|본부|팀|부문", l)]
         miss_org = [l for l in org_like if _norm(l) not in orgs]
         if miss_org:
-            b["needs_review"].append(X._flag("scope_unknown", f"범위가 조직 목록에 없음: {', '.join(miss_org[:4])}"))
+            b["needs_review"].append(X._flag("scope_unknown", f"조직 목록에 없는 이름: {', '.join(miss_org[:4])}"))
         miss_metric = [l for l in unknown if l not in miss_org]
         if miss_metric and metrics:
-            b["needs_review"].append(X._flag("metric_unknown", f"지표 사전에 없음: {', '.join(miss_metric[:4])}"))
+            b["needs_review"].append(X._flag("metric_unknown", f"채울 수 없는 항목 이름: {', '.join(miss_metric[:4])}"))
         for d in b.get("date_labels") or []:
             if d.get("meaning") == "other" or d.get("meaning") not in MEANINGS:
-                b["needs_review"].append(X._flag("date_semantics", f"날짜·비교 표현 ‘{str(d.get('text'))[:12]}’ 의미를 확정하지 못했습니다"))
+                b["needs_review"].append(X._flag("date_semantics", f"‘{str(d.get('text'))[:12]}’가 어느 달을 뜻하는지 정하지 못했어요"))
 
 
 def lead_header_rows(rows: list, hr: int) -> int:
@@ -367,7 +372,7 @@ def _ignorable(raw: str) -> bool:
     return bool(_IGNORABLE.fullmatch(raw or ""))
 
 
-_BOX_WHY = "박스 위치를 PDF 글자와 맞추지 못했습니다. 위치가 부정확할 수 있습니다"
+_BOX_WHY = "표시된 영역이 실제 글자 위치와 조금 어긋날 수 있어요"
 _SNAPPABLE = ("title", "paragraph", "footnote", "table", "list")
 
 
@@ -439,6 +444,33 @@ def _expand(v, by_id: dict, pieces: dict, by_name: dict, invalid: list) -> list:
     return [p.name for p in pieces[lid]] if lid in pieces else [lid]
 
 
+def table_from_group(g: dict) -> tuple[dict, list[dict], list[dict]]:
+    """VLM 표 JSON 한 개(rows·header_rows·header_spans·date_labels) → (표 구조, 노란 표시, 날짜 라벨). 형식이 어긋나면 ValueError.
+    페이지 읽기와 영역 다시 읽기가 같은 코드를 쓴다(숫자 칸은 값 없이 'number', 글자는 코드가 한 번 더 숫자를 가린다)."""
+    flags: list[dict] = []
+    rows = g.get("rows")
+    if not isinstance(rows, list) or not rows or not all(isinstance(r, list) for r in rows):
+        raise ValueError("표 행 형식 오류")
+    n = max(len(r) for r in rows)
+    cells = [[({"type": "number"} if (c is None or (isinstance(c, str) and (X.NUM_CELL.match(c.strip()) or c.strip() == "{수치}"))) else {"type": "text", "text": X.mask(str(c))[0]}) for c in (X.cell_value(v) for v in r)] for r in rows]
+    if any(len(r) != n for r in rows):
+        flags.append(X._flag("table_alignment", "줄마다 칸 수가 달라요"))
+    hr = g.get("header_rows") if isinstance(g.get("header_rows"), int) else 1
+    unit = next((c["text"] for r in cells[:2] for c in r if c["type"] == "text" and "단위" in c["text"]), None)
+    table = {"columns": n, "header_rows": lead_header_rows(cells, max(0, min(hr, len(rows) - 1))), "unit_hint": unit, "rows": cells,
+             "number_cells": sum(c["type"] == "number" for r in cells for c in r)}
+    spans = [s for s in (g.get("header_spans") or []) if isinstance(s, dict) and isinstance(s.get("row"), int) and isinstance(s.get("col"), int)]
+    if spans:
+        table["header_spans"] = [{"row": s["row"], "col": s["col"], "colspan": int(s.get("colspan") or 1), "rowspan": int(s.get("rowspan") or 1)} for s in spans]
+    lay = TH.header_layout(cells, table["header_rows"], table.get("header_spans"))       # 머리 격자(병합 반영): 화면은 이 격자로 머리를 그린다
+    table["header_grid"], table["header_cells"] = lay["grid"], lay["cells"]
+    if lay["ambiguous"] and table["header_rows"] > 1:
+        flags.append(X._flag("header_ambiguous", "표 머리가 여러 줄이라 열 이름을 확정하지 못했어요. 열 이름을 확인해 주세요"))
+    labels = [{"text": str(d.get("text") or ""), "meaning": d.get("meaning") if d.get("meaning") in MEANINGS else "other", "n": d.get("n") if isinstance(d.get("n"), int) else None}
+              for d in (g.get("date_labels") or []) if isinstance(d, dict)]
+    return table, flags, labels
+
+
 def build_blocks(out: dict, page: dict, lines: list | None = None, report: dict | None = None) -> list[dict]:
     """VLM JSON 한 쪽 → 블록. 형식이 어긋나면 ValueError(그 쪽은 코드 규칙으로 대체).
     박스는 VLM 이 알려 준 줄 id 들의 실제 PDF 좌표 합집합으로 만든다(VLM 좌표는 글자 줄이 없는 블록에만 쓴다).
@@ -476,11 +508,11 @@ def build_blocks(out: dict, page: dict, lines: list | None = None, report: dict 
             bbox = _vlm_bbox(g, W, H) or [0.0, 0.0, W, H]
         b = {"kind": k, "page": page["page"], "bbox": bbox, "needs_review": [], "line_ids": ids, "from_ai": True, "from_vlm": True, "_g": [gi]}      # _g: 이 블록이 나온 AI 묶음 번호(블록 정리가 합쳐도 이어진다. 확인 루프가 쓰고 마지막에 지운다)
         if dup:
-            b["needs_review"].append(X._flag("kind_ambiguous", "한 줄이 두 블록에 걸쳐 있습니다"))
+            b["needs_review"].append(X._flag("kind_ambiguous", "한 줄이 두 영역에 걸쳐 있어요"))
         if not ids and (not by_id or k not in _SNAPPABLE):             # 글자 줄이 없는 쪽·차트 등은 VLM 좌표 그대로라 위치를 보증할 수 없다(글자 블록은 뒤의 snap 이 맞추거나 표시)
             b["needs_review"].append(X._flag("box_unresolved", _BOX_WHY))
         if g.get("uncertain") is True:
-            b["needs_review"].append(X._flag("vlm_uncertain", "모델이 애매하다고 표시: " + str(g.get("uncertain_reason") or "이유 없음")[:60]))
+            b["needs_review"].append(X._flag("vlm_uncertain", "확실하지 않아요: " + str(g.get("uncertain_reason") or "이유를 알 수 없음")[:60]))
         if k in ("title", "paragraph", "footnote"):
             text, cnt = X.mask(str(g.get("text") or ""))
             if not text.strip():
@@ -491,26 +523,9 @@ def build_blocks(out: dict, page: dict, lines: list | None = None, report: dict 
             if k == "footnote":
                 b.update({"marker": str(g.get("marker") or "※")[:4], "link": None, "_tgt": g.get("footnote_of")})
         elif k == "table":
-            rows = g.get("rows")
-            if not isinstance(rows, list) or not rows or not all(isinstance(r, list) for r in rows):
-                raise ValueError("표 행 형식 오류")
-            n = max(len(r) for r in rows)
-            cells = [[({"type": "number"} if (c is None or (isinstance(c, str) and (X.NUM_CELL.match(c.strip()) or c.strip() == "{수치}"))) else {"type": "text", "text": X.mask(str(c))[0]}) for c in (X.cell_value(v) for v in r)] for r in rows]
-            if any(len(r) != n for r in rows):
-                b["needs_review"].append(X._flag("table_alignment", "행마다 칸 수가 다릅니다"))
-            hr = g.get("header_rows") if isinstance(g.get("header_rows"), int) else 1
-            unit = next((c["text"] for r in cells[:2] for c in r if c["type"] == "text" and "단위" in c["text"]), None)
-            b["table"] = {"columns": n, "header_rows": lead_header_rows(cells, max(0, min(hr, len(rows) - 1))), "unit_hint": unit, "rows": cells,
-                          "number_cells": sum(c["type"] == "number" for r in cells for c in r)}
-            spans = [s for s in (g.get("header_spans") or []) if isinstance(s, dict) and isinstance(s.get("row"), int) and isinstance(s.get("col"), int)]
-            if spans:
-                b["table"]["header_spans"] = [{"row": s["row"], "col": s["col"], "colspan": int(s.get("colspan") or 1), "rowspan": int(s.get("rowspan") or 1)} for s in spans]
-            lay = TH.header_layout(cells, b["table"]["header_rows"], b["table"].get("header_spans"))       # 머리 격자(병합 반영): 화면은 이 격자로 머리를 그린다
-            b["table"]["header_grid"], b["table"]["header_cells"] = lay["grid"], lay["cells"]
-            if lay["ambiguous"] and b["table"]["header_rows"] > 1:
-                b["needs_review"].append(X._flag("header_ambiguous", "머리가 여러 줄인데 병합된 칸의 범위를 알 수 없습니다(줄마다 칸 수가 다르거나 header_spans 가 없음). 열 이름을 확인하세요"))
-            b["date_labels"] = [{"text": str(d.get("text") or ""), "meaning": d.get("meaning") if d.get("meaning") in MEANINGS else "other", "n": d.get("n") if isinstance(d.get("n"), int) else None}
-                                for d in (g.get("date_labels") or []) if isinstance(d, dict)]
+            tbl, flags, labels = table_from_group(g)
+            b["table"], b["date_labels"] = tbl, labels
+            b["needs_review"].extend(flags)
         elif k == "list":
             items = g.get("items")
             if not isinstance(items, list) or not items:
@@ -552,12 +567,12 @@ def build_blocks(out: dict, page: dict, lines: list | None = None, report: dict 
     for gi, b in enumerate(res):                                       # 줄이 떨어져 있으면(사이에 다른 블록의 줄이 끼어 있음) 박스가 넓어진다 → 확인 요청
         ls_ = sorted({_lid(n) for n in b["line_ids"]})
         if len(ls_) >= 2 and any(gi not in lid_owner.get(i, {gi}) and lid_owner.get(i) for i in range(ls_[0], ls_[-1] + 1)):
-            b["needs_review"].append(X._flag("kind_ambiguous", "이 블록의 줄 사이에 다른 블록의 줄이 있어 박스가 넓습니다. 묶음을 확인하세요"))
+            b["needs_review"].append(X._flag("kind_ambiguous", "다른 내용이 사이에 끼어 영역이 넓게 잡혔어요. 묶음을 확인해 주세요"))
     if invalid:
         bad = set(invalid)
         hit = [b for b in res if any(_lid(n) in bad for n in b["line_ids"])] or res[:1]
         for b in hit:
-            b["needs_review"].append(X._flag("split_invalid", "AI 의 줄 쪼개기 요청 중 없는 줄·없는 후보 번호가 있어 무시했습니다"))
+            b["needs_review"].append(X._flag("split_invalid", "줄을 나누려던 시도가 맞지 않아 그대로 두었어요"))
     if report is not None:
         ignored = {v for v in (out.get("ignored_lines") or []) if isinstance(v, int) and v in by_id and _ignorable(by_id[v].raw)} if isinstance(out.get("ignored_lines"), list) else set()      # 쪽 번호·숫자뿐인 줄(차트 눈금·데이터 라벨)만 무시 허용. 글자가 있는 머리말·꼬리말은 놓친 줄로 보고 채워 표시한다
         report["missing"] = sorted((nm for nm in by_name if nm not in owner and _lid(nm) not in ignored), key=_key)
@@ -636,9 +651,10 @@ def _merge(out: dict, affected: set[int], aff_lids: set[int], new: dict) -> dict
     return {**out, "blocks": kept[:at] + fresh + kept[at:], "splits": sp_old + sp_new}
 
 
-def review_loop(page: dict, lines: list, out: dict, built: list[dict], rep: dict, png: bytes, *, review, reask, max_rounds: int, ready) -> tuple[list[dict], dict, dict]:
+def review_loop(page: dict, lines: list, out: dict, built: list[dict], rep: dict, png: bytes, *, review, reask, max_rounds: int, ready, defer=None) -> tuple[list[dict], dict, dict]:
     """박스 확인 루프. 문제가 없거나 재질문이 max_rounds 회에 이르면 멈춘다(0 이면 호출하지 않는다).
     review(png, text)->(json,tin,tout), reask(png, lines, note)->(json,tin,tout). ready() 는 키·하루 한도를 확인하고 막히면 예외 → 루프 없이 지금 결과로 끝낸다.
+    defer(block, issue)->bool: 페이지 전체 재질문 대신 영역 재질문(region_reask)으로 다룰 문제(예: 그래프 범주 글자가 박스 밖). 이번 점검의 문제가 모두 여기에 해당하면 페이지 재질문을 하지 않고 표시만 남긴다.
     재질문 결과가 이전보다 나쁘면(플래그 수 증가) 이전 결과를 유지한다. 끝까지 남은 문제는 블록에 review_unresolved 를 단다.
     반환: (블록 목록, 줄 검증 결과 rep, 루프 정보 info)."""
     from .box_draw import draw_boxes
@@ -662,6 +678,9 @@ def review_loop(page: dict, lines: list, out: dict, built: list[dict], rep: dict
         issues = _issues(resp, len(built))
         info["issues_found"] += len(issues)
         if not issues or rnd == max_rounds:
+            break
+        if defer is not None and all(defer(built[it["block"] - 1], it) for it in issues):          # 영역 재질문이 맡을 문제뿐이면 페이지 전체 이미지를 다시 보내지 않는다
+            info["deferred"] = info.get("deferred", 0) + len(issues)
             break
         idx = _near(built, {it["block"] - 1 for it in issues})
         aff_lids = {_lid(n) for i in idx for n in built[i]["line_ids"]} | {_lid(n) for n in rep.get("missing") or [] if any(it["type"] == "missing_lines" for it in issues)}
@@ -701,7 +720,7 @@ def review_loop(page: dict, lines: list, out: dict, built: list[dict], rep: dict
         issues = []                                                    # 방금 고친 결과는 아직 점검 전이다(다음 점검에서 다시 채워진다)
     for it in issues:
         b = built[it["block"] - 1]
-        b["needs_review"].append(X._flag("review_unresolved", f"박스 점검에서 문제가 남았습니다({it['type']}): {it['reason'] or '이유 없음'} — 재질문 {info['rounds']}회 후"))
+        b["needs_review"].append(X._flag("review_unresolved", f"자동 점검에서 확인이 더 필요하다고 나왔어요: {it['reason'] or '이유를 알 수 없음'}", {"type": it["type"]}))
     info["unresolved"] = len(issues)
     return built, rep, info
 
@@ -716,7 +735,7 @@ def build_tidy(out: dict, page: dict, lines: list | None, report: dict | None = 
     return built
 
 
-def extract_pages(s, pages: list[dict], all_lines: list[list], images: list[bytes], rule_blocks: list[dict], *, call, allow_raw_image: bool, max_pages: int, ready, review=None, reask=None, max_rounds: int = 0) -> tuple[list[dict], dict]:
+def extract_pages(s, pages: list[dict], all_lines: list[list], images: list[bytes], rule_blocks: list[dict], *, call, allow_raw_image: bool, max_pages: int, ready, review=None, reask=None, max_rounds: int = 0, defer=None) -> tuple[list[dict], dict]:
     """쪽마다 VLM 을 부르고, 실패한 쪽은 코드 규칙 블록으로 채운다. call(png, lines)->(json,tin,tout). lines 는 그 쪽 줄 목록(너무 많거나 글자가 없으면 빈 목록)"""
     info = {"used": False, "mode": "rules", "note": "", "calls": 0, "input_tokens": 0, "output_tokens": 0, "model": s.openai_model, "engine": "vlm", "prompt_version": PROMPT_VERSION, "pages_vlm": 0, "pages_rules": 0}
     out_blocks: list[dict] = []
@@ -737,15 +756,16 @@ def extract_pages(s, pages: list[dict], all_lines: list[list], images: list[byte
             sent = lines if 0 < len(lines) <= MAX_LINES_PER_PAGE else []
             if len(lines) > MAX_LINES_PER_PAGE:
                 info["note"] += f"{pi}쪽: 줄이 {len(lines)}개로 많아 줄 목록 없이 그림만 보냈습니다(박스는 글자 대조로 맞춤). "
+                info.setdefault("pages_without_lines", []).append(pi)
             out, tin, tout = call(images[pi - 1], sent)
             rep: dict = {}
             built = build_tidy(out, pages[pi - 1], sent, rep)
             if sent and max_rounds > 0 and review is not None:                    # 박스 확인 루프(0 이면 끔)
-                built, rep, rv = review_loop(pages[pi - 1], sent, out, built, rep, images[pi - 1], review=review, reask=reask, max_rounds=max_rounds, ready=ready)
+                built, rep, rv = review_loop(pages[pi - 1], sent, out, built, rep, images[pi - 1], review=review, reask=reask, max_rounds=max_rounds, ready=ready, defer=defer)
                 tin += rv["input_tokens"]
                 tout += rv["output_tokens"]
                 tot = info.setdefault("review", {"max_rounds": max_rounds, "pages": {}, "rounds": 0, "review_calls": 0, "reask_calls": 0, "unresolved": 0, "reverted": 0})
-                tot["pages"][pi] = {k: rv[k] for k in ("rounds", "review_calls", "reask_calls", "issues_found", "unresolved", "reverted", "stopped")}
+                tot["pages"][pi] = {k: rv[k] for k in ("rounds", "review_calls", "reask_calls", "issues_found", "unresolved", "reverted", "stopped")} | ({"deferred": rv["deferred"]} if rv.get("deferred") else {})
                 for k in ("rounds", "review_calls", "reask_calls", "unresolved", "reverted"):
                     tot[k] += rv[k]
             if rep.get("missing"):
@@ -782,33 +802,128 @@ def _row_diff(t: dict, rt: dict) -> dict:
             "extra_in_model": [mine[i] for i, x in enumerate(nm) if x and x not in nt][:6]}
 
 
+def _ids(b: dict) -> set[int]:
+    return {i for i in (b.get("line_ids") or []) if isinstance(i, int)}
+
+
+def _bbox_reliable(b: dict) -> bool:
+    bb = b.get("bbox")
+    return (isinstance(bb, (list, tuple)) and len(bb) == 4 and bb[2] > bb[0] and bb[3] > bb[1]
+            and not any(f.get("code") == "box_unresolved" for f in (b.get("needs_review") or [])))
+
+
+def table_location_score(a: dict, r: dict) -> tuple[float | None, str]:
+    """두 표가 같은 자리의 같은 표일 위치 근거(0~1)와 근거 종류. 줄 번호 겹침(같은 PDF 줄을 썼는지)과 박스 겹침(작은 쪽이 큰 쪽 안에 든 비율) 중 큰 값.
+    둘 다 쓸 수 없으면 (None, 'none') — 위치를 모르니 같은 표라고 말할 수 없다. 좌표는 PDF 쪽 좌표(pt)다."""
+    scores = []
+    ia, ir = _ids(a), _ids(r)
+    if ia and ir:
+        scores.append((len(ia & ir) / min(len(ia), len(ir)), "lines"))
+    if _bbox_reliable(a) and _bbox_reliable(r):
+        x0, y0 = max(a["bbox"][0], r["bbox"][0]), max(a["bbox"][1], r["bbox"][1])
+        x1, y1 = min(a["bbox"][2], r["bbox"][2]), min(a["bbox"][3], r["bbox"][3])
+        inter = max(0.0, x1 - x0) * max(0.0, y1 - y0)
+        small = min((a["bbox"][2] - a["bbox"][0]) * (a["bbox"][3] - a["bbox"][1]), (r["bbox"][2] - r["bbox"][0]) * (r["bbox"][3] - r["bbox"][1]))
+        scores.append((inter / small if small > 0 else 0.0, "bbox"))
+    return max(scores, key=lambda x: x[0]) if scores else (None, "none")
+
+
+def _cell_key(c: dict) -> str:
+    return "#" if c.get("type") == "number" else _norm(c.get("text") or "")
+
+
+def _row_same(x: list, y: list) -> bool:
+    """두 줄이 같은 줄인가: 칸 수가 같고 칸마다 숫자 칸은 숫자 칸끼리, 글자 칸은 글자가 같거나 거의 같다."""
+    if len(x) != len(y):
+        return False
+    for c, d in zip(x, y):
+        kc, kd = _cell_key(c), _cell_key(d)
+        if kc == kd:
+            continue
+        if "#" in (kc, kd) or SequenceMatcher(None, kc, kd).ratio() < 0.85:
+            return False
+    return True
+
+
+def merge_missing_rows(t: dict, rt: dict) -> tuple[list | None, str]:
+    """같은 표로 확인된 규칙 표(원문 글자)에서 VLM 표가 놓친 줄만 알맞은 자리에 끼워 넣은 새 행 목록. 충돌이 있으면 (None, 이유).
+    조건: 열 수 일치 · VLM 의 모든 줄이 규칙 표에서 같은 순서로 찾아짐(행 순서·열 대응 충돌 없음) · 끼우는 자리가 머리줄 안이 아님 · 규칙 표 자체의 칸 정렬 경고 없음."""
+    if t["columns"] != rt["columns"]:
+        return None, "열 수가 달라요"
+    if any(f.get("code") == "table_alignment" for f in (rt.get("_flags") or [])):
+        return None, "원본 글자 표의 칸 정렬이 불확실해요"
+    pos, j = [], 0
+    for row in t["rows"]:
+        while j < len(rt["rows"]) and not _row_same(row, rt["rows"][j]):
+            j += 1
+        if j >= len(rt["rows"]):
+            return None, "읽은 줄의 순서·칸이 원본 글자 표와 맞지 않아요"
+        pos.append(j)
+        j += 1
+    missing = [k for k in range(len(rt["rows"])) if k not in set(pos)]
+    if not missing:
+        return [], "빠진 줄 없음"
+    if min(missing) < max(1, t["header_rows"]) and (t.get("header_spans") or t["header_rows"] > 1):
+        return None, "빠진 줄이 병합된 머리줄 자리에 있어요"                # 병합 머리 사이에 줄을 끼우면 병합 관계가 어긋난다
+    merged = [t["rows"][pos.index(k)] if k in set(pos) else rt["rows"][k] for k in range(len(rt["rows"]))]
+    return merged, ""
+
+
 def reconcile_tables(vlm_blocks: list[dict], rule_blocks: list[dict]) -> int:
-    """VLM 이 읽은 표와 PDF 글자로 읽은 표의 모양(행·열 수)이 다르면 글자 PDF 쪽 표를 쓰고 노란 표시를 한다(머리줄 누락 등). 반환: 바꾼 표 수."""
+    """VLM 이 읽은 표를 같은 쪽·같은 자리의 PDF 글자 표(규칙 결과)와 맞춰 본다. 반환: 규칙 표로 빠진 줄을 보충한 표 수.
+    같은 표인지는 위치(같은 PDF 줄 · 박스 겹침)와 글자(셀 글자 겹침)를 함께 본다. 'plan/actual/diff' 같은 머리글이 같아도 떨어진 표는 다른 표다.
+    - 위치와 글자가 모두 맞는 후보가 하나일 때만 같은 표로 보고, VLM 표가 놓친 줄만 끼워 넣는다(열·행 순서·머리줄 충돌이 없을 때). 행·열 수가 다르다는 이유만으로 바꾸지 않는다.
+    - 후보가 여럿(표가 섞였을 수 있음)이거나 위치를 알 수 없으면 바꾸지 않고, 모양이 다를 때만 확인 근거를 남긴다. 충돌이 있으면 VLM 표를 두고 확인을 요청한다."""
     fixed = 0
     for b in vlm_blocks:
         if b["kind"] != "table":
             continue
-        mine = {_norm(c["text"]) for r in b["table"]["rows"] for c in r if c["type"] == "text" and _norm(c["text"])}
-        best, bj = None, 0.0
+        t = b["table"]
+        mine = {_norm(c["text"]) for r in t["rows"] for c in r if c["type"] == "text" and _norm(c["text"])}
+        cands = []
         for r in rule_blocks:
             if r["kind"] != "table" or r["page"] != b["page"]:
                 continue
             theirs = {_norm(c["text"]) for rr in r["table"]["rows"] for c in rr if c["type"] == "text" and _norm(c["text"])}
             j = len(mine & theirs) / max(1, len(mine | theirs))
-            if j > bj:
-                best, bj = r, j
-        if best is None or bj < 0.35:
+            loc, basis = table_location_score(b, r)
+            cands.append((r, j, loc, basis, len(mine & theirs) / max(1, len(mine))))
+        similar = [c for c in cands if c[1] >= 0.35]
+        if not similar:
             continue
-        t, rt = b["table"], best["table"]
-        if (len(t["rows"]), t["columns"]) != (len(rt["rows"]), rt["columns"]):
-            if len(rt["rows"]) > len(t["rows"]) and rt["columns"] == t["columns"]:      # VLM 이 줄을 빠뜨린 경우(예: 머리줄 누락)만 PDF 글자 표를 쓴다
-                b["needs_review"].append(X._flag("table_shape", f"VLM 표 {len(t['rows'])}행×{t['columns']}열 ≠ PDF 글자 표 {len(rt['rows'])}행×{rt['columns']}열 — PDF 글자 표를 사용했습니다", _row_diff(t, rt)))
-                for k in ("rows", "columns", "header_rows", "unit_hint", "number_cells"):
-                    t[k] = rt[k]
-                t["header_rows"] = lead_header_rows(t["rows"], t["header_rows"])
-                fixed += 1
-            else:                                                                        # 규칙 표가 더 어긋난 경우(칸이 섞임 등)는 VLM 표를 두고 확인만 요청
-                b["needs_review"].append(X._flag("table_shape", f"VLM 표 {len(t['rows'])}행×{t['columns']}열, PDF 글자 표 {len(rt['rows'])}행×{rt['columns']}열 — 서로 달라 VLM 표를 두었습니다. 확인 필요", _row_diff(t, rt)))
+        same = [c for c in similar if c[2] is not None and c[2] >= 0.5]
+        if len(same) == 1:
+            r, j, loc, basis, cont = same[0]
+            rt = {**r["table"], "_flags": r.get("needs_review") or []}
+            if (len(t["rows"]), t["columns"]) == (len(rt["rows"]), rt["columns"]):
+                continue
+            detail = {**_row_diff(t, r["table"]), "match": basis, "location_score": round(loc, 2), "text_overlap": round(j, 2), "text_contained": round(cont, 2)}
+            if len(rt["rows"]) > len(t["rows"]) and rt["columns"] == t["columns"] and cont >= 0.8:      # VLM 이 읽은 글자가 거의 다 원본 글자 표 안에 있어야 같은 표의 줄 누락으로 본다
+                merged, why = merge_missing_rows(t, rt)
+                if merged:
+                    added = len(merged) - len(t["rows"])
+                    t["rows"] = merged
+                    t["number_cells"] = sum(c["type"] == "number" for r_ in merged for c in r_)
+                    if not t.get("header_spans"):                                      # 머리줄이 빠졌던 표: 머리 격자를 새 줄 기준으로 다시 만든다(병합 머리가 있는 표는 위에서 충돌로 걸러진다)
+                        t["header_rows"] = lead_header_rows(merged, rt["header_rows"])
+                        lay = TH.header_layout(merged, t["header_rows"], None)
+                        t["header_grid"], t["header_cells"] = lay["grid"], lay["cells"]
+                    b["needs_review"].append(X._flag("table_shape", f"읽기에서 빠진 {added}줄을 원본 글자 표에서 보충했어요. 줄이 맞는지 확인해 주세요", {**detail, "added_rows": added}))
+                    fixed += 1
+                    continue
+                reason = f"읽은 표({len(t['rows'])}줄×{t['columns']}칸)와 원본 글자 표({len(rt['rows'])}줄×{rt['columns']}칸)가 달라요({why}). 줄·칸이 맞는지 확인해 주세요"
+            else:
+                reason = f"읽은 표({len(t['rows'])}줄×{t['columns']}칸)와 원본 글자 표({len(rt['rows'])}줄×{rt['columns']}칸)가 달라요. 줄·칸이 맞는지 확인해 주세요"
+            b["needs_review"].append(X._flag("table_shape", reason, detail))
+        elif len(same) > 1:
+            best = max(same, key=lambda c: c[1])[0]["table"]
+            if (len(t["rows"]), t["columns"]) != (len(best["rows"]), best["columns"]):
+                b["needs_review"].append(X._flag("table_shape", "이 표와 비슷한 표가 같은 자리에 여러 개라 어느 표와 맞는지 정하지 못했어요. 줄·칸이 맞는지 확인해 주세요",
+                                                 {"match": "ambiguous", "candidates": len(same)}))
+        elif all(c[2] is None for c in similar):
+            r = max(similar, key=lambda c: c[1])[0]["table"]
+            if (len(t["rows"]), t["columns"]) != (len(r["rows"]), r["columns"]):
+                b["needs_review"].append(X._flag("table_shape", "표의 위치를 알 수 없어 원본 글자 표와 같은 표인지 정하지 못했어요. 줄·칸이 맞는지 확인해 주세요", {"match": "no_location"}))
     return fixed
 
 
@@ -845,7 +960,7 @@ def add_missed(vlm_blocks: list[dict], rule_blocks: list[dict], page_dims: dict[
         if any(p == r["page"] and z[0] - 0.02 * W <= cx <= z[2] + 0.02 * W and z[1] - 0.02 * H <= cy <= z[3] + 0.02 * H for p, z in zones):
             continue
         nb = dict(r)
-        nb["needs_review"] = list(r["needs_review"]) + [X._flag("vlm_missed", "VLM 이 읽지 못해 코드 규칙으로 채운 블록입니다")]
+        nb["needs_review"] = list(r["needs_review"]) + [X._flag("vlm_missed", "읽기에서 빠진 부분을 찾아 넣었어요")]
         nb["from_vlm"] = False
         nb["from_rules_fill"] = True
         added.append(nb)

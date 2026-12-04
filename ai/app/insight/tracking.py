@@ -19,9 +19,10 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Protocol
 
-EXTRACT_VERSION = "track-extract/4"
+EXTRACT_VERSION = "track-extract/5"
 CLAIM_TYPES = ("DEFERRAL", "NORMALIZE", "OFFSET", "ONE_OFF", "NONE")
-TRACKED = ("DEFERRAL", "NORMALIZE")          # 1차: 이연·정상화 주장 추적
+TRACKED = ("DEFERRAL", "NORMALIZE", "OFFSET", "ONE_OFF")   # 이연·정상화·상쇄·일회성 주장 추적
+SETTLES = ("NORMALIZE", "ONE_OFF")           # 대상 월에 Gap 기준 안으로 돌아와야 하는 주장(나머지는 반대 방향 반영·누계 상쇄)
 TOP_K = 3
 FINAL = ("REFLECTED", "NORMALIZED")         # 더 확인하지 않는 상태
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -136,7 +137,28 @@ def comparison_evidence(raw: dict, text: str) -> dict:
     if len(present) == 1:
         kind = present[0]
         return {"comparedTo": kind, "comparisonQuote": mentions[kind][0].group(0), "comparisonSource": "EXPLICIT_TEXT"}
+    if not present and raw.get("gapBasis") == "PLAN":                                         # 원문이 비교 기준을 말하지 않아도, 이 소명이 답한 Gap 이 계획 대비(PLAN)면 그 기준을 쓴다(추측이 아니라 검토가 실제로 건 기준)
+        return {"comparedTo": "PLAN", "comparisonQuote": None, "comparisonSource": "GAP_BASIS"}
     return {"comparedTo": "불명", "comparisonQuote": None, "comparisonSource": "UNSPECIFIED"}
+
+
+def _next_month(ym: str) -> str | None:
+    if not _MONTH.match(ym or ""):
+        return None
+    y, m = map(int, ym.split("-"))
+    return f"{y + (m == 12):04d}-{m % 12 + 1:02d}"
+
+
+def default_target(fact: dict) -> dict:
+    """일회성 주장에 대상 월이 없으면 바로 다음 달을 확인 대상으로 둔다(일회성이면 다음 달엔 차이가 사라져야 한다).
+
+    Args: fact 검증한 주장. Returns: targetMonth·targetSource를 보완한 새 사전(입력은 바꾸지 않는다).
+    Raises: 없음. Side Effects: 없음.
+    """
+    if fact.get("claimType") != "ONE_OFF" or fact.get("targetMonth"):
+        return fact
+    target = _next_month(fact.get("baseMonth") or "")
+    return {**fact, "targetMonth": target, "targetSource": "NEXT_MONTH_DEFAULT"} if target else fact
 
 
 def validate_claim(raw: dict, item: dict) -> dict:
@@ -158,13 +180,15 @@ def validate_claim(raw: dict, item: dict) -> dict:
     if target and base and target <= base:
         issues.append("대상 월이 기준 월보다 늦지 않음")
         target = None
-    if ctype in TRACKED and not target:
+    if ctype in TRACKED and ctype != "ONE_OFF" and not target:
         issues.append("대상 월을 정할 수 없음")
-    return {"claimType": ctype, "direction": raw.get("direction") if raw.get("direction") in ("계획보다 적음", "계획보다 많음") else "불명",
-            **comparison_evidence(raw, text),
+    gap_basis = item.get("gapBasis") if item.get("gapBasis") in ("PLAN", "PREVIOUS") else None
+    return default_target({"claimType": ctype, "direction": raw.get("direction") if raw.get("direction") in ("계획보다 적음", "계획보다 많음") else "불명",
+            "gapBasis": gap_basis,
+            **comparison_evidence({**raw, "gapBasis": gap_basis}, text),
             "baseMonth": base or None, "targetMonth": target if ctype != "NONE" else None,
             "amountText": _amount_ok(raw.get("amountText"), text), "reason": str(raw.get("reason") or "")[:30],
-            "quote": quote if ctype != "NONE" else None, "issues": issues, "version": EXTRACT_VERSION}
+            "quote": quote if ctype != "NONE" else None, "issues": issues, "version": EXTRACT_VERSION})
 
 
 # ---------------------------------------------------------------- 3) 수치(코드)
@@ -232,21 +256,21 @@ def judge_numbers(claim: dict, rows: list[dict], follow_same: bool, thr: dict) -
         return "WAITING", f"대상 월({claim['targetMonth']})이 아직 확정되지 않아 확인 대기예요."
     base_diff = base["diff"] if base and base["state"] == "CONFIRMED" else None
     t_diff = target["diff"]
-    if claim["claimType"] == "NORMALIZE":
+    if claim["claimType"] in SETTLES:
         if target["belowThreshold"]:
             return "NORMALIZED", f"{claim['targetMonth']} 차이가 Gap 기준 안으로 돌아왔어요."
         return "NOT_NORMALIZED", f"{claim['targetMonth']}에도 Gap 기준을 넘는 차이가 남아 있어요."
-    # DEFERRAL: 기준 월 차이와 반대 방향이 대상 월에 나와야 한다
+    # DEFERRAL·OFFSET: 기준 월 차이와 반대 방향이 대상 월에 나와야 한다
     if base_diff is None or base_diff == 0:
         return "NEEDS_REVIEW", "기준 월의 확정 차이를 알 수 없어 반영 여부를 판단할 수 없어요."
     if t_diff != 0 and (t_diff > 0) != (base_diff > 0):
         if not follow_same:
             return "OPPOSITE_OBSERVED", "반대 방향 차이가 관찰됐지만 대상 반영 월의 회신이 같은 건인지 확인이 필요해요. 이전 달의 일부 반영만으로 완료를 판단하지 않아요."
-        confirmed = [r for r in rows if r["state"] == "CONFIRMED"]
-        cum = confirmed[-1].get("cumulative") if confirmed else None
+        reached = [r for r in rows if r["state"] == "CONFIRMED" and r["month"] <= claim["targetMonth"]]   # 대상 월까지만: 그 뒤 달의 새 Gap 은 이 약속과 무관하므로 누계에 섞지 않는다
+        cum = reached[-1].get("cumulative") if reached else None
         if cum is not None and not _exceeded(cum, target["plan"], thr):
-            return "REFLECTED", "후속 소명이 같은 건을 말하고, 누계 차이가 Gap 기준 안으로 상쇄됐어요."
-        return "PARTIAL", "후속 소명이 같은 건을 말하지만 누계 차이가 아직 남아 있어요."
+            return "REFLECTED", "후속 소명이 같은 건을 말하고, 대상 월까지 누계 차이가 Gap 기준 안으로 상쇄됐어요."
+        return "PARTIAL", "후속 소명이 같은 건을 말하지만 대상 월까지 누계 차이가 아직 남아 있어요."
     return "NOT_REFLECTED", f"{claim['targetMonth']}에 반대 방향 반영이 보이지 않아요."
 
 
@@ -267,7 +291,9 @@ def progress_balance(claim: dict, rows: list[dict], follow_same: bool, completio
     if claim.get("comparedTo") != "PLAN" or not base or base["state"] != "CONFIRMED" or not confirmed \
             or any(r["state"] == "MISSING" for r in rows):
         return result
-    original, cumulative = base["diff"], confirmed[-1]["cumulative"]
+    target_month = claim.get("targetMonth")
+    reached = [r for r in confirmed if not target_month or r["month"] <= target_month]
+    original, cumulative = base["diff"], (reached[-1]["cumulative"] if reached else confirmed[-1]["cumulative"])
     if original == 0:
         return result
     remaining = max(Decimal(0), cumulative if original > 0 else -cumulative)
@@ -360,7 +386,8 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
         c = cache.get(str(e["id"]))
         if c and e not in need:
             # 같은 버전 캐시라도 명시 비교 근거는 현재 원문으로 다시 검증하며 이전 캐시 객체는 변경하지 않는다.
-            fact = {**deepcopy(c["fact"]), **comparison_evidence(c["fact"], e["text"])}
+            raw_cached = {**deepcopy(c["fact"]), "gapBasis": e.get("gapBasis")}
+            fact = default_target({**raw_cached, **comparison_evidence(raw_cached, e["text"])})
             claims[e["id"]] = fact
             if fact != c["fact"]:
                 facts_out[str(e["id"])] = {"sha": text_sha(e["text"]), "version": EXTRACT_VERSION, "fact": fact}
@@ -461,8 +488,10 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
         if tk in tracks:
             continue
         # 이미 추적 중인 건의 후속 회신이면 새 건으로 만들지 않는다(같은 조직·항목·같은 사유 원문)
+        # 같은 문장이라도 앞 약속의 대상 월이 지난 뒤(예: 해마다 반복되는 봄 캠페인)에 다시 나온 소명은 새 약속이다.
         dup = next((t for t in tracks.values() if t["orgId"] == origin["orgId"] and t["reportItemId"] == origin["reportItemId"]
-                    and text_sha(t["originText"].split(". ", 1)[-1]) == key[2]), None)
+                    and text_sha(t["originText"].split(". ", 1)[-1]) == key[2]
+                    and origin["month"] <= t["claim"]["targetMonth"]), None)
         if dup:
             dup["evidenceIds"] += [e["id"] for e in group if e["id"] not in dup["evidenceIds"]]
             continue
@@ -594,7 +623,9 @@ class PgTrackStore:
         """
         rows = self.con.execute("""
             SELECT DISTINCT ON (ri.id) re.id, re.answer, ri.id, ri.report_item_id, ri.year, ri.month, ri.scenario, s.organization_id, o.name,
-                   coalesce(p.item, it.name), concat_ws(' › ', p.cat1, nullif(p.cat2, ''), p.item), k.name, re.verdict
+                   coalesce(p.item, it.name), concat_ws(' › ', p.cat1, nullif(p.cat2, ''), p.item), k.name, re.verdict,
+                   (SELECT g.basis FROM report.explanation xe JOIN report.gap g ON g.gap_id = xe.gap_id
+                      WHERE xe.review_item_id = ri.id AND g.basis = 'PLAN' LIMIT 1) AS gap_basis
               FROM public.master_source ms
               JOIN public.submission s ON s.id = ms.submission_id
               JOIN public.organization o ON o.id = s.organization_id
@@ -607,7 +638,7 @@ class PgTrackStore:
              WHERE ms.master_id = %s
              ORDER BY ri.id, re.round DESC""", (master_id,)).fetchall()
         return [{"id": r[0], "text": r[1] or "", "reviewItemId": r[2], "reportItemId": r[3], "month": _ym(r[4], r[5]), "scenario": r[6],
-                 "orgId": r[7], "orgName": r[8], "item": r[9], "itemPath": r[10], "category": r[11]}
+                 "orgId": r[7], "orgName": r[8], "item": r[9], "itemPath": r[10], "category": r[11], "gapBasis": r[13]}
                 for r in rows if r[1] and r[12] == "ACCEPTED"] if rows else []
 
     def followup_explanations(self, master_id: int, explanation_ids: list[int]) -> list[dict]:

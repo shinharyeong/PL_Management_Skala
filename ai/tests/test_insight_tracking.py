@@ -154,3 +154,62 @@ def test_인용이_원문에_없으면_주장을_확정하지_않는다():
     assert fact["claimType"] == "NONE" and "인용이 원문에 없음" in fact["issues"]
     fact = tracking.validate_claim({"claimType": "DEFERRAL", "targetMonth": "2026-08", "quote": "지연"}, {"text": "정산이 지연됐습니다.", "month": "2026-09"})
     assert fact["targetMonth"] is None and fact["issues"]
+
+
+def ai_typed(claim_type, target=None, same=True):
+    """한 종류 주장만 돌려주는 고정 AI. target 이 None 이면 대상 월 없이 돌려준다."""
+    def extract(items):
+        return {it["id"]: {"claimType": claim_type, "targetMonth": target, "quote": "계획 대비", "reason": "사유",
+                           "direction": "계획보다 적음", "comparedTo": "PLAN"} for it in items}
+    a, calls = ai(same)
+    return tracking.Ai(extract=extract, embed=a.embed, compare=a.compare, explain=a.explain), calls
+
+
+ONE_OFF_TEXT = "9월 신사업 실적 계획 대비 -10%. 일회성 정산 차감 요인입니다."
+
+
+def test_일회성_주장은_대상_월이_없어도_다음_달로_확인한다():
+    fact = tracking.validate_claim({"claimType": "ONE_OFF", "quote": "일회성"}, {"text": ONE_OFF_TEXT, "month": "2026-12"})
+    assert fact["targetMonth"] == "2027-01" and fact["targetSource"] == "NEXT_MONTH_DEFAULT" and fact["issues"] == []
+    st = FakeStore({1: (2026, 9, 1), 2: (2026, 10, 1)},
+                   {(1, "ACTUAL", "2026-09"): Decimal(90 * E), (2, "ACTUAL", "2026-10"): Decimal(99 * E)}, PLANS, {1: [exp(11, "2026-09", ONE_OFF_TEXT)]})
+    a, _ = ai_typed("ONE_OFF")
+    first = tracking.run(1, {}, [], st, a)["tracks"][0]
+    assert first["claim"]["targetMonth"] == "2026-10" and first["status"] == "WAITING"
+    assert tracking.run(2, {}, [first], st, a)["tracks"][0]["status"] == "NORMALIZED"   # 다음 달 차이가 Gap 기준 안
+
+
+def test_일회성인데_다음_달에도_차이가_남으면_정상화_안됨():
+    st = FakeStore({1: (2026, 9, 1), 2: (2026, 10, 1)},
+                   {(1, "ACTUAL", "2026-09"): Decimal(90 * E), (2, "ACTUAL", "2026-10"): Decimal(90 * E)}, PLANS, {1: [exp(11, "2026-09", ONE_OFF_TEXT)]})
+    a, _ = ai_typed("ONE_OFF")
+    first = tracking.run(1, {}, [], st, a)["tracks"][0]
+    assert tracking.run(2, {}, [first], st, a)["tracks"][0]["status"] == "NOT_NORMALIZED"
+
+
+def test_예전_캐시의_일회성_주장도_다시_부르지_않고_추적한다():
+    st = FakeStore({1: (2026, 9, 1)}, {(1, "ACTUAL", "2026-09"): Decimal(90 * E)}, PLANS, {1: [exp(11, "2026-09", ONE_OFF_TEXT)]})
+    old = {"claimType": "ONE_OFF", "direction": "계획보다 적음", "comparedTo": "PLAN", "comparisonQuote": "계획 대비", "comparisonSource": "EXPLICIT_TEXT",
+           "baseMonth": "2026-09", "targetMonth": None, "amountText": None, "reason": "정산", "quote": "일회성", "issues": [], "version": tracking.EXTRACT_VERSION}
+    cache = {"11": {"sha": tracking.text_sha(ONE_OFF_TEXT), "version": tracking.EXTRACT_VERSION, "fact": old, "embedding": [1.0, 0.0]}}
+    a, calls = ai_typed("NONE")
+    out = tracking.run(1, cache, [], st, a)
+    assert calls["extract"] == 0 and out["tracks"][0]["claim"]["targetMonth"] == "2026-10"
+
+
+OFFSET_TEXT = "9월 신사업 실적 계획 대비 -10%. 10월에 만회해 상쇄될 예정입니다."
+
+
+def test_상쇄_주장은_대상_월의_반대_방향과_후속_회신으로_반영을_확인한다():
+    st = FakeStore({1: (2026, 9, 1), 2: (2026, 10, 1)},
+                   {(1, "ACTUAL", "2026-09"): Decimal(90 * E), (2, "ACTUAL", "2026-10"): Decimal(110 * E)}, PLANS,
+                   {1: [exp(11, "2026-09", OFFSET_TEXT)], 2: [exp(21, "2026-10", "10월 신사업 실적 계획 대비 +10%. 9월분이 만회됐습니다.")]})
+    a, _ = ai_typed("OFFSET", "2026-10")
+    first = tracking.run(1, {}, [], st, a)["tracks"][0]
+    assert first["status"] == "WAITING"
+    assert tracking.run(2, {}, [first], st, a)["tracks"][0]["status"] == "REFLECTED"
+
+
+def test_상쇄_주장인데_대상_월을_모르면_추적하지_않는다():
+    fact = tracking.validate_claim({"claimType": "OFFSET", "quote": "만회"}, {"text": OFFSET_TEXT, "month": "2026-09"})
+    assert fact["targetMonth"] is None and "대상 월을 정할 수 없음" in fact["issues"]

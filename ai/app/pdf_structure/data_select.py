@@ -285,6 +285,22 @@ def _accepted_causes(gap_set: dict, year: int, month: int) -> dict[str, str]:
 
 
 @amount_precision()
+def _title_above(chart: dict, blocks: list[dict]) -> str:
+    """차트 바로 위(같은 쪽, 가로로 겹치는)에 놓인 제목 글자. 없으면 빈 글자."""
+    cb = chart.get("bbox")
+    if not (isinstance(cb, (list, tuple)) and len(cb) == 4):
+        return ""
+    best, best_y = "", None
+    for o in blocks:
+        ob = o.get("bbox")
+        if o is chart or o.get("kind") != "title" or o.get("page") != chart.get("page") or not (isinstance(ob, (list, tuple)) and len(ob) == 4):
+            continue
+        overlap = min(cb[2], ob[2]) - max(cb[0], ob[0])
+        if ob[3] <= cb[1] + 4 and overlap > 0.3 * min(cb[2] - cb[0], ob[2] - ob[0]) and (best_y is None or ob[3] > best_y):
+            best, best_y = str(o.get("text") or ""), ob[3]
+    return best
+
+
 def fill_report(base: dict, blocks: list[dict], orig: tuple[int, int] | None = None) -> dict:
     """백엔드 보고서용 뷰 값과 수락 소명으로 보고서 블록을 채운다.
 
@@ -315,6 +331,7 @@ def fill_report(base: dict, blocks: list[dict], orig: tuple[int, int] | None = N
         gap_sets = {(y, m): gset}
         for b in blocks:
             kind = b.get("kind")
+            above = _title_above(b, blocks) if kind == "chart" and not b.get("title") else ""                  # 차트 자체 제목이 비면 그 위에 놓인 제목을 뜻을 읽는 단서로 쓴다
             res = {"id": b["id"], "kind": kind, "missing": False}
             codes = {o["code"] for o in orgs}
             SCOPE_ORG.set(b.get("scope_org") if b.get("scope_org") in codes else None)                                  # 블록에서 고른 범위: 지표 행의 값을 이 조직으로
@@ -355,8 +372,20 @@ def fill_report(base: dict, blocks: list[dict], orig: tuple[int, int] | None = N
                 cats = [str(c) for c in (b.get("categories") or [])]
                 ms = [int(m.group(1)) for m in (re.fullmatch(r"\s*(\d{1,2})월\s*", c) for c in cats) if m and 1 <= int(m.group(1)) <= 12]
                 known = [k for k in metrics if k in METRIC_COL]
-                metric = b.get("metric") or _metric_in(" ".join([str(b.get("title") or "")] + [str(x) for x in (b.get("series") or [])] + cats), known)      # 지표를 글자에서 못 찾으면 '데이터 없음'(영업이익 같은 기본값으로 메우지 않는다)
+                cb = {**b, "title": b.get("title") or above}                                                                                                   # 제목이 비면 바로 위 제목을 쓴다
+                metric = b.get("metric") or _metric_in(" ".join([str(cb.get("title") or "")] + [str(x) for x in (b.get("series") or [])] + cats), known)      # 지표를 글자에서 못 찾으면 '데이터 없음'(영업이익 같은 기본값으로 메우지 않는다)
                 month_axis = len(ms) >= 2 and len(ms) == len(cats) and not b.get("months")                                                                # 축이 월(6월…11월)이면 그 월의 추이
+                smart = None if (month_axis or b.get("metric") or b.get("months") or b.get("scope")) else _chart_by_meaning(con, info, bmeta, cb, known, int(b.get("limit") or 8))     # 글자 뜻이 분명한 차트(브리지·지표 비교·계획 차이·소명 현황)는 뜻대로 채운다
+                if smart is not None:
+                    res["rows"], res["missing"] = smart["rows"], smart["missing"]
+                    for extra in ("datasets", "unit_label", "note"):
+                        if smart.get(extra) is not None:
+                            res[extra] = smart[extra]
+                    res["chart_type"] = b.get("chart_type") or "bar"
+                    if res["missing"]:
+                        res["why"] = [smart.get("note") or "이 차트가 가리키는 값이 조회 DB 에 없습니다"]
+                    out["blocks"].append(res)
+                    continue
                 res["rows"], res["missing"] = _chart(con, info, bmeta, metric, b.get("limit") or 10, "line" if month_axis else (b.get("chart_type") or "bar"), b.get("scope"), b.get("months_n"), ms if month_axis else b.get("months"))
                 res["chart_type"] = b.get("chart_type") or "bar"
             elif kind == "numbercard":
@@ -1011,6 +1040,40 @@ def q_org_explanation(base, org_code):
         con.close()
 
 
+def q_item_explanation(base: dict, keyword: str) -> dict:
+    """항목 이름·소명 원문에 특정 말이 들어간 수락 소명을 조직·월별로 찾는다(예: ‘제휴상품’, ‘검수 지연’, ‘이연’).
+
+    Args: base 기준 연월, keyword 찾을 말.
+    Returns: 기준 연도에서 기준 월까지의 해당 소명 목록(원문·조직·월·계획 대비 Gap). 없으면 데이터 없음 문구.
+    Raises: DB 조회 오류는 호출부에 전달한다.
+    Side Effects: report 스키마 조회만 한다. 숫자·원문을 만들지 않는다.
+    """
+    kw = str(keyword or "").strip()
+    if len(kw) < 2:
+        return {"text": "무엇을 찾을지 두 글자 이상으로 알려 주세요(예: 제휴상품, 검수 지연, 이연)."}
+    tokens = [t for t in re.split(r"[\s/·,]+", kw) if len(t) >= 2][:4] or [kw]       # "검수 지연"·"OTT 정산"처럼 떨어진 말도 모두 들어간 소명을 찾는다(AND)
+    con = _con()
+    try:
+        conds, params = [], [base["year"], base["year"], base["month"]]
+        for tok in tokens:
+            conds.append("(e.item ILIKE ? OR e.answer ILIKE ?)")
+            params += [f"%{tok}%", f"%{tok}%"]
+        rows = con.execute(
+            "SELECT e.org_name, e.item, e.year, e.month, e.answer, "
+            "(SELECT g.diff_won::numeric(20,0)::text FROM report.gap g WHERE g.gap_id=e.gap_id AND g.basis='PLAN' LIMIT 1) gap "
+            "FROM report.explanation e WHERE e.scenario='ACTUAL' AND e.verdict='ACCEPTED' AND e.answer IS NOT NULL "
+            "AND e.year=? AND make_date(e.year,e.month,1)<=make_date(?,?,1) AND " + " AND ".join(conds) + " "
+            "ORDER BY e.year DESC, e.month DESC, e.org_name LIMIT 20", tuple(params)).fetchall()
+        if not rows:
+            return {"text": f"‘{kw}’에 해당하는 수락 소명이 {base['year']}년에는 없습니다."}
+        return {"text": f"‘{kw}’가 들어간 {base['year']}년 수락 소명 {len(rows)}건입니다(기준 월까지, 최근 월 순).",
+                "table": _tbl(["조직", "항목", "월", "계획 대비(억원)", "소명 원문"],
+                              [[r["org_name"], r["item"], f"{r['month']}월", eok(int(r["gap"]), diff=True) if r["gap"] else "-",
+                                (r["answer"] or "")[:120]] for r in rows])}
+    finally:
+        con.close()
+
+
 def q_unexplained(base: dict) -> dict:
     """모든 비교 기준에서 아직 소명이 수락되지 않은 Gap 항목을 표시한다.
 
@@ -1253,6 +1316,124 @@ def _chart(con, info, base, metric, limit, ctype="bar", scope=None, months_n=Non
     q = f"SELECT org_name, SUM({col}) s FROM v_op WHERE version=? AND year=? AND month=? AND scenario='ACTUAL'" + (" AND org_code IN (%s)" % ",".join("?" * len(scope)) if scope else "") + " GROUP BY org_code, org_name ORDER BY s DESC LIMIT ?"
     rows = con.execute(q, (ver, base["year"], base["month"]) + tuple(scope or ()) + (int(limit),)).fetchall()
     return [{"name": r["org_name"], "won": _won(r["s"]), "text": eok(r["s"])} for r in rows], not rows
+
+
+_START_WORDS = ("계획", "기준", "전월", "전년", "시작", "직전")
+_END_WORDS = ("실적", "당월", "결과", "마감")
+_DIFF_WORDS = re.compile(r"차이|Gap|gap|증감|대비|영향|변동")
+_ACCEPT_WORDS = re.compile(r"소명|수락|승인")
+
+
+def _basis_of(word: str) -> str | None:
+    """'계획'·'실적'·'전월' 같은 글자가 가리키는 비교 기준 이름. 모르면 None."""
+    if any(w in word for w in _END_WORDS) or word.strip() in ("현재", "당월"):
+        return "현재"
+    return next((name for key, name in COMPARE_WORDS if key in word), None)
+
+
+def _row(name: str, value, *, diff: bool = False, kind: str | None = None) -> dict:
+    item = {"name": name, "won": _won(value), "text": eok(value, diff=diff) if value is not None else "데이터 없음"}
+    if kind:
+        item["type"] = kind
+    return item
+
+
+def _chart_by_meaning(con, info, base: dict, b: dict, metrics: list[str], limit: int) -> dict | None:
+    """차트에 적힌 글자(제목·축·범례)가 가리키는 뜻대로 DB 값을 채운다. 뜻을 못 알아보면 None(옛 방식으로 채운다).
+
+    뜻: ① 소명 현황(도넛 등) ② 계획→실적 브리지(워터폴) ③ 지표 × 비교 기준 묶음 막대 ④ 조직별 계획 대비 차이.
+    값은 전부 DB 에서 코드가 계산하고, 글자에서 지표를 못 찾으면 '데이터 없음'으로 둔다.
+    """
+    cats = [str(c) for c in (b.get("categories") or []) if str(c).strip()]
+    series = [str(c) for c in (b.get("series") or []) if str(c).strip()]
+    title = str(b.get("title") or "")
+    ctype = b.get("chart_type") or "bar"
+    text = " ".join([title] + series + cats)
+    y, m = base["year"], base["month"]
+    ver = _best_version(info, y, m)
+    miss = lambda note: {"rows": [], "missing": True, "note": note}                                  # noqa: E731
+    org = SCOPE_ORG.get()
+
+    if _ACCEPT_WORDS.search(text):                                                                  # ① 소명 현황
+        if ver is None:
+            return miss("이 월의 소명 데이터가 조회 DB 에 없습니다")
+        rows = con.execute("WITH latest AS (SELECT status, ROW_NUMBER() OVER (PARTITION BY gap_key ORDER BY rounds DESC, explanation_id DESC) rn "
+                           "FROM explanation WHERE version=?) SELECT COALESCE(status,'상태 없음') st, COUNT(*) n FROM latest WHERE rn=1 GROUP BY status ORDER BY n DESC, st", (ver,)).fetchall()
+        if not rows:
+            return miss("이 월의 소명 데이터가 조회 DB 에 없습니다")
+        counts = {r["st"]: int(r["n"]) for r in rows}
+        total = sum(counts.values())
+        accepted = counts.get("수락", 0)
+        two_way = any("수락" in c and "외" not in c for c in cats) and any("외" in c or "그 밖" in c or "미" in c for c in cats)
+        if two_way or not cats:
+            pairs = [("수락", accepted), ("수락 외", total - accepted)]
+        else:
+            pairs = list(counts.items())
+        out = [{"name": k, "won": str(v), "text": f"{v}건"} for k, v in pairs]
+        return {"rows": out, "missing": False, "unit_label": "건", "note": f"소명 {total}건 중 수락 {accepted}건(검토 항목별 최신 회차 기준)"}
+
+    metric = _metric_in(text, metrics)
+    base_names = [_basis_of(x) for x in series]
+
+    cat_metrics = [_metric_in(c, metrics) for c in cats]
+    if ctype == "waterfall" and len(cats) >= 3 and _basis_of(cats[0]) and _basis_of(cats[-1]):      # ② 브리지
+        target = metric or "영업이익"
+        if target not in METRIC_COL:
+            return None
+        col = METRIC_COL[target]
+        start_basis, end_basis = _basis_of(cats[0]), _basis_of(cats[-1])
+        start = _bases(con, info, y, m, col, org)[start_basis]
+        end = _bases(con, info, y, m, col, org)[end_basis]
+        if start is None or end is None:
+            return miss("계획 또는 실적 값이 조회 DB 에 없습니다")
+        steps, used = [], 0
+        for label, mk in zip(cats[1:-1], cat_metrics[1:-1]):
+            if mk is None or mk == target:
+                steps.append((label, None))
+                continue
+            cur = _bases(con, info, y, m, METRIC_COL[mk], org)
+            a, p0 = cur[end_basis], cur[start_basis]
+            if a is None or p0 is None:
+                return miss(f"‘{label}’ 계산에 필요한 값이 조회 DB 에 없습니다")
+            sign = -1 if (mk == "영업비용" and target == "영업이익") else 1                         # 비용이 늘면 이익은 준다
+            steps.append((label, sign * (a - p0)))
+        unknown = [i for i, (_, v) in enumerate(steps) if v is None]
+        known_sum = sum(v for _, v in steps if v is not None)
+        if len(unknown) > 1:
+            return None
+        if unknown:
+            steps[unknown[0]] = (steps[unknown[0]][0], (end - start) - known_sum)                   # 남는 한 칸은 나머지(기타)로 채운다
+        out = [_row(cats[0], start, kind="total")] + [_row(l, v, diff=True, kind="delta") for l, v in steps] + [_row(cats[-1], end, kind="total")]
+        return {"rows": out, "missing": False, "note": f"{target} {cats[0]}에서 {cats[-1]}까지 단계별 차이"}
+
+    named = [k for k in cat_metrics if k]
+    if len(cats) >= 2 and len(named) == len(cats) and ctype in ("bar", "line", "other"):           # ③ 지표 × 비교 기준
+        wanted = [(s, n) for s, n in zip(series, base_names) if n] or [("실적", "현재")]
+        datasets = []
+        for label, bname in wanted:
+            vals = [(_bases(con, info, y, m, METRIC_COL[k], org)[bname]) for k in named]
+            datasets.append({"label": label, "rows": [_row(c, v) for c, v in zip(cats, vals)]})
+        if all(r["won"] is None for d in datasets for r in d["rows"]):
+            return miss("이 월의 값이 조회 DB 에 없습니다")
+        return {"rows": datasets[0]["rows"], "datasets": datasets, "missing": False}
+
+    if metric and (_DIFF_WORDS.search(text)) and ctype in ("bar", "other") and ver is not None:       # ④ 조직별 차이
+        col = METRIC_COL[metric]
+        bname = next((n for n in base_names if n and n != "현재"), None) or next((n for w, n in COMPARE_WORDS if w in text), None) or "계획"
+        scope = set(SCOPE_ORGS.get() or [])
+        diffs = []
+        for o in info["orgs"]:
+            if scope and o["code"] not in scope:
+                continue
+            v = _bases(con, info, y, m, col, o["code"])
+            if v["현재"] is not None and v.get(bname) is not None:
+                diffs.append((v["현재"] - v[bname], o["name"]))
+        if not diffs:
+            return miss(f"조직별 {bname} 값이 조회 DB 에 없습니다")
+        diffs.sort(key=lambda d: -abs(d[0]))
+        top = sorted(diffs[: max(1, limit)], key=lambda d: -d[0])
+        return {"rows": [_row(n, w, diff=True) for w, n in top], "missing": False, "note": f"{bname} 대비 {metric} 차이(조직별)"}
+    return None
 
 
 def _numbercards(con, info, base, cards, metrics):
