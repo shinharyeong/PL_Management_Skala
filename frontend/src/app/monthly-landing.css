@@ -19,9 +19,9 @@
 }
 
 /* 월간 관리일 때만 바탕을 흰색 + 초록 빛 번짐으로 */
-/* 초록 번짐 배경은 화면(viewport)에 고정해 한 겹만 깐다. 메뉴바도 같은 고정 배경을 써서
+/* 초록 번짐 배경은 화면(viewport)에 고정해 한 겹만 깐다. 위치·세기는 홈(home-bento.css)과 같게 둔다. 메뉴바도 같은 고정 배경을 써서
    메뉴바와 본문이 한 장처럼 이어진다(작업 영역은 투명: 겹치면 색이 달라진다). */
-#app .app-layout:has(.monthly-panel), #app .app-layout:has(.monthly-panel) .topbar-shell { background:radial-gradient(55% 40% at 25% 20%, rgba(47, 214, 123, .09), transparent 70%), radial-gradient(40% 35% at 90% 90%, rgba(47, 214, 123, .07), transparent 70%), #ffffff; background-attachment:fixed; }
+#app .app-layout:has(.monthly-panel), #app .app-layout:has(.monthly-panel) .topbar-shell { background:radial-gradient(55% 40% at 30% 30%, rgba(47, 214, 123, .10), transparent 70%), radial-gradient(40% 35% at 90% 85%, rgba(47, 214, 123, .08), transparent 70%), #ffffff; background-attachment:fixed; }
 #app .workspace-shell:has(.monthly-panel) { background:transparent; }
 
 /* 제목 */
