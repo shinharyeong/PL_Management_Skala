@@ -26,8 +26,10 @@ const selected = ref(null), editing = ref(null), highlight = ref(true)
 const dragId = ref(null), dropMark = ref(null), docEl = ref(null), message = ref('')
 const addKind = ref('metric_table'), addMetric = ref('영업이익')
 const kinds = [{ label: '손익 표', value: 'metric_table' }, { label: '조직별 차트', value: 'chart' }, { label: '숫자 카드', value: 'numbercard' }, { label: '문장', value: 'paragraph' }]
-/** 처음 쓰는 사람을 위한 예시 요청. 누르면 그대로 AI 에게 보낸다. */
-const hints = ['무엇을 할 수 있어?', '영업이익 차트 추가해 줘', '지금 표를 워터폴 차트로 바꿔줘', '이번 달 영업이익은 계획 대비 얼마야?']
+/** 첫 인사에서 눌러 볼 수 있는 예시 질문 2개(누르면 그대로 AI 에게 보낸다). */
+const suggestions = ['이번 달 영업이익은 계획 대비 얼마야?', '영업이익 막대그래프 추가해 줘']
+const clock = at => new Date(at).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })
+const today = new Date().toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })
 const current = computed(() => props.definition.blocks.find(block => block.id === selected.value) || null)
 const style = computed(() => current.value?.style || {})
 const statusText = computed(() => ({ CONFIRMED: '확정 자료', PROVISIONAL: '잠정 자료', NONE: '조회할 데이터 없음' }[props.results?.dataStatus] || props.results?.dataStatus || ''))
@@ -82,9 +84,9 @@ const lastPending = computed(() => { const last = [...thread.value].reverse().fi
 watch(() => props.editResult, value => {
   if (!value) return
   waiting.value = false
-  thread.value.push({ role: 'ai', status: value.status, message: value.message, table: value.table || null, preview: props.preview.map(p => ({ block: p.block, result: p.result })), pending: value.status === 'EDIT' && !!value.proposals?.length, proposals: value.proposals || [] })
+  thread.value.push({ at: Date.now(), role: 'ai', status: value.status, message: value.message, table: value.table || null, preview: props.preview.map(p => ({ block: p.block, result: p.result })), pending: value.status === 'EDIT' && !!value.proposals?.length, proposals: value.proposals || [] })
 })
-watch(() => [thread.value.length, waiting.value], async () => { await nextTick(); if (threadBox.value) threadBox.value.scrollTop = threadBox.value.scrollHeight })
+watch(() => [thread.value.length, waiting.value], async () => { await nextTick(); threadBox.value?.scrollTo({ top: threadBox.value.scrollHeight, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) })
 function applyPending() { const entry = lastPending.value; if (entry) { entry.pending = false; entry.applied = true } emit('accept') }
 function cancelPending() { const entry = lastPending.value; if (entry) { entry.pending = false; entry.cancelled = true } emit('dismiss') }
 /* 블록이 새로 생기면(AI 편집안 적용) 그 블록을 고르고 화면에 보이게 한다. */
@@ -99,13 +101,13 @@ watch(() => props.definition.blocks.map(block => block.id), async (now, before) 
 watch(() => props.busy, busy => {
   if (!busy && waiting.value) {
     waiting.value = false
-    thread.value.push({ role: 'ai', status: 'ERROR', message: '답을 받지 못했어요. 잠시 뒤 다시 시도해 주세요. 계속 안 되면 화면 위쪽 안내 문구를 확인해 주세요.', table: null, preview: [], pending: false, proposals: [] })
+    thread.value.push({ at: Date.now(), role: 'ai', status: 'ERROR', message: '답을 받지 못했어요. 잠시 뒤 다시 시도해 주세요. 계속 안 되면 화면 위쪽 안내 문구를 확인해 주세요.', table: null, preview: [], pending: false, proposals: [] })
   }
 })
 function send(text) {
   const value = String(text ?? message.value).trim()
   if (!value || props.busy) return
-  thread.value.push({ role: 'me', text: value }); message.value = ''; waiting.value = true
+  thread.value.push({ at: Date.now(), role: 'me', text: value }); message.value = ''; waiting.value = true
   emit('edit', value)
 }
 </script>
@@ -176,38 +178,49 @@ function send(text) {
           <button type="button" class="rs-btn ghost" style="height:32px" :disabled="busy" @click="emit('add', { kind: addKind, metric: addMetric })">+ 추가</button></div>
       </div>
 
-      <aside class="rs-panel rs-ai" aria-label="AI 편집 대화">
-        <b>AI에게 요청</b>
-        <div class="rs-chips"><button v-for="h in hints" :key="h" type="button" :disabled="busy" @click="send(h)">{{ h }}</button></div>
+      <aside class="rs-panel rs-ai rs-chat" aria-label="AI 편집 대화">
+        <header class="rs-chat-head"><span class="rs-avatar" aria-hidden="true">AI</span><b>AI 어시스턴트</b><span class="rs-online"><i aria-hidden="true"></i>온라인</span></header>
         <div ref="threadBox" class="rs-aimsgs" aria-live="polite">
-          <div v-if="!thread.length" class="rs-welcome">
-            <b>이렇게 말해 보세요</b>
-            <ul><li>“영업이익 막대그래프 추가해 줘” — 차트·표·숫자 카드 추가</li><li>“이 표를 워터폴 차트로 바꿔줘” — 있는 블록 모양 바꾸기</li><li>“10월 영업비용 큰 항목 5개 알려줘” — 쌓인 데이터 묻기</li><li>“제목 글자 크게” — 글꼴·크기 바꾸기</li></ul>
-            <span>AI가 보기 전에 숫자는 항상 DB에서 코드가 계산합니다. 적용 전에 미리보기를 보여 드리고, 적용 뒤에도 “되돌리기”가 됩니다.</span>
+          <div class="rs-datesep">{{ today }}</div>
+          <div class="rs-row bot">
+            <span class="rs-avatar sm" aria-hidden="true">AI</span>
+            <div class="rs-col"><span class="rs-who">AI 어시스턴트</span>
+              <div class="rs-aibox">안녕하세요! 보고서에 차트·표를 넣거나 바꾸고, 쌓인 데이터를 물어볼 수 있어요.
+                <div v-if="!thread.length" class="rs-suggest"><button v-for="h in suggestions" :key="h" type="button" :disabled="busy || waiting" @click="send(h)">{{ h }}</button></div></div></div>
           </div>
           <template v-for="(entry, i) in thread" :key="i">
-            <div v-if="entry.role === 'me'" class="rs-aibox me">{{ entry.text }}</div>
-            <div v-else class="rs-aibox">
-              <div>{{ entry.message }}</div>
-              <div v-if="entry.table?.rows?.length" class="rs-scroll" style="margin-top:8px"><table class="rs-mini">
-                <thead><tr><th v-for="(h, hi) in entry.table.headers" :key="hi">{{ h?.text ?? h }}</th></tr></thead>
-                <tbody><tr v-for="(row, ri) in entry.table.rows" :key="ri"><td v-for="(cell, ci) in row" :key="ci">{{ cell?.text ?? cell }}</td></tr></tbody></table></div>
-              <div v-for="p in entry.preview" :key="p.block.id" style="margin-top:8px">
-                <ReportChart v-if="p.block.kind === 'chart' && Array.isArray(p.result?.rows)" :block="{ ...p.block, ...p.result }" />
-                <ReportDataTable v-else-if="p.result && reportRows(p.result).length" :data="p.result" />
-              </div>
-              <ul v-if="entry.proposals?.length" style="margin:6px 0 0;padding-left:18px"><li v-for="(p, pi) in entry.proposals" :key="pi">{{ p.description }}</li></ul>
-              <div v-if="entry.applied" class="rs-cap" style="margin-top:6px">보고서에 적용했습니다. 왼쪽 문서에서 확인하세요(“되돌리기”로 취소).</div>
-              <div v-else-if="entry.cancelled" class="rs-cap" style="margin-top:6px">적용하지 않았습니다.</div>
-              <div v-if="entry.pending && entry === lastPending" class="rs-acts" style="margin-top:8px">
-                <button type="button" class="rs-btn" style="height:32px" :disabled="busy" @click="applyPending">보고서에 적용</button>
-                <button type="button" class="rs-btn ghost" style="height:32px" :disabled="busy" @click="cancelPending">취소</button>
-              </div>
+            <div v-if="entry.role === 'me'" class="rs-row me">
+              <div class="rs-col"><div class="rs-aibox me">{{ entry.text }}</div><span class="rs-time">{{ clock(entry.at) }}</span></div>
+            </div>
+            <div v-else class="rs-row bot">
+              <span class="rs-avatar sm" aria-hidden="true">AI</span>
+              <div class="rs-col"><span class="rs-who">AI 어시스턴트</span>
+                <div class="rs-aibox">
+                  <div>{{ entry.message }}</div>
+                  <div v-if="entry.table?.rows?.length" class="rs-scroll" style="margin-top:8px"><table class="rs-mini">
+                    <thead><tr><th v-for="(h, hi) in entry.table.headers" :key="hi">{{ h?.text ?? h }}</th></tr></thead>
+                    <tbody><tr v-for="(row, ri) in entry.table.rows" :key="ri"><td v-for="(cell, ci) in row" :key="ci">{{ cell?.text ?? cell }}</td></tr></tbody></table></div>
+                  <div v-for="p in entry.preview" :key="p.block.id" style="margin-top:8px">
+                    <ReportChart v-if="p.block.kind === 'chart' && Array.isArray(p.result?.rows)" :block="{ ...p.block, ...p.result }" />
+                    <ReportDataTable v-else-if="p.result && reportRows(p.result).length" :data="p.result" />
+                  </div>
+                  <ul v-if="entry.proposals?.length" style="margin:6px 0 0;padding-left:18px"><li v-for="(p, pi) in entry.proposals" :key="pi">{{ p.description }}</li></ul>
+                  <div v-if="entry.applied" class="rs-cap" style="margin-top:6px">적용했어요. “되돌리기”로 취소할 수 있어요.</div>
+                  <div v-else-if="entry.cancelled" class="rs-cap" style="margin-top:6px">적용하지 않았어요.</div>
+                  <div v-if="entry.pending && entry === lastPending" class="rs-acts" style="margin-top:8px">
+                    <button type="button" class="rs-btn" style="height:32px" :disabled="busy" @click="applyPending">보고서에 적용</button>
+                    <button type="button" class="rs-btn ghost" style="height:32px" :disabled="busy" @click="cancelPending">취소</button>
+                  </div>
+                </div>
+                <span class="rs-time">{{ clock(entry.at) }}</span></div>
             </div>
           </template>
-          <div v-if="waiting" class="rs-aibox rs-typing" role="status" aria-label="AI가 답을 만드는 중"><span class="dot"></span><span class="dot"></span><span class="dot"></span><em>AI가 생각하는 중이에요…</em></div>
+          <div v-if="waiting" class="rs-row bot" role="status" aria-label="AI가 답을 만드는 중">
+            <span class="rs-avatar sm" aria-hidden="true">AI</span>
+            <div class="rs-col"><div class="rs-aibox rs-typing"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div></div>
+          </div>
         </div>
-        <form class="rs-aiin" @submit.prevent="send()"><input v-model="message" maxlength="1000" placeholder="예: 영업이익 막대그래프 추가해 줘" aria-label="AI 편집 요청" :disabled="busy" /><button type="submit" aria-label="보내기" :disabled="busy || !message.trim()">↑</button></form>
+        <form class="rs-aiin" @submit.prevent="send()"><input v-model="message" maxlength="1000" placeholder="질문을 입력하세요." aria-label="AI 편집 요청" :disabled="busy" autocomplete="off" /><button type="submit" aria-label="보내기" :disabled="busy || !message.trim()"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6l.1 6.5L15 12 3.5 13.9z" fill="currentColor"/></svg></button></form>
       </aside>
     </div>
   </div>

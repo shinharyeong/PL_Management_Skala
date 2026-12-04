@@ -70,11 +70,11 @@ public class InsightQueryService {
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
 
-    /** 기간 키: Nm(최근 N개월, 2~12. 화면의 '최근 1년'은 12m) · year(올해 전체). 기본은 6m. */
+    /** 기간 키: Nm(최근 N개월, 1~12. 화면의 '최근 1년'은 12m) · year(올해 전체). 기본은 6m. */
     static String window(String period) {
         String key = period == null ? "6m" : period;
-        if (key.equals("year") || key.matches("([2-9]|1[0-2])m")) return key;
-        throw new BusinessException(ErrorCode.INVALID_REQUEST, "기간은 2m~12m 또는 year 여야 합니다.");
+        if (key.equals("year") || key.matches("([1-9]|1[0-2])m")) return key;
+        throw new BusinessException(ErrorCode.INVALID_REQUEST, "기간은 1m~12m 또는 year 여야 합니다.");
     }
 
     public Summary summary(AuthenticatedUser user, String period) {
