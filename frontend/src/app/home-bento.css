@@ -24,13 +24,9 @@
 }
 
 /* 홈일 때만 바탕을 흰색 + 은은한 초록 빛 번짐으로 */
-#app .app-layout:has(.home-overview),
-#app .workspace-shell:has(.home-overview) {
-  background:
-    radial-gradient(55% 40% at 30% 30%, rgba(47, 214, 123, .10), transparent 70%),
-    radial-gradient(40% 35% at 90% 85%, rgba(47, 214, 123, .08), transparent 70%),
-    #ffffff;
-}
+/* 배경은 바깥 레이아웃 한 겹만, 고른 단색으로: 겹치면 메뉴바·본문, 좌우 색이 달라진다 */
+#app .app-layout:has(.home-overview) { background:var(--canvas); }
+#app .workspace-shell:has(.home-overview) { background:transparent; }
 
 /* 공통 카드 */
 :is(#app .home-panel.home-live, .home-live.hp-summary-portal) .card,
