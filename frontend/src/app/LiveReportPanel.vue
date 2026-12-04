@@ -421,6 +421,17 @@ function printReport() {
 }
 
 
+/** 지금 작업을 닫고 처음(시작) 화면으로 돌아간다. 저장하지 않은 변경이 있으면 먼저 확인한다.
+ * Args: 없음. Returns: Promise<void>. Raises: 확인 창에서 취소하면 아무것도 바꾸지 않는다.
+ * Side Effects: 현재 틀·결과·편집 상태 초기화(저장된 틀과 서버 데이터는 그대로).
+ */
+async function restart() {
+  if (busy.value) return
+  if (dirty.value) try { await confirmBusinessAction({ title: '처음으로 돌아갈까요?', confirmLabel: '처음으로', message: '저장하지 않은 변경은 사라집니다. 저장한 틀과 서버 데이터는 그대로예요.', impact: '시작 화면에서 PDF나 저장한 틀을 다시 고를 수 있습니다.', details: [{ label: '보고서', value: definition.value?.name || '' }] }) } catch { return }       // 확인 창에서 취소하면 그대로 둔다
+  definition.value = null; saved.value = null; savedContent.value = ''; results.value = null; editResult.value = null; undo.value = null; queryResult.value = null
+  explanations.value = null; editPreview.value = []; error.value = ''; notice.value = ''; step.value = 0
+}
+
 /** 단계를 옮긴다. 소명 분류 단계에 처음 들어오면 승인 소명을 자동으로 불러온다.
  * Args: next 이동할 단계 번호. Returns: 없음. Raises: 없음(오류는 화면에 표시).
  * Side Effects: 단계 변경, 필요하면 서버 조회.
@@ -438,6 +449,7 @@ function goto(next) {
   <section class="rs viewport-screen" v-table-viewport="48" tabindex="0" aria-label="보고서 생성 콘텐츠">
     <header class="rs-top">
       <div class="rs-brand"><b>보고서 만들기</b><span>PDF나 저장한 틀로 시작해 확인한 데이터로 채웁니다</span></div>
+      <button v-if="step > 0" type="button" class="rs-home" :disabled="busy" title="지금 작업을 닫고 PDF·저장한 틀 고르는 첫 화면으로 돌아갑니다" @click="restart">↺ 처음으로</button>
       <nav class="rs-steps" aria-label="보고서 작성 단계">
         <button v-for="(label, i) in steps" :key="label" type="button" class="rs-step" :class="{ on: step === i, done: step > i }" :disabled="busy || (i > 0 && !definition)" :aria-current="step === i ? 'step' : undefined" @click="goto(i)">{{ i + 1 }}. {{ label }}</button>
       </nav>

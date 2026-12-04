@@ -24,17 +24,18 @@ CHART_TYPES = ("bar", "line", "donut", "waterfall")
 COMPARES = ("계획", "직전 월", "전년 동월", "직전 추정")
 FONTS = {"gothic": "고딕", "serif": "명조"}
 SIZE_RANGE = (8, 40)
-INTENTS = ("query", "edit", "refuse", "no_data", "clarify", "unknown")
+INTENTS = ("query", "edit", "chat", "refuse", "no_data", "clarify", "unknown")
 QTYPES = ("value", "org_rank", "org_plan_gap", "gap_orgs", "org_explanation", "item_explanation", "unexplained", "gap_count", "org_gap_count", "explanation_count", "cost_top", "monthly")
-OPS = ("add_block", "remove_block", "set_style", "move_block", "add_column")
+OPS = ("add_block", "replace_block", "remove_block", "set_style", "move_block", "add_column")
 
 SYSTEM = """당신은 보고서 편집·조회 도우미다. 사용자 요청을 아래 JSON 하나로만 돌려준다. 숫자나 문장을 직접 만들지 않는다(값은 코드가 DB 에서 계산한다).
-입력 context: base(기준 월), metrics(DB 지표 사전), compare_bases, orgs(DB 조직 이름), blocks(보고서의 블록: id·종류·설명), fonts, size_range.
+입력 context: base(기준 월), metrics(DB 지표 사전), compare_bases, orgs(DB 조직 이름), blocks(보고서의 블록: id·종류·설명·차트 종류), fonts, size_range, history(이 대화의 직전 주고받은 말 — 사용자가 "워터폴", "그거", "지금 막대로 된 거"처럼 짧게 답하면 history 의 직전 질문을 이어서 해석한다).
 출력 JSON:
-{"intent":"query|edit|refuse|no_data|clarify|unknown",
+{"intent":"query|edit|chat|refuse|no_data|clarify|unknown",
  "query":{"type":"value|org_rank|org_plan_gap|gap_orgs|org_explanation|item_explanation|unexplained|gap_count|org_gap_count|explanation_count|cost_top|monthly","metric":지표 이름|null,"org":조직 이름|null,"keyword":찾을 말|null,"year":정수|null,"month":정수|null,"compare":"계획|직전 월|전년 동월|직전 추정"|null,"order":"desc|asc","limit":정수|null},
  "edits":[
-   {"op":"add_block","kind":"breakdown|metric_table|chart|numbercard","metric":지표|null,"metrics":[지표],"compare":[비교 기준],"chart_type":"bar|line|donut|waterfall"|null,"limit":정수|null,"months":정수|null,"orgs":[조직 이름],"after":블록 id|null},
+   {"op":"add_block","kind":"breakdown|metric_table|chart|numbercard","metric":지표|null,"metrics":[지표],"compare":[비교 기준],"chart_type":"bar|line|donut|waterfall"|null,"limit":정수|null,"months":정수|null,"orgs":[조직 이름],"after":블록 id|null,"title":"새 블록 제목(짧게)"|null},
+   {"op":"replace_block","target":{같은 모양},"kind":"breakdown|metric_table|chart|numbercard","metric":지표|null,"metrics":[지표],"compare":[비교 기준],"chart_type":"bar|line|donut|waterfall"|null,"limit":정수|null,"months":정수|null,"orgs":[조직 이름],"title":"새 블록 제목"|null},
    {"op":"remove_block","target":{"id":블록 id|null,"kind":"title|paragraph|table|footnote|list"|null,"words":"블록을 가리키는 말"|null}},
    {"op":"set_style","target":{같은 모양},"size":정수|null,"family":"gothic|serif|other"|null,"bold":true|false|null},
    {"op":"move_block","target":{같은 모양},"direction":"up|down"},
@@ -42,11 +43,14 @@ SYSTEM = """당신은 보고서 편집·조회 도우미다. 사용자 요청을
  "message":"거절·되묻기·모름일 때 사용자에게 보일 한국어 한 문장",
  "unknown_metric":DB 지표 사전에 없는 지표 이름|null}
 규칙:
+- 사용자는 이 보고서를 처음 쓰는 사람일 수 있다. 말투가 거칠거나 오타가 있어도 의도를 읽는다. 대화(history)가 있으면 이어서 해석하고, 정말 모자란 것만 한 문장으로 되묻는다(되묻기는 clarify).
+- 인사, 사용법·기능 질문("뭘 할 수 있어?"), 보고서 구성에 대한 설명·의견 요청은 intent=chat 과 message(친절한 한국어 2~3문장, 할 수 있는 일 예시 포함)로 답한다. chat 의 message 에는 DB 숫자를 쓰지 않는다(숫자가 필요하면 intent=query).
+- "지금 있는 표/차트를 다른 모양(원·막대·선·워터폴·도넛 차트)으로 바꿔줘"는 replace_block 이다. target 은 blocks 의 id(사용자가 "막대그래프로 된 거"라고 하면 chart_type 이 bar 인 블록, "표로 된 거"는 kind 가 table 인 블록)로 쓰고, 어떤 지표·기준(compare)·조직으로 그릴지는 요청과 그 블록의 설명(label)에서 정한다. 표의 "계획, 실적" 열을 차트로 보이라는 말이면 chart_type=bar 와 compare=[](실적) 또는 ["계획"](차이)로 정한다. 대상 블록이 둘 이상이라 정말 모호할 때만 되묻는다.
 - 조회(질문)면 intent=query 와 query 를 채운다. 11월처럼 월만 말하면 month 만 채운다. 조직 이름은 orgs 에 있는 그대로. 지표를 말하지 않은 조직 순위는 metric=영업이익.
-  value=한 지표의 값, org_rank=조직별 지표 순위(실적 값이 큰 순), org_plan_gap=조직별 계획 대비 차이 순위("계획 대비 차이가 큰 조직", "계획과 가장 다른 조직"), gap_orgs=Gap 이 걸린 조직 목록, org_explanation=한 조직의 소명 내용, item_explanation=특정 항목·사유가 든 소명 찾기(keyword 에 찾을 말: 예 "제휴상품 이연된 거"→keyword=제휴상품, "검수 지연 건"→keyword=검수 지연, "이연된 소명"→keyword=이연), unexplained=소명이 없는 변경(Gap) 항목, gap_count=Gap 전체 건수와 종류별 건수("몇 건", "종류별"), org_gap_count=조직별 Gap 건수 순위, explanation_count=소명 건수·상태별, cost_top=영업비용(또는 매출 metric) 상위 항목(limit 개, org 가 있으면 그 조직만), monthly=한 지표의 월별 추이("월별·추이·흐름"을 물을 때만; metric, org 선택; 월 단위만, 주별·일별은 no_data). 특정 월 하나의 값을 물으면(예: "11월 영업이익은?") 반드시 value 이고 month 를 채운다.
+  value=한 지표의 값, org_rank=조직별 지표 순위(실적 값이 큰 순), org_plan_gap=조직별 계획 대비 차이 순위("계획 대비 차이가 큰 조직", "계획과 가장 다른 조직"), gap_orgs=Gap 이 걸린 조직 목록, org_explanation=한 조직의 소명 내용, item_explanation=특정 항목·사유가 든 소명 찾기(적재된 모든 달·해에서 찾는다. keyword 에 찾을 말: 예 "제휴상품 이연된 거"→keyword=제휴상품, "검수 지연 건"→keyword=검수 지연, "이연된 소명"→keyword=이연), unexplained=소명이 없는 변경(Gap) 항목, gap_count=Gap 전체 건수와 종류별 건수("몇 건", "종류별"), org_gap_count=조직별 Gap 건수 순위, explanation_count=소명 건수·상태별, cost_top=영업비용(또는 매출 metric) 상위 항목(limit 개, org 가 있으면 그 조직만), monthly=한 지표의 월별 추이("월별·추이·흐름"을 물을 때만; metric, org 선택; 월 단위만, 주별·일별은 no_data). 특정 월 하나의 값을 물으면(예: "11월 영업이익은?") 반드시 value 이고 month 를 채운다.
   "Gap 은 몇 건"처럼 건수를 묻는 질문은 gap_orgs 가 아니라 gap_count 로 한다.
 - 편집이면 intent=edit 와 edits. "본문"은 paragraph, "제목"은 title, "표"는 table. 블록을 가리킬 때는 가능하면 blocks 의 id 로 쓴다. 블록 종류 전체에 적용하면 kind 만 쓴다.
-  비용 상세·매출 상세 표 추가=add_block kind=breakdown(metric=영업비용|매출). 지표별 표 추가=add_block kind=metric_table. 그래프·차트 추가=add_block kind=chart(막대=bar, 선·추이=line(months=개월 수), 도넛=donut, 워터폴=waterfall, 조직별은 orgs 비움=전사 상위 limit개, 특정 조직만이면 orgs). 숫자 카드·KPI 카드 추가=add_block kind=numbercard(metrics, compare). 표에 비교 열 추가=add_column.
+  비용 상세·매출 상세 표 추가=add_block kind=breakdown(metric=영업비용|매출, "큰 항목 5개"처럼 개수를 말하면 limit=5). "조직별 계획 대비 차이 막대그래프"처럼 차이를 그리라고 하면 chart 에 compare=["계획"](전월 대비면 ["직전 월"])를 채운다. 지표별 표 추가=add_block kind=metric_table. 그래프·차트 추가=add_block kind=chart(막대=bar, 선·추이=line(months=개월 수), 도넛=donut, 워터폴=waterfall, 조직별은 orgs 비움=전사 상위 limit개, 특정 조직만이면 orgs). 숫자 카드·KPI 카드 추가=add_block kind=numbercard(metrics, compare). 표에 비교 열 추가=add_column.
 - 숫자 값을 바꾸라는 요청, 데이터를 지어내라는 요청은 intent=refuse 와 message.
 - metrics 에 없는 지표(예: 인원수)를 요구하면 intent=no_data, unknown_metric 에 그 이름, message 에 "데이터 없음"이라고 쓴다. 절대 임의의 지표로 바꿔 답하지 않는다.
 - fonts 에 없는 글꼴을 요구하면 set_style 의 family 를 other 로 둔다.
@@ -145,7 +149,36 @@ def _resolve_target(t, blocks: list[dict]) -> list[str]:
     return []
 
 
-def interpret(request: str, base: dict, blocks: list[dict]) -> dict:
+_HISTORY: dict[str, list[dict]] = {}
+_HISTORY_TURNS, _HISTORY_TTL = 6, 1800
+
+
+def _history(conv: str | None) -> list[dict]:
+    """같은 사용자의 직전 몇 번의 주고받은 말(짧은 후속 답을 이어 해석하기 위한 기억). 30분 지나면 잊는다."""
+    if not conv:
+        return []
+    now = time.time()
+    return [{"role": t["role"], "text": t["text"]} for t in _HISTORY.get(conv, []) if now - t["at"] < _HISTORY_TTL][-_HISTORY_TURNS * 2:]
+
+
+def remember(conv: str | None, request: str, reply: str) -> None:
+    """사용자 말과 도우미 답을 기억에 붙인다(숫자 표는 넣지 않고 글만, 최근 것만 유지). 메모리에만 두며 저장하지 않는다."""
+    if not conv:
+        return
+    now = time.time()
+    turns = [t for t in _HISTORY.get(conv, []) if now - t["at"] < _HISTORY_TTL]
+    turns += [{"role": "user", "text": request[:300], "at": now}, {"role": "assistant", "text": str(reply or "")[:300], "at": now}]
+    _HISTORY[conv] = turns[-_HISTORY_TURNS * 2:]
+    if len(_HISTORY) > 500:
+        for k in sorted(_HISTORY, key=lambda c: _HISTORY[c][-1]["at"])[:100]:
+            _HISTORY.pop(k, None)
+
+
+def reset_history(conv: str | None) -> None:
+    _HISTORY.pop(conv or "", None)
+
+
+def interpret(request: str, base: dict, blocks: list[dict], conversation_id: str | None = None) -> dict:
     """요청 한 건을 처리한다. 반환 status: answer | edit | refuse | no_data | not_found | clarify | unknown | ai_unavailable"""
     s = get_settings()
     info = D.months()
@@ -168,8 +201,8 @@ def interpret(request: str, base: dict, blocks: list[dict]) -> dict:
         return res("clarify", f"무엇을 비교할까요? 지표를 알려 주세요(예: {', '.join(metrics)}).")
     have = {(m["year"], m["month"]) for m in info["months"]}
     context = {"base": base, "metrics": metrics, "compare_bases": list(COMPARES), "orgs": [o["name"] for o in info["orgs"]][:60],
-               "blocks": [{"id": b["id"], "kind": b["kind"], "label": b["label"]} for b in blocks],
-               "fonts": list(FONTS), "size_range": list(SIZE_RANGE)}
+               "blocks": [{k: v for k, v in (("id", b["id"]), ("kind", b["kind"]), ("label", str(b["label"])[:60]), ("chart_type", b.get("chart_type")), ("metric", b.get("metric"))) if v} for b in blocks],
+               "fonts": list(FONTS), "size_range": list(SIZE_RANGE), "history": _history(conversation_id)}
     try:
         out, usage = _call_ai(s, request, context)
     except AiUnavailable as e:
@@ -177,7 +210,9 @@ def interpret(request: str, base: dict, blocks: list[dict]) -> dict:
     intent = out.get("intent")
     msg = str(out.get("message") or "")
     if intent not in INTENTS:
-        return res("unknown", "요청을 이해하지 못했습니다. 다시 말씀해 주세요.")
+        return res("clarify", "요청을 정확히 이해하지 못했어요. 무엇을 하고 싶은지 한 번만 더 말씀해 주세요. 예: “영업이익 막대그래프 추가”, “표를 워터폴 차트로 바꿔줘”.")
+    if intent == "chat":
+        return res("chat", msg or "보고서에 차트·표를 넣거나 바꾸고, 데이터를 물어볼 수 있어요. 예: “영업이익 차트 추가해 줘”.")
     if intent == "refuse":
         return res("refuse", msg or "이 요청은 처리하지 않습니다.")
     if intent == "no_data":
@@ -186,7 +221,7 @@ def interpret(request: str, base: dict, blocks: list[dict]) -> dict:
     if intent == "clarify":
         return res("clarify", msg or "조금 더 구체적으로 말씀해 주세요.")
     if intent == "unknown":
-        return res("unknown", msg or "무슨 요청인지 알 수 없습니다(모름). 예: 영업이익 조회, 표 추가, 글꼴·크기 변경.")
+        return res("clarify", msg or "무슨 말씀인지 정확히 모르겠어요. 예: “영업이익 차트 추가”, “표를 막대그래프로 바꿔줘”, “제목 글자 크게”처럼 말씀해 주세요.")
     if intent == "query":
         q = dict(out.get("query") or {})
         if q.get("type") == "monthly" and not re.search(r"월별|추이|추세|매월|월간|흐름|변화|트렌드", request):     # '11월 전사 영업이익은?' 같은 한 달 질문을 월별 추이로 오해하지 않는다
@@ -268,6 +303,18 @@ def _plan_edits(edits, blocks, metrics, res, request="", info_orgs=None):
     if not isinstance(edits, list) or not edits:
         return res("clarify", "어떻게 편집할지 알려 주세요. 예: 비용 상세 표 추가, 제목 24pt, 본문 명조로.")
     plan, notes = [], []
+    expanded = []
+    for e in edits:                                                # "이 표를 차트로 바꿔줘" = 같은 자리에 새 블록을 넣고 원래 블록을 뺀다
+        if isinstance(e, dict) and e.get("op") == "replace_block":
+            old = _resolve_target(e.get("target"), blocks)
+            if not old:
+                return res("clarify", "어느 블록을 바꿀까요? 블록 이름이나 모양(예: ‘막대그래프로 된 거’)을 알려 주세요.")
+            if len(old) > 1:
+                return res("clarify", f"바꿀 수 있는 블록이 {len(old)}개예요. 어느 것인지 알려 주세요(ID: {', '.join(old)}).")
+            expanded += [{**e, "op": "add_block", "after": old[0]}, {"op": "remove_block", "target": {"id": old[0]}, "_replace": True}]
+        else:
+            expanded.append(e)
+    edits = expanded
     for e in edits:
         op = e.get("op") if isinstance(e, dict) else None
         if op not in OPS:
@@ -278,8 +325,9 @@ def _plan_edits(edits, blocks, metrics, res, request="", info_orgs=None):
                 mt = e.get("metric") or "영업비용"
                 if mt not in ("영업비용", "매출"):
                     return res("no_data", f"데이터 없음 — “{mt}” 상세는 만들 수 없습니다(상세 표는 영업비용·매출만).")
-                spec = {"type": "breakdown", "metric": mt}
-                notes.append(f"블록 추가: {mt} 상세 표")
+                lim = e.get("limit") if isinstance(e.get("limit"), int) and 1 <= e["limit"] <= 30 else None
+                spec = {"type": "breakdown", "metric": mt, **({"limit": lim} if lim else {})}
+                notes.append(f"블록 추가: {mt} 상세 표" + (f"(큰 항목 {lim}개)" if lim else ""))
             elif kind == "metric_table":
                 ms = [m for m in (e.get("metrics") or ([e["metric"]] if e.get("metric") else []))]
                 bad = [m for m in ms if m not in D.METRIC_COL]
@@ -302,9 +350,10 @@ def _plan_edits(edits, blocks, metrics, res, request="", info_orgs=None):
                     return res("no_data", f"데이터 없음 — 조직 “{'”, “'.join(badorg)}” 은(는) 조회 DB 에 없습니다.")
                 lim = e.get("limit") if isinstance(e.get("limit"), int) and 3 <= e["limit"] <= 30 else 10
                 mn = e.get("months") if isinstance(e.get("months"), int) and 2 <= e["months"] <= 36 else None
-                spec = {"type": "chart", "metric": mt, "chart_type": ct, "limit": lim, "scope": scope or None, "months_n": mn}
+                cmpb = next((c for c in (e.get("compare") or []) if c in ("계획", "직전 월")), None) if ct == "bar" else None
+                spec = {"type": "chart", "metric": mt, "chart_type": ct, "limit": lim, "scope": scope or None, "months_n": mn, **({"diff_basis": cmpb} if cmpb else {})}
                 kor = {"bar": "막대", "line": "선", "donut": "도넛", "waterfall": "워터폴"}[ct]
-                notes.append(f"블록 추가: {mt} {kor} 차트" + (f"({', '.join(org_names)})" if org_names else ""))
+                notes.append(f"블록 추가: {mt} {kor} 차트" + (f"({', '.join(org_names)})" if org_names else "") + (f" — {cmpb} 대비 차이" if cmpb else ""))
             elif kind == "numbercard":
                 ms = [m for m in (e.get("metrics") or ([e["metric"]] if e.get("metric") else []))]
                 bad = [m for m in ms if m not in D.METRIC_COL]
@@ -317,6 +366,9 @@ def _plan_edits(edits, blocks, metrics, res, request="", info_orgs=None):
             else:
                 return res("clarify", "어떤 블록을 추가할까요? 예: 비용 상세 표, 지표 표, 막대그래프, 숫자 카드.")
             after = e.get("after") if e.get("after") in {b["id"] for b in blocks} else None
+            title = e.get("title")
+            if isinstance(title, str) and 1 <= len(title.strip()) <= 60:
+                spec["title"] = title.strip()
             plan.append({"op": "add_block", "spec": spec, "after": after})
             continue
         ids = _resolve_target(e.get("target"), blocks)
@@ -325,7 +377,7 @@ def _plan_edits(edits, blocks, metrics, res, request="", info_orgs=None):
             return res("not_found", f"해당 블록을 찾을 수 없습니다 — 현재 보고서에 없는 블록입니다. 있는 블록: {names}")
         if op == "remove_block":
             alltext = " ".join(b["label"] for b in blocks)
-            missing = [w for w in _subjects(request) if w not in alltext]
+            missing = [] if e.get("_replace") else [w for w in _subjects(request) if w not in alltext]
             if missing:                                              # 보고서 어디에도 없는 말을 가리키며 지우라는 요청: AI 가 다른 블록을 골랐더라도 지우지 않는다
                 return res("not_found", f"“{missing[0]}”에 해당하는 블록을 찾을 수 없습니다 — 현재 보고서에 없는 블록이라 아무것도 빼지 않았습니다.")
             if len(ids) > 1 and not re.search(r"모든|전부|전체", request):

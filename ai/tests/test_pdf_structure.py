@@ -517,7 +517,7 @@ def test_chat_edits_are_validated_into_a_plan(monkeypatch):
     j, _ = _chat(monkeypatch, {"intent": "edit", "edits": [{"op": "set_style", "target": {"kind": "title"}, "size": 400}]}, "제목 400pt")
     assert j["status"] == "clarify"
     j, _ = _chat(monkeypatch, {"intent": "weird"}, "???")
-    assert j["status"] == "unknown"
+    assert j["status"] == "clarify"                                                                  # 이해 못 한 말은 거절이 아니라 되묻는다
 
 
 def test_chat_ai_unavailable_reports_reason(monkeypatch):

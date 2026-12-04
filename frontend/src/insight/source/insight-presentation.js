@@ -8,16 +8,17 @@ export const INSIGHT_STAGE = {
   DONE: { label: '확인 완료', tone: 'ok' }, EXCLUDED: { label: '추적 제외', tone: 'excl' },
 }
 
-/** 서버의 세부 판정을 화면의 네 묶음(확인 필요·진행 중·확인 완료·추적 제외) 중 상태 셋으로 표시한다.
- * REVIEW(확인 필요) = 일부만 반영됐거나 반영 근거가 부족해 담당자가 봐야 하는 건,
- * PROGRESS(진행 중) = 예정 월 실적이 확정되면 시스템이 다시 확인할 건,
- * DONE(확인 완료) = 시스템이 반영 또는 정상화를 확인한 건.
- * Args: status 저장된 판정. Returns: 'REVIEW'|'PROGRESS'|'DONE'. Raises: 없음. Side Effects: 없음; 금액·기간으로 판정을 새로 만들지 않는다.
+/** 서버가 검증한 판정으로 완료 여부만 가른다. 담당자 결정(계속 추적 등)은 여기서 보지 않는다(insightCategory 가 합친다).
+ * DONE = 시스템이 반영·정상화를 검증한 건, REVIEW = 그 밖의 미해결 건(예정월 미확정 WAITING 포함 — 이유는 판정 문구로 보여 준다).
+ * Args: status 저장된 판정. Returns: 'REVIEW'|'DONE'. Raises: 없음. Side Effects: 없음; 금액·기간으로 판정을 새로 만들지 않는다.
  */
 export function insightStage(status) {
-  if (COMPLETED.has(status)) return 'DONE'
-  if (status === 'WAITING') return 'PROGRESS'            // 대상 월 미확정: 실적이 확정되면 시스템이 자동으로 다시 본다
-  return 'REVIEW'                                        // PARTIAL·NEEDS_REVIEW·OPPOSITE_OBSERVED·NOT_REFLECTED·NOT_NORMALIZED: 담당자가 봐야 하는 건
+  return COMPLETED.has(status) ? 'DONE' : 'REVIEW'
+}
+
+/** 담당자가 계속 추적하기로 한 건인지(가장 최근 결정이 TRACK). 확인 필요로 옮기거나 재개·제외하면 아니다. */
+export function isInsightTracked(item) {
+  return item?.decision?.action === 'TRACK'
 }
 
 /** 담당자가 추적 제외한 건인지(가장 최근 결정이 EXCLUDE). 재개한 건은 제외가 아니다.
@@ -27,39 +28,33 @@ export function isInsightExcluded(item) {
   return item?.decision?.action === 'EXCLUDE'
 }
 
-/** 탭 분류 기준. 담당자 제외가 자료 판정보다 우선하고, 판정 자체(status)는 바꾸지 않는다.
- * Args: item 신호. Returns: REVIEW·PROGRESS(추적 중) 또는 DONE·EXCLUDED(처리 이력). Raises: 없음. Side Effects: 없음.
+/** 목록·상세·건수·버튼이 함께 쓰는 하나의 상태 매핑. 우선순위: 담당자 제외 > 서버 검증 완료 > 담당자 계속 추적 > 확인 필요.
+ * 처음 분석에서 이미 완료된 건은 확인 필요를 거치지 않고 처리 이력에만 나타난다. 판정(status)은 바꾸지 않는다.
+ * Args: item 신호. Returns: EXCLUDED·DONE(처리 이력) 또는 PROGRESS·REVIEW. Raises: 없음. Side Effects: 없음.
  */
 export function insightCategory(item) {
-  return isInsightExcluded(item) ? 'EXCLUDED' : insightStage(item?.status)
+  if (isInsightExcluded(item)) return 'EXCLUDED'
+  if (insightStage(item?.status) === 'DONE') return 'DONE'
+  return isInsightTracked(item) ? 'PROGRESS' : 'REVIEW'
 }
 
-/** 신호가 속한 목록(탭·필터). Args: item 신호. Returns: {mode: 'active'|'history', filter}. Raises: 없음. Side Effects: 없음. */
+/** 신호가 속한 목록(탭·필터). Args: item 신호. Returns: {mode: 'review'|'progress'|'history', filter}. Raises: 없음. Side Effects: 없음. */
 export function insightListOf(item) {
   const filter = insightCategory(item)
-  return { mode: filter === 'DONE' || filter === 'EXCLUDED' ? 'history' : 'active', filter }
+  return { mode: filter === 'DONE' || filter === 'EXCLUDED' ? 'history' : filter === 'PROGRESS' ? 'progress' : 'review', filter }
 }
 
-const ACTIVE_ORDER = { REVIEW: 0, PROGRESS: 1 }
-
-/** 추적 중 목록을 확인 필요 → 진행 중 순으로 둔다. 같은 상태 안에서는 서버가 준 순서를 그대로 유지한다(안정 정렬).
- * 서버는 기간 조건의 전체 목록을 한 번에 주므로(페이지네이션 없음) 받은 목록 전체를 정렬해도 순서가 왜곡되지 않는다.
- * Args: items 추적 중 신호. Returns: 새 목록. Raises: 없음. Side Effects: 없음.
- */
-export function orderActiveInsights(items) {
-  return [...items].sort((a, b) => (ACTIVE_ORDER[insightCategory(a)] ?? 2) - (ACTIVE_ORDER[insightCategory(b)] ?? 2))
-}
-
-/** 추적 중·처리 이력 탭과 (처리 이력의) 상태 필터로 저장 결과에서 목록을 고른다.
- * Args: signals 저장된 신호 목록, filter ALL 또는 분류 키, mode active|history. Returns: 조건에 맞는 새 목록(추적 중은 확인 필요가 먼저).
+/** 탭(확인 필요·진행 중·처리 이력)과 (처리 이력의) 상태 필터로 저장 결과에서 목록을 고른다. 'active' 는 확인 필요+진행 중을 함께 본다.
+ * Args: signals 저장된 신호 목록, filter ALL 또는 분류 키, mode review|progress|history|active. Returns: 조건에 맞는 새 목록(서버 순서 유지, active 는 확인 필요가 먼저).
  * Raises: 없음. Side Effects: 없음; 서버 분석·이력 삭제를 하지 않는다.
  */
 export function filteredInsightSignals(signals, filter = 'ALL', mode = 'active') {
   const picked = (signals || []).filter(item => {
     const list = insightListOf(item)
+    if (mode === 'active') return list.mode !== 'history' && (filter === 'ALL' || list.filter === filter)
     return list.mode === mode && (filter === 'ALL' || list.filter === filter)
   })
-  return mode === 'active' ? orderActiveInsights(picked) : picked
+  return mode === 'active' ? [...picked].sort((a, b) => (insightCategory(a) === 'REVIEW' ? 0 : 1) - (insightCategory(b) === 'REVIEW' ? 0 : 1)) : picked
 }
 
 /** 현재 목록에서만 상세 선택을 유지하고 빈 필터에서는 해제한다.
@@ -76,6 +71,30 @@ export function selectedInsightSignal(listed, currentId) {
  */
 export function insightMonthState(row) {
   return { CONFIRMED: '확정', UNCONFIRMED: '미확정 · 추정 참고', MISSING: '확정 자료 없음' }[row?.state] || '상태 확인 필요'
+}
+
+/** 월별 표의 한 달이 추적 기간(소명 기준월 ~ 반영 예정월)에서 어디에 놓이는지. 기간 밖 월은 참고용이다.
+ * Args: month 'YYYY-MM', claim {baseMonth, targetMonth}. Returns: {label, inPeriod}. Raises: 없음. Side Effects: 없음; 같은 형식 문자열 비교만 쓴다.
+ */
+export function insightMonthPeriod(month, claim) {
+  const base = claim?.baseMonth, target = claim?.targetMonth
+  if (!month || !base) return { label: '', inPeriod: true }
+  if (month < base) return { label: '기간 이전', inPeriod: false }
+  if (month === base) return { label: '소명 기준월', inPeriod: true }
+  if (!target) return { label: '추적 중', inPeriod: true }
+  if (month === target) return { label: '반영 예정월', inPeriod: true }
+  if (month < target) return { label: '추적 기간', inPeriod: true }
+  return { label: '예정월 이후 · 참고', inPeriod: false }
+}
+
+/** 아카이브로 가는 라우트 쿼리. 제출 ID까지 찾았으면 그 소명 행까지, 못 찾았으면 사업부·연월까지만 연다.
+ * Args: ref {organizationId, month 'YYYY-MM', explanationId}, hit 검색 결과(없으면 null). Returns: 쿼리 또는 null(사업부·연월을 모를 때).
+ */
+export function insightArchiveQuery(ref, hit) {
+  if (hit?.submissionId != null) return { org: String(hit.organizationId), year: String(hit.year), month: String(hit.submissionMonth), version: String(hit.submissionId), explanation: String(hit.explanationId) }
+  const [year, month] = String(ref?.month || '').split('-').map(Number)
+  if (!ref?.organizationId || !year || !month) return null
+  return { org: String(ref.organizationId), year: String(year), month: String(month) }
 }
 
 /** 근거 소명을 소명 ID 단위로 한 번씩만, 월 → 처음 소명 → 후속 순으로 늘어놓는다.
@@ -179,6 +198,13 @@ export function insightCardAmount(signal) {
   return { label: `${base ? monthLabel(base) : '소명 월'} 계획 차이`, won: impact.amountWon, zero: state === 'zero' }
 }
 
+/** 예정월 이후 달에 같은 건으로 늦게 완료된 건인지(서버가 준 확인 월이 예정월과 다를 때). */
+const late = track => !!track?.confirmedMonth && !!track?.claim?.targetMonth && track.confirmedMonth !== track.claim.targetMonth
+function lateReason(track, word) {
+  const t = monthLabel(track.claim.targetMonth), c = monthLabel(track.confirmedMonth)
+  return `예정월(${t})에는 ${word}되지 않았지만, ${c}에 같은 건의 후속 소명과 확정 실적으로 ${word}를 확인했어요.`
+}
+
 /** 상세 제목 아래 판정 이유 한 문장. 같은 상태 태그라도 실제 판정값·근거에 따라 이유가 달라진다.
  * 반영 여부를 단정하지 않고(자료·연결이 없으면 '확인할 근거가 부족해요'), 서버가 준 판정 이유에 구체적 정보(없는 자료 등)가 있으면 그것을 쓴다.
  * Args: detail 상세(status·track·decision). Returns: 문구. Raises: 없음. Side Effects: 없음; 판정을 새로 만들지 않는다.
@@ -193,10 +219,12 @@ export function insightReason(detail) {
       if (!target) return server || '예정한 달의 실적이 확정되면 시스템이 다시 확인해요.'
       return track?.balance?.progress === 'PARTIAL'
         ? `같은 건의 후속 소명과 일부 차이 감소는 확인됐어요. 새 예정월(${target})의 실적이 확정되면 시스템이 다시 확인해요.`
-        : `${target} 실적이 확정되면 시스템이 다시 확인해요.`
+        : `예정월 실적 확정 전 · ${target} 실적이 확정되면 시스템이 다시 확인해요.`
     case 'REFLECTED':
+      if (late(track)) return lateReason(track, '반영')
       return `후속 소명이 같은 건을 말하고, ${target || '대상 월'}까지 누계 차이가 Gap 기준 안으로 상쇄돼 반영이 확인됐어요.`
     case 'NORMALIZED':
+      if (late(track)) return lateReason(track, '정상화')
       return `${target || '대상 월'}의 차이가 Gap 기준 안으로 돌아와 정상화가 확인됐어요.`
     case 'PARTIAL':
       return `같은 건의 후속 소명과 차이 감소는 확인됐지만, ${target || '대상 월'}까지 남은 차이가 있어요. 남은 부분의 반영 일정을 확인해 주세요.`
@@ -214,4 +242,60 @@ export function insightReason(detail) {
     default:
       return server || '확인할 근거가 부족해요.'
   }
+}
+
+/** AI 설명 옆에 보일 '다음에 할 일' 한 줄. 판정과 담당자 결정으로만 고르며 새 판정을 만들지 않는다.
+ * Args: item 상세(status·decision·track). Returns: 문구(필요 없으면 빈 문자열). Raises: 없음. Side Effects: 없음.
+ */
+export function insightNextAction(item) {
+  switch (insightCategory(item)) {
+    case 'DONE': return ''
+    case 'EXCLUDED': return '다시 확인하려면 추적을 재개하세요.'
+    case 'PROGRESS': return item?.status === 'WAITING' ? '예정월 실적이 확정되면 시스템이 다시 확인해요. 검토가 필요하면 확인 필요로 옮기세요.' : '검토가 필요해지면 확인 필요로 옮기세요.'
+    default: return item?.status === 'WAITING' ? '예정월 실적 확정 전이에요. 계속 지켜보려면 “계속 추적”을 누르세요.' : '소명과 확정 실적을 확인하고, 계속 지켜볼지 제외할지 정하세요.'
+  }
+}
+
+const SETTLE_TYPES = new Set(['NORMALIZE', 'ONE_OFF'])
+
+/** 관련 표: 판정에 실제로 쓴 월만(소명 기준월·예정월·늦게 확인한 월·같은 건으로 검증된 후속 회신 월)을 오름차순으로 보인다.
+ * 확정 실적 칸에는 확정 자료만 넣고, 추정·누락은 '확정 대기'·'자료 없음'으로 구분한다(가짜 0 없음).
+ * Args: track 서버 추적. Returns: [{month, label, plan, actual, diff, kind, state}]. Raises: 없음. Side Effects: 없음; 값을 계산하거나 추정하지 않는다.
+ */
+export function insightRelatedRows(track) {
+  const claim = track?.claim || {}, rows = track?.months || []
+  const followed = new Set((track?.followups || []).filter(item => item.result === 'same' && item.verified && item.month).map(item => item.month))
+  const used = new Set([claim.baseMonth, claim.targetMonth, track?.confirmedMonth, ...(track?.verification?.usedMonths || []), ...followed].filter(Boolean))
+  return rows.filter(row => used.has(row.month)).sort((a, b) => a.month.localeCompare(b.month)).map(row => {
+    const kinds = []
+    if (row.month === claim.baseMonth) kinds.push('소명 기준월')
+    if (row.month === claim.targetMonth) kinds.push('예정월')
+    if (track?.confirmedMonth === row.month && row.month !== claim.targetMonth) kinds.push('확인 월')
+    if (followed.has(row.month)) kinds.push('후속 확인')
+    return { month: row.month, label: monthLabel(row.month, true), plan: row.plan ?? null, kind: kinds.join(' · ') || '검증 사용',
+      state: row.state, actual: row.state === 'CONFIRMED' ? row.actual : null, diff: row.state === 'CONFIRMED' ? row.diff : null }
+  })
+}
+
+/** 남은 계획 차이(유형별 검증값). 서버가 준 verification 을 쓰고, 이전 실행 결과에는 이연 건만 기존 잔여 차이를 쓴다.
+ * 정상화·일회성 건은 대상 월(또는 확인 월) 차이이고, 이연 건은 남은 누계 차이다. 값이 없으면 0으로 채우지 않는다.
+ * Args: track 서버 추적. Returns: {label, state: value|zero|waiting|need, won, basis} 또는 null(검증값을 보일 수 없는 옛 건).
+ * Raises: 없음. Side Effects: 없음; 조회 날짜가 아니라 값이 기대는 확정 기준월을 basis 로 알려 준다.
+ */
+export function insightVerification(track) {
+  const claim = track?.claim
+  if (!claim?.baseMonth) return null
+  const v = track.verification
+  const settles = SETTLE_TYPES.has(claim.claimType)
+  let label = v?.label, state = v?.state, won = v?.valueWon ?? null, month = v?.month ?? null
+  if (!v) {
+    const balance = track?.balance?.scope === 'ITEM_PLAN_VARIANCE_REFERENCE' ? track.balance : null
+    label = settles ? '정상화 검증(확인 월 차이)' : '남은 누계 차이'
+    const confirmed = (track?.months || []).filter(row => row.state === 'CONFIRMED' && (!claim.targetMonth || row.month <= claim.targetMonth))
+    if (!settles && balance?.remainingGapWon != null) { state = 'VALUE'; won = balance.remainingGapWon; month = confirmed.at(-1)?.month ?? null }
+    else state = 'NEED_BASIS'
+  }
+  if (state === 'VALUE') return { label, state: amountState(won) === 'zero' ? 'zero' : 'value', won, basis: month ? `${monthLabel(month, true)} 확정 기준` : '확정 자료 기준' }
+  if (state === 'WAITING') return { label, state: 'waiting', won: null, basis: '예정월 실적 확정 후 계산' }
+  return { label, state: 'need', won: null, basis: '기준월 계획 차이와 비교할 확정 근거가 아직 부족해요' }
 }

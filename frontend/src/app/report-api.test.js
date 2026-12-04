@@ -213,3 +213,15 @@ test('PNG text omits hidden merged header cells', function exportMergedHeaderCon
   assert.ok(lines.includes('손익  |  합계'))
   assert.ok(!lines.join('\n').includes('숨김'))
 })
+
+test('AI 편집안의 새 필드(차트 차이 기준·블록 제목·상세 표 개수)를 허용하고, 모르는 필드는 막는다', () => {
+  const definition = manualReport()
+  const add = spec => applyReportProposals(definition, [{ op: 'add_block', target: 'title', patch: { after: 'title', spec } }])
+  const next = add({ type: 'chart', metric: '영업이익', chart_type: 'bar', limit: 10, scope: null, months_n: null, diff_basis: '계획', title: '조직별 계획 대비 차이' })
+  assert.equal(next.blocks.find(block => block.kind === 'chart').diff_basis, '계획')
+  assert.equal(next.blocks.some(block => block.title === '조직별 계획 대비 차이'), true)
+  assert.equal(add({ type: 'breakdown', metric: '영업비용', limit: 5, title: '영업비용 상위 5' }).blocks.length, definition.blocks.length + 1)
+  assert.throws(() => add({ type: 'chart', metric: '영업이익', diff_basis: '임의' }), /차이 기준/)
+  assert.throws(() => add({ type: 'breakdown', metric: '영업비용', limit: 99 }), /항목 수/)
+  assert.throws(() => add({ type: 'chart', metric: '영업이익', sql: 'select 1' }), /허용되지/)
+})

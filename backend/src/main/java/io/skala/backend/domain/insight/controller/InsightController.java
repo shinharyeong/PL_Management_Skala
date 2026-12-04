@@ -92,6 +92,31 @@ public class InsightController {
         return insightDecisionService.exclude(currentUser.get(), id, body == null ? null : body.memo());
     }
 
+    /** 제목 수정 요청 본문. title 이 비어 있으면 자동 제목으로 되돌린다. */
+    public record TitleRequest(String title) {
+    }
+
+    /** 목적: 추적 건의 제목을 고친다(경영기획팀만). Args: id 추적 신호, body 새 제목. Returns: {title} 저장된 제목(되돌리면 null). Side Effects: 제목 이력 추가. */
+    @PostMapping("/signals/{id}/title")
+    public java.util.Map<String, String> retitle(@PathVariable long id, @RequestBody(required = false) TitleRequest body) {
+        java.util.Map<String, String> result = new java.util.HashMap<>();
+        result.put("title", insightDecisionService.retitle(currentUser.get(), id, body == null ? null : body.title()));
+        return result;
+    }
+
+    /** 목적: 확인 필요 건을 계속 추적한다(경영기획팀만). Args: id 추적 신호. Returns: 현재 결정. Side Effects: 결정 이력 추가. */
+    @PostMapping("/signals/{id}/tracking")
+    public Decision track(@PathVariable long id) {
+        return insightDecisionService.track(currentUser.get(), id);
+    }
+
+    /** 목적: 계속 추적 중인 건을 확인 필요로 옮긴다. Args: id 추적 신호. Returns: 현재 결정(없으면 빈 응답). Side Effects: 결정 이력 추가. */
+    @PostMapping("/signals/{id}/review")
+    public ResponseEntity<Decision> review(@PathVariable long id) {
+        Decision decision = insightDecisionService.review(currentUser.get(), id);
+        return decision == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(decision);
+    }
+
     /** 목적: 제외한 추적 건을 다시 추적한다. Args: id 추적 신호. Returns: 현재 결정(제외 기록이 없으면 빈 응답). Side Effects: 결정 이력 추가. */
     @PostMapping("/signals/{id}/resumption")
     public ResponseEntity<Decision> resume(@PathVariable long id) {

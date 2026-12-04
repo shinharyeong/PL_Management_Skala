@@ -20,7 +20,7 @@ async function post(path, body) {
 
 // 칩은 보고서 4단계에서 사람이 분류한 4종(월정액 추정 Gap · 이연 효과 · 일시적 효과 · 기타 과추정 등)만 그린다.
 const chipsOf = tags => (tags || []).filter(name => REASON_BY_NAME[name]).map(name => ({ type: REASON_BY_NAME[name], label: name }))
-const cardOf = signal => ({ id: String(signal.id), signalType: signal.signalType, status: signal.status, title: signal.title, chips: chipsOf(signal.tags), orgSummary: signal.orgSummary || '', impact: signal.impact, decision: signal.decision || null })
+const cardOf = signal => ({ id: String(signal.id), signalType: signal.signalType, status: signal.status, title: signal.title, chips: chipsOf(signal.tags), orgSummary: signal.orgSummary || '', customTitle: signal.customTitle || '', impact: signal.impact, decision: signal.decision || null })
 
 /** @type {import('./types.js').InsightSource} */
 export const apiSource = {
@@ -41,12 +41,32 @@ export const apiSource = {
       trend: d.trend || { caption: '', months: [], rows: [] }, aiExplanation: d.aiExplanation || '',
       orgRows: (d.orgRows || []).map(r => ({ ...r, orgId: String(r.organizationId ?? r.orgId) })),
       evidences: d.evidences.map(e => ({ orgName: e.orgName, month: e.month, text: e.quote || '', role: e.role, similarity: e.similarity,
-        category: e.category, explanationId: e.explanationId })),
+        category: e.category, explanationId: e.explanationId, organizationId: e.organizationId })),
       decisions: d.decisions || [], track: d.track || null, runId: d.runId, explanationSource: d.explanationSource || 'rule',
     }
   },
   /** 추적 제외(메모 선택). 서버가 같은 건의 중복 요청을 한 번만 저장한다. 판정 status 는 바꾸지 않는다. */
   excludeSignal: (id, memo = '') => post(`/signals/${encodeURIComponent(id)}/exclusion`, { memo }),
+  /** 추적 건 제목을 고친다(빈 값 = 자동 제목으로 되돌리기). Returns: 저장된 제목 또는 ''. */
+  retitleSignal: async (id, title) => (await post(`/signals/${encodeURIComponent(id)}/title`, { title }))?.title || '',
+  /** 소명이 들어 있는 승인본의 아카이브 바로가기 정보(제출 ID 등). 찾지 못하면 null. 읽기 전용 검색이며 인용문 앞 몇 단어로 좁힌다. */
+  archiveHit: async ({ organizationId, month, explanationId, quote }) => {
+    const [year, mm] = String(month || '').split('-').map(Number)
+    if (!organizationId || !year || !mm) return null
+    const { useAppStore } = await import('../../app/live-store.js')
+    const words = String(quote || '').split(/\s+/).filter(Boolean).slice(0, 3).join(' ')
+    for (const q of words ? [words, ''] : ['']) {
+      const params = new URLSearchParams({ organizationId: String(organizationId), year: String(year), month: String(mm), limit: '50' })
+      if (q) params.set('q', q)
+      const found = (await useAppStore().api(`/api/v1/archive/explanations?${params}`))?.items?.find(hit => String(hit.explanationId) === String(explanationId))
+      if (found) return found
+    }
+    return null
+  },
+  /** 담당자가 계속 추적하기로 한다(확인 필요 → 진행 중). 판정 status 는 바꾸지 않는다. */
+  trackSignal: id => post(`/signals/${encodeURIComponent(id)}/tracking`),
+  /** 계속 추적 중이던 건을 확인 필요로 옮긴다. 결정 이력이 없으면 null. */
+  reviewSignal: id => post(`/signals/${encodeURIComponent(id)}/review`),
   /** 추적 재개. 제외 기록이 없으면 null. 이전 결정 이력은 남는다. */
   resumeSignal: id => post(`/signals/${encodeURIComponent(id)}/resumption`),
 }

@@ -202,7 +202,7 @@ class StatelessRuntimeTests(unittest.TestCase):
         source = ast.parse((AI_ROOT / "app/pdf_structure/data_select.py").read_text())
         selected = [node for node in source.body if isinstance(node, ast.FunctionDef)
                     and node.name in {"_numbercards", "_metric_in", "eok", "_won"}]
-        scope = {"Decimal": Decimal, "ROUND_HALF_UP": ROUND_HALF_UP, "METRIC_COL": {"매출": "revenue_won"},
+        scope = {"re": __import__("re"), "Decimal": Decimal, "ROUND_HALF_UP": ROUND_HALF_UP, "METRIC_COL": {"매출": "revenue_won"},
                  "UNIT": SimpleNamespace(get=lambda: "억원"), "SCOPE_ORG": SimpleNamespace(get=lambda: None),
                  "UNIT_DIV": {"억원": Decimal(10) ** 8}, "UNIT_DIGITS": {"억원": "0.1"}, "COMPARE_WORDS": [],
                  "_bases": lambda *args: {"현재": value}}

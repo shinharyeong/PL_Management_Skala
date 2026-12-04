@@ -99,3 +99,82 @@ export function withStyle(block, patch) {
   for (const k of Object.keys(next)) if (next[k] === '' || next[k] === null || next[k] === undefined || next[k] === false) delete next[k]
   return next
 }
+
+const ORIG_PATTERNS = [
+  /'(\d{2})\.(\d{1,2})월/,                                  // '26.11월
+  /(20\d{2})\s*년\s*(\d{1,2})\s*월/,                          // 2026년 11월
+  /(?<![\d.])(20\d{2})[.\-/](\d{1,2})(?![\d.\-/]|월)/,         // 2026.11 · 2026-11
+]
+
+/** PDF(자료 틀)의 제목·문장에서 처음 보이는 기준 월 표기를 {year, month}로 읽는다('26.11월 · 2026년 11월 · 2026.11). 없으면 null. 표시 전용(서버가 같은 규칙으로 날짜 표기를 바꾼다). */
+export function detectOriginalMonth(blocks) {
+  for (const block of blocks || []) {
+    const text = String(block?.text ?? block?.title ?? '')
+    for (const rx of ORIG_PATTERNS) {
+      const m = rx.exec(text)
+      if (m && Number(m[2]) >= 1 && Number(m[2]) <= 12) { const y = Number(m[1]); return { year: y < 100 ? 2000 + y : y, month: Number(m[2]) } }
+    }
+  }
+  return null
+}
+
+/** 기준 월에서 개월 수만큼 옮긴 {year, month}. */
+export function shiftMonth(base, offset) {
+  const total = base.year * 12 + (base.month - 1) + (Number(offset) || 0)
+  return { year: Math.floor(total / 12), month: (total % 12) + 1 }
+}
+
+/** 블록이 실제로 읽을 기간: 기준 월을 따르면 그 월('2026년 10월'), 이동하면 옮긴 월('2026년 8월 · 기준 월 −2개월'). 다른 규칙은 periodText 그대로. */
+export function periodWhen(block, base) {
+  const p = block?.period
+  const at = m => `${m.year}년 ${m.month}월`
+  if (!p || p.rule === 'base') return at(base)
+  if (p.rule === 'base_offset') { const o = Number(p.offset) || 0; return o === 0 ? at(base) : `${at(shiftMonth(base, o))} · ${periodText(block)}` }
+  return periodText(block)
+}
+
+const CHART_KO = { bar: '막대', line: '선', donut: '도넛', waterfall: '브리지', other: '그래프' }
+
+/** 블록 바로 위(같은 쪽, 가로로 겹치는)에 놓인 제목 글자. 두 단 배치에서는 읽는 순서상 앞 블록이 아니라 위치가 가까운 제목이 그 블록의 제목이다. 위치를 모르면 읽는 순서상 바로 앞 제목. */
+export function titleAbove(block, blocks) {
+  const list = blocks || []
+  const box = block?.bbox
+  if (Array.isArray(box) && box.length === 4) {
+    let best = null
+    for (const o of list) {
+      const ob = o?.bbox
+      if (o === block || o?.kind !== 'title' || o.page !== block.page || !o.text || !Array.isArray(ob) || ob.length !== 4) continue
+      const overlap = Math.min(box[2], ob[2]) - Math.max(box[0], ob[0])
+      if (ob[3] <= box[1] + 4 && overlap > 0.3 * Math.min(box[2] - box[0], ob[2] - ob[0]) && (!best || ob[3] > best.bbox[3])) best = o
+    }
+    if (best) return String(best.text).replace(/\s+/g, ' ').trim()
+  }
+  const above = list[list.findIndex(b => b.id === block.id) - 1]
+  return above?.kind === 'title' && above.text ? String(above.text).replace(/\s+/g, ' ').trim() : ''
+}
+
+const clean = text => String(text ?? '').replace(/\{수치\}?/g, '').replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').replace(/\s+\)/g, ')').trim()
+
+/** 3단계에서 블록을 알아보게 하는 이름. 내부 번호(b9) 대신 블록 자신의 제목·카드 이름, 없으면 위치가 가까운 위쪽 제목, 그것도 없으면 머리글을 쓴다.
+ * Args: block 대상, blocks 틀의 전체 블록, kindName 종류 이름. Returns: 문구. */
+export function blockLabel(block, blocks, kindName) {
+  let name = clean(block.title)
+  if (!name && block.kind === 'numbercard') name = (block.cards || []).map(c => c.label).filter(Boolean).join(' · ')
+  if (!name) name = titleAbove(block, blocks)
+  if (!name && block.kind === 'table') name = (block.table?.rows?.[0] || []).map(c => c.text).filter(Boolean).slice(0, 3).join(' / ')
+  if (!name && block.kind === 'list') name = String(block.items?.[0]?.text || '').slice(0, 30)
+  return name ? `${kindName} · ${name}` : kindName
+}
+
+/** 블록이 무엇을 채우는지 한 줄(읽은 구조 요약). 표시 전용. */
+export function blockSummary(block) {
+  if (block.kind === 'numbercard') return (block.cards || []).map(c => clean(`${c.label}${c.delta_label ? ` (${c.delta_label})` : ''}`)).join(' · ') || '숫자 카드'
+  if (block.kind === 'table') {
+    const rows = block.table?.rows || [], hr = Number(block.table?.header_rows) || 1
+    const head = (rows[0] || []).map(c => c.text).filter(Boolean).join(' · ')
+    return `${Math.max(0, rows.length - hr)}줄 × ${block.table?.columns || 0}칸${head ? ` · 열: ${head}` : ''}`
+  }
+  if (block.kind === 'chart') return `${CHART_KO[block.chart_type] || '그래프'} · ${(block.categories || []).length}개 항목${(block.series || []).length ? ` · ${(block.series || []).join('/')}` : ''}`
+  if (block.kind === 'list') return `목록 ${(block.items || []).length}개`
+  return ''
+}

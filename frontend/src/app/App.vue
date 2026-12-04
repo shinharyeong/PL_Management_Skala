@@ -127,7 +127,8 @@ function menuSelected(id) { return id === 'monthly' ? monthlyPages.includes(page
  * Args: id 라우트 이름. Returns: 없음.
  * Raises: 라우터 오류. Side Effects: 브라우저 경로 변경.
  */
-function navigate(id) { router.push({ name: id }) }
+/** query 는 아카이브 바로가기처럼 목적지를 함께 넘길 때만 쓴다(이벤트 객체 등은 무시). */
+function navigate(id, query) { router.push(query && typeof query === 'object' && !query.target ? { name: id, query } : { name: id }) }
 /** 건너뛰기 링크의 본문에 초점을 둔다.
  * Args: 없음. Returns: 없음.
  * Raises: 없음. Side Effects: DOM 초점 변경.

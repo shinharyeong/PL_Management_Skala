@@ -33,16 +33,10 @@ def _flat_table(block: dict) -> dict:
     return {**block, "rows": table.get("rows") or [], "header_rows": table.get("header_rows"), "header_spans": table.get("header_spans")}
 
 
-_ORIG_MONTH = re.compile(r"'(\d{2})\.(\d{1,2})월")
-
-
 def _orig_month(blocks: list[dict]) -> tuple[int, int] | None:
-    """틀이 만들어진 원래 기준 월(예: 제목의 '26.11월). 문장·제목에서 처음 보이는 '연.월 표기를 쓴다(데모와 같은 규칙). 없으면 None."""
-    for b in blocks:
-        m = _ORIG_MONTH.search(str(b.get("text") or ""))
-        if m:
-            return int(m.group(1)), int(m.group(2))
-    return None
+    """틀이 만들어진 원래 기준 월(예: 제목의 '26.11월 · 2026년 11월 · 2026.11). 문장·제목에서 처음 보이는 연월 표기를 쓴다. 없으면 None."""
+    from .pdf_structure.data_select import detect_orig_month
+    return detect_orig_month(str(b.get("text") or "") for b in blocks)
 
 
 def data(base: dict, blocks: list[dict]) -> dict:
@@ -84,16 +78,19 @@ def _base_of(definition: dict) -> dict | None:
     return data_select.months().get("default")
 
 
-def edit(definition: dict, instruction: str) -> dict:
+def edit(definition: dict, instruction: str, conversation_id: str | None = None) -> dict:
     from .pdf_structure import chat_edit
     blocks = [{**b, "label": b.get("label") or b.get("title") or b.get("text") or b.get("kind")} for b in definition.get("blocks", [])]
     base = _base_of(definition) or {}
-    r = chat_edit.interpret(instruction, base, blocks)
+    r = chat_edit.interpret(instruction, base, blocks, conversation_id)
+    chat_edit.remember(conversation_id, instruction, r.get("message") or "; ".join(r.get("notes") or []))
+    if r["status"] == "chat":                              # 사용법·설명 같은 대화는 AI 가 쓴 글로 답한다(보고서·숫자는 건드리지 않음)
+        return {"status": "ANSWER", "message": r.get("message"), "proposals": [], "table": None}
     if r["status"] == "answer":                            # 데이터를 묻는 말은 쌓인 데이터로 답한다(글 + 표). 보고서는 바꾸지 않는다
         return {"status": "ANSWER", "message": r.get("message"), "proposals": [], "table": r.get("table")}
     status = _EDIT_STATUS.get(r["status"])
-    if status is None:                                     # 그 밖의 상태는 편집도 답변도 아니다
-        return {"status": "REFUSED", "message": NOT_AN_EDIT, "proposals": []}
+    if status is None:                                     # 그 밖의 상태(대상 블록 못 찾음 등)는 거절하지 않고 되묻는다
+        return {"status": "CLARIFY", "message": r.get("message") or NOT_AN_EDIT, "proposals": []}
     notes = r.get("notes") or []
     proposals = []
     for i, p in enumerate(r.get("plan") or []):

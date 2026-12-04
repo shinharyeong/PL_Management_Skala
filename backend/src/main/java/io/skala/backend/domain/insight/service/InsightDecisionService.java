@@ -42,7 +42,7 @@ public class InsightDecisionService {
         if (latest != null && "EXCLUDE".equals(latest.get("action"))) {
             return toDecision(latest);
         }
-        if (FINAL.contains((String) signal.get("status"))) {
+        if (FINAL.contains(latestStatus(key, (String) signal.get("status")))) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, "이미 반영이 확인된 건은 추적 제외할 수 없습니다.");
         }
         return insert(key, "EXCLUDE", note, user.id());
@@ -59,6 +59,69 @@ public class InsightDecisionService {
         if (latest == null) return null;
         if (!"EXCLUDE".equals(latest.get("action"))) return toDecision(latest);
         return insert(key, "RESUME", null, user.id());
+    }
+
+
+    static final int TITLE_MAX = 200;
+
+    /** 목적: 추적 건의 화면 제목을 담당자가 고친다. 비우면 자동 제목으로 되돌린다.
+     * Args: user 경영기획팀 사용자, signalId 추적 신호 ID, title 새 제목(빈 값=되돌리기). Returns: 저장된 제목(되돌리면 null).
+     * Raises: 권한·대상·길이 오류. Side Effects: 제목 이력 1행 추가(같은 제목이면 추가하지 않음); 소명 원문·판정 변경 없음. */
+    public String retitle(AuthenticatedUser user, long signalId, String title) {
+        user.requireRole(UserRole.PLANNER);
+        String next = title == null || title.isBlank() ? null : title.strip();
+        if (next != null && next.length() > TITLE_MAX) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "제목은 " + TITLE_MAX + "자까지 입력할 수 있습니다.");
+        }
+        String key = (String) trackSignal(signalId).get("group_key");
+        jdbc.queryForList("SELECT pg_advisory_xact_lock(hashtext(?))", "insight_track_title:" + key);
+        List<Map<String, Object>> last = jdbc.queryForList("SELECT title FROM insight_track_title WHERE track_key = ? ORDER BY id DESC LIMIT 1", key);
+        String current = last.isEmpty() ? null : (String) last.get(0).get("title");
+        if (!java.util.Objects.equals(current, next)) {
+            jdbc.update("INSERT INTO insight_track_title (track_key, title, edited_by) VALUES (?, ?, ?)", key, next, user.id());
+        }
+        return next;
+    }
+
+    /** 목적: 담당자가 이 건을 계속 추적하기로 한다(확인 필요 → 진행 중). 이미 계속 추적 중이면 새 행을 만들지 않는다.
+     * Args: user 경영기획팀 사용자, signalId 추적 신호 ID(오래된 실행의 ID여도 같은 건의 최신 검증 결과를 본다).
+     * Returns: 현재 결정. Raises: 권한·대상 오류, 이미 반영·정상화가 검증된 건, 추적 제외 중인 건(먼저 재개). Side Effects: 결정 이력 1행 추가 가능; 자료 판정 변경 없음. */
+    public Decision track(AuthenticatedUser user, long signalId) {
+        user.requireRole(UserRole.PLANNER);
+        Map<String, Object> signal = trackSignal(signalId);
+        String key = (String) signal.get("group_key");
+        lock(key);
+        if (FINAL.contains(latestStatus(key, (String) signal.get("status")))) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "이미 반영이 확인된 건은 계속 추적할 수 없습니다.");
+        }
+        Map<String, Object> latest = latest(key);
+        if (latest != null && "EXCLUDE".equals(latest.get("action"))) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "추적 제외한 건은 먼저 추적을 재개해 주세요.");
+        }
+        if (latest != null && "TRACK".equals(latest.get("action"))) return toDecision(latest);
+        return insert(key, "TRACK", null, user.id());
+    }
+
+    /** 목적: 계속 추적 중이던 건을 다시 확인 필요로 옮긴다. 계속 추적 중이 아니면 새 행을 만들지 않는다.
+     * Args: user 경영기획팀 사용자, signalId 추적 신호 ID. Returns: 현재 결정(결정 이력이 없으면 null).
+     * Raises: 권한·대상 오류, 추적 제외 중인 건. Side Effects: 결정 이력 1행 추가 가능; 이전 결정은 남긴다. */
+    public Decision review(AuthenticatedUser user, long signalId) {
+        user.requireRole(UserRole.PLANNER);
+        String key = (String) trackSignal(signalId).get("group_key");
+        lock(key);
+        Map<String, Object> latest = latest(key);
+        if (latest == null) return null;
+        if (!"TRACK".equals(latest.get("action"))) {
+            if ("EXCLUDE".equals(latest.get("action"))) throw new BusinessException(ErrorCode.INVALID_REQUEST, "추적 제외한 건은 먼저 추적을 재개해 주세요.");
+            return toDecision(latest);
+        }
+        return insert(key, "REVIEW", null, user.id());
+    }
+
+    /** 같은 추적 건(group_key)의 가장 최근 실행이 검증한 판정. 오래된 신호 ID로 요청해도 이미 완료된 건을 바꾸지 못하게 한다. */
+    private String latestStatus(String key, String fallback) {
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT status FROM insight_signal WHERE group_key = ? AND window_key = 'track' AND signal_type = 'CLAIM_TRACK' ORDER BY id DESC LIMIT 1", key);
+        return rows.isEmpty() ? fallback : (String) rows.get(0).get("status");
     }
 
     private Map<String, Object> trackSignal(long signalId) {

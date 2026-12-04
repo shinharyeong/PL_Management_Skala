@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { circled, eok, highlightParts, isTextual, layoutWidth, monthCell, periodText, reorder, styleCss, withStyle } from './report-studio.js'
+import { titleAbove, circled, eok, highlightParts, isTextual, layoutWidth, monthCell, periodText, reorder, styleCss, withStyle, blockLabel, blockSummary, detectOriginalMonth, periodWhen, shiftMonth } from './report-studio.js'
 
 test('amounts are shown in 억원 with one decimal and a sign when asked', () => {
   assert.equal(eok('53780000000'), '537.8억')
@@ -77,4 +77,47 @@ test('style css only accepts known safe values', () => {
 test('with style merges a patch and drops empty values', () => {
   assert.deepEqual(withStyle({ style: { bold: true, size: 12 } }, { bold: false, color: '#1d6ae5' }), { size: 12, color: '#1d6ae5' })
   assert.deepEqual(withStyle({}, { size: 10 }), { size: 10 })
+})
+
+test('PDF 원본의 기준 월을 여러 표기에서 읽고, 월을 옮긴 기간을 구체적인 월로 보여 준다', () => {
+  assert.deepEqual(detectOriginalMonth([{ text: '제목' }, { text: "'26.11월 전사 마감" }]), { year: 2026, month: 11 })
+  assert.deepEqual(detectOriginalMonth([{ text: '2026년 11월 · 경영기획팀' }]), { year: 2026, month: 11 })
+  assert.deepEqual(detectOriginalMonth([{ text: '기준 2026-11' }]), { year: 2026, month: 11 })
+  assert.equal(detectOriginalMonth([{ text: '월 표기 없음' }, { text: '13월' }]), null)
+  assert.deepEqual(shiftMonth({ year: 2026, month: 1 }, -2), { year: 2025, month: 11 })
+  const base = { year: 2026, month: 10 }
+  assert.equal(periodWhen({}, base), '2026년 10월')
+  assert.equal(periodWhen({ period: { rule: 'base_offset', offset: -2 } }, base), '2026년 8월 · 기준 월 −2개월')
+  assert.equal(periodWhen({ period: { rule: 'base_offset', offset: 0 } }, base), '2026년 10월')
+})
+
+test('3단계 블록 이름은 내부 번호 대신 제목·카드 이름·바로 위 제목·머리글로 알아본다', () => {
+  const blocks = [
+    { id: 'b1', kind: 'title', text: 'I. 사업부별 영업이익 계획 대비' },
+    { id: 'b2', kind: 'table', table: { columns: 3, header_rows: 1, rows: [[{ type: 'text', text: '사업부' }, { type: 'text', text: '영업이익' }, { type: 'text', text: '판정' }], [{ type: 'text', text: '사업부1' }, { type: 'number' }, { type: 'text', text: 'Gap' }]] } },
+    { id: 'b3', kind: 'numbercard', cards: [{ label: '매출', delta_label: '계획比' }] },
+    { id: 'b4', kind: 'chart', title: '', chart_type: 'bar', categories: ['a', 'b'], series: [] },
+    { id: 'b5', kind: 'table', table: { columns: 1, header_rows: 1, rows: [[{ type: 'text', text: '구분' }]] } },
+  ]
+  assert.equal(blockLabel(blocks[1], blocks, '표'), '표 · I. 사업부별 영업이익 계획 대비')
+  assert.equal(blockLabel(blocks[2], blocks, '숫자 카드'), '숫자 카드 · 매출')
+  assert.equal(blockLabel(blocks[3], blocks, '차트'), '차트')
+  assert.equal(blockLabel(blocks[4], blocks, '표'), '표 · 구분')
+  assert.equal(blockSummary(blocks[1]), '1줄 × 3칸 · 열: 사업부 · 영업이익 · 판정')
+  assert.equal(blockSummary(blocks[2]), '매출 (계획比)')
+  assert.equal(blockSummary(blocks[3]), '막대 · 2개 항목')
+})
+
+test('두 단 배치에서는 읽는 순서가 아니라 위치가 가까운 위쪽 제목을 블록 제목으로 쓰고, 가려 둔 {수치} 자리는 이름에 남기지 않는다', () => {
+  const blocks = [
+    { id: 'l', kind: 'title', page: 1, bbox: [40, 100, 300, 120], text: 'I. 왼쪽 표 제목' },
+    { id: 'r', kind: 'title', page: 1, bbox: [400, 100, 700, 120], text: 'II. 오른쪽 차트 제목' },
+    { id: 't', kind: 'table', page: 1, bbox: [40, 140, 300, 300], table: { columns: 1, header_rows: 1, rows: [[{ type: 'text', text: '구분' }]] } },
+    { id: 'c', kind: 'chart', page: 1, bbox: [400, 140, 700, 300], chart_type: 'bar', categories: ['a'], series: [] },
+  ]
+  assert.equal(titleAbove(blocks[2], blocks), 'I. 왼쪽 표 제목')                                   // 읽는 순서상 바로 앞은 II. 이지만 위치로는 I.
+  assert.equal(blockLabel(blocks[2], blocks, '표'), '표 · I. 왼쪽 표 제목')
+  assert.equal(blockLabel(blocks[3], blocks, '차트'), '차트 · II. 오른쪽 차트 제목')
+  assert.equal(blockSummary({ kind: 'numbercard', cards: [{ label: '소명 대상 Gap', delta_label: 'OP Gap {수치} · 수락 {수치}' }] }), '소명 대상 Gap (OP Gap · 수락)')
+  assert.equal(blockSummary({ kind: 'numbercard', cards: [{ label: '매출', delta_label: '계획比 {수치}' }] }), '매출 (계획比)')
 })
