@@ -269,3 +269,10 @@ button.hp-close > svg, #app button.hp-work-panel-close > svg { display:block; }
 #app .wb-skeleton-grid .skeleton-line { height:8px; border-radius:4px; }
 #app .wb-skeleton-grid td.wb-num .skeleton-line { margin-left:auto; }
 #app .wb-skeleton-grid tr.wb-frozen .skeleton-line { background-color:#e3e9e6; }
+/* '+N' 메뉴(body로 띄워짐): 항목은 평소 검정, 올리면 초록 글자 + 옅은 바탕(사이트 공통 호버) */
+.monthly-tabs-menu { border:1px solid #eceeed; border-radius:14px; box-shadow:0 12px 32px rgba(16,24,20,.12); padding:4px; }
+.monthly-tabs-menu .p-menu-item-content { border-radius:10px; }
+.monthly-tabs-menu .p-menu-item-label, .monthly-tabs-menu .p-menu-item-link { color:#0b0d0e; font-size:13px; font-weight:600; }
+.monthly-tabs-menu .p-menu-item:not(.p-disabled) > .p-menu-item-content:hover, .monthly-tabs-menu .p-menu-item.p-focus > .p-menu-item-content { background:#f6f8f7; }
+.monthly-tabs-menu .p-menu-item:not(.p-disabled) > .p-menu-item-content:hover .p-menu-item-label, .monthly-tabs-menu .p-menu-item.p-focus .p-menu-item-label { color:#0e8448; }
+.monthly-tabs-menu .p-menu-item-link, .monthly-tabs-menu .p-menu-item-link:hover { text-decoration:none; }
