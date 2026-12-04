@@ -1137,3 +1137,323 @@ HTML 이스케이프와 기준 변경·조회 중 이전 숫자/출처/brief 숨
 | `apply(source, target)` | 검증된 연결 → 빈 PG18 대상·동일 인코딩/locale 확인, RDS snapshot export, custom dump·전수 해시·sequence 동시쓰기 검사, single-transaction 복원, 전수 대사 후 verification.json. RDS 읽기와 승인 WORK의 dump/manifest/verification 생성 및 빈 로컬 DB 쓰기. 기존 파일·DB는 덮어쓰거나 삭제하지 않음. |
 | `verify(source, target, current=False)` | 연결·현재 RDS 대사 선택 → 저장 snapshot 또는 현재 RDS와 로컬 전체 대사. 불일치·동시 sequence 변경은 실패. 기존 manifest와 DB 읽기만 수행. |
 | `main()` | CLI --check/--apply/--verify/--verify-current·--local-env → 해당 단일 모드. 기본은 읽기 점검이며 --apply만 파일 생성·복원을 수행. 설정·파일·DB 오류를 전파. |
+
+
+## 독립 목표 의사결정 앱 (2026-11-30)
+
+`goal-agent/web → goal_agent.app → graph.Agent → BusinessClient → typed fact 검증 → 오른쪽 대화·월간 보고`가 독립 앱의 현재 호출 경로다. 2026-12-03부터 독립 앱의 목표 검토 UI는 제거하고 PNL_QUERY만 화면에서 생성·복원한다. 독립 서버의 기존 목표 API와 계산 모듈은 보존한다. 기존 플랫폼의 `LiveDecisionAgentPanel` 관련 앞선 절과 공유 조직 업무/API는 이번 변경 범위에 포함하지 않는다. 상세 API와 실행 제약은 [독립 앱 설계](standalone-goal-agent.md)를 따른다.
+
+| 모듈 | 함수·메서드 | 호출 관계와 부작용 |
+| --- | --- | --- |
+| `goal_agent/app.py` | `problem`, `public_analysis`, `create_app`, `create_app.boundary`, `create_app.business_error`, `create_app.invalid_value`, `create_app.client`, `create_app.discard_session`, `create_app.require_session`, `create_app.get_analysis`, `create_app.health`, `create_app.get_config`, `create_app.accounts`, `create_app.login`, `create_app.auth_session`, `create_app.logout`, `create_app.bases`, `create_app.create_analysis`, `create_app.analyses`, `create_app.analysis_detail`, `create_app.recalculate`, `create_app.execute_run`, `create_app.chat`, `create_app.run_detail`, `create_app.report`, `create_app.draft` | FastAPI 경로 → 사용자 세션·revision 확인 → 업무 조회 또는 실제 LangGraph. 메모리만 저장하고 모델키/업무토큰은 응답하지 않음. 인증 만료·권한 상실은 세션/진행 실행 폐기, 일시 업무 장애는 세션 유지. |
+| `goal_agent/business.py` | `BusinessError.__init__`, `_identifier`, `_integer`, `_object`, `_now`, `BusinessClient.__init__`, `BusinessClient._request`, `BusinessClient.accounts`, `BusinessClient.login`, `BusinessClient.me`, `BusinessClient.logout`, `BusinessClient.bases`, `BusinessClient.snapshot`, `BusinessClient._assert_latest`, `BusinessClient.query` | 허용 경로·범위 검증 → 실제 공용 HTTP. 로그인/로그아웃 및 저장 틀의 읽기 전용 자료·XLSX POST 외에는 업무 GET만 수행. |
+| `goal_agent/calculation.py` | `_number`, `_text`, `_required_sales`, `_candidate_reason`, `_validate_candidate`, `_scenario_rows`, `calculate` | 입력·후보·보호 분류 검사 → Decimal → 시나리오/metrics. 원본과 DB 변경 없음. |
+| `goal_agent/config.py` | `load_config` | 선택 dotenv와 환경 읽기 → 공개 origin 검증. import 시 파일 생성 없음. |
+| `goal_agent/facts.py` | `fact_catalog`, `collect_facts`, `render_answer`, `organization_names`, `quote_catalog`, `collect_quotes` | 실제 관찰 구조 → 단위/조직/경로 fact → placeholder 렌더. quote ID로 같은 행의 조직·원문을 고정한다. 직접 숫자·다른 근거 인용을 거부한다. |
+| `goal_agent/graph.py` | `schema`, `model_observation`, `validate_decision_brief`, `Agent.__init__`, `Agent.trace`, `Agent.model_node`, `Agent.observe`, `Agent.propose`, `Agent.finish`, `Agent.tool_node`, `Agent.next_node`, `Agent.after_tools`, `Agent.execute` | LangGraph model/tools 조건 분기 → API·계산 관찰 → 후보/답변·선택적 핵심 판단 검증. 큰 관찰도 전송한 facts/quotes ID와 생략 범위를 보존. 실제 모델/도구 실행과 메모리 trace만. |
+| `goal_agent/provider.py` | `Provider.__init__`, `Provider.generate` | 등록 도구/문맥 → Responses store=false → 실제 함수 호출. 비밀과 추론 원문 로깅 없음. |
+| `goal_agent/reports.py` | `decision_requests`, `evidence_details`, `report_data`, `render_report`, `request_draft` | 공개 분석의 동일 revision → JSON·이스케이프 HTML·초안. 파일 저장/발송 없음. |
+| `web/api.js` | `request`, `abortRequest`, `abortFromCaller` | 같은 출처 쿠키 요청과 화면 갱신. 서버 계산값만 표시하고 외부 텍스트는 escaping한다. |
+| `web/app.js` | `$`, `text`, `renderDashboard`, `loadTimeline`, `selectTimelineMonth`, `loadDashboard`, `showWorkspace`, `openDashboardChat`, `renderDashboardCase`, `loadDashboardCase`, `setBusy`, `renderIntentWorkspace`, `submitIntent`, `createQueryAnalysis`, `clearBasisResult`, `renderMonthlyPnl`, `restoreConversation`, `renderQueryAnalysis`, `connection`, `toast`, `hideToast`, `openDialog`, `syncDialogScroll`, `perform`, `bootstrap`, `renderAccount`, `loadAccounts`, `openAuth`, `login`, `clearAnalysisSession`, `logout`, `loadBases`, `restoreAnalysisBasis`, `refreshAnalysis`, `renderEmpty`, `renderAnalysis`, `renderTrace`, `addMessage`, `sendPrompt`, `adoptRun`, `resumeRun`, `pollRun`, `showSources`, `renderSources`, `resetRequestDraft`, `openRequest`, `copyDraft`, `openReport`, `changeReportMode`, `openReportFollowup`, `copyMonthlyFlash`, `loadTemplates`, `sameTemplateId`, `previewTemplate`, `downloadTemplate`, `saveBlob`, `openHistory`, `loadHistory`, `restoreRecentAnalysis`, `restoreAnalysisRun`, `handleClick`, `handleSubmit`, `handleChange`, `handleInput`, `handleKeydown` | 월별 관제와 오른쪽 대화의 인증·조회·복원·보고·초안 동작. PNL_QUERY만 생성·복원하며 같은 출처 쿠키 API를 사용한다. 화면 금액·순위는 서버 값을 표시한다. |
+| `web/presentation.js` | `escapeHtml`, `formatEok`, `readable`, `validateAnalysis`, `constraintLabels`, `evidenceCards` | 같은 출처 쿠키 요청과 화면 갱신. 서버 계산값만 표시하고 외부 텍스트는 escaping한다. |
+
+
+### 독립 Agent 연결 보완 (2026-12-02)
+
+| 모듈·함수 | 입력·출력·호출 관계·부작용 |
+| --- | --- |
+| `goal_agent.evidence.child_paths/at_pointer/evidence_page` | 현재 분석 관찰 ID·section·JSON pointer·페이지 → 원문/facts/quotes 및 전체 건수·nextOffset. 외부 API·파일 없이 원문을 재사용하고 큰 행은 세부 경로로 안내. 다른 분석 ID·잘못된 경로 거부. |
+| `graph.Agent.model_node/observe/tool_node/execute` | 신규 인사이트·과거 월·저장 틀 미리보기 도구를 모델에 제공. `read_evidence`는 기존 관찰 재사용, 동일 원문 관찰은 같은 ID 보존. 종료 직전 모델 호출은 실제 근거의 최종 답변에 예약. 틀 미리보기 성공 시 `reportTemplateSelection`만 선택하고 파일 저장은 실행하지 않음. |
+| `facts.fact_catalog/collect_facts/render_answer` | 일반 금액·인사이트 계획 차이·보고서 정확 `won`·기준 월·명시적 응답 건수를 각각 WON/PERCENT/PERCENT_POINT/PERIOD/COUNT로 구분. 워터폴 amount·기여 합계 total·항목명·영업이익률 %와 차이 %p를 실제 DTO 경로에 연결. 보고서 반올림 value·delta·missing 셀은 수치로 승격하지 않음. 자연어에는 간결한 값만, `answerFacts`에는 경로·조직·단위를 유지. |
+| `business._objects/_insight_period/_check_template_tree` | 객체 배열·인사이트 기간·저장 틀 트리 검증. SQL/query/qspec/metricId와 다른 기간의 틀은 거부. 외부 호출 없음. |
+| `BusinessClient._historical_basis/_completed_insight_run` | 과거 연월 또는 선택 마스터 → 비교 전용 기준/최신 완료 실행. GET만 수행, 현재 목표 기준 변경 없음. |
+| `BusinessClient._assert_report_basis/_stored_template/template_preview/template_export` | 저장된 틀 ID·버전·기준 → 월간 미리보기 JSON/XLSX bytes. 마스터·보고서 기간·source를 대조하고 기존 읽기 전용 POST만 호출. SQL 입력·서버 파일·업무 DB 저장 없음. |
+| `app.create_app.lifespan/session_is_live/check_session_after_wait` | 메모리 수명과 네트워크 대기 후 세션 유효성 검사. 서버 종료·로그아웃 후의 늦은 응답/작업 차단. |
+| `app.create_app.login/create_analysis` | 동시에 처리 중인 예약까지 세션·검토안 상한에 포함. 실패 시 예약 해제, 동일 세션 중복 로그인 차단. |
+| `app.create_app.settle_run/run_finished` | 완료·실패·시작 전 취소를 한 번만 반영하고 busy/revision/작업 정리. API 쓰기 없음. |
+| `app.create_app.report_templates/template_preview/template_export` | 소유 검토안·expectedRevision·저장 틀 ID/버전 → 업무 자료 조회·안전한 attachment. 대기 후에도 revision·세션 검사. 사용자 SQL 필드 거부. |
+| `web/review-flow.js startReview/recalculateAndReview/sameRevision/templateSelectionUpdate` | 계산 성공의 새 revision으로 Agent 재판단 연결. 틀 선택은 selectedRunId로 같은 실행 재렌더와 새 실행의 재선택을 구분. 모델 실패와 계산 성공을 분리하고 문서 버전 불일치 차단. |
+| `web/template-preview.js templateCell/templateTable/hasHeaderCell/tableMarkup/hasCells/blockMarkup/templatePreviewMarkup` | 업무 API의 표시 값·단위·결측·표 병합 → 안전한 HTML 미리보기. 금융 값 재계산 없이 XSS/잘못된 표 구조 차단. |
+| `web/presentation.js evidenceFacts/evidenceQuotes/filterEvidence` | 실제 수치/조직 원문 우선 카드와 확보한 자료 내 검색. 검색을 새로운 전체 업무 조회로 표시하지 않음. |
+| `web/app.js restoreAnalysisBasis/refreshAnalysis/adoptRun/resumeRun/renderSources/restoreRecentAnalysis/restoreAnalysisRun/handleInput` | 새로고침·연결 오류·revision 변경 때 현재 세션의 기존 검토/실행 복원. 새 모델 실행과 재연결을 구분. |
+| `web/app.js changeReportMode/loadTemplates/sameTemplateId/previewTemplate/downloadTemplate/saveBlob/releaseBlob` | 저장 틀 선택·버전 미리보기·사용자 클릭 XLSX 다운로드. 모델이 선택한 틀은 한 번 적용하며 이후 수동 선택을 존중. 임시 Blob URL은 사용 후 해제. |
+
+`public_analysis`는 내부 busy/history/currentProfitWon/_calculationWarnings를 제외하고, 소유 세션의 실행 복원을 위한 `activeRun: {id} | null`만 공개한다. 계산 경고는 app 재계산과 graph 계산에서 현재 결과로 교체하며 기준본·조회 범위 경고는 보존한다. `Agent.observe`는 원문 800KB·파생 인용 포함 4MB·관찰 40개를 별도 검사한다. 1,000행의 정상 크기 소명이 facts/quotes 중복 때문에 전체 거부되지 않도록 하고, 한도 초과 시 조직·월·비교 유형 분할과 미확인 범위를 안내한다.
+
+`facts.render_answer(compact=True)`는 문장 끝의 금액 인용 나열에 실제 subject·label을 붙여 의미를 보존한다. 자연스럽게 문장 안에 연결된 단일 인용은 값·단위만 표시한다. 숫자·판정을 새로 계산하거나 모델 의미를 재작성하지 않는다.
+
+
+### 소명·판단 인터페이스 (2026-12-02)
+
+이 절의 `app.js` 목표 화면·키워드 칩 연결은 이전 구현 기록이다. 2026-12-03에 해당 UI 함수와 진입점을 제거했다. 보존된 순수 표시 모듈·백엔드 계약의 명세는 유지하며 현재 화면의 호출 관계는 아래 「대시보드와 상시 대화」를 따른다.
+
+| 모듈·함수 | 호출 관계·범위·부작용 |
+| --- | --- |
+| `business.review_evidence_row`, `BusinessClient.review_explanation` | 현재 분석의 실제 insight_signal 행에서 reviewItemId·explanationId를 확인 → GET 검토 상세 → 동일 원문·월·실적 구분·최신 실행 대조. 실제 reviewNote/verdict만 제공하며 기획 검토자/시각·추진 승인·실현 효과는 추정하지 않음. |
+| `graph.schema`, `Agent.tool_node` | 19번째 모델 도구 `review_explanation`으로 조직 원문과 현재 기획 검토 기록을 연결. 읽기만 실행하며 소명 수락을 다른 업무 승인으로 승격하지 않음. |
+| `web/review-cases.js reviewCases/formatWonEok/filterReviewCases/reviewCaseCounts` | 실제 관찰 → 같은 사건의 화면 모델·원값을 보존한 억 단위 정수 표시·확보한 자료 검색·범위 내 건수. API 호출·업무 저장·금융 금액 재계산 없음. |
+| `web/review-cases.js textValue/moneyValue/identifier/caseStatus/sameBasis/caseBalance/caseMonths/acceptedExplanations/baseCase/withDetail/explanationCase/connectPlanningReviews` | 원천 형식·기준·실행·소명 ID를 확인하고 조직 원문/기획 메모/자동 해석을 구분. 계획 차이는 정산 잔액으로 변환하지 않으며, 추정·결측·거래 반영액 미확인을 유지. |
+| `web/review-view.js statusBadge/periodLabel/money/reviewListMarkup/claimMarkup/planningMarkup/monthTableMarkup/approvalMarkup/reviewDetailMarkup/reviewEmptyMarkup/reviewSummaryMarkup` | 정규화 사건 → 이스케이프된 목록·검토 카드·원문·월별 표·독립 승인 단계·임시 메모. 새로운 판정·승인·재무 계산·파일 생성 없음. |
+| `web/app.js renderReviewWorkspace/renderReportFollowup/loadReviewCases/askReviewCase` | 단일 보고서의 소명 선택·접힌 검색·필터, 사건과 연결된 최신 답변 및 후속 질문 표시. 실제 모델 도구 실행은 명시적 조회/검토 동작에서만 시작. 메모는 탭 메모리이며 요청 시 미승인 사용자 문맥으로 전송. |
+| `web/app.js handleClick/handleInput/setBusy/submitGoal/renderAnalysis/clearAnalysisSession` | 새 화면 동작을 기존 인증·revision·실행 복원에 연결. 세션 변경 시 메모·선택을 비우고 실행 중 중복 요청 차단. |
+
+`review-workspace.css`는 소명 검토 범위의 문서형 카드와 반응형 표시를 담당한다. `index.html`은 하나의 의사결정 보고서 본문에 소명 근거를 포함하고, 기존 목표 시나리오를 하단 펼침 영역에 보존한다. 인터페이스의 업무 단계는 소명 수락·추진 승인·효과 확인을 독립적으로 표시한다.
+
+
+선택 소명 검토의 `graph.focus_signal_context/focused_evidence`는 현재 기준·최신 조회 목록의 실제 ID와 완료 실행을 고정하고, 다른 사건의 상세·기획 의견·종료 인용을 거부한다. `app.Chat.focusSignalId`는 화면에서 명시적으로 선택한 사건에만 사용한다. `web/review-flow.startReview`는 이 범위를 별도 요청 필드로 전달하며 자유 대화에는 추가하지 않는다. `web/app.toggleConversation`은 보조 대화를 열 때 이동하고 닫으면 이전 보고서 위치로 돌아간다. 업무 API·모델을 호출하지 않는다.
+
+
+### 근거 연결과 정수 표시 (2026-12-02)
+
+이 절의 `app.js` 목표 화면·키워드 칩 연결은 이전 구현 기록이다. 2026-12-03에 해당 UI 함수와 진입점을 제거했다. 보존된 순수 표시 모듈·백엔드 계약의 명세는 유지하며 현재 화면의 호출 관계는 아래 「대시보드와 상시 대화」를 따른다.
+
+| 모듈·함수 | 호출 관계·범위·부작용 |
+| --- | --- |
+| `web/display-numbers.js decimalParts/formatCompactNumber/displayCompactFact` | 정확한 십진 문자열 또는 안전한 정수 → BigInt 계수 → 화면 정수 반올림. 반올림값에 `약`, 비영 소액에 `1단위 미만`과 방향 표시. 숫자 소수·결측·잘못된 입력은 미확인. 원값·원문·JSON·서버 계산 변경 없음. |
+| `web/display-numbers.js isJsonDocument/protectedTextRanges/hasFactBoundaries/longerDisplayFirst` | 모델 표시 문장·일치 위치·fact 표시 문자열 → JSON 여부, 인용/코드 보호 범위, 숫자·부호·식별자 경계, 긴 문자열 우선 순서. 닫히지 않은 인용은 끝까지 보존. 외부 호출·원문 변경·숫자 의미 추론 없음. |
+| `web/display-numbers.js displayFactText` | 검증된 모델 문장·해당 answerFacts → 금융 fact.display와 독립적으로 완전 일치한 위치만 정수 표시한 문자열. 상충한 변환·인용·코드·JSON은 유지하고 일회 치환으로 재처리 방지. text/facts/API 원값 변경, 미확인 수치 보완 없음. |
+| `web/presentation.js formatEok/evidenceFacts`, `web/review-cases.js formatWonEok` | 공통 표시 함수 호출. 근거의 단위가 명시된 경우에만 화면 수치를 정수로 바꾸고, 인용 원문과 기간·건수는 그대로 유지. |
+| `web/app.js money/moneyMarkup/renderAnalysis/renderScenarios/reportMarkup/renderBriefing` | 억 단위 서버 값 → 단위를 포함한 요약 문자열 또는 이스케이프 HTML. 원 입력·API 요청은 그대로 사용. 반올림된 개별 값을 정확한 등식으로 보여 주지 않고 조건부 전망 관계로 설명. |
+| `web/review-view.js connectionEvidence` | 실제 evidenceIds·소명 식별자·조직·대상 월 → 연결된 조직 설명·월별 관찰·같은 소명의 검토 의견. 문장 유사도·계획 차이로 인과관계 또는 효과 확인을 만들지 않음. |
+| `web/review-view.js linkedNumbersMarkup/connectionProofMarkup` | 연결 정보 → 대표 월별 관찰과 펼칠 수 있는 연결 기준. 분석 기준본과 각 월 원천 기준본을 구분하며 금액 합산·상태 변경 없음. |
+| `web/review-view.js reviewSummaryMarkup/reviewDetailMarkup` | 확보한 cases로 연결 건수 계산 → 3단 근거 카드. 조회 목록만 있는 건은 미연결로 표시. 전체 월별 수치·승인 단계는 기본 접힘. |
+
+`moneyMarkup`의 `.money-unit`은 시나리오/브리핑 라벨의 줄바꿈 스타일과 분리한다. 계획·실적 정밀값은 서버에 남고 화면의 정수 표시는 조회 범위와 출처 연결을 읽기 위한 요약이다.
+
+
+### 단일 보고서 구성 (2026-12-02)
+
+이 절의 `app.js` 목표 화면·키워드 칩 연결은 이전 구현 기록이다. 2026-12-03에 해당 UI 함수와 진입점을 제거했다. 보존된 순수 표시 모듈·백엔드 계약의 명세는 유지하며 현재 화면의 호출 관계는 아래 「대시보드와 상시 대화」를 따른다.
+
+- `web/app.js changeWorkspace`와 화면 탭 상태·이벤트를 제거했다. `renderReviewWorkspace`는 현재 보고서 안의 근거 부분만 갱신한다.
+- `renderReportFollowup(selected)`는 선택 소명의 질문·초안 DOM을 `decisionNextBody`로 이동하고, 기존 소명 해석은 접힌 세부 근거로 둔다. 동일 ID의 입력을 복제하지 않으며 메모는 기존 탭 메모리와 사건 키를 사용한다. `missingInformation`만 추가 확인 목록으로 표시하고 승인 결정은 생성하지 않는다.
+- `submitGoal`의 새 분석은 기존 `INITIAL_REVIEW`와 소명 연결 요청을 합친 한 번의 `sendPrompt`로 시작한다. 기존 분석의 목표 변경·재계산은 원래 revision 검증과 재판단을 유지한다.
+- `toggleConversation`은 단일 보고서의 보조 대화만 여닫는다. 분석·기준본·선택 소명을 변경하지 않는다.
+
+### 키워드 요청과 구조화 판단 (2026-12-02)
+
+이 절의 `app.js` 목표 화면·키워드 칩 연결은 이전 구현 기록이다. 2026-12-03에 해당 UI 함수와 진입점을 제거했다. 보존된 순수 표시 모듈·백엔드 계약의 명세는 유지하며 현재 화면의 호출 관계는 아래 「대시보드와 상시 대화」를 따른다.
+
+호출 흐름은 `intentForm → submitIntent → buildKeywordRequest → sendPrompt/startReview → graph.Agent → finish_answer → public_analysis → verifiedDecisionBrief → renderAnalysis`다. 로그인·기준 확인 전 요청은 탭 메모리에 보존하며, 칩은 문구만 보조하고 실제 도구 선택을 대신하지 않는다.
+
+| 모듈·함수 | 입력·출력·호출 관계·예외·부작용 |
+| --- | --- |
+| `web/keyword-intent.js validatedInput/toggleKeyword` | 문자열·허용 키워드 → 최대 180자의 원문과 독립 칩 추가·제거 결과. 앞뒤 공백 외 원문·숫자를 유지하고 잘못된 형식·길이·키워드는 Error. API·모델 호출, 목표·기간 변경 없음. |
+| `web/keyword-intent.js buildKeywordRequest` | 짧은 요청 → 원문을 JSON으로 구분한 최대 800자 LangGraph 요청. 형식·이스케이프 후 길이 초과는 Error. 고정 기준·숫자 인용·미확인 안내를 요청하되 금액 파싱·도구 라우팅·자동 필터는 하지 않음. |
+| `web/keyword-intent.js validText/verifiedDecisionBrief` | 공개 분석의 선택적 brief → 문장·배열·길이·실제 관찰과 답변 인용 ID를 확인한 복사본 또는 null. 없는 논점·핵심어 생성, 원문 수정, 외부 호출 없음. |
+| `web/keyword-intent.js decisionBriefMarkup` | 검증된 brief → displayFactText로 실제 인용값만 정수 표시한 판단 근거·다음 행동의 이스케이프 HTML 또는 빈 문자열. 출처가 없는 응답을 화면 결론으로 보완하지 않음. |
+| `web/app.js renderIntentWorkspace/submitIntent` | 입력·로그인·분석·실행 상태 → 잠금/상태/허용 후속 버튼 및 실제 검토 요청. 분석 유무로 body.has-analysis를 적용해 상단 UI 압축. 기준이 없으면 입력을 보존해 기존 계정·목표 확인 UI로 이동. 실패 시 입력 유지, API·모델 오류 전파. 키워드 전용 API·모델 호출 없음. |
+| `web/app.js login/submitGoal/clearAnalysisSession/adoptRun/pollRun/renderAnalysis` | 보류 요청·서버 분석·실행 응답 → 기준 확인 후 한 번의 요청, brief 표시 또는 기존 본문 유지, 검증된 action 버튼. 세션 변경 시 요청 상태 초기화, 새 실행 시 이전 후속 버튼 제거. actions는 현재 실행의 UI 동작이며 승인 결과가 아님. |
+| `web/app.js sendPrompt(message, focusSignalId, displayMessage)` | 모델 요청·선택 사건·선택적 사용자 표시 원문 → 기존 startReview와 실행 채택. 표시 원문을 검토 기록에 사용하고 모델에는 실제 요청을 전달. 입력·모델 설정·API 오류 전파. 새 도구·계산 조건 생성 없음. |
+| `web/app.js renderAnalysis/renderReviewWorkspace/addMessage/reportMarkup/renderBriefing` | 현재 answerFacts → brief 제목·핵심어, 본문·초기 답변, 선택 소명에 연결된 답변, Agent 발언, 화면 검토서·브리핑의 모델 답변에 displayFactText 적용. 사용자 발언·소명 원문·출처 JSON·서버 내보내기 원본은 유지. 정수 표시는 DOM 출력이며 저장값·계산 변경 없음. |
+| `goal_agent.graph.validate_decision_brief` | optional object/null·실제 관찰·본문 인용 ID → 검증된 brief와 사용한 facts. headline 120자/rationale 500자/nextStep 300자/keywords 최대 4개·각 24자, 필수 구조와 치환 후 길이도 검사. 직접 숫자·선택 범위 밖 fact·구조 오류는 ValueError. 호출 중 분석·실행 변경 없음. |
+| `goal_agent.graph.Agent.finish` | 기존 종료 계약과 optional decisionBrief → 본문·미확인·brief를 전부 검증한 후 메모리에 반영. brief에 실제 evidenceIds를 붙이고 brief 사용 facts를 answerFacts와 합쳐 중복 제거. invalid brief면 기존 본문·실행의 부분 변경 없음. 생략·null은 구형 호환. |
+| `goal_agent.app.public_analysis` | 내부 분석 → 비밀·실행 내부값을 제외한 공개 복사본. 구형 분석에도 decisionBrief:null 제공, 원본 변경 없음. |
+| `goal_agent.app.create_app.create_analysis/recalculate/execute_run/settle_run`, `graph.Agent.execute` | 생성·목표 변경·재실행·실패 → 이전 decisionBrief 초기화. 새 revision과 답변의 근거만 사용하며 focus 상세 실패의 부분 응답에도 과거 brief를 재사용하지 않음. 기존 업무 DB·원본 계산 변경 없음. |
+| `tests/test_decision_brief.py decision_fixture/brief_payload/BriefProvider.generate` 및 테스트 메서드 | 합성 메모리 관찰·모델 대역 → 실제 fact 합치기, 모든 문구의 숫자 검사, 인용 범위·길이·구조·일괄 검증·호환·생성/재계산/실패 초기화 회귀 10개. 실패는 AssertionError. 외부 모델·DB·파일 생성 없음. |
+
+`index.html`의 `intentWorkspace`와 `decisionKeywords/decisionBriefBody`는 같은 보고서의 입력·요약 영역이다. `review-workspace.css`는 입력 칩, 구조화 판단 두 구역, 후속 버튼과 모바일 배치 및 분석 후 상단 압축을 담당한다. 기존 `answer` 값과 소명 원문은 보존하고, 모델 문장의 실제 fact 인용만 표시 단계에서 정수로 요약한다. 유효한 brief가 없으면 기존 본문 표시를 유지하며 목표·기간 변경은 명시적 UI 확인과 기존 API 계약을 따른다.
+
+### 독립 Agent 기준월 손익 조회
+
+| 함수·정의 파일 | 입력 → 호출·반환·제약 |
+| --- | --- |
+| `goal_agent/app.py create_app.create_analysis / require_goal` | `CreatePnlQuery`의 확정 마스터·연도 → 기존 `BusinessClient.bases`로 인증된 확정본을 확인하고 세션 메모리에 `PNL_QUERY`를 생성. 미확정·다른 연도는 오류. 목표 계산·검토서·초안은 `require_goal`로 상태 검사. |
+| `goal_agent/business.py _money / _monthly_comparisons` | 기존 조직별 실적·부호 있는 차이 문자열 → Decimal, 계획액, 차이 순서, 비교 식별자. 비교 결측은 유지. 유형 오류·중복 조직은 `BusinessError`. 입출력 외 부작용 없음. |
+| `goal_agent/business.py BusinessClient.query / monthly_pnl` | 월간 조회 도구·고정 기준·선택 조직 → 기간이 MONTH인 기존 Home 집계와 같은 월·조직·ACTUAL_VS_PLAN 수락 소명. 인가 오류 전파, 소명 범위 또는 기준 불일치는 별도 상태. 업무 API GET과 메모리 가공만 수행. |
+| `goal_agent/graph.py Agent.model_node / tool_node / execute / model_observation` | 조회 모드에서는 목표 계산 도구를 제외하고 월간 도구를 선택할 수 있다. 월간 조회의 성공 근거 ID를 현재 결과에 기록. 대량 관찰은 미달 요약과 원문 탐색 경로를 보존. 실제 모델 호출과 허용 업무 조회·메모리 상태 갱신. |
+| `goal_agent/facts.py fact_catalog / collect_facts` | 월간 관찰에서 기준월과 정밀 영업이익 실적·계획·차액의 원문 인용을 생성. 결측은 제외. 파일·업무 상태 변경 없음. |
+| `web/app.js submitIntent / createQueryAnalysis / clearBasisResult` | 사용자 요청과 선택 기준 → 필요할 때 조회 분석을 만든 뒤 기존 chat 실행. 기준 교체 시 폴링과 보고서·선택 상세를 무효화. 입력·권한·실행 오류는 화면에 전달한다. |
+| `web/app.js renderAnalysis / renderQueryAnalysis / renderMonthlyPnl`, `web/presentation.js validateAnalysis` | 현재 분석의 모드와 월간 관찰 ID → PNL_QUERY의 대화와 월간 비교. 목표 분석은 화면 반영 전에 거부한다. 월간 보고서를 먼저 표시하고 최신 근거가 없으면 숨긴다. 계약 오류는 `validateAnalysis`가 전달하며 표시 외 계산·저장 없음. |
+| `web/monthly-pnl.js monthlyPnlReport / exactWon / monthlyPnlMarkup / detailMarkup / explanationStatus` | 실제 관찰 → 같은 마스터·월·비교의 서버 행과 순서를 표시. 원 단위 문자열에 자릿수 구분만 적용. 선택 행과 기준이 일치하는 소명 원문을 HTML 이스케이프해 표시하며 누락과 조회 실패를 구분. 외부 조회·저장 없음. |
+
+기본 대화에 쓰는 함수는 다음과 같다.
+
+| 함수·정의 파일 | 입력 → 호출·반환·제약 |
+| --- | --- |
+| `web/app.js submitIntent / sendPrompt / pollRun` | 사용자 원문 → 기존 조회 분석·chat API·실행 조회 → 검증된 월간 사실 또는 서버 답변. 로그인 전 요청은 이어가고 시작 실패 시 입력을 보존한다. |
+| `web/app.js showWorkspace / renderIntentWorkspace / restoreConversation` | 현재 분석·복원 응답 → 대시보드와 오른쪽 대화를 항상 표시하고 입력·최근 답변·근거 링크를 갱신. 복원된 답변에 임의 질문을 붙이지 않는다. DOM 변경만 수행. |
+| `web/app.js addMessage / showSources / renderSources / renderMonthlyPnl` | 현재 실행의 답변·근거 ID → 평문 대화와 범위가 표시된 근거 모달 또는 접힌 월간 비교. 새 실행과 기준 교체 때 이전 상세를 재사용하지 않는다. 추가 API·저장 없음. |
+| `web/monthly-pnl.js monthlyPnlAnswer` | 검증된 월간 관찰 → 실제 차액·미달 조직 또는 확인되지 않은 비교 범위를 담은 원 단위 문장. 정렬·반올림·원값 변경 없음. |
+
+| 관리자 대시보드 함수·정의 파일 | 입력 → 호출·반환·제약 |
+| --- | --- |
+| `goal_agent/app.py create_app.dashboard_basis / create_app.dashboard`, `goal_agent/dashboard.py dashboard_overview` | 인증 세션과 연도·확정본 ID → 사용 가능한 확정본 검증 → 기존 MONTH와 YEAR 조회 → 현재 대시보드 요약. 업무 조회만 수행하며 권한 오류와 다른 기준은 거부한다. |
+| `goal_agent/dashboard.py _monthly_summary / _kpis / _amount / _explanation_cases` | 월간 관찰과 확정 KPI 값 → 조직별 계획·실적·순위 및 소명 건수와 상태당 일부 미리보기. 수락 소명은 220자까지 발췌하고 수락 전 항목은 확정된 사유 없이 표시한다. |
+| `goal_agent/app.py create_app.dashboard_explanation`, `goal_agent/business.py _accepted_explanation_case` | 확정 기준·조직·소명 ID → 기획 권한 및 해당 월 최신 확정 여부 검사 → 같은 비교의 수락 원문 한 건. 누락·다른 조직·다른 기준은 반환하지 않으며 모델을 호출하지 않는다. |
+| `web/app.js loadDashboard / renderDashboard / showWorkspace / openDashboardChat` | 현재 계정·기준과 섹션 선택 → 대시보드 HTTP 응답의 기준을 대조하고 활성 화면·입력을 갱신. 늦게 도착한 이전 기준 응답을 버리고 보내기 전에는 모델 호출 없음. |
+| `web/app.js renderDashboardCase / loadDashboardCase` | 선택 소명의 사유·항목 차이를 표시하고 원문을 요청한다. 돌려받은 기준·기간·조직·소명·비교 방식이 일치할 때만 현재 카드의 발췌를 원문으로 바꾼다. |
+| `web/dashboard-view.js dashboardMarkup / dashboardQuestion / matchingSnapshot / amountMarkup / countLabel / askButton` | 검증된 스냅샷·항목 ID → 안전한 HTML, 대시보드 수치·출처·조직별 질문 제안. 0과 결측을 구분하고 브라우저에서 금액·순위를 계산하지 않는다. |
+| `web/dashboard-view.js casePreviews / controlLane / controlCaseCard / controlCaseList / controlQueue` | 검증된 월간 자료·소명 미리보기 → 실적·계획·소명·후속 검토 단계와 수락 상태별 사유 카드. 항목 차액과 조직 영업이익 차액을 각각 표시한다. |
+| `web/dashboard-charts.js chartAmount / chartScale / chartAxis / chartBar` | 원 단위 문자열 → 부호와 결측을 보존한 숫자 라벨·공통 영점·축·막대. 요약 금액의 반올림을 표시하고 정확한 원값은 title과 접근성 이름으로 제공한다. |
+| `web/dashboard-charts.js organizationChart / explanationStatus` | 현재 월간 조직 집계·소명 상태 → 실적 또는 서버 계획 차이 가로 막대와 전체 조회 범위의 상태 도넛. 0건과 조회 불가를 구분한다. |
+| `web/dashboard-charts.js acceptedCases / explanationChart / dashboardCharts` | 같은 기준월·조직·비교의 수락 소명 미리보기 → 차액 발산 막대·사유와 원문 선택. 전체 도표를 구성하며 금액·순위를 새로 계산하지 않는다. |
+
+| 월간 보고·후속조치 함수·정의 파일 | 입력 → 호출·반환·제약 |
+| --- | --- |
+| `goal_agent/app.py SelectedExplanation / Chat / create_app.chat` | 관제에서 선택한 조직·소명 ID → 엄격한 요청 스키마 → 실행의 selectedExplanation 고정. 인사이트 사건 선택과 동시 사용은 거부한다. |
+| `goal_agent/followups.py _source_case / _draft_lines` | 실제 단건 소명 근거와 모델 질문·조치 → 기준·조직·소명·원문 검사와 fact 인용 문장. 각 1~5개·300자 제한, 근거 없는 숫자를 거부한다. |
+| `goal_agent/followups.py prepare_followup / current_followup / request_text` | 검증 근거 → 미지정 담당·기한의 메모리 초안 → 현재 포인터와 원문 재검증 → 추가 확인 요청 평문. 발송·배정·등록 없음. |
+| `goal_agent/graph.py Agent.tool_node / Agent.finish / Agent.execute` | 선택 단건 조회 → prepare_followup → 초안 근거 인용 후 OPEN_DRAFT. 새 실행은 이전 초안 포인터를 제거한다. 월간 보고 OPEN_REPORT는 현재 전사 monthly_pnl 근거를 요구하며, 이번 실행의 저장 틀 미리보기는 기존 경로를 유지한다. |
+| `goal_agent/monthly_report.py _amount / monthly_evidence` | 현재 월간 관찰 → 정밀 원 금액 및 같은 기준·기간·출처·전체 조직·수락 소명 검사. 결측을 유지하고 금액·순위를 다시 계산하지 않는다. |
+| `goal_agent/monthly_report.py _flash_text / monthly_report_data` | 검증된 월간 관찰 → 메일 속보 초안·3장 보고 DTO·한계·선택 후속조치. 다른 소명 초안 연결을 거부하고 파일을 만들지 않는다. |
+| `goal_agent/app.py create_app.report / create_app.draft` | 같은 revision의 PNL_QUERY → 월간 보고 JSON 또는 검증된 초안 JSON. 목표 모드는 기존 보고·초안을 유지하며 파일 생성·발송 없음. |
+| `web/review-flow.js startReview` | 사용자 질문과 선택 ID → chat의 구조화 selectedExplanation. 잘못된 ID·미허용 필드·복합 선택은 요청 전에 거부한다. |
+| `web/app.js resetRequestDraft / openRequest / copyDraft / handleInput` | 검증된 초안 → 기존 모달에서 요청·조치·담당·기한 편집 및 복사. 기준·계정·실행 변경은 메모리와 숨은 DOM을 비운다. |
+| `web/followup-view.js validFollowup / validDate / followupMarkup / followupPlanText / updateFollowupAction` | DRAFT·미발송 초안 → 안전한 표시·평문·편집 복사본. 편집 필드·실제 달력 날짜를 제한하며 업무 상태는 바꾸지 않는다. |
+| `web/monthly-report-view.js matchingReport / amountLabel / companyChart / planExplanation / organizationTable` | 현재 보고 원문 → 기간·출처 검사와 숫자 도표·계획 상태·백엔드 순서 표. 그래프 길이에만 실수를 쓰고 표시는 정확한 원값을 쓴다. |
+| `web/monthly-report-view.js acceptedCases / casePanels / page / monthlyReportMarkup` | 같은 비교의 수락 소명 → 좌 도표·우 원문 해석의 3장 미리보기와 소명별 후속 질문 버튼. 별도 PPT 파일을 만들지 않는다. |
+| `web/app.js openReport / changeReportMode / openReportFollowup / copyMonthlyFlash` | 현재 보고 JSON → 월간·저장 틀 미리보기 → 같은 조직·소명으로 후속 질문 또는 속보 복사. 전송 버튼 이전에는 모델 호출 없음. |
+
+### 대시보드와 상시 대화 (2026-12-03)
+
+`index.html`은 `dashboardView`와 `workGrid`를 같은 main에 배치한다. 목표 검토 메뉴·입력·후보·시나리오·브리핑 DOM은 제거했다. `dashboard.css`는 왼쪽 관제와 오른쪽 380~440px 대화를 두 열로 표시하고, 1000px 이하에서는 아래로 배치한다. 별도 대화 탭이나 닫기 오버레이는 없다.
+
+| 함수·정의 파일 | 입력 → 호출·반환·제약 |
+| --- | --- |
+| `web/app.js showWorkspace / renderDashboardCase` | 선택 문맥 또는 null → 상시 대화와 기준본 제목·사유. 선택 해제는 대화 기록을 유지하고 문맥만 비운다. DOM 변경, 모델 호출 없음. |
+| `web/app.js handleClick / handleSubmit / handleChange / handleKeydown` | 대시보드·대화·보고 이벤트 → 기존 조회·초안·후속 질문. 목표 화면 동작은 없음. 기준 변경은 이전 결과를 비우고 대시보드를 조회한다. |
+| `web/app.js perform(action, ...arguments_)` | 비동기 함수와 모든 입력 → 중복 실행 차단·잠금·결과 또는 null. 조직과 소명 ID를 모두 openReportFollowup에 전달한다. 인증·충돌·일반 오류를 표시하고 잠금을 복구한다. |
+| `web/app.js openHistory / loadHistory / restoreRecentAnalysis / renderAnalysis` | 세션 이력 → PNL_QUERY만 목록·자동 복원. 개별 목표 분석은 화면 갱신 전에 거부한다. 선택 문맥을 비우고 복원한 기준으로 대시보드를 조회한다. 현재 월간 관찰·저장 틀·동일 기준 초안 근거로 보고/초안 버튼을 복원하며 실행 중 기록은 기존 run을 이어받는다. |
+| `web/app.js renderEmpty / clearBasisResult / clearAnalysisSession / setBusy` | 새 대화·기준 변경·계정 만료 → 대화·초안·근거 초기화 또는 입력 잠금. 대시보드와 대화 영역은 계속 표시한다. 새 대화는 확정본 선택을 유지한다. |
+
+### 월별 손익 관제와 월 선택 (2026-12-03)
+
+| 함수·정의 파일 | 입력 → 호출·반환·제약 |
+| --- | --- |
+| `goal_agent/app.py create_app.timeline` | 인증된 사용자·연도·확정본 → dashboard_basis → dashboard_timeline → 대기 후 세션 재검사. 같은 출처 JSON 읽기이며 모델·분석 생성·파일 출력 없음. |
+| `goal_agent/monthly_timeline.py _check_basis / _checked_data` | 선택 기준과 월간 관찰 → ID·연월·MONTH·KRW·전사 범위·출처·계획 기간·확정 상태 검사. 불일치하면 ValueError 또는 BusinessError, 값 보완·외부 호출 없음. |
+| `goal_agent/monthly_timeline.py _company_summary` | 전사 KPI → OP 실적·차이 원값과 Decimal 실적−차이 계획, 매출·비용 원값. 중복 KPI·결측은 None. 조직 합계·연간 전망 혼합 없음. |
+| `goal_agent/monthly_timeline.py dashboard_timeline / read_month` | 기준월까지 월별 최신본·선택 기준월 본 → 최대 동시 3개의 기존 monthly_pnl → 12칸 상태. 미래·미확정월 미조회, 일반 오류는 해당 월 UNAVAILABLE, 인증·권한 오류는 작업 취소 후 전파. 기존 월간 요약과 전체 계획 출처를 유지한다. |
+| `web/app.js loadTimeline / renderDashboard` | 현재 계정·확정본 → 별도 월별 JSON 조회 → 같은 응답 기준 검사와 세로 관제 표시. 이전 요청 취소, 다른 기준의 늦은 응답 무시, 조회 실패는 월별 화면에 표시한다. 모델 호출 없음. |
+| `web/app.js selectTimelineMonth / handleClick / handleChange / setBusy` | 월·조직 셀 → 월별 결과 및 실제 선택 목록 검사 → 상세 조회 → 반환 연월·조직 재검사 → 해당 월 대화 제안. 연간 표 범위를 유지하고 진행 중 상세 요청은 새 요청으로 대체해 실제 완료를 기다린다. 월별 조직 필터와 명시적 기준 변경은 각각 표시·조회만 수행한다. |
+| `web/monthly-timeline.js compactAmount / amountMarkup / metricsFor / acceptedLabel` | 정밀 원문 금액과 조회 상태 → 정확한 원 title·약 표시 요약·전사/조직 선택·수락 범위 건수. 결측과 0을 구분하고 금액·건수를 재집계하지 않는다. |
+| `web/monthly-timeline.js monthEntries / organizationUnion / monthButton / metricCell / monthlyTable / organizationTable` | 12개월·조직·선택 기준 → 월별 출처·계획·실적·차이와 동일 월/조직 선택 버튼. 서버 조직 등장 순서 유지, 없는 조직은 선택 불가. 중복 월·개별 확정본·계획 기간 불일치는 해당 월 UNAVAILABLE로 차단하며 부분 계획은 범위를 표시한다. |
+| `web/monthly-timeline.js plotScale / plotY / plotX / plotAxes / chartMonths / barChart / companyTrend / legend` | 원 금액 → 공통 척도·영점의 SVG 좌표 및 월별 계획/실적·차이·전사 추이. 부호·정밀 원문 보존, 결측 사이를 연결하거나 값을 보간하지 않는다. |
+| `web/monthly-timeline.js stateMarkup / monthlyTimelineMarkup`, `web/dashboard-view.js dashboardMarkup` | 앵커 기준과 월별·현재월 상태 → 분리된 인증/로딩/오류와 표·차트·소명 상세의 세로 화면. 금액·순위 재계산과 모델/API 호출 없음. |
+
+### 업무 화면 선택과 맨먼스·월별 영업이익 연결 (2026-12-03)
+
+기본 왼쪽 화면은 `company`의 전사 월별 영업이익만 보여주며 오른쪽 대화는 유지한다. `control`, `organizations`, `explanations`, `workforce`는 요청할 때 여는 같은 작업 공간의 선택 화면이다. 대화의 호출은 `Agent.open_workspace → 실제 화면 선택 관찰 → finish_answer → 완료 run → currentWorkspaceSelection → applyWorkspaceSelection → openWorkspace`로 이어진다. 화면 선택은 자료 조회·인력 계산·채용 실행의 완료가 아니다. 선택한 실행의 근거와 `selectedRunId`가 일치할 때만 적용하며 같은 실행의 선택을 반복 적용하지 않는다.
+
+계산은 `workforceMarkup → 입력 이벤트 → workforce-state → workforcePayload → POST /api/workforce/simulate → resolve_workforce_baseline → simulate_workforce → attach_workforce_baseline → workforceMarkup` 흐름이다. 서버 `workforce.py`가 입력 검증과 Decimal 계산을 담당하고, `workforce-state.js`는 탭의 초안·선택 계약, `workforce-view.js/css`는 기준 요약·입력 폼·가정 비교표·월별 인원/비용 차트를 담당한다. 모델은 사용자가 명시한 시나리오만 입력 초안으로 전달하며 금액을 계산하지 않는다. 미지정 적용월은 빈 입력으로 남는다. `comparison`을 보내지 않는 인건비 전용 계산은 권한 재검증 외 ERP 조회 없이 선택한 목업 기준 또는 사용자 직접 입력을 사용한다.
+
+새 초안의 `baselineMode`는 mock이다. 인력 화면을 열거나 목업 모드의 연도를 바꾸면 `loadWorkforceBaselines → GET /api/workforce/baselines → require_session → load_workforce_baselines`가 `goal-agent/config/workforce-baseline-2026.json`을 읽는다. 목록은 `WORKFORCE_BASELINES/MOCK`, 데이터셋 ID·연도·기준일과 전사/조직별 인원·1인당 연간 인건비·연간 총인건비를 가진다. 화면은 이를 편집 불가 요약으로 표시하며 실제 인사 자료와 구분한다. 계산 요청에는 기준 수치 대신 `baselineRef: {datasetId, organizationId}`만 전송한다. 전사 및 인건비 전용은 organizationId null, 조직은 손익 대상과 같은 실제 ID를 사용한다. 서버가 다시 고정 파일에서 인원·단가를 선택하고 출처를 `baselineSource`에 붙여 `source: MOCK_BASELINE`으로 반환한다. 다른 연도·버전·조직의 값을 대신 쓰거나 클라이언트 기준 수치로 덮어쓰지 않는다. manual 모드와 방식 없는 기존 초안은 기준 인원·연 단가를 직접 입력하며, 목업 조회 없이 기존 원 단위 입력 계약을 유지한다.
+
+손익 연결을 선택하면 `workforceProfitContext → workforceProfitRequest`가 현재 확정본과 전사 또는 실제 조직의 식별자만 `comparison`에 붙인다. 서버는 `validate_workforce_comparison → dashboard_basis → dashboard_timeline → check_session_after_wait → attach_workforce_profit`로 같은 연도의 확정본·월별 출처·조직 범위를 검증하고 기존 조회 API의 금액을 읽는다. `1명 × 1개월 = 1 M/M`이며 월초 입퇴사 가정에 따라 월별 인원과 맨먼스가 같다. 가정 영업이익은 `해당 월 확정 실적 − 기준 인력안 대비 인건비 증감`이다. 기존 실적에 포함된 인건비 전체를 다시 차감하지 않으며 매출·기타 비용은 고정한다. 실적 없는 월과 기준월 이후는 손익을 산출하지 않고, 0·연간 전망·다른 연도의 실적으로 채우지 않는다.
+
+계산 결과의 `workforceProfitMarkup`은 같은 시나리오의 M/M·인건비 증감과 월별 계획·실적·가정 영업이익을 연결한다. `영업이익에서 보기`는 같은 확정본의 전사 또는 조직 화면 안에 비교를 표시하며, `가정 비교 닫기`는 입력을 보존하고 결과를 제거해 기존 손익 화면을 복원한다. 입력이나 기준본을 바꾸면 결과와 늦게 도착한 이전 응답을 무효화한다. 모든 경로는 ERP 실적·승인 계획·전망을 변경하지 않으며 인사 실행·모델 계산·파일 생성·영구 저장도 하지 않는다.
+
+| 함수·정의 파일 | 입력 → 호출·반환·제약 |
+| --- | --- |
+| `goal_agent/workforce.py _integer / _cost / _label` | 입력 정수·원 단위 십진 문자열·ID/이름 → 범위와 형식이 확인된 값. 불리언/실수 인원, 빈 이름, 제어 문자, 비양수·지수 표기 비용은 ValueError. 인원 한도 1,000,000명, 연 단가 한도 1조 원·소수 6자리. 정규화 외 부작용 없음. |
+| `goal_agent/workforce.py _normalized_inputs` | 연도·기준 인원·연 단가·시나리오 → 허용 필드만 포함한 입력. 연도 2000~2100, 시나리오 1~4개, 시나리오당 입퇴사 0~24행, 선택적 payAdjustment의 1~12월/퍼센트 문자열을 검사한다. 중복 ID·기간 밖 월·0명 이벤트·퇴직 단가 지정은 ValueError. 빈 이벤트는 현행 유지이며 채용 단가 미입력은 기준 단가를 사용한다. 원본은 변경하지 않음. |
+| `goal_agent/workforce.py _pay_rate` | 부호 있는 퍼센트 십진 문자열 → -100% 초과·1,000% 이하·소수 네 자리 이내 Decimal. 형식·정밀도·범위 오류는 ValueError. 실수 변환·반올림·부작용 없음. |
+| `goal_agent/workforce.py _decimal_text` | 유한 Decimal → 지수 표기·불필요한 소수 영·음수 영 없는 원 금액 문자열. 반올림이나 정밀도 변경, 외부 부작용 없음. |
+| `goal_agent/workforce.py _scenario_result` | 정규화한 한 시나리오·기준 기존 인원·기준 단가·기준 월 비용 → 12개월 인원/인건비/증감/영업이익 영향과 연말 인원·연간 합계. 월별 `manMonths`는 해당 월 인원, `deltaManMonths`는 기준 인원 대비 증감이며 연간은 월별 합계. 월초 입사부터 비용 포함, 월초 퇴직부터 제외. 선택한 payAdjustment는 적용월부터 기존·신규 인력 전체의 월 비용에 한 번 곱하고 월 총액을 원 단위 반올림하며 인원/M/M은 바꾸지 않는다. 퇴직은 기준 기존 인력에만 적용하고 신규 채용자 퇴직은 미지원. 누적 퇴직·인원 한도 오류는 ValueError. 다른 시나리오·업무 상태 변경 없음. |
+| `goal_agent/workforce.py simulate_workforce` | 직접 입력 payload → 검증 → 정밀도 80의 로컬 Decimal 문맥에서 독립 시나리오 계산. 기준 `annualManMonths`는 인원 × 12. 월 총인건비는 원 단위 ROUND_HALF_UP, 연간은 반올림한 월 비용 합계. 매출·기타 비용 고정 가정에서 영업이익 영향은 비용 증감의 반대 부호. `WORKFORCE_SIMULATION`, `UNCONFIRMED`, `USER_INPUT`, 정규화 입력·계산 가정·금액 문자열 반환. 입력/계산 오류는 ValueError. 이 함수 자체는 모델·ERP·네트워크·파일·저장 접근 없음. |
+| `goal_agent/workforce_baseline.py _validate_item` | 목업 기준 한 행·확인한 조직 ID 집합 → 필드/조직 ID·코드·이름/인원·단가·총액 검사. 인원 × 연간 단가와 연간 총액이 정확히 같아야 하며 중복 조직·잘못된 범위·형식은 ValueError. 확인한 ID를 seen에 추가하며 행·파일은 변경하지 않는다. |
+| `goal_agent/workforce_baseline.py _validate_dataset` | JSON 기준 객체 → 고정 kind/source/버전/연도/label·기준일 검사 → `_validate_item` → 전사 인원·총액과 전체 조직 합계 대조. 정밀도 80의 Decimal 문맥에서 총액을 확인하며 잘못된 계약·합계는 ValueError. 누락·불일치를 자동 보정하지 않고 외부 부작용 없음. |
+| `goal_agent/workforce_baseline.py load_workforce_baselines` | 명시한 조회 연도 → 승인된 고정 설정 JSON 읽기·검증 → 독립 기준 객체. 2000~2100 밖 연도·목업 계약 오류는 ValueError, 제공하지 않는 연도/파일은 BusinessError 404. 설정 파일 읽기만 수행하며 파일 생성·캐시·ERP·모델 접근 없음. |
+| `goal_agent/workforce_baseline.py resolve_workforce_baseline` | 계산 payload·검증한 손익 comparison → 순수 계산 입력과 선택 목업 출처 또는 직접 입력의 출처 None. baselineRef가 있으면 year/scenarios/baselineRef/comparison만 허용하고 데이터셋·연도·조직을 검증한 뒤 서버 파일의 인원·단가를 사용한다. 출처는 데이터셋 메타데이터와 선택 조직 행을 평탄화한 객체. 기준 수치 주입·다른 손익 조직·잘못된 참조는 ValueError, 없는 버전/조직은 BusinessError 404. 참조가 없으면 comparison만 제외한 기존 입력을 복사하며 파일을 읽지 않는다. 원본·ERP 변경 없음. |
+| `goal_agent/workforce_baseline.py attach_workforce_baseline` | 순수 계산 결과·서버가 선택한 기준 출처 → 목업이면 깊은 복사 결과에 `baselineSource`, `source: MOCK_BASELINE`, 목업 label/계산 가정을 표시한다. 직접 입력의 source None이면 원래 결과를 반환한다. 실제 ERP 인력으로 표현하거나 수치를 변경하지 않으며 예외·외부 부작용 없음. |
+| `goal_agent/workforce_profit.py validate_workforce_comparison` | 선택적 comparison 객체 → 양의 숫자 문자열인 `masterId`와 `organizationId` 또는 전사 null만 가진 새 객체. 금액·기간 등 추가 필드, 잘못된 객체/식별자는 ValueError. 클라이언트가 손익 원값을 주입할 수 없으며 입력 변경·조회 없음. |
+| `goal_agent/workforce_profit.py _amount` | 월간 손익의 원 문자열 또는 결측 → 형식·길이를 검증한 원본 문자열 또는 None. 잘못된 금액은 ValueError. 반올림·금액 변경·결측의 0 대체 없음. |
+| `goal_agent/workforce_profit.py _month_source` | 한 월의 타임라인·선택 기준본·월·조직 ID → 월 상태·실제 확정본·승인 계획 출처와 전사 또는 조직의 `actualWon/planWon/gapWon`. `_check_basis`로 출처를 확인하고 같은 연도·해당 월·선택월의 동일 기준 ID·단월 계획 기간을 요구한다. 전사는 기존 company 집계, 조직은 동일 ID의 한 행만 사용하며 재합산하지 않는다. 출처/기간 불일치·중복 조직은 ValueError. 미래 월은 AFTER_BASIS, 결측은 UNAVAILABLE 등으로 유지. 입력·업무 상태 변경 없음. |
+| `goal_agent/workforce_profit.py _scenario_comparison` | 서버 인력 시나리오·검증한 월별 손익 → 동일 월의 원 실적/차이와 가정 영업이익/차이. 12개월 비용 영향의 누락·중복·잘못된 금액은 ValueError. 정밀도 220의 로컬 Decimal 문맥에서 실적과 기존 백엔드 차이에 비용 영향만 더한다. 실적이 없으면 가정 손익·차이 모두 None, 차이만 없으면 가정 차이도 None. 전체 인건비 재차감·계획 차이 재집계·원본 변경 없음. |
+| `goal_agent/workforce_profit.py attach_workforce_profit` | 순수 인력 결과·서버 월별 타임라인·선택 조직 → 깊은 복사 결과의 `profitComparison`과 비교 가정. MONTHLY_SERIES/KRW/월별 확정본 정책·같은 연도·중복 없는 월·선택 기준월의 실제 조직을 검증하고 `_month_source → _scenario_comparison`을 호출한다. 월별 출처·원값과 시나리오별 12개월 손익을 보존하고 기준월까지의 실적 유무로 AVAILABLE/PARTIAL/UNAVAILABLE을 결정한다. 미래·결측은 전망으로 채우지 않는다. 범위/단위/출처/조직 오류는 ValueError. 직접 API·모델·파일 호출과 ERP 변경 없음. |
+| `goal_agent/app.py create_app.workforce_baselines` | 인증된 `GET /api/workforce/baselines?year=...` → `require_session → load_workforce_baselines` → 목업 출처·전사/조직 기준. 인증/권한 오류는 HTTPException, 없는 연도는 BusinessError 404, 연도 범위·계약 오류는 422. 권한 재검증과 고정 JSON 읽기 외 업무 조회·모델·쓰기 없음. |
+| `goal_agent/app.py create_app.workforce_simulation` | `POST /api/workforce/simulate`의 입력·세션 → `require_session` → 선택적 comparison 검증 → `resolve_workforce_baseline → simulate_workforce → attach_workforce_baseline`. 연결이 없으면 권한 재검증과 선택한 목업 JSON 읽기 외 업무 API 호출 없이 반환한다. 연결이 있으면 `dashboard_basis → dashboard_timeline → check_session_after_wait → attach_workforce_profit`으로 실제 확정본·동일 연도·월별 손익을 읽고 연결한다. 인증/권한 오류는 HTTPException, 입력·범위 ValueError는 기존 핸들러의 422, 없는 목업 기준은 BusinessError 404. 읽기 외 업무 자료·인사 상태·파일 변경 없음. |
+| `goal_agent/graph.py Agent.open_workspace` | PNL_QUERY의 허용 화면과 선택적 시나리오 → `observe`에 `server:workspace-selection` 근거 및 `workspaceSelection` 등록. 시나리오 이름·명시 인원·월만 검증하고 현재 인원/비용을 추정하지 않는다. 미지원 모드·화면·필드·범위는 ValueError. 분석 메모리만 갱신하며 금액 계산·업무 조회·저장 없음. |
+| `goal_agent/graph.py Agent.model_node / tool_node / finish`의 화면 선택 | 조회 모드의 `open_workspace` 제공·실행 → 이번 선택 관찰을 실제 답변 근거로 요구. 다른 실행이나 선택과 다른 근거로 완료할 수 없으며 검증 실패는 ValueError. 화면 선택을 계산·업무 실행의 완료로 표현하지 않는다. |
+| `web/workforce-state.js currentWorkspaceSelection` | 서버 선택·완료 run ID·이전 적용 ID → 허용 화면이며 `selectedRunId`가 현재 실행과 같고 미적용이면 선택, 아니면 null. 외부 호출·상태 변경 없음. |
+| `web/workforce-state.js presetWorkforceDraft` | 현재 초안·새 선택 시나리오 → `initialWorkforceDraft`의 새 시나리오와 기존 사용자 연도/기준 인원/단가/표시 단위/손익 대상/기준 방식을 보존한 초안. 단위 없는 기존 초안은 원, 손익 대상 없는 기존 초안은 none, 기준 방식이 없으면 manual로 해석한다. 원본 입력 변경·자동 계산 없음. |
+| `web/workforce-state.js updateWorkforceField / changeMoneyUnit` | 초안·필드/시나리오/이벤트 식별자·입력 문자열 → 허용 필드 반영 여부. 기준 방식은 mock/manual, 손익 대상은 none/company/형식이 맞는 조직 ID만 허용하며 실제 기준·조직은 요청 직전 검사한다. mock 기준 인원/단가 직접 수정은 거절하고 payMonth/payRatePercent는 시나리오의 payAdjustment로 보관한다. 퇴직 전환 시 별도 채용 단가를 비운다. 공통 단위는 전체 환산 검증 후 함께 적용하고 실패 시 원본 유지. 초안만 변경하며 미지원 필드는 false, 금액 변환 오류는 Error. |
+| `web/workforce-state.js nextId / editWorkforceRows` | 기존 행·동작 식별자 → 충돌 없는 편집 ID·행 추가/삭제. 최대 4개 시나리오·24개 이벤트, 마지막 시나리오 삭제는 Error. 마지막 입퇴사 행 삭제는 현행 유지안이 된다. 탭 초안 배열만 변경하며 업무 자료·파일 변경 없음. |
+| `web/workforce-state.js requiredInteger / workforcePayload` | 폼 문자열·목업 조회 문맥 → 필수 정수·인력 API 입력. mock이면 `selectedWorkforceBaseline`을 확인해 baselineRef만 넣고 기준 인원·단가를 제외한다. manual 및 채용 단가는 `parseWorkforceMoney`로 정확한 원 문자열로 변환한다. payAdjustment가 입력되면 적용월과 `workforcePayRate`를 확인해 보내며 둘 다 빈 경우 생략한다. UI 단위·방식·손익 대상·comparison·이벤트 ID·퇴직 단가는 포함하지 않는다. 미확인 기준·필수 입력·단위 오류는 Error. 금액 계산·원본 변경 없음. |
+| `web/workforce-state.js selectedWorkforceBaseline` | 초안의 연도/손익 대상·목업 조회 상태/카탈로그 → 같은 연도의 유일한 전사 또는 조직 기준 행. ready·kind/source·데이터셋·인원/단가·조직명을 확인하고 company/none은 전사 null ID를 사용한다. 미조회·결측·다른 연도·중복 조직·잘못된 수치는 Error. 대체 조직 선택·수치 계산·상태 변경 없음. |
+| `web/workforce-state.js workforceProfitRequest` | 초안·현재 확정본/조직 문맥 → `{masterId, organizationId}` 또는 인건비 전용 null. none 및 대상 없는 기존 초안은 연결하지 않는다. 확정본 ID·입력과 기준본의 동일 연도·현재 목록의 실제 조직을 요구하며 불일치는 Error. 전사는 organizationId null. 손익 원값 전송·금액 계산·상태 변경 없음. |
+| `web/workforce-view.js initialInteger / initialWorkforceDraft` | 선택 시나리오 이름·hires/exits/month → 결정적 ID의 초안. 기본은 A/B의 빈 채용 행, 명시한 채용·퇴직 인원이 모두 0이면 현행 유지의 빈 이벤트 목록. 수동 기준 인원·단가·미지정 월은 빈 값. 기본 연도 2026·만원 단위·company 대상·baselineMode mock이며 첫 인력 진입에서 실제 손익 문맥과 목업 조회를 연결한다. 생성 함수 자체는 원본·시각·API에 의존하지 않음. |
+| `web/workforce-view.js workforceLinkMarkup` | 초안의 대상/연도·현재 기준/조직 목록/조회 상태·잠금 → 전사/실제 조직/인건비 전용 선택과 기준 안내 HTML. 연도 불일치·조회 중 상태를 표시하며 사라진 조직은 확인 필요 항목으로 유지한다. 없는 조직을 전사로 바꾸거나 기준을 변경하지 않는다. 예외·외부 호출·상태 변경 없음. |
+| `web/workforce-view.js baselineSelection` | 기준 방식/연도/대상·목업 조회 상태 → 계산 가능 여부·선택 행/카탈로그 또는 미확인 사유. manual은 직접 입력을 허용하고 mock은 같은 연도·범위의 유일한 행과 표시 수치를 확인한다. 로딩·오류·누락·불일치를 0이나 다른 조직으로 대체하지 않는다. 예외·조회·부작용 없음. |
+| `web/workforce-view.js baselineMoneyMarkup` | 검증한 목업 원 금액 → 만·억 원 단위 요약과 정확한 원값 title HTML. 반올림 여부는 기존 `formatCompactNumber` 표시 규칙을 따르며 기준 인건비를 재산정하지 않는다. 예외·외부 호출·부작용 없음. |
+| `web/workforce-view.js workforceBaselineMarkup` | 초안·목업 문맥·잠금 → `workforceBaseline` 영역의 기준 방식/연도 선택과 목업 요약 또는 수동 입력 HTML. mock은 조직명·목업 표시·기준일·인원/단가/연간 총액을 편집 불가로 표시한다. manual과 방식 없는 기존 초안은 기준 인원/단가 입력을 유지한다. 다른 시나리오 입력 재구성·조회·금액 계산·예외·상태 변경 없음. |
+| `web/workforce-view.js fieldAttributes / actionButton / eventRow / payAdjustmentFields / scenarioCard` | 초안 ID·입력·잠금 → 이스케이프한 data 속성·추가/삭제 버튼·입퇴사·전체 인건비 조정률/적용월 폼. payMonth/payRatePercent는 해당 시나리오에 묶이며 퇴직 단가 입력은 비활성화. 입력 이벤트는 부모로 전달하며 직접 계산·상태 변경 없음. |
+| `web/workforce-view.js countValue / countLabel / costLabel / moneyMarkup` | 서버 인원·원 문자열 → 0과 결측을 구분한 인원/금액, 부호·정밀 원값 title·약 표시 요약. 비용·증감 재계산 없이 HTML만 반환. |
+| `web/workforce-view.js scenarioMonth / chartScale / chartY / chartX / chartAxes` | 서버 월별 값 → 중복/결측 월은 null, 공통 영점·월별 SVG 좌표. Number 변환은 배치에만 사용하며 원값·금액 연산에 사용하지 않음. 부작용 없음. |
+| `web/workforce-view.js headcountChart / costChart / chartLegend` | 독립 시나리오 결과·기준 인원/월 비용 → 인원 추이와 인건비 막대·기준선·범례. 결측 인원 구간은 연결하지 않으며 비용을 0으로 채우지 않는다. 정밀 원값 title과 가정별 색상 유지, 계산·외부 호출 없음. |
+| `web/workforce-view.js resultMarkup / workforceMarkup` | 결과·초안·잠금·오류·선택 시나리오·손익/목업 문맥·focus·previewPending → cost는 선택 시나리오 비용 표/차트, headcount는 인원/M/M, profit은 손익 연결만 실제로 렌더한다. 선택하지 않은 결과 패널은 DOM에 포함하지 않으며 `data-workforce-result-view`로 표시 범위를 식별한다. overview/settings는 전체 비교를 유지하고 설정 폼은 details로 아래에 둔다. 결과 없음 또는 settings focus이면 설정을 펼친다. 직전 결과를 새 계산 동안 표시하면 이전 조건임을 알리고 결과 선택을 잠근다. 기준 미확인 시 제출 비활성화, 목업 출처 보존, 가짜 결과 생성 없음. `workforceResults`, `workforceSettings`, `workforceForm`, `workforceProfitLink`, `workforceBaseline`, `workforceError` 고정 ID. HTML 구성 외 부작용 없음. |
+| `web/workforce-profit-view.js amountLabel / amountMarkup / manMonthLabel` | 서버 원 금액·정수 M/M·부호/일부 계획 표시 여부 → 약 표시 요약·정확한 원값 title·M/M 단위와 0/음수/결측을 구분한 문자열/HTML. 일부 계획의 범위를 표시하며 금액·투입량 재계산 없음. 예외·부작용 없음. |
+| `web/workforce-profit-view.js oneMonth / checkedComparison` | 월별 목록/월 또는 서버 계산 결과 → 유일한 월 객체/검증한 비교, 아니면 null. 계산 kind·기준 ID/연월·입력의 동일 연도·전사/조직 범위·결과 배열을 검사한다. 누락·중복 월과 잘못된 비교를 표시 근거로 쓰지 않으며 예외·상태 변경 없음. |
+| `web/workforce-profit-view.js joinedMonths` | 검증한 비교·선택 손익 시나리오·동일 인력 시나리오 → 12개월 표시 자료. 월별 출처와 원 실적이 손익 결과의 baseline과 같을 때만 가정 영업이익을 표시하며 단월 계획 기간·원 차이까지 일치해야 가정 차이를 표시한다. 미래·결측 손익은 비우고 M/M·비용 증감은 독립된 인력 계산값으로 유지한다. 합계·차감·보간·예외·부작용 없음. |
+| `web/workforce-profit-view.js chartScale / chartPoint / profitChart` | 같은 월의 서버 계획·실적·가정 영업이익 → 공통 척도/영점·SVG 좌표와 세 계열 차트. Number 변환은 시각화 배치에만 사용한다. 결측 구간을 끊고 정밀 원값 title·가정 적용 값과 일부 계획 범위를 표시한다. 손익 재계산·예외·부작용 없음. |
+| `web/workforce-profit-view.js profitTable / sourceDetails` | 12개월 표시 자료·서버 비교 가정 → 월별 계획/실적/M/M 증감/인건비 증감/가정 영업이익/가정 차이 표와 접힌 월별 확정본·계획 출처. 미래·확정본 없음·실적 미확인과 일부 계획을 구분한다. 원값 변경·예외·외부 호출 없음. |
+| `web/workforce-profit-view.js workforceProfitMarkup` | 결과·선택 시나리오 ID·embedded·잠금 → 검증/월 연결/차트/표/출처와 화면 이동·닫기 버튼 HTML. 인력·손익 양쪽에서 유일한 동일 ID 시나리오만 표시하며 없는 선택은 첫 유효안으로 표시한다. 비교가 없으면 빈 문자열, 잘못된 기준/시나리오는 재계산 상태 문구. embedded이면 가정 수정·닫기, 아니면 영업이익에서 보기 동작을 제공하며 양쪽 모두 baselineSource가 MOCK이면 목업 인력 기준 배지를 표시한다. 계산·API·예외·상태 변경 없음. |
+| `web/app.js workforceProfitContext` | 현재 기준 선택·대시보드 스냅샷 → 기준본·조직 목록·조회 상태. 스냅샷의 기준 ID/연월이 현재 선택과 모두 같을 때만 해당 조직을 제공하며 불일치면 빈 조직과 loading. 다른 확정본을 대체 사용하지 않는다. 예외·부작용 없음. |
+| `web/app.js loadWorkforceBaselines` | 현재 계정·초안의 기준 방식/연도·선택적 강제 갱신 → 인증된 목업 기준 GET과 `baselineContext`의 idle/loading/ready/error. 같은 계정/연도의 진행 중·ready 조회는 재사용하며 manual/미인증이면 요청을 중단하고 문맥을 비운다. kind/source/연도/데이터셋/목록을 검사하고 요청 controller·계정 epoch가 다른 늦은 응답을 버린다. 401은 세션 초기화, 나머지 오류는 기준 영역 표시. 시나리오·수동 기준 입력을 덮어쓰지 않고 기준 영역과 제출 잠금만 갱신한다. ERP·모델·파일 쓰기 없음. |
+| `web/app.js applyWorkspaceSelection / openWorkspace` | 현재 완료 실행의 선택 또는 허용 메뉴 선택 → 같은 실행을 한 번만 적용하고 오른쪽 대화를 유지한다. 최초 인력 진입은 선택 조직/전사/미연결과 연도를 반영하고 필요한 목업 기준을 읽는다. 일반 화면 선택은 자동 계산하지 않는다. workforcePatch는 별도 revision 검사·원자적 적용 후 자동 계산 요청 여부를 반환하며 아래 자연어 미리보기 계약을 따른다. 기존 조건을 임의 초기화하지 않는다. |
+| `web/app.js invalidateWorkforceResult / clearBasisResult`의 인력 결과 | 유효한 가정/대상/기준 변경 → revision 증가, 현재 결과/previousResult/오류/편집 snapshot/결과 시나리오 선택 제거와 결과 컨테이너 숨김. 자연어와 직접 편집의 자동 계산은 검증된 변경을 적용한 뒤 전체 조건이 완성된 경우 직전 결과를 previousResult로 별도 보관한다. 기준 변경의 계정 epoch와 함께 늦은 응답도 무효화한다. 사용자 기준 입력은 보존하며 인라인 input의 임시 입력에는 호출하지 않는다. 탭 메모리·DOM 변경만 수행. |
+| `web/app.js refreshWorkforceMoneyHints` | 현재 입력·공통 단위 → 기준과 채용자 단가의 정확한 원 금액 도움말. 빈 채용 단가·퇴사는 기준 단가 사용으로 표시한다. 도움말 textContent만 변경하며 포커스·입력·계산 결과를 생성하지 않는다. |
+| `web/workforce-money.js unitPower / decimalMicroWon / groupMicroWon / koreanMicroWon` | 허용 단위·숫자·한국식 단위 → 단위 자릿수와 1/1,000,000원 단위 BigInt. 쉼표 형식·단위 순서/중복·원 소수 정밀도 오류는 Error. 부동소수점·반올림·외부 부작용 없음. |
+| `web/workforce-money.js boundedMoney / decimalText` | BigInt 금액 → 양수·일조 원 상한 확인 및 불필요한 소수 영 없는 십진 문자열. 상한·비양수는 Error. 원값 보존, 부작용 없음. |
+| `web/workforce-money.js parseWorkforceMoney / formatWorkforceMoney / workforceMoneyHint` | 사용자 금액·공통 단위 또는 원 금액 → 정확한 원 API 문자열/선택 단위 문자열/정확한 원 도움말. 명시된 단위 우선, 잘못된 입력은 파싱·환산에서 Error이며 힌트는 빈 문자열. 단위 변환만 수행하고 인건비 계산·모델·네트워크·파일 접근 없음. |
+| `web/app.js calculateWorkforce` | 현재 초안/목업 문맥 → `workforcePayload`와 `workforceProfitRequest` → 선택적 baselineRef/comparison을 붙인 계산 POST → 입력 revision·계정 epoch·현재 화면·결과 kind 확인 후 표시. 목업은 응답 source와 baselineSource의 source/데이터셋/연도/조직 및 서버가 사용한 기준 인원/단가가 선택 행과 같아야 채택한다. 손익 연결도 기준 ID/연월·범위/조직이 요청과 같아야 한다. 오래된 응답 폐기, 401은 공통 인증 처리, 나머지 오류는 입력 화면 표시. ERP 변경·클라이언트/모델 금액 계산 없음. |
+| `web/app.js renderDashboard / showWorkspace / setBusy / pollRun`의 업무 화면 | 기본 company 또는 선택 화면·진행 상태 → 대시보드/인력 폼·잠금. 입력 중 배경 조회는 `workforceProfitLink`와 mock 모드의 `workforceBaseline`만 갱신해 시나리오 및 manual 기준 입력·포커스를 보존한다. 목업 기준 확인 전에는 계산 버튼을 잠근다. 같은 기준 ID/연월과 화면의 전사/조직 범위가 일치하는 연결 결과만 embedded 표시한다. 전사는 기존 월별 화면을 가정 비교로 전환하고 조직은 기존 화면 위에 비교를 표시한다. 인건비 전용에서만 손익 기준 선택을 숨기고 목업/직접 입력 문맥을 대화에 표시한다. 렌더 자체는 계산·새 실행 없음. |
+| `web/app.js handleClick / handleSubmit / handleChange / handleInput`의 전체 인력 폼 | 메뉴·행 버튼·폼 제출·`data-workforce-field` 변경 → 초안 편집·결과 무효화·사용자가 제출한 계산. 유형/단위/연결 대상/기준 방식/행 편집은 필요한 폼을 재구성하고 폼의 일반 타이핑은 초안·결과 가림·도움말을 갱신한다. 연도/기준 방식 change는 `loadWorkforceBaselines`를 호출하며 같은 연도의 조직 변경은 기존 목록에서 선택한다. 비교 시나리오 변경은 재계산 없이 기존 결과를 표시한다. 별도 `data-workforce-inline-field`는 아래 직접 편집 계약을 따르며 타이핑만으로 공유 초안을 바꾸지 않는다. 영업이익에서 보기는 전사/조직 화면으로 이동, 닫기는 입력을 유지하고 결과를 지워 기존 손익 화면을 복원한다. 모델·ERP 쓰기 없음. |
+
+`workforce-view.test.js fixtureResult`는 0 인원·부호 있는 영향·정밀 원 금액을 가진 합성 응답을 반환하는 메모리 도우미다. `app-workspace.test.js finishWorkspaceRun`은 같은 기준본의 전사/선택 조직과 manual/mock 문맥을 준비하고, `changeProfitTarget`은 실제 change 핸들러를 통해 대상을 선택하며, `linkedSimulationResult`는 M/M·비용·월별 손익 연결이 포함된 합성 응답을 반환한다. `mockBaselineCatalog`는 지정 연도의 합성 전사/조직 기준을, `mockSimulationResult`는 같은 전사 기준의 입력·평탄화한 목업 출처를 가진 응답을 반환한다. 이 도우미들은 테스트 메모리만 바꾸며 외부 API·목업 파일·ERP를 변경하지 않는다. 표시·동선 검증은 입력·요청 JSON·응답·HTML 문자열을 대조하며 실제 업무 API 검증과 구분한다. 서버가 산출한 가정 영업이익은 화면에서 확정 실적과 비교할 수 있지만, 모든 계산 결과는 미확정 사용자 가정으로 유지하며 실제 전사/조직 실적·승인 계획·ERP 전망에 저장하거나 반영하지 않는다.
+
+### 인력 미리보기의 연속 대화·직접 편집 (2026-12-03)
+
+인력 대화는 현재 초안의 `workforceChatContext → sendPrompt → startReview → POST /api/analyses/{id}/chat → validate_workforce_context → Agent.update_workforce_preview → prepare_workforce_preview → finish_answer → pollRun → applyWorkspaceSelection → applyWorkforcePatch`로 이어진다. 대화 문맥은 revision·화면·초안·확인한 조직 ID/이름·선택 시나리오 ID만 담고 계산 결과나 ERP 실적/계획 금액을 포함하지 않는다. 자연어 해석은 모델의 구조화 도구 호출을 사용하며 프런트엔드의 키워드/정규식으로 질문을 계산식에 직접 연결하지 않는다.
+
+도구 결과의 `workspaceSelection`은 현재 실행 ID와 요청 당시 `expectedWorkforceRevision`에 묶인다. `workforcePatch`의 settings는 기준 설정, scenarioUpdates는 기존 시나리오 ID별 변경, replaceScenarios는 명시한 전체 교체, focus는 overview/settings/cost/headcount/profit, autoCalculate는 검증 후 계산 요청이다. 생략한 조건·다른 시나리오는 유지하고 events를 전달하면 해당 시나리오의 입퇴사 목록 전체를 교체한다. count/month null은 빈 입력을 뜻하며 임의로 추정하지 않는다. 일부 항목이 잘못되거나 사용자가 요청 이후 초안을 바꾸면 변경 전체를 적용하지 않는다.
+
+명시한 기준 인원·1인당 비용·연간 총인건비 변경은 기존 목업의 나머지 기준을 복사한 manual 가정으로 전환한다. 목업 원본을 수정하지 않는다. 연간 총인건비만 지정한 경우 서버가 확인한 기준 인원으로 나누어 1인당 연 단가를 소수 여섯 자리까지 반올림하고 안내를 반환한다. 이때 필요한 목업 JSON만 읽으며 모델이 나눗셈이나 시뮬레이션 결과를 생성하지 않는다. 전체 인건비 조정률은 payAdjustment의 적용월부터 모든 기존·신규 인력 비용에 적용한다.
+
+완료된 대화가 autoCalculate를 요청하고 필수 조건·손익 기준을 모두 확인하면 별도 계산 버튼 없이 기존 simulate API를 호출한다. 부족한 입력이 있으면 해당 설정/적용월을 표시하고 POST하지 않는다. 모델 응답 대기 중에는 현재 결과를 유지한다. 조건 변경 뒤 계산을 기다릴 때는 previousResult를 직전 조건의 미리보기로 명시하고 선택을 잠그며, 성공 응답으로 교체하거나 오류·기준 변경 시 제거한다. 보기만 바꾸는 요청과 대화 키워드는 결과를 재계산하지 않는다.
+
+설정 키워드를 누르는 직접 편집은 `handleClick → chatFocus 선택 → renderWorkforceChat → createWorkforceEditor → workforceChatMarkup`으로 현재 값과 실제 시나리오/입퇴사 ID를 담은 `workspace.editor`를 만든다. `input`은 이 스냅샷의 값과 dirty 상태만 갱신해 입력 DOM·커서·공유 draft·현재 결과를 유지한다. `change`, Shift/IME 조합을 제외한 Enter, ±10명 또는 인상률 preset 버튼은 `commitWorkforceInlineField → applyWorkforceInlineField`로 해당 필드를 검증한다. 필드 자체가 잘못되면 기존 draft/result를 보존하고 편집값과 오류만 표시한다. 유효한 변경은 공유 draft와 revision에 반영하며, `workforcePayload / workforceProfitRequest`까지 완성되면 `perform(calculateWorkforce)`로 기존 simulate API를 자동 호출한다. 필드는 유효해도 다른 필수 조건이 빠졌으면 변경한 draft는 유지하고 이전 결과는 무효화한 뒤 누락 안내만 표시한다.
+
+설정 키워드는 `chatFocus`만 바꾸므로 현재 선택한 비용·인원·손익 결과를 그대로 유지한다. 보기 키워드는 `workspace.focus`를 바꾸고 `resultMarkup`이 선택 결과만 렌더한다. 인라인/보기/결과 패널의 시나리오 선택과 입퇴사 항목 선택은 실제 ID를 확인한 뒤 편집 대상 또는 표시 대상만 바꾸며 계산 요청을 보내지 않는다. 접힌 채팅 예시는 입력란만 채우며 자동 전송하지 않는다. 기준 인원·단가를 직접 바꾸는 경우에는 확인한 목업의 나머지 기준을 보존한 manual 가정으로 전환하며 목업 파일·ERP·인사 자료를 수정하지 않는다.
+
+| 함수·정의 파일 | 입력 → 호출·반환·제약 |
+| --- | --- |
+| `goal_agent/workforce_chat.py _text / _draft_integer / _draft_money / _draft_id / _target` | 화면 초안 문자열/정수/금액 표현/식별자/연결 범위 → 길이·문자·한도·문맥 조직을 확인한 값. 입력 중 빈 값은 유지하고 금액 단위를 변환하지 않는다. 잘못된 타입·범위·조직은 ValueError. 계산·ERP·파일·원본 변경 없음. |
+| `goal_agent/workforce_chat.py validate_workforce_context` | 선택적 workforceContext → 허용된 다섯 필드만 가진 독립 문맥. revision·화면·단위·모드·조직 100개 이내·시나리오 4개 이내·입퇴사 24개 이내·ID 중복·선택 시나리오·선택적 인건비 조정을 검사한다. 계산 결과·토큰 등 추가 필드와 불일치는 ValueError. 빈 인원/월/금액을 실제 값으로 채우지 않으며 외부 접근 없음. |
+| `goal_agent/workforce_chat.py _annual_total / _baseline_count` | 양수 연간 총인건비·검증 문맥·동시에 변경한 설정 → 10의 18승 원 이하·소수 여섯 자리 Decimal 총액과 양의 기준 인원. 분모는 명시한 새 인원, 아니면 현재 목업/수동 기준을 사용한다. 빈 값·0명·미확인 조직은 ValueError, 목업 기준 없음은 BusinessError. 필요한 고정 목업 JSON 읽기 외 부작용 없음. |
+| `goal_agent/workforce_chat.py _settings_patch` | 도구의 설정 변경·문맥 → 지정 필드만 검증한 settings와 경고. 연간 총액/인당 단가 동시 지정은 거절하며 총액은 정밀도 80의 Decimal로 확인한 인원으로 나누고 소수 여섯 자리 ROUND_HALF_UP 단가를 반환한다. 기준 수치 변경은 manual로 전환하며 mock 덮어쓰기는 ValueError. 범위·조직·상충 설정 오류는 ValueError, 없는 목업은 BusinessError. 총액 환산용 JSON 읽기 외 변경 없음. |
+| `goal_agent/workforce_chat.py _scenario_patch` | 한 시나리오의 명시한 변경·현재 ID 목록·전체 교체 여부 → 검증한 부분 변경. 기존 ID·새 이름·입퇴사 목록·선택적 채용 단가·payAdjustment만 허용하며 count/month null을 보존한다. 기존 ID만 보낸 빈 변경, 미확인 ID·잘못된 값·퇴직 단가는 ValueError. 원본 변경·계산 없음. |
+| `goal_agent/workforce_chat.py prepare_workforce_preview` | 도구 settings/scenarioUpdates/replaceScenarios/focus/autoCalculate·문맥·run ID → 현재 workforce revision에 묶인 workspaceSelection과 안내. 전체 교체의 빈 목록·중복 ID·4개 초과·잘못된 필드/타입은 ValueError. `_settings_patch / _scenario_patch`를 호출하며 총액 환산 외 시뮬레이션 실행·ERP 쓰기·파일 생성 없음. |
+| `goal_agent/workforce_chat.py workforce_preview_facts`, `goal_agent/facts.py fact_catalog`의 인력 변경 | update_workforce_preview 관찰 → 설정·채용/퇴직 인원/월/단가·전체 인건비 조정률의 경로·단위를 가진 typed facts. 총액은 입력 가정, 단가는 서버 환산 가정으로 구분한다. 알려진 설정만 근거로 제공하며 인력 계산 결과·실제 업무 수치를 만들지 않는다. 예외·부작용 없음. |
+| `goal_agent/app.py Chat / create_app.chat`의 인력 문맥 | 선택적 workforceContext → 인증·분석 revision·PNL_QUERY 모드 확인 → `validate_workforce_context` → 새 비동기 run에 독립 문맥 보관. 잘못된 모드/계약은 422, 기존 인증·경합·모델 설정 오류는 HTTPException. 모델 실행 시작 외 인력 계산·ERP/인사 쓰기 없음. |
+| `goal_agent/graph.py Agent.update_workforce_preview` | PNL_QUERY의 현재 인력 문맥·도구 변경 → 문맥 재검증·prepare → 실제 관찰과 workspaceSelection. 한 실행의 중복 변경·없는 문맥·잘못된 설정은 ValueError. 관찰은 PREVIEW_PATCH_READY/NOT_RUN/USER_REQUEST이며 변경을 계산 완료로 표현하지 않는다. 필요한 목업 읽기·분석 메모리 근거 갱신 외 업무 조회·시뮬레이션·쓰기 없음. |
+| `goal_agent/graph.py Agent.model_node / execute / tool_node / finish`의 인력 변경 | 검증된 run 문맥 → 해당 도구 제공·현재 초안/선택안 전달·변경 실행·같은 run의 실제 관찰 인용 검사. 문맥 없거나 다른 모드에서는 변경 도구를 제공하지 않는다. 원 단위 금액·보존할 조건은 모델에 명시하지만 총액 단가 환산과 시뮬레이션은 서버가 담당한다. 잘못된 근거로 완료하면 ValueError. 기존 분석 메모리 외 쓰기 없음. |
+| `web/workforce-state.js workforcePayRate` | 사용자 조정률 입력 → 퍼센트 기호와 선행 +를 제외한 십진 문자열. -100% 초과·1,000% 이하·소수 네 자리 규칙을 확인하며 잘못된 값은 Error. 금액 계산·부작용 없음. |
+| `web/workforce-state.js createWorkforceEditor` | 공유 초안·설정 키·목업 문맥·선택 시나리오/이벤트 ID → `{key, scenarioId, eventId, values, error}` 편집 스냅샷 또는 설정 외 키의 null. 선택 ID가 현재 목록에 없거나 미지정이면 첫 시나리오/이벤트를 편집 대상으로 선택하되 누락된 인원·월·조정률은 빈 값으로 유지한다. 빈 입퇴사 목록의 유형은 HIRE로 표시한다. mock의 기준 인원/단가는 `selectedWorkforceBaseline → formatWorkforceMoney`로 확인한 값을 복사하고 조회 오류는 error에 담는다. 원본·API·계산·외부 부작용 없음. |
+| `web/workforce-state.js applyWorkforceInlineField` | 공유 초안·편집 스냅샷·필드·입력·목업 문맥 → 설정별 허용 필드 하나만 검증한 새 초안. 인원은 기준 0~1,000,000/입퇴사 1~1,000,000, 월은 1~12 정수, 유형은 HIRE/EXIT, 조정률은 `workforcePayRate`로 확인한다. 기준 변경은 `parseWorkforceMoney → applyWorkforcePatch`를 통해 목업의 다른 기준을 보존한 manual로 전환한다. 시나리오 변경은 복사본의 정확한 ID만 수정하며 비어 있는 입퇴사 목록에만 충돌 없는 새 행을 만들고 인원/월은 추정하지 않는다. 퇴사 전환은 별도 채용 단가를 비운다. 잘못된 필드·대상·형식·범위는 Error, 원본·결과·계산·외부 부작용 없음. |
+| `web/workforce-state.js workforceChatContext` | 현재 workspace·확인한 조직 문맥 → revision/view/draft/organizations/selectedScenarioId의 독립 복사. 현재 단위·모드·대상·빈 입력·시나리오와 payAdjustment를 보존하고 결과 금액·인증 정보는 포함하지 않는다. 조회·계산·상태 변경 없음. |
+| `web/workforce-state.js applyWorkforcePatch` | 현재 초안·서버 변경 계약·목업/조직 문맥 → 복사본에 검증된 필드만 적용한 새 초안. 조건 없는 다른 시나리오 보존, 명시적 전체 교체만 목록 교체, null 월/인원은 빈 값, null payAdjustment는 해제. 목업 기준 수치 변경은 기존 행에서 나머지 기준을 복사한 manual로 전환하고 서버 원 단가만 표시 단위로 환산한다. 잘못된 필드·ID·값은 Error로 원본 전체를 보존한다. 금액 계산·목업/ERP 수정 없음. |
+| `web/review-flow.js startReview`, `web/app.js sendPrompt / adoptRun`의 인력 대화 | 사용자 원문·현재 분석·초안 문맥 → 기존 chat 요청의 workforceContext 복사 → run 관찰 시작. 문자열 키워드로 계산을 분기하지 않으며 직전 시뮬레이션 결과를 지우지 않는다. 요청 오류는 기존 공통 처리로 전달한다. 모델 실행 요청·대화/잠금 갱신 외 인력 계산 없음. |
+| `web/app.js applyWorkspaceSelection`의 workforcePatch | 완료된 같은 실행의 선택 → expectedWorkforceRevision 확인 → 필요한 목업 await → `applyWorkforcePatch` → 원자적 교체·focus/선택 시나리오 갱신 → 자동 계산 요청 여부 반환. await 뒤에도 revision/epoch를 다시 확인하며 늦은 패치나 실패한 부분 변경은 원본을 보존한다. 변경이 있는 자동 계산만 previousResult를 보관하고 보기 변경은 현재 결과를 유지한다. ERP 쓰기 없음. |
+| `web/app.js pollRun / calculateWorkforce`의 자동 갱신 | 완료/부분완료 run의 적용 결과 → run 종료 → payload/손익 문맥 사전 검증 → `perform(calculateWorkforce)` → 같은 입력/계정/범위의 서버 응답으로 미리보기 교체. 필수 입력 부족 시 설정/적용월 focus와 오류만 표시하고 POST하지 않는다. 계산 종료 시 previousResult를 비우며 입력 변경·화면 이탈의 늦은 응답은 폐기한다. 실제 금액은 기존 서버 계산을 사용한다. |
+| `web/workforce-view.js costComparisonMarkup` | 선택 시나리오·서버 계산 결과·잠금 → 기준/가정/증감 연간 비용과 12개월 인원·M/M·투입 증감·인건비·비용 증감 표. 서버 숫자를 그대로 표시하며 중복/누락 월은 결측을 유지한다. `workforceCost`와 `data-workforce-cost-cell`로 같은 미리보기 안에서 이동·선택한다. 금액 재계산·외부 호출 없음. |
+| `web/workforce-view.js headcountComparisonMarkup` | 서버 결과·선택 시나리오·잠금 → 선택안과 기준의 연간 M/M/증감, 선택안 인원 차트, 12개월 기준 인원/가정 인원/M/M/증감 표. `workforceHeadcount`, `data-workforce-headcount-cell`과 결과 시나리오 선택을 제공한다. 금액·다른 시나리오 선은 포함하지 않고 0·음수·결측을 구분한다. 서버 값 재계산·외부 호출·부작용 없음. |
+| `web/workforce-view.js profitComparisonMarkup` | 서버 결과·선택 시나리오·잠금 → `workforceProfitMarkup`의 연결된 손익 화면 또는 동일한 `workforceProfit` ID의 미연결/기준 오류 안내. 없는 손익을 비용 영향으로 대신 만들지 않고 필요한 범위·연도 설정을 안내한다. HTML 반환 외 조회·계산·부작용 없음. |
+| `web/workforce-chat-view.js keywordButton / chatStatus` | 허용된 키워드/현재 선택/잠금 또는 초안/결과/조회/진행/오류/안내 → 선택 상태 버튼과 짧은 상태. 실제 결과가 있을 때만 시나리오 수와 계산 완료를 표시하고 임의 금액을 만들지 않는다. API·계산·상태 변경 없음. |
+| `web/workforce-chat-view.js inlineScenarioSelect / inlineEventSelect` | 실제 시나리오/입퇴사 목록·선택 ID·보기 여부·잠금 → 수정할 시나리오/입퇴사 또는 결과 시나리오 select HTML. 목록에 없는 선택은 확인 필요 항목으로 유지하고 다른 항목을 자동 선택하지 않는다. 빈 이벤트는 새 입퇴사 대상으로 표시하며 인원/월을 채우지 않는다. `data-workforce-inline-scenario`, `data-workforce-inline-event`, `data-workforce-preview-scenario`를 제공한다. 표시 외 예외·상태 변경·계산 없음. |
+| `web/workforce-chat-view.js inlineCountField / inlineMonthField` | 허용 인원 필드/라벨/현재값 또는 현재 월·잠금 → 단위가 붙은 인원 입력과 ±10명 버튼 또는 1~12월 선택 HTML. 기준 인원/입퇴사 인원을 구분하고 빈 값은 빈 입력으로 둔다. `data-workforce-inline-field`, step/target 이벤트만 제공하며 실제 증감·입력 변경·계산은 하지 않는다. 예외·외부 부작용 없음. |
+| `web/workforce-chat-view.js inlineEditorMarkup` | 초안·편집 스냅샷·설정 focus·선택 시나리오/입퇴사 ID·잠금 → 현재 인원/공통 단위 단가/입퇴사 구분·인원·월/전체 인건비 조정률·월의 직접 입력 패널. key와 focus가 다르면 입력을 표시하지 않는다. 스냅샷 ID·값을 우선하며 조정률 -3/0/3/5% preset, 목업 수정 시 manual 전환 안내, 이스케이프한 로컬 오류를 표시한다. 값 변경·계산·조회·기본 수치 생성 없음. |
+| `web/workforce-chat-view.js workforceChatMarkup` | 현재 초안·결과·조회/진행/오류/안내·chat focus·editor·선택 시나리오/입퇴사 → 짧은 상태와 설정/보기 키워드, 선택 설정의 인라인 편집 또는 선택 결과의 시나리오 dropdown, 접힌 예시 HTML. 입력 패널은 위 private 함수들로 구성하고 busy 동안 버튼·입력·select를 잠근다. 예시의 `data-workforce-prompt`는 입력란 채우기만 요청한다. HTML 구성 외 직접 전송·API·계산·상태 변경 없음. |
+| `web/workforce-chat-view.js agentAnswerMarkup`, `web/app.js addMessage / restoreConversation` | 답변 텍스트·짧은 표시 여부 → 이스케이프한 단락/단순 목록·긴 답변의 details. 인력 patch 답변은 실제 적용 실행 ID에 맞는 짧은 안내를 먼저 표시하고 모델의 전체 변경 설명은 details에 보존한다. 사용자 입력과 근거 숫자는 바꾸지 않고 HTML·Markdown 링크를 실행하지 않는다. 표시 문자열/대화 DOM 구성 외 부작용 없음. |
+| `web/app.js renderWorkforceChat` | 현재 workspace와 계정/run 잠금 → 인력 화면에서만 `workforceChatMarkup` 렌더. 편집 중인 snapshot은 key/revision이 같을 때 보존하고 아니면 `createWorkforceEditor`로 현재 값을 다시 읽는다. 편집 snapshot에 현재 revision을 연결하며 모델 대화 기록과 입력란은 보존한다. 채팅 안내 DOM·편집 메모리 갱신 외 API·계산 없음. |
+| `web/app.js commitWorkforceInlineField` | 확정할 필드/값·현재 editor → `applyWorkforceInlineField` → 변경 유무 확인 → 공유 draft 교체·revision/결과 무효화·선택 ID 복원 → `workforcePayload / workforceProfitRequest` 사전 검증 → 완성된 경우 `previousResult` 보관 후 `perform(calculateWorkforce)`. 같은 값이면 편집 표시만 갱신하고 계산하지 않는다. 필드 오류는 editor의 입력/error/dirty만 갱신해 기존 draft/result를 보존한다. 개별 필드는 유효하지만 전체 조건이 미완성이면 변경 draft와 누락 안내만 표시하고 POST하지 않는다. busy/run/다른 화면이면 무시한다. 오류는 화면에서 처리하며 유효한 경우 탭 상태·순수 계산 API 호출 외 ERP/파일 변경 없음. |
+| `web/app.js handleInput / handleChange / handleKeydown`의 인라인 편집 | `data-workforce-inline-field` 이벤트 → input은 editor.values와 dirty만 갱신하고 DOM·공유 초안·결과를 유지한다. change 또는 Shift/IME 조합이 아닌 Enter는 `commitWorkforceInlineField`로 확정하며 Enter의 기본 동작을 막는다. 시나리오 select는 실제 draft ID를 확인해 결과 선택과 editor를 갱신하고 이벤트 select는 현재 시나리오의 실제 ID만 편집 대상으로 선택한다. 대상 선택은 계산 요청이 없다. 기존 대화 입력의 Enter 전송은 별도 경로를 유지한다. |
+| `web/app.js handleClick / focusWorkforcePreview`의 대화 동작 | 설정 키워드는 chatFocus/editor만 바꿔 현재 결과 focus를 보존하고, 보기 키워드는 focus를 바꿔 선택 패널을 렌더한 뒤 해당 고정 ID로 이동한다. ±10명 버튼은 비어 있지 않은 유한 현재값에 허용 step만 적용하고 preset은 명시값을 `commitWorkforceInlineField`로 보낸다. 잘못된 결과값은 공통 검증에서 거절한다. 예문 버튼은 intentInput을 채우고 포커스만 옮겨 자동 전송하지 않는다. 단순 보기/대상 이동은 API·계산 없이 표시 상태·스크롤만 변경한다. |
+| `web/app-workspace.test.js openInlineEditor / changeInlineField / selectInlineChoice / clickInlineControl` | 메모리 앱·키워드/필드/선택 data 속성·값 → 실제 렌더 요소의 click, input/change, 시나리오/입퇴사/보기 select, step/preset click을 등록된 핸들러로 실행한다. 없는 요소는 AssertionError. 비동기 도우미는 nextTurn 이후 결과를 확인하며 메모리 DOM·앱 상태·합성 API 요청 외 파일·브라우저·실제 ERP 접근 없음. |
+| `web/app-workspace.test.js MemoryDocument.emit`의 인라인 키 입력 | 이벤트 유형·렌더 대상·선택적 properties 객체 → 등록된 이벤트 핸들러 호출과 그 반환값 또는 핸들러 없는 경우 undefined. key/isComposing/shiftKey를 전달해 Enter 확정과 IME/Shift 예외를 검증한다. 테스트 핸들러 오류 전파, 메모리 이벤트 실행 외 외부 부작용 없음. |
+| `web/workforce-chat-view.test.js inlineFixture`, `web/workforce-view.test.js profitFixtureResult` | 설정 키 또는 입력 없음 → 선택 시나리오/입퇴사 ID가 대응하는 편집 스냅샷, 또는 같은 연도·확정월의 실제 0/음수 가정 손익을 가진 합성 결과. 표시 테스트의 입력만 생성하며 금액 재계산·실제 API·파일·업무 자료 접근 없음. |
+
+`app-workspace.test.js patchedRun`은 요청 당시 초안 revision을 가진 합성 변경 관찰을 반환한다. `finishPreviewChat`은 실제 sendPrompt·chat 요청·완료 폴링에 이를 연결하고 자동 계산까지 진행시킨다. `MemoryElement.scrollIntoView`는 같은 화면의 이동 옵션만 메모리에 기록한다. 다중 대화의 100명/7월→200명/8월, 다른 시나리오·목업 기준 보존, 명시한 기준 변경의 manual 전환, 인상률 전달, 오래된/잘못된 패치 거절, 미지정 월 차단, 모델·계산 대기 중 미리보기, 예문의 미전송을 실제 등록 핸들러와 요청 JSON으로 검증한다.
+
+직접 편집 검증은 입력 중 DOM/포커스·공유 초안·결과 보존, 확정 입력/증감/preset의 자동 계산, 기준 일부 변경 시 나머지 목업 값 보존, 정확한 시나리오/입퇴사 행 수정, 누락 조건의 POST 차단, 범위 오류의 revision/result 보존, Enter/IME/Shift 및 busy/run 재입력 차단을 포함한다. 보기 검증은 cost/headcount/profit과 선택 시나리오가 실제 렌더 내용과 서버 원값을 바꾸는지, 선택하지 않은 패널은 생성되지 않는지, 손익 미연결·기준 오류는 값을 만들지 않고 안내하는지 확인한다. 이 검증은 메모리 DOM·합성 API·HTML 문자열로 수행하며 외부 API·브라우저·파일 산출을 사용하지 않는다.
