@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  INSIGHT_STAGE, amountState, filteredInsightSignals, insightCardAmount, insightCategory, insightEvidenceList, insightListOf, insightMonthState, insightPeriodLine,
+  INSIGHT_STAGE, amountState, filteredInsightSignals, insightCardAmount, insightCategory, insightEvidenceList, insightListOf, insightArchiveQuery, insightMonthPeriod, insightNextAction, insightMonthState, insightPeriodLine,
   insightReason, insightStage, isInsightExcluded, parseSignalSummary, selectedInsightSignal, unconfirmedFollowups,
 } from '../insight/source/insight-presentation.js'
 
@@ -19,12 +19,12 @@ function signals() {
  */
 test('active filters retain upstream categories while completed tracks stay accessible', function completedHistory() {
   const items = signals(), before = JSON.stringify(items)
-  assert.deepEqual(filteredInsightSignals(items).map(item => item.id), ['partial', 'late', 'review', 'waiting'])   // 확인 필요가 위, 진행 중이 아래(같은 상태 안에서는 받은 순서)
+  assert.deepEqual(filteredInsightSignals(items).map(item => item.id), ['waiting', 'partial', 'late', 'review'])   // 담당자가 계속 추적을 고르기 전에는 모두 확인 필요(예정월 미확정 포함)
   assert.deepEqual(filteredInsightSignals(items, 'DONE', 'history').map(item => item.id), ['reflected', 'normalized'])
-  assert.deepEqual(filteredInsightSignals(items, 'REVIEW').map(item => item.id), ['partial', 'late', 'review'])
-  assert.deepEqual(filteredInsightSignals(items, 'PROGRESS').map(item => item.id), ['waiting'])
+  assert.deepEqual(filteredInsightSignals(items, 'REVIEW').map(item => item.id), ['waiting', 'partial', 'late', 'review'])
+  assert.deepEqual(filteredInsightSignals(items, 'PROGRESS'), [])
   assert.equal(insightStage('OPPOSITE_OBSERVED'), 'REVIEW')
-  assert.equal(insightStage('WAITING'), 'PROGRESS')
+  assert.equal(insightStage('WAITING'), 'REVIEW')
   assert.equal(insightStage('NORMALIZED'), 'DONE')
   assert.equal(JSON.stringify(items), before)
 })
@@ -80,7 +80,7 @@ test('only unconfirmed follow-up candidates stay in the collapsed candidate list
 test('one stage table maps every server status to the four screen tags', function stageTable() {
   assert.deepEqual(Object.values(INSIGHT_STAGE).map(item => item.label), ['확인 필요', '진행 중', '확인 완료', '추적 제외'])
   for (const status of ['PARTIAL', 'NEEDS_REVIEW', 'OPPOSITE_OBSERVED', 'NOT_REFLECTED', 'NOT_NORMALIZED']) assert.equal(insightStage(status), 'REVIEW')
-  assert.equal(insightStage('WAITING'), 'PROGRESS')
+  assert.equal(insightStage('WAITING'), 'REVIEW')                      // 증거 상태는 WAITING 그대로, 화면 묶음은 담당자 선택 전까지 확인 필요
   assert.equal(insightStage('REFLECTED'), 'DONE'); assert.equal(insightStage('NORMALIZED'), 'DONE')
 })
 
@@ -144,15 +144,58 @@ test('excluded tracks move to history without changing their data status and res
     { id: 'done', status: 'REFLECTED' }, { id: 'doneExcluded', status: 'NORMALIZED', decision: excluded },
     { id: 'resumed', status: 'PARTIAL', decision: { action: 'RESUME' } },
   ]
-  assert.deepEqual(filteredInsightSignals(items).map(item => item.id), ['resumed', 'waiting'])
-  assert.deepEqual(filteredInsightSignals(items, 'REVIEW').map(item => item.id), ['resumed'])
-  assert.deepEqual(filteredInsightSignals(items, 'PROGRESS').map(item => item.id), ['waiting'])
+  assert.deepEqual(filteredInsightSignals(items).map(item => item.id), ['waiting', 'resumed'])
+  assert.deepEqual(filteredInsightSignals(items, 'REVIEW').map(item => item.id), ['waiting', 'resumed'])
+  assert.deepEqual(filteredInsightSignals(items, 'PROGRESS'), [])
   assert.deepEqual(filteredInsightSignals(items, 'ALL', 'history').map(item => item.id), ['late', 'done', 'doneExcluded'])
   assert.deepEqual(filteredInsightSignals(items, 'EXCLUDED', 'history').map(item => item.id), ['late', 'doneExcluded'])
   assert.deepEqual(filteredInsightSignals(items, 'DONE', 'history').map(item => item.id), ['done'])
   assert.equal(items[0].status, 'NOT_REFLECTED')
   assert.equal(isInsightExcluded(items[4]), false)
   assert.equal(insightCategory(items[0]), 'EXCLUDED')
-  assert.deepEqual(insightListOf({ ...items[0], decision: { action: 'RESUME' } }), { mode: 'active', filter: 'REVIEW' })
+  assert.deepEqual(insightListOf({ ...items[0], decision: { action: 'RESUME' } }), { mode: 'review', filter: 'REVIEW' })
   assert.deepEqual(insightListOf(items[2]), { mode: 'history', filter: 'DONE' })
+})
+
+test('월별 표의 각 달이 추적 기간 안인지 구분한다', () => {
+  const claim = { baseMonth: '2026-03', targetMonth: '2026-05' }
+  assert.deepEqual(insightMonthPeriod('2026-02', claim), { label: '기간 이전', inPeriod: false })
+  assert.deepEqual(insightMonthPeriod('2026-03', claim), { label: '소명 기준월', inPeriod: true })
+  assert.deepEqual(insightMonthPeriod('2026-04', claim), { label: '추적 기간', inPeriod: true })
+  assert.deepEqual(insightMonthPeriod('2026-05', claim), { label: '반영 예정월', inPeriod: true })
+  assert.deepEqual(insightMonthPeriod('2026-06', claim), { label: '예정월 이후 · 참고', inPeriod: false })
+  assert.equal(insightMonthPeriod('2026-06', { baseMonth: '2026-03' }).label, '추적 중')
+  assert.equal(insightMonthPeriod('2026-06', null).label, '')
+})
+
+test('아카이브 쿼리는 제출 ID를 찾으면 소명 행까지, 못 찾으면 사업부·연월까지만 만든다', () => {
+  const hit = { submissionId: '307', organizationId: '10', year: 2026, submissionMonth: 4, explanationId: 4719 }
+  assert.deepEqual(insightArchiveQuery({ organizationId: 10, month: '2026-04', explanationId: 4719 }, hit), { org: '10', year: '2026', month: '4', version: '307', explanation: '4719' })
+  assert.deepEqual(insightArchiveQuery({ organizationId: 10, month: '2026-04' }, null), { org: '10', year: '2026', month: '4' })
+  assert.equal(insightArchiveQuery({ month: '2026-04' }, null), null)
+})
+
+test('계속 추적한 건만 진행 중이고, 완료·제외가 항상 우선하며, 확인 필요로 옮기거나 재개하면 돌아온다', () => {
+  const track = { action: 'TRACK' }
+  const items = [
+    { id: 'waiting', status: 'WAITING', decision: track }, { id: 'partial', status: 'PARTIAL', decision: track },
+    { id: 'moved', status: 'PARTIAL', decision: { action: 'REVIEW' } }, { id: 'fresh', status: 'NOT_REFLECTED' },
+    { id: 'doneTracked', status: 'NORMALIZED', decision: track }, { id: 'excl', status: 'PARTIAL', decision: { action: 'EXCLUDE' } },
+  ]
+  assert.deepEqual(filteredInsightSignals(items, 'ALL', 'progress').map(item => item.id), ['waiting', 'partial'])
+  assert.deepEqual(filteredInsightSignals(items, 'ALL', 'review').map(item => item.id), ['moved', 'fresh'])
+  assert.deepEqual(filteredInsightSignals(items, 'ALL', 'history').map(item => item.id), ['doneTracked', 'excl'])   // 이미 완료된 건은 계속 추적 표시가 있어도 이력
+  assert.equal(insightCategory(items[0]), 'PROGRESS')
+  assert.equal(insightListOf(items[0]).mode, 'progress')
+  assert.equal(insightListOf({ ...items[5], decision: { action: 'RESUME' } }).mode, 'review')       // 재개 후 미해결이면 확인 필요
+  assert.match(insightNextAction(items[0]), /예정월 실적이 확정되면/)
+  assert.match(insightNextAction({ id: 'w', status: 'WAITING' }), /계속 추적/)
+  assert.equal(insightNextAction(items[4]), '')
+})
+
+test('예정월 이후 늦게 완료된 건은 예정월 결과와 확인 월을 구분해 설명한다', () => {
+  const track = { claim: { baseMonth: '2026-03', targetMonth: '2026-04' }, confirmedMonth: '2026-05' }
+  const text = insightReason({ status: 'NORMALIZED', track })
+  assert.match(text, /4월/); assert.match(text, /5월/); assert.match(text, /정상화되지 않았지만/)
+  assert.doesNotMatch(insightReason({ status: 'NORMALIZED', track: { ...track, confirmedMonth: '2026-04' } }), /정상화되지 않았지만/)
 })

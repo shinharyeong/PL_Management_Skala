@@ -309,6 +309,61 @@ def progress_balance(claim: dict, rows: list[dict], follow_same: bool, completio
     return result
 
 
+def late_resolution(claim: dict, rows: list[dict], same: list[dict], thr: dict, status: str) -> dict | None:
+    """예정월에는 미충족이었지만 이후 달에 같은 건으로 완료된 것을 코드로 확인한다(예정월 결과는 바꾸지 않는다).
+
+    Args: claim 현재 약속, rows 월별 고정 수치, same 동일 건으로 검증된 후속 회신(월 포함), thr Gap 기준, status 예정월 기준 판정.
+    Returns: {month, status, reason} 또는 None. 같은 건으로 검증된 그 달의 후속 소명과 그 달 확정 실적이 함께 있을 때만 인정한다.
+    Raises: KeyError: 월별 관찰의 필수 필드 누락. Side Effects: 없음. 계정 차이가 우연히 0이 된 것만으로는 완료시키지 않는다.
+    """
+    if status not in ("NOT_NORMALIZED", "NOT_REFLECTED", "PARTIAL") or claim.get("comparedTo") != "PLAN":
+        return None
+    target = claim.get("targetMonth")
+    if not target:
+        return None
+    followed = {f.get("month") for f in same if f.get("month")}
+    settles = claim["claimType"] in SETTLES
+    for r in rows:
+        if r["month"] <= target or r["state"] != "CONFIRMED" or r["month"] not in followed:
+            continue
+        if settles and r.get("belowThreshold"):
+            return {"month": r["month"], "status": "NORMALIZED", "reason": f"{target}에는 Gap 기준을 넘었지만, {r['month']}에 같은 건의 후속 소명과 확정 실적으로 정상화를 확인했어요."}
+        if not settles and r.get("cumulative") is not None and not _exceeded(r["cumulative"], r.get("plan"), thr):
+            return {"month": r["month"], "status": "REFLECTED", "reason": f"{target}에는 일부만 반영됐지만, {r['month']}에 같은 건의 후속 소명과 확정 실적으로 누계 차이가 상쇄됐어요."}
+    return None
+
+
+def verification_view(claim: dict, rows: list[dict], status: str, balance: dict, late: dict | None) -> dict:
+    """유형에 맞는 검증값과 그 값의 기준월. 이연 건은 남은 누계 차이, 정상화·일회성 건은 대상 월(또는 확인 월)의 차이다.
+
+    Args: claim 약속, rows 월별 수치, status 최종 판정, balance progress_balance 결과, late 늦은 완료 정보.
+    Returns: {kind, label, state(VALUE|WAITING|NEED_BASIS), month, valueWon, usedMonths}. 값이 없으면 0으로 채우지 않고 state 로 구분한다.
+    Raises: KeyError: 약속 필수 필드 누락. Side Effects: 없음; 잔여 차이를 다른 유형의 '현재 월 차이'로 쓰지 않는다.
+    """
+    by = {r["month"]: r for r in rows}
+    base, target = claim["baseMonth"], claim.get("targetMonth")
+    settles = claim["claimType"] in SETTLES
+    check_month = late["month"] if late else target
+    used = [m for m in dict.fromkeys([base, target, check_month]) if m]
+    if settles:
+        row = by.get(check_month)
+        out = {"kind": "TARGET_MONTH_DIFF", "label": "정상화 검증(확인 월 차이)", "month": check_month, "usedMonths": used}
+        if not row or row["state"] == "UNCONFIRMED":
+            return {**out, "state": "WAITING", "valueWon": None}
+        if row["state"] != "CONFIRMED" or row.get("diff") is None:
+            return {**out, "state": "NEED_BASIS", "valueWon": None}
+        return {**out, "state": "VALUE", "valueWon": _jsonable(row["diff"])}
+    out = {"kind": "REMAINING_CUMULATIVE", "label": "남은 누계 차이", "usedMonths": used}
+    reached = [r for r in rows if r["state"] == "CONFIRMED" and (not check_month or r["month"] <= check_month)]
+    month = reached[-1]["month"] if reached else None
+    target_row = by.get(target) if target else None
+    if balance.get("remainingGapWon") is not None:
+        return {**out, "state": "VALUE", "month": month, "valueWon": balance["remainingGapWon"]}
+    if target_row and target_row["state"] == "UNCONFIRMED":
+        return {**out, "state": "WAITING", "month": month, "valueWon": None}
+    return {**out, "state": "NEED_BASIS", "month": month, "valueWon": None}
+
+
 def update_target(track: dict, followups: list[dict], claims: dict[int, dict]) -> None:
     """동일 건으로 검증된 후속 회신의 새 예정 월만 기존 약속에 반영한다.
 
@@ -539,6 +594,10 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
         target_same = any(f.get("month") == claim["targetMonth"] for f in same)
         status, why = judge_numbers(claim, rows, target_same, thr)
         balance = progress_balance(claim, rows, bool(same), target_same)
+        first_status, first_why = status, why
+        late = late_resolution(claim, rows, same, thr, status)
+        if late:                                                   # 예정월 결과(first*)는 그대로 두고, 실제 확인 월과 함께 늦은 완료로 표시한다
+            status, why = late["status"], late["reason"]
         current_row = next((r for r in rows if r["month"] == _ym(master["year"], master["month"])), None)
         origin_row = next((r for r in rows if r["month"] == claim["baseMonth"]), None)
         current_offset = current_row and origin_row and current_row["state"] == origin_row["state"] == "CONFIRMED" \
@@ -553,6 +612,7 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
         ev_ids = t["evidenceIds"] + [f["explanationId"] for f in same if f["explanationId"] not in t["evidenceIds"]]
         evid = [{"id": str(i), "org": t["orgName"], "month": (by_id.get(i) or {}).get("month") or claim["baseMonth"],
                  "quote": (by_id.get(i) or {}).get("text") or (t["originText"] if i == t["originExplanationId"] else None)} for i in ev_ids]
+        verification = verification_view(claim, rows, status, balance, late)
         facts = {"주장": claim["claimType"], "기준월": claim["baseMonth"], "대상월": claim["targetMonth"], "상태": status, "판정": why,
                  "계산범위": balance["scopeNote"], "남은계획차이": balance["remainingGapWon"],
                  "월별": [{"월": r["month"], "상태": r["state"], "차이": str(r["diff"]) if r.get("diff") is not None else None,
@@ -574,6 +634,9 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
             "cumulative": _jsonable(confirmed[-1]["cumulative"]) if confirmed else None,
             "impactWon": _jsonable(impact), "firstMonth": months[0], "lastMonth": months[-1],
             "versions": [{"month": r["month"], "masterId": r["masterId"], "seq": r["masterSeq"]} for r in rows if r["masterId"]],
+            "verification": verification,
+            "firstTargetResult": {"month": claim["targetMonth"], "status": first_status, "reason": first_why} if status != "WAITING" else None,
+            "confirmedMonth": late["month"] if late else (claim["targetMonth"] if status in ("REFLECTED", "NORMALIZED") else None),
             "explanation": explanation, "explanationSource": "ai" if ex and ex.get("source") == "ai" else "rule", "questionDraft": draft,
         })
     return {"masterId": master_id, "month": _ym(master["year"], master["month"]), "candidates": len(cand), "explanations": len(exps),

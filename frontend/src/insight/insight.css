@@ -159,3 +159,11 @@
 .insight-ainote{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:10px;background:var(--progress-bg);border:1px solid #dccbf3}
 .insight-ainote p{margin:0;font-size:14px;line-height:1.7}
 .insight-ainote .ai-mark{flex:none;margin-top:2px}
+
+.insight-titleform{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px}.insight-titleform input{flex:1;min-width:200px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font:inherit;font-size:15px;background:var(--surface,#fff);color:var(--text)}
+.insight-titleform .insight-action{margin-left:0;border-color:var(--line)}.insight-titleform .insight-action.solid{border-color:var(--accent)}.insight-titleform small{flex-basis:100%}
+.insight-titlebtn{margin-left:0}
+.insight-jump{margin-left:8px;border:1px solid var(--line);border-radius:6px;background:transparent;padding:2px 8px;color:var(--accent);font-size:12px;font-weight:700;cursor:pointer}
+.insight-jump:hover{background:var(--canvas)}.insight-jump:disabled{opacity:.5;cursor:default}
+.insight-trend tr.outside td{opacity:.55}.insight-sources li.outside{opacity:.6}
+.insight-mperiod{display:inline-block;font-size:12px;font-weight:650;color:var(--accent);white-space:nowrap}.insight-mperiod.out{color:var(--muted);font-weight:500}

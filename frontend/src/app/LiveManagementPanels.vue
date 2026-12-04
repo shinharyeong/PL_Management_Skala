@@ -165,7 +165,7 @@ function pendingArchiveTarget(){
  if(request&&request.page==='organizations'&&request.id==='archive-explanation'&&helperTargetFresh(request)){
   const target=archiveTargetFromQuery(request);settleHelperTarget(request);if(target)return target
  }
- return route.query.org&&(route.query.version||route.query.explanation)?archiveTargetFromQuery(route.query):null
+ return route.query.org&&(route.query.version||route.query.explanation||route.query.month)?archiveTargetFromQuery(route.query):null
 }
 /** 목적지의 승인본을 열고 소명 행을 강조한다: 사업부 → 제출 연월 → 승인 버전 펼치기 → 소명 행.
  * 조직·버전·소명 ID의 관계는 조회 결과(버전 이력·변경 이력)에서 확인한 것만 쓰고, 행을 특정할 수 없으면 승인본 열기까지만 한다.
@@ -181,7 +181,7 @@ async function applyArchiveTarget(target,{loaded=false}={}){
  if(disposed||g!==targetGeneration)return
  const history=archive.value?.history||[]
  const version=target.version?history.find(item=>item.submissionId===target.version):null
- if(!version){archiveNotice.value=history.length?'해당 승인본을 찾지 못해 이 달의 승인본 목록을 보여 드려요.':'이 달의 승인본이 없어요.';return}
+ if(!version){archiveNotice.value=!history.length?'이 달의 승인본이 없어요.':target.version?'해당 승인본을 찾지 못해 이 달의 승인본 목록을 보여 드려요.':'';return}
  await ensureChanges(version)
  if(disposed||g!==targetGeneration)return
  const ids=(changeHistory.value?.dates||[]).flatMap(date=>date.items.map(item=>String(item.explanationId)))

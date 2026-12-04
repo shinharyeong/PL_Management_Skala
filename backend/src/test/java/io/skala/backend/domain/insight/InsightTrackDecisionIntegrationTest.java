@@ -153,6 +153,41 @@ class InsightTrackDecisionIntegrationTest extends PostgresIntegrationTest {
         assertThat(detail.card().decision()).isNull();
     }
 
+    @Test void trackAndReviewMoveBetweenDecisionsWithoutChangingStatus() {
+        var tracked = decisions.track(plannerUser, signalB);
+        assertThat(tracked.action()).isEqualTo("TRACK");
+        assertThat(decisions.track(plannerUser, signalB).decidedAt()).isEqualTo(tracked.decidedAt());   // 중복 클릭은 새 행을 만들지 않는다
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM insight_track_decision", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM insight_signal WHERE id = ?", String.class, signalB)).isEqualTo("WAITING");   // 자료 판정은 그대로
+        assertThat(query.summary(plannerUser, "6m").signalCount()).isEqualTo(2);                          // 계속 추적도 추적 중 건수에 남는다
+        assertThat(decisions.review(plannerUser, signalB).action()).isEqualTo("REVIEW");
+        assertThat(decisions.review(plannerUser, signalB).action()).isEqualTo("REVIEW");                  // 이미 확인 필요면 그대로
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM insight_track_decision", Integer.class)).isEqualTo(2);
+        assertThat(decisions.review(plannerUser, signalA)).isNull();                                      // 결정이 없던 건은 옮길 것이 없다
+    }
+
+    @Test void excludedTrackMustBeResumedBeforeTracking() {
+        decisions.exclude(plannerUser, signalA, "제외");
+        assertThatThrownBy(() -> decisions.track(plannerUser, signalA)).isInstanceOf(BusinessException.class).hasMessageContaining("재개");
+        assertThatThrownBy(() -> decisions.review(plannerUser, signalA)).isInstanceOf(BusinessException.class);
+        decisions.resume(plannerUser, signalA);
+        assertThat(decisions.track(plannerUser, signalA).action()).isEqualTo("TRACK");
+    }
+
+    @Test void staleSignalIdCannotChangeATrackThatWasVerifiedCompleteInANewerRun() {
+        long master = jdbc.queryForObject("SELECT master_id FROM insight_signal WHERE id = ?", Long.class, signalA);
+        long run2 = jdbc.queryForObject("INSERT INTO insight_analysis_run (master_id, trigger_kind, status, finished_at) VALUES (?, 'MANUAL', 'DONE', now()) RETURNING id", Long.class, master);
+        jdbc.update("INSERT INTO insight_signal (master_id, window_key, signal_type, group_key, status, title, first_month, last_month, months_count, run_id) "
+                + "VALUES (?, 'track', 'CLAIM_TRACK', 'claim:101', 'NORMALIZED', '완료', '2026-10-01', '2026-12-01', 3, ?)", master, run2);
+        assertThatThrownBy(() -> decisions.track(plannerUser, signalA)).isInstanceOf(BusinessException.class);   // 오래된 신호 ID(미반영)로 요청해도 최신 검증 결과가 우선
+        assertThatThrownBy(() -> decisions.exclude(plannerUser, signalA, "x")).isInstanceOf(BusinessException.class);
+    }
+
+    @Test void onlyPlannerCanTrack() {
+        assertThatThrownBy(() -> decisions.track(orgUser, signalA)).isInstanceOf(RuntimeException.class);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM insight_track_decision", Integer.class)).isZero();
+    }
+
     private long signal(Statement st, long master, long run, String key, String status) throws Exception {
         return row(st, "insight_signal", Map.of("master_id", "" + master, "window_key", "'track'", "signal_type", "'CLAIM_TRACK'", "group_key", "'" + key + "'",
                 "status", "'" + status + "'", "title", "'" + key + "'", "first_month", "'2026-10-01'", "last_month", "'2026-12-01'", "months_count", "3", "run_id", "" + run));
