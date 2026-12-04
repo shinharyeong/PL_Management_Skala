@@ -74,6 +74,8 @@ def _seed(c: psycopg.Connection) -> None:
     """
     ex = c.execute
     ex("INSERT INTO organization(id, code, name) VALUES (1,'A1','사업부1'), (2,'A2','사업부2'), (3,'A3','쉬는조직')")
+    # migration이 넣은 시연 계정(예: V20261204_1100 경영진 ceo@sk.com)이 id를 먼저 가져가므로 비우고 합성 사용자 id를 고정한다(테스트 스키마만).
+    ex("DELETE FROM app_user")
     ex("INSERT INTO app_user(id,email,name,role) VALUES (1,'reviewer@example.invalid','기획 검토자','PLANNER')")
     ex("UPDATE organization SET active=false WHERE id=3")
     ex("INSERT INTO annual_plan(id, year, status) VALUES (1, 2030, 'CONFIRMED')")
