@@ -1,4 +1,5 @@
 import { createApp } from 'vue'
+import overlayScroll from './overlay-scrollbar.js'
 import { createPinia } from 'pinia'
 import { createWebHashHistory } from 'vue-router'
 import { createAppRouter } from './router.js'
@@ -13,10 +14,13 @@ import './legacy-design-bridge.css'
 import './density.css'
 import './display-preview.css'
 import './login-page.css'
+import './scrollbar-hover.js'
 import {refreshSharedCopy,startSharedCopySync} from './copy-text.js'
 
 const pinia = createPinia()
 const app = installPrimeVue(createApp(App)).use(pinia)
+// 표 위에 겹쳐 뜨는 세로 스크롤바(자리 차지 없음)를 모든 화면에서 v-overlay-scroll로 쓴다.
+app.directive('overlay-scroll', overlayScroll)
 const store = useAppStore(pinia)
 // Confirm authentication before the first route guard can redirect to login.
 async function start() {

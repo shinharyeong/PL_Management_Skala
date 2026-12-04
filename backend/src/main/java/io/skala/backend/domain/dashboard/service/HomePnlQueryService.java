@@ -154,7 +154,9 @@ public class HomePnlQueryService {
         HomeDivisionsResponse.Total total = new HomeDivisionsResponse.Total(Amounts.money(company.kindTotal(REVENUE)),
                 Amounts.money(company.op()), text(ratio(company.op(), company.kindTotal(REVENUE))),
                 Amounts.money(Amounts.diff(company.op(), companyPlan.op())));
-        return new HomeDivisionsResponse(s.dataStatus(), columns, total);
+        List<HomeDivisionsResponse.Pending> pending = loader.pendingTargets(s).stream()
+                .map(p -> new HomeDivisionsResponse.Pending(ref(p.org()), p.status())).toList();
+        return new HomeDivisionsResponse(s.dataStatus(), columns, total, pending);
     }
 
     /** 목적: 사업부 한 곳의 월간 매출·영업비용·영업이익 실적과 계획을 홈 손익과 같은 출처·집계로 돌려준다.

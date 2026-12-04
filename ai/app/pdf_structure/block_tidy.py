@@ -439,7 +439,7 @@ def _rebuild_table(b: dict, frag_lines: list, c: _C) -> dict:
     b["table"] = t
     b["needs_review"] = [f for f in b["needs_review"] if not (f["code"] == "table_alignment" and f["reason"].startswith("행마다 칸 수가"))]
     if lay["ambiguous"] and hr > 1 and not any(f["code"] == "header_ambiguous" for f in b["needs_review"]):
-        b["needs_review"].append(X._flag("header_ambiguous", "머리가 여러 줄인데 병합된 칸의 범위를 알 수 없습니다(병합 칸으로 읽을 근거가 부족함). 열 이름을 확인하세요"))
+        b["needs_review"].append(X._flag("header_ambiguous", "표 머리가 여러 줄이라 열 이름을 확정하지 못했어요. 열 이름을 확인해 주세요"))
     return b
 
 

@@ -11,6 +11,7 @@ import io.skala.backend.global.security.AuthenticatedUser;
 import java.sql.Array;
 import java.sql.Date;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -151,13 +152,14 @@ public class InsightRunService {
         return id;
     }
 
-    /** 마스터 발행 감지: 서버가 뜬 뒤 새로 생긴 마스터만 AUTO 실행을 등록한다(과거 마스터 일괄 재분석은 수동 실행으로). 남은 QUEUED 도 다시 돌린다. */
+    /** 마스터 발행 감지: 마지막으로 분석한 마스터 이후에 생긴 마스터를 AUTO 실행으로 등록한다. 서버가 꺼져 있던 동안 발행된 마스터도 다시 떠서 잡는다.
+     * 분석 이력이 하나도 없는 DB(새 환경)는 현재 최신 마스터부터 감시하며, 과거 마스터 일괄 분석은 backfill(수동)로 한다. 남은 QUEUED 도 다시 돌린다. */
     @Scheduled(initialDelayString = "${app.insight.auto-run.initial-delay:PT20S}", fixedDelayString = "${app.insight.auto-run.interval:PT30S}")
     public void poll() {
         if (!autoEnabled) return;
         try {
             long latest = jdbc.queryForObject("SELECT coalesce(max(id), 0) FROM master_version", Long.class);
-            if (watermark.compareAndSet(-1, latest)) return;
+            if (watermark.get() < 0) watermark.set(startWatermark(latest));
             for (Long masterId : jdbc.queryForList("SELECT id FROM master_version WHERE id > ? AND NOT EXISTS "
                     + "(SELECT 1 FROM insight_analysis_run r WHERE r.master_id = master_version.id) ORDER BY id", Long.class, watermark.get())) {
                 enqueue(masterId, "AUTO", null);
@@ -171,6 +173,14 @@ public class InsightRunService {
         } catch (Exception e) {
             log.warn("insight auto-run poll failed: {}", e.getClass().getSimpleName());
         }
+    }
+
+    /** 목적: 서버 시작 시 감시 시작점을 정한다. 서버가 내려가 있던 동안 발행된 마스터를 놓치지 않는다.
+     * Args: latest 현재 최신 마스터 ID. Returns: 이 ID보다 큰 마스터만 자동 분석 대상이다.
+     * Raises: SQL 오류. Side Effects: 읽기 조회만 한다. */
+    long startWatermark(long latest) {
+        Long analyzed = jdbc.queryForObject("SELECT max(master_id) FROM insight_analysis_run", Long.class);
+        return analyzed == null ? latest : Math.min(analyzed, latest);
     }
 
     /** 목적: 대기 실행을 한 번만 시작하고 고정 master의 캐시·이전 주장으로 분석한 뒤 결과를 저장한다.
@@ -236,7 +246,7 @@ public class InsightRunService {
                       JOIN submission_request sq ON sq.id=sm.request_id
                       JOIN annual_plan sp ON sp.id=sq.annual_plan_id
                       CROSS JOIN basis b
-                     WHERE r.status = 'DONE' AND r.id < ? AND s.window_key = 'track'
+                     WHERE r.status = 'DONE' AND r.id < ? AND s.window_key = 'track' AND s.master_id <> ?
                        AND r.finished_at<=b.knowledge_at AND sm.created_at<=b.knowledge_at
                        AND s.first_month<=b.period
                        AND (make_date(sp.year,sq.month,1)<b.period
@@ -246,11 +256,13 @@ public class InsightRunService {
                 SELECT s.status, s.track_json, re.answer, f.embedding FROM latest s
                   JOIN review_explanation re ON re.id = (s.track_json->>'originExplanationId')::bigint
                   LEFT JOIN insight_explanation_fact f ON f.explanation_id = re.id
-                """, runId, masterId, runId)) {
+                """, runId, masterId, runId, masterId)) {
             ObjectNode t = (ObjectNode) json(String.valueOf(row.get("track_json")));
             if (t == null) continue;
             boolean inRange = t.path("firstMonth").asText("").compareTo(month) <= 0 && t.path("lastMonth").asText("").compareTo(month) >= 0;
-            if (FINAL.contains(String.valueOf(row.get("status"))) && !inRange) continue;
+            String resolvedFloor = YearMonth.parse(month).minusMonths(12).toString();          // 반영 완료·정상화된 건도 12개월 동안은 이어 들고 와 '처리 이력'·기간 필터에 남긴다(그 뒤엔 자연히 빠진다)
+            boolean recentlyResolved = t.path("lastMonth").asText("").compareTo(resolvedFloor) >= 0;
+            if (FINAL.contains(String.valueOf(row.get("status"))) && !inRange && !recentlyResolved) continue;
             t.put("originText", String.valueOf(row.get("answer")));
             try {
                 List<Float> v = floats((Array) row.get("embedding"));

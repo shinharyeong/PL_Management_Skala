@@ -11,11 +11,11 @@ onBeforeUnmount(() => settle(false))
   </PDialog>
 </template>
 <style>
-.business-confirm-impact{padding:10px 12px;background:#f4eee2;border-left:3px solid #a77734;border-radius:6px;color:#654c28}
-.business-confirm-danger{background:#a43e39!important;border-color:#a43e39!important;color:white!important}
-.business-confirm-content {font-size:13px;color:#565654;line-height:1.7;}
+.business-confirm-impact{padding:10px 12px;background:#fff3e0;border-left:3px solid #a35500;border-radius:6px;color:#a35500}
+.business-confirm-danger{background:#d22030!important;border-color:#d22030!important;color:white!important}
+.business-confirm-content {font-size:13px;color:#495a51;line-height:1.7;}
 .business-confirm-content p {margin:0 0 14px;white-space:pre-line;}
-.business-confirm-content dl {display:grid;grid-template-columns:75px minmax(0,1fr);gap:8px 12px;margin:0;padding:12px;background:#f8f8f7;border-radius:8px;font-size:12px;}
-.business-confirm-content dt {color:#8b8b88;}
+.business-confirm-content dl {display:grid;grid-template-columns:75px minmax(0,1fr);gap:8px 12px;margin:0;padding:12px;background:#f6f9f7;border-radius:8px;font-size:12px;}
+.business-confirm-content dt {color:#7b9085;}
 .business-confirm-content dd {margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:170px;overflow:auto;}
 </style>

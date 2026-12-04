@@ -50,8 +50,11 @@ public class InsightQueryService {
     /** 신호 s 의 가장 최근 담당자 결정을 dec_* 열로 붙인다. */
     static final String LATEST_DECISION = " LEFT JOIN LATERAL (SELECT d.action AS dec_action, d.memo AS dec_memo, u.name AS dec_by, d.decided_at AS dec_at "
             + "FROM insight_track_decision d JOIN app_user u ON u.id = d.decided_by WHERE s.window_key = 'track' AND d.track_key = s.group_key ORDER BY d.id DESC LIMIT 1) dec ON true ";
-    /** 기간 필터: 추적 건의 기간(first_month~last_month)이 [기준 월 - (N-1)개월, 기준 월]과 겹치면 보인다. 기준 월 = 실행한 마스터의 월. 필터는 AI 를 다시 부르지 않는다. */
-    private static final String PERIOD = " AND s.first_month <= w.asof AND s.last_month >= w.start ";
+    /** 기간 필터: 추적 건이 약속한 기간(소명한 기준 월 ~ 약속한 대상 월)이 [기준 월 - (N-1)개월, 기준 월]과 겹치면 보인다. 기준 월 = 실행한 마스터의 월.
+     * 확인 구간(first_month~last_month)은 약속 월부터 지금까지 늘 이어지므로 기간 필터에 쓰지 않는다(오래된 약속이 모든 기간에 뜨는 문제).
+     * 저장된 약속(track_json.claim)이 없는 옛 신호만 first_month~last_month 로 대신한다. 필터는 AI 를 다시 부르지 않는다. */
+    private static final String PERIOD = " AND to_date(coalesce(s.track_json->'claim'->>'baseMonth', to_char(s.first_month, 'YYYY-MM')), 'YYYY-MM') <= w.asof "
+            + "AND to_date(coalesce(s.track_json->'claim'->>'targetMonth', to_char(s.last_month, 'YYYY-MM')), 'YYYY-MM') >= w.start ";
     private static final String WINDOW_CTE = "WITH w AS (SELECT make_date(p.year, q.month, 1) AS asof, CASE WHEN ?::int IS NULL THEN make_date(p.year, 1, 1) "
             + "ELSE (make_date(p.year, q.month, 1) - make_interval(months => ?::int - 1))::date END AS start FROM insight_analysis_run r "
             + "JOIN master_version mv ON mv.id = r.master_id JOIN submission_request q ON q.id = mv.request_id JOIN annual_plan p ON p.id = q.annual_plan_id "

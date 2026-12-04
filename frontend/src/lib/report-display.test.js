@@ -36,6 +36,19 @@ test('차트는 원문 금액을 보존하며 누락값을 0으로 만들지 않
   assert.equal(reportChartModel({chart_type:'donut',rows:[]}).type,'doughnut')
 })
 
+test('브리지 차트는 시작·끝 합계를 0부터 그리고 중간 차이만 이어 쌓는다', () => {
+  const model=reportChartModel({chart_type:'waterfall',rows:[{name:'계획',won:'100',type:'total'},{name:'매출 차이',won:'10',type:'delta'},{name:'비용 영향',won:'-30',type:'delta'},{name:'실적',won:'80',type:'total'}]})
+  assert.deepEqual(model.values,[[0,100],[100,110],[110,80],[0,80]])
+})
+
+test('지표별 계획·실적은 여러 계열 막대로, 도넛·브리지는 한 계열로 둔다', () => {
+  const datasets=[{label:'계획',rows:[{name:'매출',won:'5',text:'5'}]},{label:'실적',rows:[{name:'매출',won:'6',text:'6'}]}]
+  const grouped=reportChartModel({chart_type:'bar',rows:datasets[0].rows,datasets})
+  assert.equal(grouped.sets.length,2)
+  assert.deepEqual(grouped.sets[1].values,[6])
+  assert.equal(reportChartModel({chart_type:'donut',rows:datasets[0].rows,datasets}).sets,null)
+})
+
 /** 실제 PrimeVue 렌더링에서 상위 rowspan 속성이 본문 병합을 덮지 않는지 검증한다.
  * Args: 없음. Returns: Promise<void>. Raises: 컴파일·렌더링·검증 실패.
  * Side Effects: 소스 파일을 읽어 메모리에서만 SFC와 HTML을 생성한다.

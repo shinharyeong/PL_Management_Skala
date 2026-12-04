@@ -41,7 +41,7 @@ test('review reasons carry label, text and help; unknown codes fall back to the 
 })
 
 test('tidy notes show the rule names and keep unknown keys', () => {
-  assert.deepEqual(tidyNotes({ tidy: ['tidy:chart', 'tidy:future'] }), ['막대·막대 이름·축 숫자를 한 차트로 묶음', 'tidy:future'])
+  assert.deepEqual(tidyNotes({ tidy: ['tidy:chart', 'tidy:future'] }), ['막대·이름·눈금을 한 차트로 묶음', 'tidy:future'])
   assert.deepEqual(tidyNotes({}), [])
 })
 

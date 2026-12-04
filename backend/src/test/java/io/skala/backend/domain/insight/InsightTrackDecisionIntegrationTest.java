@@ -133,6 +133,16 @@ class InsightTrackDecisionIntegrationTest extends PostgresIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM insight_track_decision", Integer.class)).isZero();
     }
 
+    /** 약속한 기간(기준 월~대상 월)으로 거른다: 5월→6월 약속은 최근 6개월(7~12월)에 안 보이고, 12월→다음 해 1월 약속은 보인다. */
+    @Test void periodFiltersByPromisedMonthsNotTrackingSpan() {
+        jdbc.update("UPDATE insight_signal SET track_json = '{\"claim\":{\"baseMonth\":\"2026-05\",\"targetMonth\":\"2026-06\"}}'::jsonb WHERE id = ?", signalA);
+        jdbc.update("UPDATE insight_signal SET track_json = '{\"claim\":{\"baseMonth\":\"2026-12\",\"targetMonth\":\"2027-01\"}}'::jsonb WHERE id = ?", signalB);
+        assertThat(query.signals(plannerUser, null, "6m")).extracting(s -> s.id()).containsExactly(signalB);
+        assertThat(query.summary(plannerUser, "6m").signalCount()).isEqualTo(1);
+        assertThat(query.signals(plannerUser, null, "12m")).hasSize(2);
+        assertThat(query.signals(plannerUser, null, "3m")).extracting(s -> s.id()).containsExactly(signalB);
+    }
+
     @Test void periodAndEvidenceQueriesStillWork() {
         assertThat(query.signals(plannerUser, null, "2m")).hasSize(2);        // 건의 기간(10~12월)이 최근 2개월(11~12월)과 겹쳐 보인다
         assertThat(query.checks(plannerUser, "6m")).isNotNull();             // 제외 조건이 붙은 확인 상태 질의도 실행된다

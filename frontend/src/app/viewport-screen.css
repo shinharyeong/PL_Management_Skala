@@ -3,4 +3,4 @@
 .app-layout .main-content .viewport-screen::-webkit-scrollbar,
 .app-layout .main-content .viewport-screen *::-webkit-scrollbar { display:none; }
 .app-layout .main-content .viewport-screen * { scrollbar-width:none; }
-.app-layout .main-content .viewport-screen > header:first-child { position:sticky; top:0; z-index:6; background:var(--canvas,#f6f7f3); }
+.app-layout .main-content .viewport-screen > header:first-child { position:sticky; top:0; z-index:6; background:var(--canvas,#f5f7f6); }
