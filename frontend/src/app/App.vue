@@ -40,7 +40,7 @@ import {settleBusinessConfirmation} from './business-confirm.js'
 
 const CopyEditor = defineAsyncComponent(() => import('./CopyEditor.vue'))
 const LoginArtwork = defineAsyncComponent(() => import('./LoginArtwork.vue'))
-const LandingPage = defineAsyncComponent(() => import('./LandingPage.vue'))
+const LandingSwitch = defineAsyncComponent(() => import('./LandingSwitch.vue'))
 const store = useAppStore()
 const route = useRoute(), router = useRouter()
 watch(()=>store.error,value=>{if(value&&store.toast?.message!==value)store.notify(value,'error')})
@@ -174,7 +174,7 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
   <CopyEditor v-if="developmentEntry" />
   <FeedbackToast />
   <BusinessConfirm />
-  <LandingPage v-if="page === 'landing'" />
+  <LandingSwitch v-if="page === 'landing'" />
   <div v-else-if="page === 'login'" class="auth-page" :class="{'public-auth':!developmentEntry}">
     <a v-if="developmentEntry" class="brand auth-brand" href="#/" aria-label="셀장고 소개로 돌아가기"><img class="brand-logo" src="/assets/sheetfridge-logo-transparent.svg" alt="셀장고" width="124" height="48"></a>
     <main class="auth-main">
