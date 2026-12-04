@@ -32,7 +32,7 @@ public class SecurityConfig {
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/codes", "/api/v1/auth/sessions").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/sessions").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/dev/accounts", "/api/v1/ui-copy").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/dev/sessions").permitAll()
                         // 쿠버네티스 프로브가 health/readiness·liveness를 인증 없이 부른다.

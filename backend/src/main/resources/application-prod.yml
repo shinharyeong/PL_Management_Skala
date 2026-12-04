@@ -1,5 +1,5 @@
 # 클러스터 배포용(SPRING_PROFILES_ACTIVE=prod). DB 접속 값은 플랫폼 Secret rds-credentials의
-# SPRING_DATASOURCE_URL·USERNAME·PASSWORD 환경변수가 채운다. 메일은 SPRING_MAIL_* 가 있으면 SMTP로 보낸다.
+# SPRING_DATASOURCE_URL·USERNAME·PASSWORD 환경변수가 채운다.
 spring:
   datasource:
     hikari:

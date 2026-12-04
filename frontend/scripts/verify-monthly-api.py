@@ -138,43 +138,28 @@ def workbook(organization: dict, year: int, close_month: int | None) -> bytes:
 
 
 class Api:
-    def __init__(self, base: str, repository: Path, local_auth_log: Path | None = None):
+    def __init__(self, base: str, repository: Path, local_dev_login: bool = False):
         specification = importlib.util.spec_from_file_location("monthly_api_http", repository / "scripts/smoke-local.py")
         require(specification is not None and specification.loader is not None, "HTTP helper available")
         self.http = importlib.util.module_from_spec(specification)
         sys.modules[specification.name] = self.http
         specification.loader.exec_module(self.http)
         self.base = base
-        self.local_auth_log = local_auth_log
+        self.local_dev_login = local_dev_login
         self.tokens = json.loads(os.environ.get("MONTHLY_API_ORGANIZATION_TOKENS", "{}"))
         self.planner = os.environ.get("MONTHLY_API_PLANNER_TOKEN") or self.session("PLANNER")
 
     def session(self, role: str, code: str | None = None) -> str:
         if code in self.tokens:
             return self.tokens[code]
-        if self.local_auth_log:
+        if self.local_dev_login:
             # local 프로필의 공개된 합성 seed 계정만 사용한다.
             emails = {None: "kim.plan@sk.com", "D100": "choi.infra@sk.com", "F1000": "park.media@sk.com"}
             require(code in emails, "local seed organization has authentication fixture")
             email = emails[code]
-            offset = self.local_auth_log.stat().st_size
-            response = self.http.call(self.base, "/api/v1/auth/codes", method="POST",
+            response = self.http.call(self.base, "/api/v1/dev/sessions", method="POST",
                 body=json.dumps({"email": email}).encode(), content_type="application/json")
-            require(response.status == 202, "local authentication code requested")
-            deadline = time.monotonic() + 5
-            match = None
-            while time.monotonic() < deadline:
-                with self.local_auth_log.open("rb") as log:
-                    log.seek(offset)
-                    fragment = log.read().decode("utf-8", errors="replace")
-                match = re.search(r'email=' + re.escape(email) + r' code=(\d{6})', fragment)
-                if match:
-                    break
-                time.sleep(0.1)
-            require(match is not None, "new local authentication code observed in memory")
-            response = self.http.call(self.base, "/api/v1/auth/sessions", method="POST",
-                body=json.dumps({"email": email, "code": match.group(1)}).encode(), content_type="application/json")
-            require(response.status == 201, "local authentication session created")
+            require(response.status == 201, "local development session created")
             data = json.loads(response.body)
             require(data["me"]["role"] == role, "authenticated role matches requested fixture")
             self.tokens[code] = data["token"]
@@ -280,7 +265,7 @@ def accept_and_approve(api: Api, sid):
 
 
 def run(args):
-    api = Api(args.base_url, args.repository, args.local_auth_log)
+    api = Api(args.base_url, args.repository, args.local_dev_login)
     anonymous = api.http.call(api.base, "/api/v1/me")
     require(anonymous.status == 401, "anonymous denied")
     passed("anonymous API denied")
@@ -372,7 +357,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--repository", type=Path, required=True, help="scripts/smoke-local.py와 parser/src가 있는 백엔드 저장소")
-    parser.add_argument("--local-auth-log", type=Path, help="격리 local 프로필의 인증 로그. 새 코드만 메모리에서 읽고 출력하지 않음")
+    parser.add_argument("--local-dev-login", action="store_true", help="local 프로필 개발 로그인(/api/v1/dev/sessions)으로 시드 계정 세션을 만든다")
     parser.add_argument("--year", type=int, default=2026)
     parser.add_argument("--month", type=int, default=11)
     parser.add_argument("--apply", action="store_true", help="빈 격리 DB에 합성 업무 이력을 만드는 명시적 허용")

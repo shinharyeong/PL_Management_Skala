@@ -233,8 +233,10 @@ docstring/JSDoc을 기준으로 한다.
 | `App.vue::selectMenu(item)` / `itemSelected(item)` / `menuSelected(id)` | 메뉴·조직 작업공간 → 이동 또는 활성 여부 | Menu item 슬롯; selectMenu만 활성 조직·라우트 변경, 나머지는 읽기 전용 |
 | `navigate(id)` / `focusMain()` | 라우트 이름 / 없음 → void | 메뉴·화면 이벤트 / 건너뛰기 링크; 경로 또는 DOM 초점 변경 |
 | `localSignIn(account)` / `loadLocalCode(response)` | 로컬 계정·발급 응답 → Promise<void> | 개발 로그인; 실제 인증 HTTP 호출·표시 상태 변경. 개발 환경에서만 실행 |
-| `requestCode()` / `resendCode()` / `changeEmail()` | 현재 인증 입력 → Promise<void> 또는 void | 로그인 폼; 코드 요청·대기시간 확인·단계 초기화, 오류는 화면 안내 |
-| `signIn()` / `logout()` | 현재 인증 상태 → Promise<void> | 로그인 폼 / 확인 Dialog; 서버 로그인·로그아웃·권한별 이동. 로그아웃 성공 시 Dialog 닫기 |
+| `signIn()` / `logout()` | 이메일·비밀번호 입력 / 현재 세션 → Promise<void> | 로그인 폼 / 확인 Dialog; 서버 로그인(AUTH-02)·로그아웃·권한별 이동. 로그인 성공·실패 모두 비밀번호 입력을 비움, 로그아웃 성공 시 Dialog 닫기 |
+| `AuthService.login(email, password)` | 이메일(대소문자 무시)·비밀번호 → 토큰·me. 잠금 확인 → 활성 계정 BCrypt 비교(없는 계정도 더미 해시 비교) → 실패 기록 또는 초기화 | AuthController; INVALID_CREDENTIALS(400)·LOGIN_LOCKED(429). 72바이트 초과 비밀번호는 비교하지 않고 실패 |
+| `LoginAttemptLimiter.checkNotLocked/recordFailure/reset(key)` | 정규화 이메일 → void | AuthService; 메모리에서 5번 연속 실패 시 5분 잠금, 성공 시 초기화 |
+| `InitialPasswordInitializer.assignMissing()` | `APP_AUTH_INITIAL_PASSWORD` → 바꾼 계정 수 | 서버 시작(ApplicationRunner); 비밀번호 없는 활성 계정에만 BCrypt 해시 저장. 8자 미만·72바이트 초과·빈 값이면 아무것도 하지 않음 |
 | `FeedbackToast.vue::showFeedback(current)` | store 알림 또는 null → void | store.toast watch; feedback 그룹 교체. 오류는 닫기 전까지, 일반 안내는 7초 표시 |
 | `dismissFeedback(event)` | close/life-end 이벤트 → void | Toast; 이벤트 sourceId와 일치하는 store 알림만 해제 |
 
