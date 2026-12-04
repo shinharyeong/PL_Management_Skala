@@ -17,6 +17,9 @@ import './login-page.css'
 import './scrollbar-hover.js'
 import {refreshSharedCopy,startSharedCopySync} from './copy-text.js'
 
+// P&L Agent는 /pl-agent/ 아래 상대 경로를 쓴다. 끝 슬래시 없이 들어오면(이 앱이 받음) 슬래시를 붙여 다시 연다.
+if (window.location.pathname === '/pl-agent') window.location.replace('/pl-agent/' + window.location.search + window.location.hash)
+
 const pinia = createPinia()
 const app = installPrimeVue(createApp(App)).use(pinia)
 // 표 위에 겹쳐 뜨는 세로 스크롤바(자리 차지 없음)를 모든 화면에서 v-overlay-scroll로 쓴다.

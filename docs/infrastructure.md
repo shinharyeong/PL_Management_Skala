@@ -31,6 +31,7 @@ SKALA 플랫폼이 제공하는 EKS 공유 클러스터(`skala-pg`)에 팀 네�
 | frontend | 50m / 64Mi | 200m / 128Mi | nginx 8080(비루트) |
 | backend | 500m / 1.5Gi | 1.5 / 2Gi | 파서 포함 이미지, PVC `backend-data` 5Gi를 `/data`에. 볼륨이 한 파드에만 붙으므로 Recreate로 교체 |
 | ai | 200m / 512Mi | 1 / 1Gi | 클러스터 내부 전용(`http://ai:8000`). 조회 DB는 팀 DB의 `ai` 스키마(`AI_DATABASE_URL`) |
+| goal-agent | 100m / 256Mi | 1 / 768Mi | P&L Agent. Ingress `goal-agent`가 `/pl-agent/…`를 앞부분을 떼고 전달(18700). backend 조회 API만 부르고 DB 직접 접근 없음. 세션·대화는 메모리(×1). `OPENAI_API_KEY`만 `app-secrets`에서 받음 |
 
 **목표 구성(2차)**
 

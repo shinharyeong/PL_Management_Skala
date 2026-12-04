@@ -152,6 +152,8 @@ async function signIn(){if(store.busy)return;authError.value='';if(await store.r
  */
 async function logout(){if(await store.run(()=>store.logout())){password.value='';authError.value='';email.value='';logoutVisible.value=false;logoutDialog.value?.close();router.replace({name:'login'})}}
 watch(()=>store.actor,actor=>{if(!actor)router.replace({name:'login'})})
+/** 경영진은 본 서비스 화면 대신 같은 도메인의 P&L Agent(/pl-agent/)로 보낸다. 이미 그 경로라면(P&L Agent 서버에 닿지 못해 이 앱이 열린 경우) 안내만 보여 이동을 반복하지 않는다. */
+watch(()=>[page.value,store.actor?.role],([current,role])=>{if(role==='executive'&&current==='executive'&&!window.location.pathname.startsWith('/pl-agent'))window.location.assign('/pl-agent/')},{immediate:true})
 let pageLoad=0
 onUnmounted(()=>pageLoad++)
 watch(page,async value=>{
@@ -206,7 +208,8 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
         <h1 id="executive-title"><span data-copy-key="executiveText.title">{{ copy.executiveText.title }}</span></h1>
         <p class="muted"><strong>{{ store.actor.name }}</strong> · <span data-copy-key="executiveText.role">{{ copy.executiveText.role }}</span></p>
         <p class="muted auth-description"><span data-copy-key="executiveText.body">{{ copy.executiveText.body }}</span></p>
-        <button class="btn primary auth-cta" type="button" :disabled="store.busy" @click="logout"><span data-copy-key="login.logout">{{ copy.login.logout }}</span></button>
+        <a class="btn primary auth-cta" href="/pl-agent/"><span data-copy-key="executiveText.open">{{ copy.executiveText.open }}</span></a>
+        <button class="btn auth-cta" type="button" :disabled="store.busy" @click="logout"><span data-copy-key="login.logout">{{ copy.login.logout }}</span></button>
       </section>
     </main>
   </div>
