@@ -1,0 +1,176 @@
+/* 홈을 뺀 모든 화면(월간·연간·조직·리포트·인사이트 등): 홈과 같은 랜딩 화이트 문법.
+   흰 바탕 + 은은한 초록 빛 번짐, 강조는 셀장고 초록 하나, 얇은 테두리 흰 카드, 알약 버튼·칩.
+   구조·데이터는 그대로 두고 생김새만 덮는다. 상태 뱃지 색과 표 숫자 정렬·증감 색은 유지한다. */
+
+#app .main-content:not(.home-overview) {
+  --lp-ink: #0b0d0e;
+  --lp-ink-2: #52525b;
+  --lp-ink-3: #6b6b73;
+  --lp-line: #eceeed;
+  --lp-soft: #f6f8f7;
+  --lp-green: #0e8448;
+  --lp-green-hover: #0b6f3c;
+  --lp-green-glow: #2fd67b;
+  --lp-green-tint: #eef8f2;
+  --lp-radius: 18px;
+  --lp-radius-sm: 12px;
+  --lp-shadow: 0 1px 2px rgba(16, 24, 20, .04), 0 10px 30px rgba(16, 24, 20, .06);
+  color: var(--lp-ink);
+}
+
+/* 월간 관리일 때만 바탕을 흰색 + 초록 빛 번짐으로 */
+/* 화면 배경(초록 번짐)은 app.css의 사이트 공통 규칙 하나로 깐다 */
+
+/* 제목 */
+#app .main-content:not(.home-overview) :is(.page-heading, .mg-heading) h1 { font-weight: 800; letter-spacing: -.03em; color: var(--lp-ink); }
+#app .main-content:not(.home-overview) :is(.page-heading, .mg-heading) p { color: var(--lp-ink-3); }
+#app .main-content:not(.home-overview) :is(.card, .table-card-heading) h2 { font-weight: 700; letter-spacing: -.02em; color: var(--lp-ink); }
+
+/* 카드 */
+#app .main-content:not(.home-overview) .card {
+  background: #ffffff;
+  border: 1px solid var(--lp-line);
+  border-radius: var(--lp-radius);
+  box-shadow: var(--lp-shadow) !important;
+}
+
+/* 버튼: 알약 모양. 주 버튼은 초록 면, 보조는 옅은 회색 면 */
+#app .main-content:not(.home-overview) .btn,
+#app .monthly-panel ~ .message-dock .btn { border-radius: 999px; font-weight: 600; }
+#app .main-content:not(.home-overview) .btn.primary {
+  background: var(--lp-green);
+  border-color: var(--lp-green);
+  color: #ffffff;
+}
+#app .main-content:not(.home-overview) .btn.primary:hover:not(:disabled) { background: var(--lp-green-hover); border-color: var(--lp-green-hover); }
+#app .main-content:not(.home-overview) .btn:not(.primary):not(.text) { background: #f1f3f2; border-color: #f1f3f2; color: var(--lp-ink); }
+#app .main-content:not(.home-overview) .btn:not(.primary):not(.text):hover:not(:disabled) { background: #e7eae8; }
+#app .main-content:not(.home-overview) .btn:focus-visible { outline: 2px solid var(--lp-green); outline-offset: 2px; }
+
+/* 상태 뱃지: 색은 그대로, 모양만 알약 */
+#app .main-content:not(.home-overview) .badge { border-radius: 999px; font-weight: 600; }
+
+/* 표 공통 */
+#app .main-content:not(.home-overview) table { font-variant-numeric: tabular-nums; }
+#app .main-content:not(.home-overview) :not(.live-gap-table) > table > thead th {
+  background: var(--lp-soft);
+  color: var(--lp-ink-3);
+  font-weight: 600;
+  border-bottom: 1px solid var(--lp-line);
+}
+#app .main-content:not(.home-overview) :not(.live-gap-table) > table > tbody :is(td, th) { border-bottom-color: #f0f2f1; }
+
+/* 월간 시트 목록: 조직 이름은 굵게, 펼친 줄은 옅은 초록 띠 + 왼쪽 초록 선 */
+#app .main-content:not(.home-overview) .organization-progress-row:hover > td { background: #fafbfa; }
+#app .main-content:not(.home-overview) .organization-progress-row .text-button { font-weight: 700; color: var(--lp-ink); }
+#app .main-content:not(.home-overview) .organization-progress-row .text-button:hover { color: var(--lp-green); }
+#app .main-content:not(.home-overview) .organization-progress-row.expanded > td { background: var(--lp-green-tint); }
+#app .main-content:not(.home-overview) .organization-progress-row.expanded > td:first-child { box-shadow: inset 3px 0 0 var(--lp-green); }
+#app .main-content:not(.home-overview) .reply-cell { background: var(--lp-green-tint); }
+#app .main-content:not(.home-overview) .reply-card {
+  background: #ffffff;
+  border: 1px solid var(--lp-line);
+  border-radius: var(--lp-radius-sm);
+  box-shadow: var(--lp-shadow);
+}
+#app .main-content:not(.home-overview) .reply-card .btn.subtle { background: var(--lp-soft); border: 1px solid var(--lp-line); color: var(--lp-ink); }
+
+/* 요청 작성 */
+#app .main-content:not(.home-overview) .field :is(input, textarea, select) { border-radius: var(--lp-radius-sm); }
+#app .main-content:not(.home-overview) .field :is(input, textarea, select):focus-visible { outline: 2px solid var(--lp-green); outline-offset: 1px; }
+
+/* Gap 계산: 조건 카드와 단계 탭 */
+#app .main-content:not(.home-overview) .custom-gap-condition { border-radius: var(--lp-radius-sm); }
+#app .main-content:not(.home-overview) .custom-gap-condition.on { background: var(--lp-green-tint); border-color: var(--lp-green); }
+#app .main-content:not(.home-overview) .gap-condition-toggle[aria-pressed="true"] { color: var(--lp-green); }
+#app .main-content:not(.home-overview) .gap-amount-units button { border-radius: 999px; }
+#app .main-content:not(.home-overview) .gap-amount-units button[aria-pressed="true"] { background: var(--lp-green); border-color: var(--lp-green); color: #ffffff; }
+#app .main-content:not(.home-overview) .calculator-sent-criteria { border-radius: 999px; background: var(--lp-soft); }
+
+#app .main-content:not(.home-overview) .status-tabs button {
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid var(--lp-line);
+  color: var(--lp-ink-2);
+  font-weight: 600;
+}
+#app .main-content:not(.home-overview) .status-tabs button:hover { background: var(--lp-soft); }
+#app .main-content:not(.home-overview) .status-tabs button.selected { background: var(--lp-green); border-color: var(--lp-green); color: #ffffff; }
+#app .main-content:not(.home-overview) .status-tabs button.selected b { color: #ffffff; }
+#app .main-content:not(.home-overview) .result-toolbar :is(input, select) { border-radius: 999px; }
+
+/* Gap 결과 표(.live-gap-table)는 계층 줄 색(대분류 짙은 초록 띠 등)을 원래 규칙대로 둔다 */
+
+/* 아래쪽 선택 처리 막대: 떠 있는 흰 알약(랜딩 내비) */
+#app .main-content:not(.home-overview) .selection-bar {
+  background: rgba(255, 255, 255, .92);
+  border: 1px solid var(--lp-line);
+  border-radius: 999px;
+  box-shadow: 0 12px 34px rgba(16, 24, 20, .12);
+  backdrop-filter: blur(10px);
+  padding-inline: 20px 10px;
+}
+
+/* 셀 상세: 왼쪽 검토 항목 목록 */
+#app .main-content:not(.home-overview) .answer-card { border-radius: var(--lp-radius-sm); border-color: var(--lp-line); }
+#app .main-content:not(.home-overview) .answer-card:hover { background: var(--lp-soft); }
+#app .main-content:not(.home-overview) .answer-card.active { background: var(--lp-green-tint); border-color: var(--lp-green); box-shadow: inset 3px 0 0 var(--lp-green); }
+
+/* 요청 작성 독 */
+#app .main-content:not(.home-overview) .message-dock { border-radius: var(--lp-radius); border: 1px solid var(--lp-line); box-shadow: 0 16px 40px rgba(16, 24, 20, .12); }
+
+#app .main-content:not(.home-overview) .empty-state { border-radius: var(--lp-radius); }
+
+/* 셀 상세: 원본 셀·버전 비교 표. 칸 색(현재 버전 초록, 새 제출본 주황)은 유지하고 회색 면·선만 옅게 */
+#app .main-content:not(.home-overview) .version-grid.live-version-grid { border-color: var(--lp-line); border-radius: var(--lp-radius); box-shadow: var(--lp-shadow); }
+#app .main-content:not(.home-overview) .version-grid.live-version-grid :is(th, td) { border-color: #f0f2f1; }
+#app .main-content:not(.home-overview) .version-grid.live-version-grid thead th:not(.current-version):not(.new-version) { background: var(--lp-soft); color: var(--lp-ink-3); }
+#app .main-content:not(.home-overview) .version-grid.live-version-grid tbody th { background: #ffffff; color: var(--lp-ink); }
+#app .main-content:not(.home-overview) .version-grid.live-version-grid .source-sheet th { background: var(--lp-soft); color: var(--lp-ink-3); }
+#app .main-content:not(.home-overview) .version-grid.live-version-grid td.current-cell { background: #ffffff; }
+
+/* 보고서 만들기(.rs): 회색 바탕 판을 걷고, 단계·버튼은 초록 알약, 카드는 다른 화면과 같은 흰 카드 */
+#app .main-content:not(.home-overview) .rs { --rs-bg: transparent; --rs-line: var(--lp-line); --rs-ink: var(--lp-ink); --rs-sub: var(--lp-ink-3); border-radius: 0; overflow: visible; }
+#app .main-content:not(.home-overview) .rs-top { background: transparent; border-bottom: 0; padding-inline: 0; }
+#app .main-content:not(.home-overview) .rs-step { border-radius: 999px; font-weight: 600; }
+#app .main-content:not(.home-overview) .rs-step.on { background: var(--lp-green); color: #ffffff; }
+#app .main-content:not(.home-overview) .rs-step.done { background: var(--lp-green-tint); color: #0b6b32; }
+#app .main-content:not(.home-overview) .rs-btn { border-radius: 999px; font-weight: 600; background: var(--lp-green); }
+#app .main-content:not(.home-overview) .rs-btn:hover:not(:disabled) { background: var(--lp-green-hover); }
+#app .main-content:not(.home-overview) .rs-btn:disabled { background: #e7eae8; color: #8a8f8c; }
+#app .main-content:not(.home-overview) .rs-btn.ghost { background: #f1f3f2; border-color: #f1f3f2; color: var(--lp-ink); }
+#app .main-content:not(.home-overview) .rs-btn.ghost:hover:not(:disabled) { background: #e7eae8; }
+#app .main-content:not(.home-overview) :is(.rs-card, .rs-panel, .rs-ref) { border-color: var(--lp-line); border-radius: var(--lp-radius); box-shadow: var(--lp-shadow); }
+#app .main-content:not(.home-overview) .rs-eyebrow { color: var(--lp-green); }
+#app .main-content:not(.home-overview) .rs-drop { border-color: #d5dbd8; border-radius: var(--lp-radius-sm); }
+#app .main-content:not(.home-overview) .rs-drop:hover { border-color: var(--lp-green); }
+#app .main-content:not(.home-overview) :is(.rs-input, .rs-ref-controls select) { border-radius: 999px; }
+
+/* 연도·월 고르기(아카이브 등): 파란 칩 대신 옅은 회색 알약 */
+#app .main-content:not(.home-overview) .mg-month-toggle { border-radius: 999px; background: #f1f3f2; color: var(--lp-ink); }
+#app .main-content:not(.home-overview) .mg-month-toggle:hover { background: #e7eae8; }
+
+/* 아카이브: 제목 줄 회색 띠를 걷고, 표는 흰 카드로. 조직 고르기는 고른 조직만 옅은 초록 */
+#app .main-content:not(.home-overview) .mg-archive-heading { background: transparent; }
+#app .main-content:not(.home-overview) .mg-archive-content .mg-table-scroll { border-color: var(--lp-line); border-radius: var(--lp-radius); box-shadow: var(--lp-shadow); }
+#app .main-content:not(.home-overview) .mg-org-picker input { border-radius: 999px; border-color: var(--lp-line); }
+#app .main-content:not(.home-overview) .mg-org-options button { border-radius: var(--lp-radius-sm); }
+#app .main-content:not(.home-overview) .mg-org-options button:hover:not(.selected) { color: var(--lp-green); }
+#app .main-content:not(.home-overview) .mg-org-options button.selected { background: var(--lp-green-tint); border-color: var(--lp-green); color: #0b6b32; }
+
+/* AI 화면 공통(PrimeVue 버튼): 알약 모양 */
+#app .main-content:not(.home-overview) .p-button { border-radius: 999px; font-weight: 600; }
+#app .main-content:not(.home-overview) .p-button:not(.p-button-secondary):not(.p-button-text):not(.p-button-outlined):hover:not(:disabled) { background: var(--lp-green-hover); border-color: var(--lp-green-hover); }
+
+/* 목표 의사결정: 질문 입력 카드·빈 화면 카드 */
+#app .main-content:not(.home-overview) .workspace-composer { border-color: var(--lp-line); border-radius: var(--lp-radius); box-shadow: var(--lp-shadow); }
+#app .main-content:not(.home-overview) .workspace-composer:focus-within { border-color: var(--lp-green); }
+#app .main-content:not(.home-overview) .workspace-empty { border: 1px solid var(--lp-line); border-radius: var(--lp-radius); background: #ffffff; box-shadow: var(--lp-shadow); }
+
+/* AI 소명 추적: 따라다니는 제목 줄은 흰 반투명, 기간 고르기는 알약 그룹 */
+#app .main-content:not(.home-overview) .insight-page > .page-heading { background: rgba(255, 255, 255, .86); backdrop-filter: blur(10px); }
+#app .main-content:not(.home-overview) .insight-seg { background: var(--lp-soft); border: 1px solid var(--lp-line); border-radius: 999px; padding: 3px; }
+#app .main-content:not(.home-overview) .insight-seg button { border-radius: 999px; color: var(--lp-ink-2); font-weight: 600; }
+#app .main-content:not(.home-overview) .insight-seg button:hover:not(.on) { color: var(--lp-green); }
+#app .main-content:not(.home-overview) .insight-seg button.on { background: var(--lp-green); color: #ffffff; }
+#app .main-content:not(.home-overview) .insight-custom { border-radius: 999px; }
