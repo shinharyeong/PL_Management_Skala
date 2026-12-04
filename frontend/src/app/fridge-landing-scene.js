@@ -231,6 +231,12 @@ export async function mountFridgeHero({ hero, holder, gate, onReady = () => {}, 
     map: oakDiff, normalMap: oakNormal, normalScale: new THREE.Vector2(1, 1), roughnessMap: oakRough, roughness: .85,
     clearcoat: .55, clearcoatRoughness: .18, // 상판 바니시
   }))
+  // 바니시에 햇빛(직사광)이 한 점으로 하얗게 맺히는 것만 뺀다. 방 조명(HDRI) 반사와 광택은 그대로 둔다.
+  ground.material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment
+      .replace('clearcoatSpecularDirect += ccIrradiance * BRDF_GGX_Clearcoat', 'clearcoatSpecularDirect += 0.0 * ccIrradiance * BRDF_GGX_Clearcoat'))
+  }
+  ground.material.customProgramCacheKey = () => 'desk-no-sun-glint'
   ground.rotation.x = -Math.PI / 2
   ground.rotation.z = .12 // 널 방향을 화면에 살짝 비스듬히
   ground.position.set(-4, 0, -4)
