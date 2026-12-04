@@ -14,6 +14,7 @@ class Config:
     api_key: str = field(default="", repr=False)
     reasoning: str = "low"
     origin: str = "http://127.0.0.1:18700"
+    cookie_path: str = "/"
     dev_login: bool = True
     max_model_calls: int = 12
     max_tool_calls: int = 24
@@ -37,8 +38,13 @@ def load_config() -> Config:
         parsed = urlsplit(address)
         if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in {"", "/"}:
             raise ValueError("업무 주소와 origin은 인증값·경로 없는 HTTP(S) origin이어야 합니다.")
-        if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
+        # 점 없는 호스트(쿠버네티스 Service 이름, 예: http://backend:8080)는 클러스터 내부 연결이라 HTTP를 허용한다.
+        internal = parsed.hostname in {"localhost", "127.0.0.1", "::1"} or "." not in parsed.hostname
+        if parsed.scheme != "https" and not internal:
             raise ValueError("외부 연결에는 HTTPS가 필요합니다.")
-    return Config(business_url=base, origin=origin, model=values.get("OPENAI_MODEL", Config.model),
+    cookie_path = values.get("GOAL_COOKIE_PATH", Config.cookie_path)
+    if not cookie_path.startswith("/") or any(ch in cookie_path for ch in ";, \t\r\n"):
+        raise ValueError("GOAL_COOKIE_PATH는 /로 시작하는 경로여야 합니다.")
+    return Config(business_url=base, origin=origin, cookie_path=cookie_path, model=values.get("OPENAI_MODEL", Config.model),
                   api_key=values.get("OPENAI_API_KEY", ""), reasoning=values.get("OPENAI_REASONING_EFFORT", "low"),
                   dev_login=values.get("GOAL_DEV_LOGIN", "true").lower() == "true")

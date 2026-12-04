@@ -42,6 +42,15 @@ class Login(Payload):
     accessKey: str | None = Field(default=None, max_length=512)
 
 
+class TokenLogin(Payload):
+    """본 서비스(같은 도메인) 로그인 토큰. 브라우저 탭의 sessionStorage에서 한 번 넘겨받는다."""
+    token: str = Field(min_length=1, max_length=4096, pattern=r"^[A-Za-z0-9_.-]+$")
+
+
+# 경영기획팀과 경영진(조회 전용)이 쓴다. 업무 서버가 경영진에게 조회 API만 열어 준다.
+ALLOWED_ROLES = {"PLANNER", "EXECUTIVE"}
+
+
 class CreateAnalysis(Payload):
     masterId: str = Field(pattern=r"^[1-9][0-9]{0,15}$")
     year: int = Field(ge=2000, le=2100)
@@ -311,7 +320,7 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
                 raise
             await check_session_after_wait(request, session)
             upstream_user = me.get("user")
-            if me.get("role") != "PLANNER" or not isinstance(upstream_user, dict) or str(upstream_user.get("id")) != session["actor"]["id"]:
+            if me.get("role") not in ALLOWED_ROLES or not isinstance(upstream_user, dict) or str(upstream_user.get("id")) != session["actor"]["id"]:
                 await discard_session(sid)
                 raise problem(403, "PLANNER_REQUIRED", "경영기획팀 권한이 필요합니다.")
             session["checked"] = time.monotonic()
@@ -380,6 +389,60 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
             raise problem(403, "DEV_LOGIN_DISABLED", "이 서버에서는 개발 계정 로그인이 꺼져 있습니다.")
         return await client(key=request.headers.get("x-dev-access-key")).accounts()
 
+    def open_session(token: str, me: dict, response: Response) -> dict:
+        """업무 서버가 확인한 사용자로 독립 앱 세션을 만들고 HttpOnly 쿠키를 붙인다.
+
+        Args: token 업무 서버 세션 토큰, me 업무 서버 /me 응답, response 쿠키 설정 응답.
+        Returns: 토큰 없는 사용자 정보.
+        Raises: HTTPException: 허용하지 않은 역할·응답 형식 오류·종료 중.
+        Side Effects: 세션 메모리 추가, 쿠키 설정(경로 cfg.cookie_path).
+        """
+        if me.get("role") not in ALLOWED_ROLES:
+            raise problem(403, "PLANNER_REQUIRED", "이 앱은 경영기획팀·경영진 계정으로 사용합니다.")
+        user = me.get("user")
+        if not isinstance(user, dict) or isinstance(user.get("id"), bool) or not str(user.get("id", "")).isdigit() or not isinstance(user.get("name"), str) or not user["name"].strip():
+            raise problem(502, "UPSTREAM_CONTRACT", "업무 서버의 사용자 정보를 확인하지 못했습니다.")
+        if closing:
+            raise problem(503, "SERVER_CLOSING", "서버가 종료 중입니다. 잠시 후 다시 접속해 주세요.")
+        actor = {"id": str(user["id"]), "name": user["name"], "role": me["role"]}
+        sid = secrets.token_urlsafe(32)
+        sessions[sid] = {"token": token, "actor": actor, "checked": time.monotonic(),
+                         "expires": time.monotonic() + cfg.session_seconds, "analyses": {}, "runs": {}, "creating": 0}
+        response.set_cookie("goal_session", sid, max_age=cfg.session_seconds, httponly=True, samesite="strict",
+                            secure=cfg.origin.startswith("https:"), path=cfg.cookie_path)
+        return actor
+
+    @app.post("/api/auth/token")
+    async def token_login(payload: TokenLogin, request: Request, response: Response):
+        """같은 도메인 본 서비스에서 이미 로그인한 토큰으로 세션을 만든다(다시 로그인하지 않음).
+
+        Args: payload 본 서비스 토큰, request 현재 요청, response 쿠키 설정 응답.
+        Returns: 토큰 없는 로그인 사용자.
+        Raises: HTTPException/BusinessError: 토큰 만료(401)·역할(403)·용량·업무 서버 오류.
+        Side Effects: 업무 서버 /me 조회 후 세션 생성. 토큰을 발급·폐기하지 않는다(본 서비스 세션과 공유).
+        """
+        nonlocal pending_logins
+        for sid, item in list(sessions.items()):
+            if item["expires"] <= time.monotonic():
+                await discard_session(sid)
+        if request.cookies.get("goal_session") in sessions:
+            raise problem(409, "ALREADY_LOGGED_IN", "이미 연결된 계정이 있습니다.")
+        if closing or len(sessions) + pending_logins >= 16:
+            raise problem(429, "SESSION_CAPACITY", "현재 접속 세션이 많습니다. 잠시 후 다시 시도해 주세요.")
+        pending_logins += 1
+        try:
+            try:
+                me = await client_factory(cfg.business_url, token=payload.token).me()
+            except BusinessError as error:
+                if error.status == 401:
+                    raise problem(401, "LOGIN_REQUIRED", "본 서비스에서 다시 로그인해 주세요.") from None
+                raise
+            if not isinstance(me, dict):
+                raise problem(502, "UPSTREAM_CONTRACT", "업무 서버의 사용자 정보를 확인하지 못했습니다.")
+            return {"actor": open_session(payload.token, me, response)}
+        finally:
+            pending_logins -= 1
+
     @app.post("/api/auth/login")
     async def login(payload: Login, request: Request, response: Response):
         """업무 서버의 기존 개발 인증을 사용하고 HttpOnly 세션을 발급한다.
@@ -409,19 +472,8 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
             me = result.get("me")
             if not isinstance(issued_token, str) or not issued_token or not isinstance(me, dict):
                 raise problem(502, "UPSTREAM_CONTRACT", "업무 서버의 로그인 응답을 확인하지 못했습니다.")
-            if me.get("role") != "PLANNER":
-                raise problem(403, "PLANNER_REQUIRED", "이 앱은 경영기획팀 계정으로 사용합니다.")
-            user = me.get("user")
-            if not isinstance(user, dict) or isinstance(user.get("id"), bool) or not str(user.get("id", "")).isdigit() or not isinstance(user.get("name"), str) or not user["name"].strip():
-                raise problem(502, "UPSTREAM_CONTRACT", "업무 서버의 사용자 정보를 확인하지 못했습니다.")
-            if closing:
-                raise problem(503, "SERVER_CLOSING", "서버가 종료 중입니다. 잠시 후 다시 접속해 주세요.")
-            actor = {"id": str(user["id"]), "name": user["name"], "role": me["role"]}
-            sid = secrets.token_urlsafe(32)
-            sessions[sid] = {"token": issued_token, "actor": actor, "checked": time.monotonic(),
-                             "expires": time.monotonic() + cfg.session_seconds, "analyses": {}, "runs": {}, "creating": 0}
+            actor = open_session(issued_token, me, response)
             accepted = True
-            response.set_cookie("goal_session", sid, max_age=cfg.session_seconds, httponly=True, samesite="strict", secure=cfg.origin.startswith("https:"))
             return {"actor": actor}
         finally:
             pending_logins -= 1
@@ -463,7 +515,7 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
                 await client(session).logout()
             except BusinessError:
                 pass
-        response.delete_cookie("goal_session")
+        response.delete_cookie("goal_session", path=cfg.cookie_path)
         return {"authenticated": False}
 
     @app.get("/api/workforce/baselines")

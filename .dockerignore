@@ -11,6 +11,16 @@
 !ai/requirements.txt
 !ai/app/
 !ai/app/**
+!goal-agent/
+!goal-agent/requirements.txt
+!goal-agent/server/
+!goal-agent/server/**
+!goal-agent/web/
+!goal-agent/web/**
+!goal-agent/config/
+!goal-agent/config/**
+# 테스트 파일은 이미지에 넣지 않는다(정적 파일로 공개 서빙되지 않게)
+goal-agent/web/*.test.js
 
 # 비밀값·원본·호스트 캐시는 어느 빌드 단계에도 전달하지 않는다.
 **/.env

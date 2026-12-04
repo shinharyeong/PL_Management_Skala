@@ -84,6 +84,31 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  # P&L Agent. 브라우저에서는 frontend의 /pl-agent/로 연다(http://127.0.0.1:5173/pl-agent/). 경영진·경영기획팀 로그인을 이어받는다.
+  goal-agent:
+    build:
+      context: .
+      dockerfile: goal-agent/Dockerfile
+    environment:
+      GOAL_BUSINESS_URL: http://backend:8080
+      GOAL_ORIGIN: http://127.0.0.1:5173
+      GOAL_COOKIE_PATH: /pl-agent
+      GOAL_DEV_LOGIN: "true"          # 로컬은 개발 계정 선택도 허용
+      GOAL_ENV_FILE: /nonexistent
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports:
+      - "127.0.0.1:18700:18700"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-B", "-c", "import urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:18700/health', headers={'Host': '127.0.0.1'}), timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
   frontend:
     build:
       context: .

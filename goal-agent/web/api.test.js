@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { request } from './api.js';
+import { basePath, request } from './api.js';
 
 /**
  * 같은 출처 쿠키 요청과 JSON 직렬화를 확인한다.
@@ -80,3 +80,11 @@ async function binaryRevisionAndError(t) {
   await assert.rejects(request('/api/analyses/a/template-export', { responseType: 'blob' }), { status: 401, code: 'SESSION_EXPIRED' });
 }
 test('파일 다운로드에서도 분석 버전과 세션 만료 오류를 보존한다', binaryRevisionAndError);
+
+/** 하위 경로(/pl-agent/) 배포에서 API가 본 서비스 /api와 겹치지 않도록 앱 경로를 앞에 붙인다. */
+test('basePath keeps API under the page directory', () => {
+  assert.equal(basePath('/'), '');
+  assert.equal(basePath('/pl-agent/'), '/pl-agent');
+  assert.equal(basePath('/pl-agent/index.html'), '/pl-agent');
+  assert.equal(basePath('/a/b/'), '/a/b');
+});

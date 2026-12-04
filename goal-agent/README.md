@@ -6,7 +6,9 @@
 
 현재 로컬 주소: <http://[::1]:18708/>. 화면 소스와 API 응답은 `Cache-Control: no-store`로 제공한다. `GOAL_ENV_FILE`로 기존 로컬 설정 파일을 읽을 수 있으며 환경변수가 파일보다 우선한다. 업무 API 기본 주소는 `https://p1-2.skala-ai.com`이다. 모델 키와 업무 토큰은 브라우저에 전달하지 않는다.
 
-현재는 업무 서버가 제공하는 개발 계정 로그인에서 경영기획팀을 선택한다. 일반 이메일 인증·SSO와 영구 기록 저장은 독립 앱에 연결하지 않았다. 이번 화면 변경은 `goal-agent/`에 한정하며 기존 플랫폼과 서버의 목표 분석·계산 API는 보존한다.
+**배포**: 본 서비스와 같은 도메인의 `https://p1-2.skala-ai.com/pl-agent/`에서 연다(`k8s/goal-agent.yaml`). 경영기획팀·경영진(EXECUTIVE)이 본 서비스에서 로그인하면 같은 탭의 토큰을 `POST api/auth/token`으로 이어받아 다시 로그인하지 않는다. 경영진은 로그인 후 자동으로 이 화면으로 온다. 운영은 `GOAL_DEV_LOGIN=false`, `GOAL_COOKIE_PATH=/pl-agent`, `GOAL_BUSINESS_URL=http://backend:8080`(점 없는 클러스터 내부 Service 주소는 HTTP 허용). 화면 파일과 API는 상대 경로라 하위 경로에서도 동작한다. 로컬 compose는 `http://127.0.0.1:5173/pl-agent/`.
+
+로컬 단독 실행에서는 업무 서버가 제공하는 개발 계정 로그인에서 경영기획팀을 선택할 수도 있다. Python은 3.12 이상이 필요하다(3.11은 f-string 문법 오류). 일반 이메일 인증·SSO와 영구 기록 저장은 독립 앱에 연결하지 않았다. 이번 화면 변경은 `goal-agent/`에 한정하며 기존 플랫폼과 서버의 목표 분석·계산 API는 보존한다.
 
 ## 사용 흐름
 

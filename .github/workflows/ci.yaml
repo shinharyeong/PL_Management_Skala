@@ -50,6 +50,11 @@ jobs:
               - frontend/nginx.conf
               - .dockerignore
               - .github/workflows/ci.yaml
+            goal-agent:
+              - goal-agent/Dockerfile
+              - goal-agent/requirements.txt
+              - .dockerignore
+              - .github/workflows/ci.yaml
 
   backend:
     runs-on: ubuntu-latest
@@ -113,8 +118,23 @@ jobs:
       - working-directory: frontend
         run: npm ci --no-audit --no-fund && npm test && npm run build
 
+  # P&L Agent(goal-agent) 서버·웹 단위 테스트. Dockerfile과 같은 Python 3.12(3.11에서는 f-string 문법 오류)
+  goal-agent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: goal-agent/requirements.txt }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: pip install -r goal-agent/requirements.txt
+      - name: test
+        run: |
+          PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=goal-agent/server python -B -m unittest discover -s goal-agent/tests -q
+          node --test goal-agent/web/*.test.js
+
   images:
-    needs: [changes, backend, parser, ai, frontend]
+    needs: [changes, backend, parser, ai, frontend, goal-agent]
     if: needs.changes.outputs.services != '[]'
     runs-on: ubuntu-latest
     strategy:

@@ -1,6 +1,6 @@
 # 경영진(EXECUTIVE) 역할과 P&L Agent 연결 설계
 
-> 상태: **1단계(역할·권한, backend + 본 서비스 frontend) 구현됨** — 2·3단계(goal-agent 연결·배포)는 남음. 검토 대상: backend·frontend 담당, `goal-agent/` 작성자, 인프라 담당.
+> 상태: **1~3단계 구현됨** — 역할·권한(1), goal-agent 하위 경로·토큰 연결(2), 배포·CI(3). 배포 전 `app-secrets`에 `APP_AUTH_INITIAL_PASSWORD`·`OPENAI_API_KEY` 필요. 검토 대상: backend·frontend 담당, `goal-agent/` 작성자, 인프라 담당.
 > 결정된 범위: 경영진 계정은 **P&L Agent만** 사용한다. 역할 코드 값은 `EXECUTIVE`, 화면 표시는 `경영진`이다.
 
 ## 1. 목표
@@ -130,6 +130,13 @@ public void requireAnyRole(UserRole... allowed) { ... }
 - 3.3 표의 조회 API만 `requireAnyRole(PLANNER, EXECUTIVE)`로 바꿈. `/me`는 `homePath=/pl-agent/`, 메뉴 없음. 배지는 모두 null.
 - 본 서비스 frontend: 세션 저장소·`live-store`가 EXECUTIVE를 `executive`로 구분. goal-agent 연결 전까지 경영진은 `#/executive` 안내 화면만 보며 다른 화면 주소는 이 화면으로 돌린다.
 - 검증: `ExecutiveAccessIntegrationTest`(허용 조회 13개 403 아님, 기획 전용 5개·쓰기 2개 403, 조직 담당자는 허용 목록도 403, 경영진에 조직 지정 불가).
+
+## 8.2 2·3단계 구현 결과
+
+- goal-agent: `POST /api/auth/token`(본 서비스 토큰 → `/me` 확인 → 세션, 토큰을 새로 발급·폐기하지 않음), 허용 역할 `PLANNER`·`EXECUTIVE`, 쿠키 경로 `GOAL_COOKIE_PATH`, 점 없는 내부 주소 HTTP 허용. 웹은 상대 경로(`styles.css`·`app.js`)와 `basePath()`로 `/pl-agent/api/…`를 부르고, 세션이 없으면 같은 탭 `sessionStorage`의 `management-session-v1` 토큰으로 자동 연결. 운영(`GOAL_DEV_LOGIN=false`)에서 연결되지 않으면 셀장고 로그인으로 안내.
+- 배포: `k8s/goal-agent.yaml`(Deployment·Service·Ingress `/pl-agent/(.*)` → `/$1`), kustomization 이미지 `goal-agent-image`, `deploy.yml` 빌드·태그(4개)·rollout, Dockerfile은 저장소 루트 컨텍스트, 루트 `.dockerignore`에 goal-agent(테스트 파일 제외). 프로브는 `Host: p1-2.skala-ai.com`(앱의 Host 검사).
+- 본 서비스: 경영진은 로그인 후 `/pl-agent/`로 이동(이미 그 경로면 안내만 보여 반복 이동 없음), `/pl-agent`는 `/pl-agent/`로 고침. 로컬 compose·nginx·Vite에 `/pl-agent/` 프록시. nginx `absolute_redirect off`.
+- CI: `goal-agent` 작업(Python 3.12 unittest + `node --test`), 이미지 빌드 필터.
 
 ## 9. 정해야 할 것
 
