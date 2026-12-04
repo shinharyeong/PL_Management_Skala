@@ -199,7 +199,7 @@
 .monthly-panel .hierarchy-table.live-gap-table .gap-result-rate { text-align: right; font-weight: 600; }
 .monthly-panel .hierarchy-table.live-gap-table .gap-result-amount { text-align: right; color: #5c6f64; font-weight: 400; }
 .monthly-panel .hierarchy-table.live-gap-table .cell-link { appearance: none; background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 0; color: inherit; font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
-.monthly-panel .hierarchy-table.live-gap-table .cell-link:hover { color: #0e8448; text-decoration: underline; text-underline-offset: 3px; }
+.monthly-panel .hierarchy-table.live-gap-table .cell-link:hover { color: #0e8448; text-decoration: none; }
 .monthly-panel .hierarchy-table.live-gap-table .cell-link:focus-visible { outline: 2px solid #49785a; outline-offset: 4px; }
 .monthly-panel .hierarchy-table.live-gap-table .detail-row:hover td:not(.hierarchy-rail) { background: #f4f7f6; }
 

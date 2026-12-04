@@ -1,0 +1,66 @@
+/* 셀장고 헬퍼를 바뀐 사이트 디자인(흰 카드 · 알약 버튼 · 셀장고 초록 하나)에 맞춘다.
+   helper.css는 그대로 두고, 이 파일이 뒤에서 생김새와 움직임만 덮는다. */
+.hp-launch, .hp-panel {
+  --hl-ink: #0b0d0e; --hl-ink-2: #52525b; --hl-ink-3: #6b6b73;
+  --hl-line: #eceeed; --hl-soft: #f6f8f7; --hl-green: #0e8448; --hl-green-dark: #0b6b32; --hl-green-tint: #eef8f2;
+}
+
+/* 열기 버튼: 초록 원 + 부드러운 그림자, 올리면 살짝 떠오른다 */
+.hp-launch { width:56px; height:56px; background:var(--hl-green); box-shadow:0 6px 18px rgba(14,132,72,.32), 0 1px 3px rgba(16,24,20,.12); transition:transform .25s cubic-bezier(.22,1,.36,1), box-shadow .25s ease, background-color .2s ease; }
+.hp-launch:hover { transform:translateY(-2px) scale(1.04); background:var(--hl-green-dark); box-shadow:0 10px 26px rgba(14,132,72,.36), 0 2px 4px rgba(16,24,20,.12); }
+.hp-launch:active { transform:scale(.96); }
+.hp-launch span::after { background:var(--hl-green); transition:background-color .2s ease; }
+.hp-launch:hover span::after { background:var(--hl-green-dark); }
+.hp-launch:focus-visible, .hp-panel button:focus-visible, .hp-panel input:focus-visible { outline:2px solid var(--hl-green); outline-offset:3px; }
+
+/* 패널: 흰 카드, 큰 둥근 모서리, 은은한 그림자 */
+.hp-panel { width:min(368px,calc(100vw - 28px)); height:min(520px,calc(100dvh - 44px)); border:1px solid var(--hl-line); border-radius:22px; background:#fff; color:var(--hl-ink); box-shadow:0 2px 6px rgba(16,24,20,.05), 0 24px 60px rgba(16,24,20,.16); transform-origin:bottom right; }
+.hp-head { padding:16px 16px 14px 18px; background:#fff; color:var(--hl-ink); border-bottom:1px solid var(--hl-line); }
+.hp-head h2 { display:flex; align-items:center; gap:8px; font-size:15px; font-weight:800; color:var(--hl-ink); }
+.hp-head h2::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--hl-green); box-shadow:0 0 0 4px var(--hl-green-tint); }
+.hp-head p { margin-top:4px; color:var(--hl-ink-3); }
+.hp-close { display:grid; place-items:center; width:34px; height:34px; border:0; border-radius:999px; background:var(--hl-soft); color:var(--hl-ink-2); transition:background-color .15s ease, color .15s ease, transform .2s ease; }
+.hp-close:hover { background:#eceeed; color:var(--hl-ink); transform:rotate(90deg); }
+
+/* 대화: 옅은 회색 바탕 위 흰 말풍선, 내 질문은 초록 */
+.hp-chat { padding:14px; gap:10px; background:var(--hl-soft); scrollbar-width:thin; }
+.hp-bubble { padding:10px 13px; border:1px solid var(--hl-line); border-radius:16px 16px 16px 6px; background:#fff; color:var(--hl-ink); box-shadow:0 1px 2px rgba(16,24,20,.04); }
+.hp-user { border-color:transparent; border-radius:16px 16px 6px 16px; background:var(--hl-green); color:#fff; }
+.hp-quick { padding:6px 12px; border:1px solid var(--hl-line); border-radius:999px; background:#fff; color:var(--hl-green-dark); font-weight:600; transition:background-color .15s ease, border-color .15s ease, transform .15s ease; }
+.hp-quick:hover:not(:disabled) { border-color:#bfe3cd; background:var(--hl-green-tint); transform:translateY(-1px); }
+.hp-result { border-top-color:var(--hl-line); }
+.hp-result small, .hp-cond, .hp-more, .hp-busy { color:var(--hl-ink-3); }
+.hp-go { padding:6px 12px; border-radius:999px; background:var(--hl-green-tint); color:var(--hl-green-dark); font-size:12px; font-weight:700; transition:background-color .15s ease, color .15s ease; }
+.hp-go:hover { background:var(--hl-green); color:#fff; }
+
+/* 입력 줄: 알약 입력칸 + 초록 버튼 */
+.hp-compose { gap:8px; padding:12px; border-top-color:var(--hl-line); }
+.hp-compose input { padding:9px 14px; border-color:var(--hl-line); border-radius:999px; background:var(--hl-soft); transition:border-color .15s ease, background-color .15s ease; }
+.hp-compose input:focus { border-color:var(--hl-green); background:#fff; }
+.hp-send { padding:8px 16px; border-color:var(--hl-green); border-radius:999px; background:var(--hl-green); font-weight:700; transition:background-color .15s ease; }
+.hp-send:hover:not(:disabled) { background:var(--hl-green-dark); }
+
+/* 움직임: 새 말풍선은 아래에서 살짝 떠오르고, 찾는 중에는 점이 깜빡인다 */
+.hp-chat > .hp-bubble, .hp-chat > .hp-choices { animation:hp-bubble-in .32s cubic-bezier(.22,1,.36,1) both; }
+.hp-chat > .hp-user { animation-name:hp-bubble-in-user; }
+.hp-busy::after { content:""; display:inline-block; width:1.2em; text-align:left; animation:hp-dots 1.2s steps(4,end) infinite; }
+@keyframes hp-bubble-in { from { opacity:0; transform:translateY(8px) scale(.98); } to { opacity:1; transform:none; } }
+@keyframes hp-bubble-in-user { from { opacity:0; transform:translate(8px,6px) scale(.98); } to { opacity:1; transform:none; } }
+@keyframes hp-dots { 0% { content:""; } 25% { content:"."; } 50% { content:".."; } 75%,100% { content:"..."; } }
+
+/* 열기·닫기: 패널은 오른쪽 아래(버튼 자리)에서 커지며 나오고, 닫을 때는 더 빠르게 그 자리로 줄어든다 */
+.hp-panel-motion-enter-active { transition:opacity .28s ease, transform .36s cubic-bezier(.22,1,.36,1); }
+.hp-panel-motion-leave-active { transition:opacity .16s ease-in, transform .18s ease-in; }
+.hp-panel-motion-enter-from { opacity:0; transform:translateY(14px) scale(.88); }
+.hp-panel-motion-leave-to { opacity:0; transform:translateY(8px) scale(.94); }
+.hp-launch-motion-enter-active { transition:opacity .22s ease .08s, transform .32s cubic-bezier(.34,1.56,.64,1) .08s; }
+.hp-launch-motion-leave-active { transition:opacity .12s ease-in, transform .12s ease-in; }
+.hp-launch-motion-enter-from, .hp-launch-motion-leave-to { opacity:0; transform:scale(.6); }
+
+@media (prefers-reduced-motion: reduce) {
+  .hp-launch, .hp-close, .hp-quick, .hp-go, .hp-compose input, .hp-send { transition:none; }
+  .hp-launch:hover, .hp-quick:hover:not(:disabled), .hp-close:hover { transform:none; }
+  .hp-chat > .hp-bubble, .hp-chat > .hp-choices, .hp-busy::after { animation:none; }
+  .hp-panel-motion-enter-active, .hp-panel-motion-leave-active, .hp-launch-motion-enter-active, .hp-launch-motion-leave-active { transition:opacity .01s; }
+  .hp-panel-motion-enter-from, .hp-panel-motion-leave-to, .hp-launch-motion-enter-from, .hp-launch-motion-leave-to { transform:none; }
+}

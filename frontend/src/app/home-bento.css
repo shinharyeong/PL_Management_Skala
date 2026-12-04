@@ -1,0 +1,171 @@
+/* 홈 화면: 랜딩 화이트 시안과 같은 문법.
+   흰 바탕 + 은은한 초록 빛 번짐, 강조는 셀장고 초록 하나(핵심 숫자·라벨·선택 상태),
+   나머지는 회색조. 얇은 테두리의 흰 카드, 알약 모양 칩·버튼.
+   구조·데이터는 그대로 두고 생김새만 덮는다. #app + 두 클래스로 기존 홈 규칙보다 우선한다.
+   전사 요약 확대 보기는 body로 옮겨 열리므로(.hp-summary-portal) 같은 규칙을 함께 적용한다.
+   표 숫자 오른쪽 정렬·고정폭 숫자·증감 색 구분은 유지한다. */
+
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) {
+  --lp-bg: #ffffff;
+  --lp-ink: #0b0d0e;
+  --lp-ink-2: #52525b;      /* 흰 바탕 7.7:1 */
+  --lp-ink-3: #6b6b73;      /* 흰 바탕 5.3:1 */
+  --lp-line: #eceeed;
+  --lp-soft: #f6f8f7;
+  --lp-green: #0e8448;      /* 강조 글자·버튼 (흰 바탕 4.9:1) */
+  --lp-green-tint: #eef8f2;
+  --lp-up: #d12c38;         /* 증가(빨강) 5.2:1 */
+  --lp-down: #1f5fd6;       /* 감소(파랑) 5.6:1 */
+  --lp-radius: 18px;
+  --lp-radius-sm: 12px;
+  --lp-shadow: 0 1px 2px rgba(16, 24, 20, .04), 0 10px 30px rgba(16, 24, 20, .06);
+  color: var(--lp-ink);
+  gap: 14px;
+}
+
+/* 홈일 때만 바탕을 흰색 + 은은한 초록 빛 번짐으로 */
+#app .app-layout:has(.home-overview),
+#app .workspace-shell:has(.home-overview) {
+  background:
+    radial-gradient(55% 40% at 30% 30%, rgba(47, 214, 123, .10), transparent 70%),
+    radial-gradient(40% 35% at 90% 85%, rgba(47, 214, 123, .08), transparent 70%),
+    #ffffff;
+}
+
+/* 공통 카드 */
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .card,
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-summary {
+  background: var(--lp-bg);
+  border: 1px solid var(--lp-line);
+  border-radius: var(--lp-radius);
+  box-shadow: var(--lp-shadow) !important;
+}
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-overview-grid,
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-main-column,
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-side-column { gap: 14px; }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-side-column > .card { padding: 16px 18px; }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-section-heading h2 { font-size: 16px; font-weight: 700; letter-spacing: -.02em; color: var(--lp-ink); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-section-heading > .hp-caption { color: var(--lp-ink-3); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-increase { color: var(--lp-up); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-decrease { color: var(--lp-down); }
+
+/* KPI: 떨어진 카드 세 장. 라벨은 초록 작은 글씨(랜딩의 eyebrow), 숫자는 크고 굵게 */
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-kpi-top > .hp-kpis {
+  gap: 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-kpi-top > .hp-kpis > .hp-kpi {
+  min-height: 120px;
+  padding: 18px 22px;
+  border: 1px solid var(--lp-line);
+  border-radius: var(--lp-radius);
+  background: var(--lp-bg);
+  gap: 10px 14px;
+  align-content: space-between;
+}
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-kpi-label { font-size: 17px; font-weight: 700; color: var(--lp-green); letter-spacing: -.01em; }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-kpi > strong {
+  font-size: 36px;
+  line-height: 42px;
+  font-weight: 800;
+  letter-spacing: -.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--lp-ink);
+}
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-kpi-unit { margin-left: 4px; font-size: 14px; font-weight: 600; letter-spacing: 0; color: var(--lp-ink-3); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-kpi > .hp-caption {
+  padding: 0;
+  background: none;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 전사 요약 표 */
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-summary { overflow: hidden; }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-summary > .hp-section-heading { padding: 16px 20px 12px; border-bottom: 0; }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) :is(.hp-financial-table, .hp-business-table) { font-variant-numeric: tabular-nums; }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) :is(.hp-financial-table, .hp-business-table) thead th {
+  background: var(--lp-soft);
+  color: var(--lp-ink-3);
+  font-weight: 600;
+  border-bottom: 1px solid var(--lp-line);
+}
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) :is(.hp-financial-table, .hp-business-table) :is(tbody, tfoot) :is(th, td) { border-bottom: 1px solid #f0f2f1; }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-financial-table tbody tr.hp-emphasis-row :is(th, td) { font-weight: 700; color: var(--lp-ink); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-financial-table tbody tr:hover :is(th, td) { background: #fafbfa; }
+/* 대분류(고정되는 부모 줄)는 옅은 초록 띠, 중분류는 옅은 회색 */
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-financial-table tbody tr.hp-level-1 :is(th, td) { background: var(--lp-green-tint); color: var(--lp-ink); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-financial-table tbody tr.hp-level-1 th { box-shadow: inset 3px 0 0 var(--lp-green); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-financial-table tbody tr.hp-level-2.hp-sticky-parent :is(th, td) { background: var(--lp-soft); color: var(--lp-ink); font-weight: 600; }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-financial-table tbody tr :is(th, td).hp-increase { color: var(--lp-up); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-financial-table tbody tr :is(th, td).hp-decrease { color: var(--lp-down); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-financial-table tfoot :is(th, td) { background: #fafbfa; }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-financial-table tfoot .hp-profit-row,
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-financial-table tfoot .hp-profit-row :is(th, td) { background: var(--lp-green-tint); color: var(--lp-ink); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-financial-table tfoot .hp-profit-row td:nth-child(2) { color: var(--lp-green); font-weight: 800; }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-financial-table tfoot .hp-profit-row td.hp-increase { color: var(--lp-up); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-financial-table tfoot .hp-profit-row td.hp-decrease { color: var(--lp-down); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-summary-expand { border-radius: 999px; }
+
+/* 사업부별 손익 */
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-businesses { padding: 16px 20px; }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-business-table thead { background: var(--lp-soft); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-business-table tbody tr:hover { background: #fafbfa; }
+
+/* 최근 본 셀 */
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-recent-cell-list button { border-radius: var(--lp-radius-sm); color: var(--lp-ink); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-recent-cell-list button:hover { background: var(--lp-soft); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-recent-cell-meta,
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-recent-empty { color: var(--lp-ink-3); }
+
+/* 손익 흐름: 매출 초록, 비용 빨강, 영업이익은 짙은 초록(빛 효과 없음) */
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-flow-track { height: 14px; border-radius: 999px; background: var(--lp-soft); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-flow-track i { border-radius: 999px; background: var(--lp-green); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-flow-cost .hp-flow-track i { background: #e5484d; }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-flow-profit .hp-flow-track i { background: #0b5e35; }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-flow-name { color: var(--lp-ink-2); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-flow-cost .hp-flow-value { color: var(--lp-up); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-flow-profit { border-top-color: var(--lp-line); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-flow-profit .hp-flow-name { color: var(--lp-ink); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-flow-profit .hp-flow-value { color: var(--lp-green); font-weight: 800; }
+
+/* 원인 Top 3 */
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-causes > h3 {
+  align-self: flex-start;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #f1f3f2;
+  font-variant-numeric: tabular-nums;
+}
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-cause-track { height: 6px; border-radius: 999px; background: var(--lp-soft); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-cause-track > div { border-radius: 999px; }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-cause-track .increase { background: var(--lp-up); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-cause-track .decrease { background: var(--lp-down); }
+
+/* 오른쪽 업무 레일: 떠 있는 흰 알약(랜딩 내비), 선택은 초록 면 */
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-work-rail {
+  border: 1px solid var(--lp-line);
+  border-radius: 22px;
+  background: rgba(255, 255, 255, .88);
+  box-shadow: var(--lp-shadow);
+  backdrop-filter: blur(10px);
+}
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-work-rail-button { border-radius: 16px; color: var(--lp-ink-2); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-work-rail-button:hover { background: var(--lp-soft); color: var(--lp-ink); }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-work-rail-button.active { background: var(--lp-green); color: #ffffff; }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-rail-count { background: var(--lp-green-tint); color: var(--lp-green); font-weight: 700; }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-work-rail-button.active .hp-rail-count { background: #ffffff; }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-work-panel { border-radius: var(--lp-radius); border: 1px solid var(--lp-line); box-shadow: 0 16px 40px rgba(16, 24, 20, .12); }
+
+/* 포커스 표시 */
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) button:focus-visible,
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) [tabindex="0"]:focus-visible { outline: 2px solid var(--lp-green); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(#app .home-panel.home-live, .home-live.hp-summary-portal) :is(.hp-work-rail-button, .hp-recent-cell-list button) { transition: background-color .15s ease, color .15s ease; }
+}

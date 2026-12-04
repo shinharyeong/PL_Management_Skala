@@ -115,3 +115,8 @@
 .live-management .mg-archive-content { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; display:flex; flex-direction:column; gap:10px; }
 .live-management .mg-archive-content > * { flex-shrink:0; }
 .app-layout .main-content:not(.home-overview) .live-management .mg-archive-content > .mg-table-scroll { max-height:none; flex:0 0 auto; }
+
+/* 연간 관리 조직 이름: 월간 시트처럼 올리면 밑줄 없이 초록 글자 */
+#app .mg-row-link { transition:color .15s ease; }
+#app .mg-row-link:hover { color:#0e8448; text-decoration:none; }
+@media (prefers-reduced-motion: reduce) { #app .mg-row-link { transition:none; } }

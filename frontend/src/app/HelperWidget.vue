@@ -5,6 +5,7 @@ import { useAppStore } from './live-store.js'
 import { applyChanges, archiveQuery, asksHow, conditionText, contextFor, DESTINATIONS, followUpFrom, hitPath, hitRound, hitTarget, isLeadingFollowUp, matchDestination, matchPage, needsInterpretation, parseExplanationQuery, looksLikeExplanationSearch, statusKind } from './helper-guide.js'
 import { requestHelperTarget } from './helper-target.js'
 import './helper.css'
+import './helper-theme.css'
 
 /** 셀장고 헬퍼: 우측 하단 `?` 말풍선. 메뉴·화면 위치와 승인본 소명 위치를 짧은 경로와 바로가기 버튼으로 안내한다.
  * 규칙으로 처리하고, 규칙이 알아보지 못한 자유 입력에만 서버의 AI 해석(/api/v1/helper/interpret)을 쓴다.
@@ -270,7 +271,11 @@ function submit() { const text = input.value; input.value = ''; answer(text) }
 </script>
 
 <template>
+  <!-- 열기 버튼과 패널은 오른쪽 아래 한 자리에서 서로 바뀌며 커지고 줄어든다(helper-theme.css). -->
+  <Transition name="hp-launch-motion">
   <button v-show="!open" ref="launcher" class="hp-launch" type="button" aria-controls="sheetfridge-helper" :aria-expanded="open" aria-label="셀장고 헬퍼 열기" title="셀장고 헬퍼" @click="show"><span aria-hidden="true">?</span></button>
+  </Transition>
+  <Transition name="hp-panel-motion">
   <aside v-show="open" id="sheetfridge-helper" ref="panel" class="hp-panel" role="complementary" aria-labelledby="hp-title">
     <div class="hp-head"><div><h2 id="hp-title">셀장고 헬퍼</h2><p>현재 화면 · {{ context.title }}</p></div><button class="hp-close" type="button" aria-label="헬퍼 닫기" @click="hide"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg></button></div>
     <div ref="chat" class="hp-chat" role="log" aria-live="polite" aria-label="안내 대화">
@@ -307,4 +312,5 @@ function submit() { const text = input.value; input.value = ''; answer(text) }
       <button class="hp-send" type="submit" :disabled="busy">찾기</button>
     </form>
   </aside>
+  </Transition>
 </template>
