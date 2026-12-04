@@ -120,3 +120,20 @@ test('Agent routes coexist with report and monthly pages while preserving role b
   await router.push('/org-improvements')
   assert.equal(router.currentRoute.value.name, 'login')
 })
+
+test('경영진은 안내 화면만 열고 다른 역할은 경영진 화면에 들어가지 않는다', async () => {
+  const store = { live: true, actor: { role: 'executive' }, items: {}, carts: {} }
+  const router = createAppRouter(createMemoryHistory(), store)
+  for (const page of ['/home', '/monthly', '/org-requests', '/login', '/']) {
+    await router.push(page)
+    assert.equal(router.currentRoute.value.name, 'executive', page)
+  }
+  store.actor = { role: 'planner' }
+  await router.push('/monthly')   // 같은 주소 재이동은 가드를 거치지 않으므로 먼저 다른 화면으로 옮긴다
+  await router.push('/executive')
+  assert.equal(router.currentRoute.value.name, 'home')
+  store.actor = { role: 'org' }
+  await router.push('/org-history')
+  await router.push('/executive')
+  assert.equal(router.currentRoute.value.name, 'org-requests')
+})

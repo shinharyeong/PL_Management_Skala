@@ -18,7 +18,8 @@
     "org-improvements": "개선 과제",
     "org-upload": "엑셀 제출",
     "org-explanation": "소명 작성",
-    "org-history": "제출 이력"
+    "org-history": "제출 이력",
+    "executive": "경영진"
   },
   "login": {
     "emailLabel": "회사 이메일",
@@ -370,5 +371,10 @@
   "feedbackText": {
     "text001": "상세 보기",
     "text002": "닫기"
+  },
+  "executiveText": {
+    "title": "P&L Agent 준비 중",
+    "role": "경영진",
+    "body": "경영진 계정은 손익·조직 비교·소명을 조회하는 P&L Agent를 사용합니다. 연결이 끝나면 로그인 후 바로 열립니다."
   }
 }

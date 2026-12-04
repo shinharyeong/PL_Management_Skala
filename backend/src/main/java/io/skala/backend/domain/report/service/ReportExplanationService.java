@@ -65,7 +65,7 @@ public class ReportExplanationService {
     @Transactional(readOnly = true)
     public ReportExplanationResponse explanations(AuthenticatedUser user, int year, int month,
                                                   GapComparisonType comparison) {
-        user.requireRole(UserRole.PLANNER);
+        user.requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
         checkPeriod(year, month);
         if (comparison == null) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, "comparison이 필요합니다.");

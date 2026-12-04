@@ -31,7 +31,7 @@ const DecisionAgentPanel = defineAsyncComponent(loadDecisionAgentPanel)
 function loadOrgImprovementPanel() { return import('./OrgImprovementPanel.vue') }
 const OrgImprovementPanel = defineAsyncComponent(loadOrgImprovementPanel)
 import { seoulPeriod } from './domain.js'
-import { pageTitles } from './router.js'
+import { pageTitles, homeOf } from './router.js'
 import FeedbackToast from './FeedbackToast.vue'
 import MonthlyTabs from './MonthlyTabs.vue'
 import HelperWidget from './HelperWidget.vue'
@@ -71,7 +71,7 @@ onMounted(()=>{ if(developmentEntry) loadDevAccounts() })
  */
 async function localSignIn(account) {
   if(!developmentEntry || store.busy) return
-  if(await store.run(()=>store.developmentLogin(account.email,devAccessKey.value.trim()))) navigate(store.actor.role==='planner'?'home':'org-requests')
+  if(await store.run(()=>store.developmentLogin(account.email,devAccessKey.value.trim()))) navigate(homeOf(store.actor.role))
 }
 
 const plannerMenus = [{ id: 'notifications', label: '알림 모아보기' }, { id: 'home', label: '전사 손익 현황' }, { id: 'monthly', label: '월간 시트 관리' }, { id: 'annual', label: '연간 계획 관리' }, { id: 'organizations', label: '아카이브' }]
@@ -145,7 +145,7 @@ watch(page, async value => {
  * Args: 없음. Returns: Promise<void>.
  * Raises: 없음; store.run이 표시한다. Side Effects: 서버 세션 요청과 권한별 화면 이동.
  */
-async function signIn(){if(store.busy)return;authError.value='';if(await store.run(()=>store.login(email.value.trim(),password.value))){password.value='';navigate(store.actor.role==='planner'?'home':'org-requests')}else{password.value='';authError.value=store.error}}
+async function signIn(){if(store.busy)return;authError.value='';if(await store.run(()=>store.login(email.value.trim(),password.value))){password.value='';navigate(homeOf(store.actor.role))}else{password.value='';authError.value=store.error}}
 /** 서버 세션을 해제하고 로그인 화면으로 돌아간다.
  * Args: 없음. Returns: Promise<void>.
  * Raises: 없음; store.run이 표시한다. Side Effects: 로그아웃 요청과 인증 상태·대화상자·경로 변경.
@@ -198,6 +198,17 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
       </form>
     </main>
     <footer class="muted"><span data-copy-key="login.footer">{{ copy.login.footer }}</span></footer>
+  </div>
+  <div v-else-if="store.actor?.role === 'executive'" class="auth-page public-auth executive-page">
+    <main class="auth-main">
+      <section class="auth-form executive-card" aria-labelledby="executive-title">
+        <img class="brand-logo" src="/assets/sheetfridge-logo-transparent.svg" alt="셀장고" width="145" height="56">
+        <h1 id="executive-title"><span data-copy-key="executiveText.title">{{ copy.executiveText.title }}</span></h1>
+        <p class="muted"><strong>{{ store.actor.name }}</strong> · <span data-copy-key="executiveText.role">{{ copy.executiveText.role }}</span></p>
+        <p class="muted auth-description"><span data-copy-key="executiveText.body">{{ copy.executiveText.body }}</span></p>
+        <button class="btn primary auth-cta" type="button" :disabled="store.busy" @click="logout"><span data-copy-key="login.logout">{{ copy.login.logout }}</span></button>
+      </section>
+    </main>
   </div>
   <div v-else-if="store.actor" class="app-layout top-layout" :class="{'development-workspace':developmentEntry,'app-busy':store.busy}">
     <a class="skip-link" href="#main-content" @click.prevent="focusMain"><span data-copy-key="shellText.text015">{{ copy.shellText.text015 }}</span></a>

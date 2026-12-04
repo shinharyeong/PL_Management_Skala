@@ -1,6 +1,6 @@
 # 경영진(EXECUTIVE) 역할과 P&L Agent 연결 설계
 
-> 상태: 설계 초안(구현 전). 검토 대상: backend·frontend 담당, `goal-agent/` 작성자, 인프라 담당.
+> 상태: **1단계(역할·권한, backend + 본 서비스 frontend) 구현됨** — 2·3단계(goal-agent 연결·배포)는 남음. 검토 대상: backend·frontend 담당, `goal-agent/` 작성자, 인프라 담당.
 > 결정된 범위: 경영진 계정은 **P&L Agent만** 사용한다. 역할 코드 값은 `EXECUTIVE`, 화면 표시는 `경영진`이다.
 
 ## 1. 목표
@@ -122,6 +122,14 @@ public void requireAnyRole(UserRole... allowed) { ... }
 2. **goal-agent 경로·로그인**(작성자와 협의): 5장.
 3. **배포·연결**: 6장과 4장의 이동 처리.
 4. PRD와 문서 갱신은 1단계와 함께 맞춘다.
+
+## 8.1 1단계 구현 결과
+
+- `V20261204_1100__executive_role.sql`: 역할 제약에 EXECUTIVE 추가, 시연 계정 `ceo@sk.com`(최경영 대표). 비밀번호는 서버 시작 시 `APP_AUTH_INITIAL_PASSWORD`로 채운다.
+- `AuthenticatedUser`: `canReadAllOrganizations()`·`requireAnyRole(...)`·`requireOrganizationReadAccess(...)` 추가. `isPlanner()`·`requireOrganizationAccess()`는 그대로(쓰기 경로).
+- 3.3 표의 조회 API만 `requireAnyRole(PLANNER, EXECUTIVE)`로 바꿈. `/me`는 `homePath=/pl-agent/`, 메뉴 없음. 배지는 모두 null.
+- 본 서비스 frontend: 세션 저장소·`live-store`가 EXECUTIVE를 `executive`로 구분. goal-agent 연결 전까지 경영진은 `#/executive` 안내 화면만 보며 다른 화면 주소는 이 화면으로 돌린다.
+- 검증: `ExecutiveAccessIntegrationTest`(허용 조회 13개 403 아님, 기획 전용 5개·쓰기 2개 403, 조직 담당자는 허용 목록도 403, 경영진에 조직 지정 불가).
 
 ## 9. 정해야 할 것
 

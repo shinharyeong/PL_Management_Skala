@@ -565,11 +565,13 @@ components:
               format: email
         role:
           type: string
+          description: 'EXECUTIVE(경영진)는 P&L Agent 조회 전용. homePath는 /pl-agent/, menus는 빈 배열'
           enum:
           - PLANNER
           - ORG_MANAGER
+          - EXECUTIVE
         organization:
-          description: 조직 담당자만. 경영기획팀은 null
+          description: 조직 담당자만. 경영기획팀·경영진은 null
           oneOf:
           - $ref: '#/components/schemas/OrganizationRef'
           - type: 'null'

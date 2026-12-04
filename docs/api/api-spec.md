@@ -14,7 +14,7 @@
 | --- | --- |
 | Base URL | `/api/v1` (Ingress `/api/*` → backend) |
 | 인증 | 이메일(아이디)·비밀번호 로그인 후 받은 세션 토큰을 `Authorization: Bearer <token>`으로 보냄. 비밀번호는 `app_user.password_hash`(BCrypt)에만 저장, 로그인 실패 횟수는 메모리 보관 |
-| 역할 | `PLANNER` 경영기획팀 · `ORG_MANAGER` 조직 담당자. 조직 담당자는 자기 조직 데이터만 조회·수정(FR-MENU-002). 표의 권한 열 P=PLANNER, O=ORG_MANAGER |
+| 역할 | `PLANNER` 경영기획팀 · `ORG_MANAGER` 조직 담당자 · `EXECUTIVE` 경영진. 조직 담당자는 자기 조직 데이터만 조회·수정(FR-MENU-002). 경영진은 조직 없이 P&L Agent가 쓰는 조회 API만 허용(home status·pnl·divisions·op-drivers·waterfall, masters, organizations, report explanations·templates·periods·data·export, insight summary·signals·runs, review-items/{id}). 승인·발송·수정은 모두 403([설계](../development/executive-pl-agent.md)). 표의 권한 열 P=PLANNER, O=ORG_MANAGER |
 | 금액 | 원 단위 정밀 십진수를 **문자열**로 주고받음(예: `"1240000000"`). 화면 단위(천원·백만원·억원) 변환은 `unit` 쿼리로 요청하거나 프론트에서 처리. 빈 값·계산 불가는 `null` (0으로 바꾸지 않음) |
 | 비율 | 기준값이 0이면 `rate: null`, `rateLabel: "산정 불가"` |
 | 시각 | ISO-8601, UTC 저장·KST 표시 (`2026-11-12T09:00:00Z`) |
@@ -138,7 +138,7 @@ API별 업무 오류 코드(`REQUEST_ALREADY_EXISTS`, `PENDING_ALREADY_EXISTS`, 
 | ~~AUTH-01~~ | — | ~~`/auth/codes`~~ | 2026-12-04 삭제: 이메일 인증코드 대신 비밀번호 로그인(AUTH-02)으로 바꿈 | — | — | — | — | — |
 | AUTH-02 | POST | `/auth/sessions` | 이메일(아이디)·비밀번호로 로그인. 없는·비활성·비밀번호 미설정 계정과 불일치를 같은 오류로 응답, 같은 이메일 5번 연속 실패 시 5분 잠금 | `email`, `password` | `token`, `expiresAt`, `me{user,role,organization,homePath,menus}` · 오류 `INVALID_CREDENTIALS`(400), `LOGIN_LOCKED`(429) | 공개 | AUTH-002, 003, 004 | app_user |
 | AUTH-03 | DELETE | `/auth/session` | 인증된 현재 메모리 세션 종료. DB 멱등 기록 없음 | 본문 없음, 기존 `Idempotency-Key`는 선택이며 무시 | `204`; 종료된 토큰의 후속 요청은 `401 UNAUTHENTICATED` | P·O | AUTH-007 | — |
-| AUTH-04 | GET | `/me` | 로그인 사용자·역할·조직. 메뉴 구성과 조직 고정에 사용 | — | `user`, `role`, `organization{id,code,name}`(O만), `menus[]` | P·O | AUTH-004, MENU-001, 002 | app_user, organization |
+| AUTH-04 | GET | `/me` | 로그인 사용자·역할·조직. 메뉴 구성과 조직 고정에 사용. 경영진은 `homePath`=`/pl-agent/`, `menus`=[] | — | `user`, `role`, `organization{id,code,name}`(O만), `menus[]` | P·O·경영진 | AUTH-004, MENU-001, 002 | app_user, organization |
 | AUTH-05 | GET | `/me/badges` | 메뉴 배지 건수. 0이면 프론트에서 숨김 | — | P: `unreadNotifications`, `monthlyReviewNeeded`, `annualReviewNeeded` · O: `openRequests` | P·O | MENU-004 | notification, review_item, submission, request_target |
 
 AUTH-03은 인증 확인 후 현재 토큰만 메모리에서 폐기한다. 멱등 키가 없어도 실행하며,

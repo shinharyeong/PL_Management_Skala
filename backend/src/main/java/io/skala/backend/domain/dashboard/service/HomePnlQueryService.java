@@ -47,7 +47,7 @@ public class HomePnlQueryService {
 
     @Transactional(readOnly = true)
     public HomePnlResponse pnl(AuthenticatedUser actor, String period, int year, Integer month, Long masterId) {
-        actor.requireRole(UserRole.PLANNER);
+        actor.requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
         Snapshot s = loader.load(period, year, month, masterId);
         Tree actual = new Tree(s.items(), s.actual().company());
         Tree plan = new Tree(s.items(), s.plan().company());
@@ -91,7 +91,7 @@ public class HomePnlQueryService {
     @Transactional(readOnly = true)
     public HomeOpDriversResponse opDrivers(AuthenticatedUser actor, String period, int year, Integer month,
                                            Long masterId, Integer limit) {
-        actor.requireRole(UserRole.PLANNER);
+        actor.requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
         int size = limit == null ? 5 : limit;
         if (size < 1 || size > 10) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, "limit은 1~10입니다.");
@@ -138,7 +138,7 @@ public class HomePnlQueryService {
 
     @Transactional(readOnly = true)
     public HomeDivisionsResponse divisions(AuthenticatedUser actor, String period, int year, Integer month, Long masterId) {
-        actor.requireRole(UserRole.PLANNER);
+        actor.requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
         Snapshot s = loader.load(period, year, month, masterId);
         Tree company = new Tree(s.items(), s.actual().company());
         Tree companyPlan = new Tree(s.items(), s.plan().company());
@@ -179,7 +179,7 @@ public class HomePnlQueryService {
 
     @Transactional(readOnly = true)
     public HomeWaterfallResponse waterfall(AuthenticatedUser actor, String period, int year, Integer month, Long masterId) {
-        actor.requireRole(UserRole.PLANNER);
+        actor.requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
         Snapshot s = loader.load(period, year, month, masterId);
         Tree actual = new Tree(s.items(), s.actual().company());
         Set<Long> shown = actual.rolled().keySet();
