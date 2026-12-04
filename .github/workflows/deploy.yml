@@ -77,7 +77,7 @@ jobs:
           rm -f "$work/kustomization.yaml.bak"
           grep -c "newTag: .*-$SHA" "$work/kustomization.yaml" | grep -qx 3 || { echo "이미지 태그 치환 실패" >&2; exit 1; }
           kubectl -n "$NAMESPACE" apply -k "$work"
-          for service in backend ai frontend; do
+          for service in backend ai ai-agent frontend; do
             kubectl -n "$NAMESPACE" rollout status "deploy/$service" --timeout=8m
           done
           kubectl -n "$NAMESPACE" get pods
