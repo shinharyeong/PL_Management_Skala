@@ -60,7 +60,7 @@
 python3 -B scripts/load-business-unit-dataset.py \
   --source <데이터셋 절대 경로> \
   --repository /private/tmp/pl-management-frontend-20261124 \
-  --local-auth-log /private/tmp/pl-businessunits-v2-backend.log --verify-only
+  --verify-only   # local 프로필 개발 로그인(/api/v1/dev/sessions)을 쓴다
 ```
 
 `--apply`는 검증 DB에 업무 이력을 생성한다. 이미 만들어 둔 데이터로 화면만 확인할 때 다시 실행할 필요가 없다.
@@ -77,8 +77,6 @@ python3 -B scripts/load-business-unit-dataset.py \
 API_PROXY_TARGET=http://127.0.0.1:18183 npm run dev -- --host 127.0.0.1 --port 14175 --strictPort
 ```
 
-### 로그인 화면에서 인증코드 확인
+### 로그인
 
-로컬 개발 화면에서 **인증 메일 받기**를 누르면 아래 **로컬 검증 환경**에 발급 코드가 표시됩니다. 재전송하면 새 코드가 표시되고 만료 시 숨깁니다.
-
-Vite의 `.env.development.local`에 `LOCAL_AUTH_LOG=/private/tmp/pl-businessunits-v2-backend.log`가 설정되어 있습니다. 서버 로그 위치를 바꿨다면 이 값도 바꾸고 개발 서버를 재시작합니다. `API_PROXY_TARGET`도 로컬 백엔드를 가리켜야 합니다. 이 기능은 Vite 개발 서버에서만 동작하며 운영 빌드에는 코드 조회 경로가 없습니다.
+2026-12-04부터 이메일 인증코드 대신 이메일·비밀번호로 로그인합니다. local 프로필은 비밀번호 없는 계정에 `APP_AUTH_INITIAL_PASSWORD`(기본 `local-pass-1234`)를 넣습니다. `/dev`로 접속하면 비밀번호 없이 계정을 골라 로그인할 수 있습니다.

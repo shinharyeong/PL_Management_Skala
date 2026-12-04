@@ -2,7 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createMemoryHistory } from 'vue-router'
 import { createAppRouter } from './router.js'
-import { challengeState } from './auth-timer.js'
 
 test('public landing and login stay separate while dev and authenticated entries keep their workflow', async () => {
   const store = { actor: null }
@@ -64,14 +63,6 @@ test('최근 본 셀은 장바구니와 상관없이 클릭한 항목을 연다(
   sessions['1'].detailSource='cart'
   await router.push('/cell')
   assert.equal(sessions['1'].activeCell,'another-item')
-})
-
-test('code expiry and resend use elapsed wall time, including inactive tabs', () => {
-  assert.deepEqual(challengeState(null, 1000), { remaining: 0, resendIn: 0, expired: true })
-  assert.deepEqual(challengeState(1000, 1000), { remaining: 180, resendIn: 60, expired: false })
-  assert.deepEqual(challengeState(1000, 61000), { remaining: 120, resendIn: 0, expired: false })
-  assert.deepEqual(challengeState(1000, 181000), { remaining: 0, resendIn: 0, expired: true })
-  assert.equal(challengeState(1000, 900000).expired, true)
 })
 
 test('direct links and browser history cannot enter another role or an invalid workflow', async () => {

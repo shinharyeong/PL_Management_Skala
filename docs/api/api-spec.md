@@ -13,7 +13,7 @@
 | 항목 | 규칙 |
 | --- | --- |
 | Base URL | `/api/v1` (Ingress `/api/*` → backend) |
-| 인증 | 이메일 인증코드 로그인 후 받은 세션 토큰을 `Authorization: Bearer <token>`으로 보냄. 인증코드는 메모리 보관(DB 테이블 없음) |
+| 인증 | 이메일(아이디)·비밀번호 로그인 후 받은 세션 토큰을 `Authorization: Bearer <token>`으로 보냄. 비밀번호는 `app_user.password_hash`(BCrypt)에만 저장, 로그인 실패 횟수는 메모리 보관 |
 | 역할 | `PLANNER` 경영기획팀 · `ORG_MANAGER` 조직 담당자. 조직 담당자는 자기 조직 데이터만 조회·수정(FR-MENU-002). 표의 권한 열 P=PLANNER, O=ORG_MANAGER |
 | 금액 | 원 단위 정밀 십진수를 **문자열**로 주고받음(예: `"1240000000"`). 화면 단위(천원·백만원·억원) 변환은 `unit` 쿼리로 요청하거나 프론트에서 처리. 빈 값·계산 불가는 `null` (0으로 바꾸지 않음) |
 | 비율 | 기준값이 0이면 `rate: null`, `rateLabel: "산정 불가"` |
@@ -135,8 +135,8 @@ API별 업무 오류 코드(`REQUEST_ALREADY_EXISTS`, `PENDING_ALREADY_EXISTS`, 
 
 | ID | 메서드 | 경로 | 설명 | 주요 요청 | 주요 응답 | 권한 | FR | 관련 테이블 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| AUTH-01 | POST | `/auth/codes` | 인증 메일 요청·재전송. 등록된 사내 도메인·계정만 허용, 재전송은 1분 후 | `email` | `202` `expiresAt`(3분), `resendAvailableAt` · 오류 `UNREGISTERED_EMAIL`, `CODE_RESEND_WAIT`(429) | 공개 | AUTH-001, 002 | app_user |
-| AUTH-02 | POST | `/auth/sessions` | 인증코드로 로그인 | `email`, `code` | `token`, `expiresAt`, `me{user,role,organization,homePath,menus}` · 오류 `INVALID_AUTH_CODE`, 상세 `errors[].code`=MISMATCH·EXPIRED·TOO_MANY_ATTEMPTS | 공개 | AUTH-002, 003, 004 | app_user |
+| ~~AUTH-01~~ | — | ~~`/auth/codes`~~ | 2026-12-04 삭제: 이메일 인증코드 대신 비밀번호 로그인(AUTH-02)으로 바꿈 | — | — | — | — | — |
+| AUTH-02 | POST | `/auth/sessions` | 이메일(아이디)·비밀번호로 로그인. 없는·비활성·비밀번호 미설정 계정과 불일치를 같은 오류로 응답, 같은 이메일 5번 연속 실패 시 5분 잠금 | `email`, `password` | `token`, `expiresAt`, `me{user,role,organization,homePath,menus}` · 오류 `INVALID_CREDENTIALS`(400), `LOGIN_LOCKED`(429) | 공개 | AUTH-002, 003, 004 | app_user |
 | AUTH-03 | DELETE | `/auth/session` | 인증된 현재 메모리 세션 종료. DB 멱등 기록 없음 | 본문 없음, 기존 `Idempotency-Key`는 선택이며 무시 | `204`; 종료된 토큰의 후속 요청은 `401 UNAUTHENTICATED` | P·O | AUTH-007 | — |
 | AUTH-04 | GET | `/me` | 로그인 사용자·역할·조직. 메뉴 구성과 조직 고정에 사용 | — | `user`, `role`, `organization{id,code,name}`(O만), `menus[]` | P·O | AUTH-004, MENU-001, 002 | app_user, organization |
 | AUTH-05 | GET | `/me/badges` | 메뉴 배지 건수. 0이면 프론트에서 숨김 | — | P: `unreadNotifications`, `monthlyReviewNeeded`, `annualReviewNeeded` · O: `openRequests` | P·O | MENU-004 | notification, review_item, submission, request_target |

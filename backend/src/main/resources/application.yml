@@ -50,6 +50,9 @@ management:
         http.server.requests: true
 
 app:
+  auth:
+    # 비밀번호 없는 활성 계정에 서버 시작 시 넣을 공통 초기 비밀번호(8자 이상). 비우면 넣지 않는다. 원문은 Secret(app-secrets)으로만 준다.
+    initial-password: ${APP_AUTH_INITIAL_PASSWORD:}
   storage:
     provider: ${STORAGE_PROVIDER:local}
     s3:

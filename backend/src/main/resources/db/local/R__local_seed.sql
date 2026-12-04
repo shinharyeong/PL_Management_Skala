@@ -1,5 +1,5 @@
 -- 로컬 개발용 체험 데이터(local 프로필에서만 적용). 운영 DB에는 넣지 않는다.
--- 로그인: kim.plan@sk.com(경영기획팀), choi.infra@sk.com(조직 담당자) — 인증코드는 서버 로그에 출력됨
+-- 로그인: kim.plan@sk.com(경영기획팀), choi.infra@sk.com(조직 담당자) — 비밀번호는 서버 시작 시 APP_AUTH_INITIAL_PASSWORD(로컬 기본 local-pass-1234)로 채워짐
 INSERT INTO organization (code, name) VALUES
     ('D100', '네트워크인프라부문'),
     ('F1000', '미디어사업부')

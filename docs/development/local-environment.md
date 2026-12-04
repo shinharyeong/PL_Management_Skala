@@ -9,7 +9,7 @@
 | 서비스 | 로컬 주소 | 비고 |
 | --- | --- | --- |
 | `frontend` | `http://127.0.0.1:5173` | nginx. `/api`는 백엔드로 전달, Vue 경로 새로고침은 `index.html` |
-| `backend` | `http://127.0.0.1:8080` | `local` 프로필: 체험 계정·조직 시드(`db/local`), 인증코드는 로그로 확인. 업로드 원본·제출 양식은 볼륨 `backend_data`의 `/data` |
+| `backend` | `http://127.0.0.1:8080` | `local` 프로필: 체험 계정·조직 시드(`db/local`), 로그인은 시드 이메일 + 로컬 초기 비밀번호. 업로드 원본·제출 양식은 볼륨 `backend_data`의 `/data` |
 | `ai` | `http://127.0.0.1:8000` | 조회 DB는 같은 PostgreSQL의 `report` 스키마 |
 | `postgres` | `127.0.0.1:15432` | PostgreSQL 18·vector 0.8.2, 볼륨 `postgres18_data`. DBeaver 등 DB 도구로 접속(아래) |
 
@@ -48,11 +48,7 @@ bash scripts/dev-down.sh
 | `choi.infra@sk.com` | 조직 담당자(D100 네트워크인프라부문) |
 | `park.media@sk.com` | 조직 담당자(F1000 미디어사업부) |
 
-인증코드는 백엔드 로그에서 확인한다.
-
-```bash
-docker compose logs backend | grep 인증코드 | tail -1
-```
+로그인은 위 이메일과 비밀번호로 한다. 로컬 프로필은 서버 시작 시 비밀번호가 없는 계정에 `APP_AUTH_INITIAL_PASSWORD`(기본 `local-pass-1234`)를 넣는다. 이미 비밀번호가 있는 계정은 바꾸지 않는다. `/dev`로 접속하면 비밀번호 없이 계정을 골라 로그인할 수 있다.
 
 제출 양식 다운로드(UP-01)를 쓰려면 양식 파일을 볼륨에 한 번 넣는다.
 

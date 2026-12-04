@@ -56,13 +56,12 @@ API_PROXY_TARGET=http://127.0.0.1:18182 npm run dev -- --host 127.0.0.1 --port 1
 현재 연결본: `http://127.0.0.1:14175/prototype.html`.
 별도로 띄운 원본 병합본: `http://127.0.0.1:14174/prototype.html`.
 
-백엔드는 `/private/tmp/pl-management-frontend-20261124/backend`의 최신 빌드를 local 프로필로 실행했다. local 프로필은 이메일 대신 서버 로그에 인증코드를 출력한다. 실제 메일 전송은 SMTP 설정이 필요하다. 인증코드·토큰은 저장소에 기록하지 않는다.
+백엔드는 `/private/tmp/pl-management-frontend-20261124/backend`의 최신 빌드를 local 프로필로 실행했다. (2026-12-04부터 로그인은 이메일·비밀번호다. 검증 스크립트는 local 프로필의 개발 로그인 `/api/v1/dev/sessions`를 쓴다.) 토큰은 저장소에 기록하지 않는다.
 
 ```bash
-# 조회 검증. 격리된 local 프로필 로그 경로를 지정한다.
+# 조회 검증. 개발 도구가 켜진 격리 local 프로필 서버에만 실행한다.
 API_CHECK_BASE=http://127.0.0.1:14175 \
-API_CHECK_AUTH_LOG=/private/tmp/pl-monthly-qa-backend-latest-20261124.log \
 node scripts/check-live-api.mjs
 ```
 
-`--apply`는 테스트 스크립트가 만든 문구가 정확히 일치하는 합성 요청에만 선정·소명 요청 이력을 추가한다. 회사 DB에는 실행하지 않는다. 인증코드 재발급 제한 시간 안에 재실행하면 429가 발생할 수 있다.
+`--apply`는 테스트 스크립트가 만든 문구가 정확히 일치하는 합성 요청에만 선정·소명 요청 이력을 추가한다. 회사 DB에는 실행하지 않는다.

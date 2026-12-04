@@ -1,26 +1,17 @@
-// Read-only integration check against an isolated local profile. Never prints codes or tokens.
+// Read-only integration check against an isolated local profile (dev tools enabled). Never prints passwords or tokens.
 import assert from 'node:assert/strict'
-import {readFile} from 'node:fs/promises'
 import {createServer} from 'vite'
 import {createPinia} from 'pinia'
 const base=process.env.API_CHECK_BASE || 'http://127.0.0.1:14175'
 assert.ok(['127.0.0.1','localhost','[::1]'].includes(new URL(base).hostname),'local server required')
-const log=process.env.API_CHECK_AUTH_LOG
-assert.ok(log,'API_CHECK_AUTH_LOG must point at the isolated local-profile server log')
 const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false},appType:'custom'})
 const originalFetch=globalThis.fetch
 globalThis.fetch=(path,options)=>originalFetch(new URL(path,base),options)
 try{
   const {useAppStore}=await server.ssrLoadModule('/src/app/live-store.js')
   const store=useAppStore(createPinia())
-  await assert.rejects(store.requestCode('not-registered@sk.com'));console.log('PASS unregistered email rejected')
-  const offset=(await readFile(log)).length
-  const challenge=await store.requestCode('kim.plan@sk.com')
-  assert.ok(challenge.expiresAt && challenge.resendAvailableAt)
-  const tail=(await readFile(log)).subarray(offset).toString()
-  const code=/email=kim\.plan@sk\.com code=(\d{6})/.exec(tail)?.[1]
-  assert.ok(code,'local auth code emitted')
-  await store.login(challenge.email,code);assert.equal(store.actor.role,'planner');console.log('PASS real code login and role mapping')
+  await assert.rejects(store.login('not-registered@sk.com','wrong-password'));console.log('PASS unknown account rejected')
+  await store.developmentLogin('kim.plan@sk.com','');assert.equal(store.actor.role,'planner');console.log('PASS local development login and role mapping')
   await store.refreshBadge();await store.loadMonthly();assert.ok(store.organizations.length);console.log('PASS active organization and current-month request DTOs')
   if(store.monthlyRequest){await store.loadGap(store.activeOrg);const items=store.items[store.activeOrg];assert.ok(Array.isArray(items));for(const row of items){assert.ok(row.id && row.stateToken);assert.ok(row.currentAmount===null||typeof row.currentAmount==='string')}console.log('PASS hierarchy IDs, concurrency tokens and decimal strings')}
   if(process.argv.includes('--apply')){

@@ -14,7 +14,7 @@ SKALA 플랫폼이 제공하는 EKS 공유 클러스터(`skala-pg`)에 팀 네�
 | 화면 `/` | 사용자 → Ingress Controller (HTTPS · 팀 도메인) → frontend |
 | API `/api/*` | 사용자 → Ingress Controller → backend |
 | AI 요청 | backend → report-ai app (클러스터 내부 호출) |
-| 외부 호출 | report-ai app → OpenAI API, backend → SMTP 메일 서버 |
+| 외부 호출 | report-ai app → OpenAI API |
 
 - Ingress Controller는 플랫폼이 운영하는 공용 컴포넌트이고 우리 네임스페이스 밖에 있습니다. 우리는 Ingress 리소스만 만듭니다.
 - HTTPS와 팀 도메인은 플랫폼 가이드의 Ingress 예시를 따릅니다.
@@ -37,7 +37,7 @@ SKALA 플랫폼이 제공하는 EKS 공유 클러스터(`skala-pg`)에 팀 네�
 | 파드 | 컨테이너 | 종류 | CPU | 메모리 | 역할 |
 | --- | --- | --- | --- | --- | --- |
 | frontend | nginx | Deployment ×1 | 50m | 64Mi | Vue 빌드 결과 서빙 |
-| backend | Spring Boot | Deployment ×1 | 500m | 1.5Gi | 인증, 요청, 제출, 소명, 승인, master, 보고서 자료 API. 화면 알림 생성, 마감 예약 작업, 인증 메일 발송. 파싱·PDF 작업을 RabbitMQ에 발행 |
+| backend | Spring Boot | Deployment ×1 | 500m | 1.5Gi | 인증, 요청, 제출, 소명, 승인, master, 보고서 자료 API. 화면 알림 생성, 마감 예약 작업. 파싱·PDF 작업을 RabbitMQ에 발행 |
 | rabbitmq | RabbitMQ | StatefulSet ×1 · PVC | 200m | 768Mi | 파싱 큐, PDF 분석 큐 |
 | parser-worker | Python | Deployment ×1 | 300m | 1Gi | 파싱 작업 소비. S3 원본을 읽어 파싱·검증·적재, Gap 계산 |
 | report-ai | app (FastAPI) | Deployment ×1 | 300m | 768Mi | 대화 편집 에이전트, PDF 분석(PDF 작업 소비). OpenAI 호출. DB 접속 정보 없음 |
@@ -76,7 +76,7 @@ SKALA 플랫폼이 제공하는 EKS 공유 클러스터(`skala-pg`)에 팀 네�
 | 화면 알림 (조직 제출, 소명 회신) | 이벤트를 처리하는 backend API가 같은 트랜잭션에서 `notification` 테이블에 저장 |
 | 화면 알림 (기한 경과) | backend 예약 작업(`@Scheduled`)이 마감 시각을 확인해 저장. backend를 2개 이상으로 늘리면 ShedLock 등으로 중복 실행 방지 |
 | 화면 반영 | N1 알림 모아보기와 메뉴 배지는 주기적 조회(폴링)로 시작 |
-| 메일 | 로그인 인증코드만 발송. `SPRING_MAIL_*`(Secret `app-secrets`)가 있으면 SMTP로 보낸다. 1차 배포는 SMTP 없이 코드를 로그로 확인한다(`APP_AUTH_DEV_LOG_CODE=true`, `kubectl logs deploy/backend \| grep 인증코드`). 로그를 읽을 수 있는 반 계정도 코드를 볼 수 있으므로 발표 전 SMTP로 바꾼다 |
+| 로그인 | 이메일(아이디)·비밀번호. 비밀번호는 `app_user.password_hash`(BCrypt). 비밀번호 없는 활성 계정은 backend 시작 시 `APP_AUTH_INITIAL_PASSWORD`(Secret `app-secrets`)로 채운다. 메일 발송은 없다 |
 
 별도 알림 서비스나 파드는 두지 않습니다.
 
@@ -132,10 +132,10 @@ PL_Management_Skala/
 | 이미지 저장소 | ECR `881490135253.dkr.ecr.ap-northeast-2.amazonaws.com/teams/p1-2/app` 하나. 태그는 `<서비스>-<main 커밋 해시 12자리>`(예: `backend-1af26bbcdbad`)이고 덮어쓸 수 없다(IMMUTABLE). 노드가 IAM으로 받으므로 `imagePullSecrets`를 쓰지 않는다. push는 캠퍼스 네트워크에서만 된다 |
 | CD | **main 기준.** develop → main PR이 머지되면 `deploy.yml`이 캠퍼스 PC의 self-hosted runner에서 돈다: GitHub OIDC로 Role `gha-p1-2`를 받아 → 서비스 3개를 빌드해 ECR에 push(같은 태그가 이미 있으면 생략) → `k8s/` 임시 복사본에 태그 적용 → `kubectl apply -k` → rollout 확인. 인증은 main 브랜치와 캠퍼스 IP에서만 허용된다. 지금 배포된 버전은 이미지 태그로 안다. Actions 탭에서 다시 실행(Re-run)하면 같은 커밋을 다시 배포한다 |
 | Runner | 캠퍼스 안 PC에 설치(repo → Settings → Actions → Runners). aws CLI v2·kubectl·docker가 있어야 하고, 배포할 때 켜져 있어야 한다. 터미널 창을 닫아도 돌도록 `~/actions-runner`에서 `./svc.sh install && ./svc.sh start`로 서비스 등록한다. 잠자기에 들어가면 배포가 대기 상태로 멈추므로(화면만 꺼지는 것은 괜찮음) 전원 어댑터를 연결하고 "디스플레이가 꺼져 있을 때 자동으로 잠자기 방지"를 켠다. 캠퍼스 밖 네트워크에서는 AWS 인증이 거부된다. 저장소가 공개라 Settings → Actions → General에서 외부 기여자의 fork PR 워크플로는 승인 후에만 돌게 한다 |
-| Actions 로그 | 공개 저장소라 누구나 본다. 워크플로에서 Pod 로그·Secret·인증코드를 출력하지 않는다 |
+| Actions 로그 | 공개 저장소라 누구나 본다. 워크플로에서 Pod 로그·Secret·비밀번호를 출력하지 않는다 |
 | Actions Role 권한 | Deployment·StatefulSet·Service·ConfigMap·Ingress·HPA·Job·CronJob 생성·수정. Secret·PVC·NetworkPolicy와 삭제는 안 되므로 그런 것은 `k8s/`의 kustomization 밖(`k8s/once/`)에 두고 개인 kubectl로 적용한다 |
 | 개인 kubectl | 포털 가이드 「kubectl 접속」 명령으로 `~/.kube/p1-2.yaml`을 만든다. 토큰은 매일 06:00 재발급(26시간 유효), 캠퍼스 네트워크에서만. p1-2 안의 Secret·PVC 생성·삭제, logs·exec·port-forward가 된다. AWS 자격 증명은 없어 ECR push는 Actions로만 한다 |
-| 처음 한 번(개인 kubectl) | `kubectl create secret generic app-secrets --from-literal=REPORT_AI_TOKEN="$(openssl rand -hex 32)"`(`OPENAI_API_KEY`·`SPRING_MAIL_*`은 선택) → `kubectl create secret generic grafana-admin --from-literal=admin-user=admin --from-literal=admin-password="$(openssl rand -base64 24 \| tr -d '/+=')"` → `kubectl apply -f k8s/once/` → 배포 → `scripts/upload-template.sh <양식.xlsb>`. 빈 DB일 때만 `scripts/seed-demo.sh` |
+| 처음 한 번(개인 kubectl) | `kubectl create secret generic app-secrets --from-literal=REPORT_AI_TOKEN="$(openssl rand -hex 32)"`(`OPENAI_API_KEY`는 선택. 로그인 초기 비밀번호 `APP_AUTH_INITIAL_PASSWORD`(8자 이상)도 여기에 넣는다) → `kubectl create secret generic grafana-admin --from-literal=admin-user=admin --from-literal=admin-password="$(openssl rand -base64 24 \| tr -d '/+=')"` → `kubectl apply -f k8s/once/` → 배포 → `scripts/upload-template.sh <양식.xlsb>`. 빈 DB일 때만 `scripts/seed-demo.sh` |
 | 개발 도구(/dev) | 이메일 인증 없이 DB의 활성 계정을 골라 로그인하고 공통 문구를 고치는 기능. 이 클러스터는 개발·시연 서버라 켜 두고 접근 키도 받지 않는다(`APP_DEV_TOOLS_ENABLED: "true"`, `APP_DEV_TOOLS_REQUIRE_ACCESS_KEY: "false"`). 캠퍼스 IP 허용 목록은 캠퍼스 전체가 쓰는 IP라, 캠퍼스에서 `/dev`에 들어오는 누구나 경영기획팀 계정을 포함한 DB 계정으로 로그인할 수 있다. 실제 사용자가 쓰는 운영으로 바뀌면 `APP_DEV_TOOLS_ENABLED`를 `"false"`로 끈다(접근 키를 다시 쓰려면 `REQUIRE_ACCESS_KEY`를 지우고 `app-secrets`에 `APP_DEV_TOOLS_ACCESS_KEY`를 넣는다) |
 | 수동 배포 | runner가 없거나 매니페스트만 바꿨을 때, 되돌릴 때: `scripts/deploy.sh [커밋 해시 12자리]`. ECR에 있는 `<서비스>-<해시>` 이미지로 `kubectl apply -k`만 한다(빌드 없음) |
 | NetworkPolicy | `k8s/once/networkpolicy.yaml`(ai는 backend에서만). 2026-11-25 확인 결과 플랫폼이 NetworkPolicy를 강제하지 않아(frontend → ai 접속이 열려 있음) 지금은 효과가 없다. 대신 ai 계약 API는 `REPORT_AI_TOKEN`으로 막는다 |
@@ -149,7 +149,6 @@ PL_Management_Skala/
 | 항목 | 내용 |
 | --- | --- |
 | DB 읽기 전용 역할 | 팀 계정으로 역할을 만들 수 있는지. 안 되면 운영 측에 요청하고, 그래도 안 되면 NFR-SEC-004를 db-mcp 검사 기준으로 수정 |
-| SMTP 계정 | 인증 메일을 보낼 메일 계정과 발송 한도. 정해지면 `app-secrets`에 `SPRING_MAIL_*`를 넣고 `APP_AUTH_DEV_LOG_CODE`를 `false`로 |
 | 파서 분리(2차) | 1차는 backend가 파서를 자식 프로세스로 실행하고 DB 작업 큐를 씀. parser-worker 분리와 RabbitMQ 전환 작업 필요 |
 | 원본 S3 전환(2차) | `LocalFileStorage`(PVC)를 S3로 바꾸는 작업. 버킷 `skala-2026-finalproj-p1-2`와 `s3-access`·`s3-config`는 새 클러스터에도 있다. 옮기면 클러스터를 다시 만들어도 파일이 남는다 |
 | SSE | 대화 편집을 스트리밍으로 보내면 Ingress에 `proxy-buffering: "off"` 주석 추가(`proxy-read-timeout`은 120초로 이미 있음) |

@@ -7,8 +7,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.skala.backend.domain.user.controller.AuthController;
 import io.skala.backend.domain.user.repository.AppUserRepository;
-import io.skala.backend.domain.user.service.AuthCodeStore;
-import io.skala.backend.domain.user.service.AuthMailSender;
+import io.skala.backend.domain.user.service.LoginAttemptLimiter;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import io.skala.backend.domain.user.service.AuthService;
 import io.skala.backend.domain.user.service.MeService;
 import io.skala.backend.domain.user.value.UserRole;
@@ -29,13 +29,13 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 /** 실제 메모리 세션을 사용해 로그아웃이 DB나 멱등 기록 없이 동작하는지 검증한다. */
 class AuthLogoutTest {
     private final AppUserRepository users = mock(AppUserRepository.class);
-    private final AuthCodeStore codes = mock(AuthCodeStore.class);
-    private final AuthMailSender mail = mock(AuthMailSender.class);
+    private final PasswordEncoder encoder = mock(PasswordEncoder.class);
+    private final LoginAttemptLimiter limiter = mock(LoginAttemptLimiter.class);
     private final MeService profiles = mock(MeService.class);
     private final CurrentUser currentUser = mock(CurrentUser.class);
     private final SessionTokenStore sessions = new SessionTokenStore(
             Clock.fixed(Instant.parse("2026-11-26T00:00:00Z"), ZoneOffset.UTC), Duration.ofHours(1));
-    private final AuthService auth = new AuthService(users, codes, mail, sessions, profiles, "sk.com");
+    private final AuthService auth = new AuthService(users, encoder, limiter, sessions, profiles);
     private final AuthController controller = new AuthController(auth, currentUser);
 
     /** 목적: 멱등 키 없는 기존 DELETE 경로가 현재 토큰만 실제 폐기하고 DB를 사용하지 않음을 검증한다. Args: 없음. Returns: 없음. Raises: HTTP·검증 오류. Side Effects: 테스트 메모리 세션만 생성·삭제. */
@@ -50,7 +50,7 @@ class AuthLogoutTest {
         assertThat(sessions.resolve(token)).isEmpty();
         assertThat(sessions.resolve(another)).contains(7L);
         verify(currentUser).get();
-        verifyNoInteractions(users, codes, mail, profiles);
+        verifyNoInteractions(users, limiter, profiles);
     }
 
     /** 목적: 기존 클라이언트의 멱등 헤더를 해석·저장하지 않고 호환함을 검증한다. Args: 없음. Returns: 없음. Raises: HTTP·검증 오류. Side Effects: 테스트 메모리 세션만 생성·삭제. */
@@ -63,7 +63,7 @@ class AuthLogoutTest {
                         .requestAttr(BearerTokenAuthenticationFilter.TOKEN_ATTRIBUTE, token))
                 .andExpect(status().isNoContent());
         assertThat(sessions.resolve(token)).isEmpty();
-        verifyNoInteractions(users, codes, mail, profiles);
+        verifyNoInteractions(users, limiter, profiles);
     }
 
     /** 목적: 인증 확인에 실패한 요청은 토큰 폐기에 도달하지 못함을 검증한다. Args: 없음. Returns: 없음. Raises: 검증 오류. Side Effects: 테스트 메모리 세션 생성만. */
@@ -75,6 +75,6 @@ class AuthLogoutTest {
         request.setAttribute(BearerTokenAuthenticationFilter.TOKEN_ATTRIBUTE, token);
         assertThatThrownBy(() -> controller.logout(request)).isInstanceOf(BusinessException.class);
         assertThat(sessions.resolve(token)).contains(7L);
-        verifyNoInteractions(users, codes, mail, profiles);
+        verifyNoInteractions(users, limiter, profiles);
     }
 }

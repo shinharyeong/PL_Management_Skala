@@ -1,4 +1,4 @@
-# 로컬 개발용(SPRING_PROFILES_ACTIVE=local). 체험 계정을 넣고, 인증코드는 메일 대신 로그에 출력한다.
+# 로컬 개발용(SPRING_PROFILES_ACTIVE=local). 체험 계정을 넣고, 비밀번호 없는 계정에 로컬 초기 비밀번호를 넣는다.
 spring:
   flyway:
     locations: classpath:db/migration,classpath:db/local
@@ -8,4 +8,5 @@ app:
     enabled: true
     require-access-key: false
   auth:
-    dev-log-code: true
+    # 로컬 전용 기본값(배포는 Secret app-secrets의 APP_AUTH_INITIAL_PASSWORD만 쓴다). 이미 비밀번호가 있는 계정은 바꾸지 않는다.
+    initial-password: ${APP_AUTH_INITIAL_PASSWORD:local-pass-1234}
