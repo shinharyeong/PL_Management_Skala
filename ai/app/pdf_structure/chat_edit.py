@@ -326,7 +326,7 @@ def _plan_edits(edits, blocks, metrics, res, request="", info_orgs=None):
                 if mt not in ("영업비용", "매출"):
                     return res("no_data", f"데이터 없음 — “{mt}” 상세는 만들 수 없습니다(상세 표는 영업비용·매출만).")
                 lim = e.get("limit") if isinstance(e.get("limit"), int) and 1 <= e["limit"] <= 30 else None
-                spec = {"type": "breakdown", "metric": mt, "limit": lim}
+                spec = {"type": "breakdown", "metric": mt, **({"limit": lim} if lim else {})}
                 notes.append(f"블록 추가: {mt} 상세 표" + (f"(큰 항목 {lim}개)" if lim else ""))
             elif kind == "metric_table":
                 ms = [m for m in (e.get("metrics") or ([e["metric"]] if e.get("metric") else []))]
@@ -351,7 +351,7 @@ def _plan_edits(edits, blocks, metrics, res, request="", info_orgs=None):
                 lim = e.get("limit") if isinstance(e.get("limit"), int) and 3 <= e["limit"] <= 30 else 10
                 mn = e.get("months") if isinstance(e.get("months"), int) and 2 <= e["months"] <= 36 else None
                 cmpb = next((c for c in (e.get("compare") or []) if c in ("계획", "직전 월")), None) if ct == "bar" else None
-                spec = {"type": "chart", "metric": mt, "chart_type": ct, "limit": lim, "scope": scope or None, "months_n": mn, "diff_basis": cmpb}
+                spec = {"type": "chart", "metric": mt, "chart_type": ct, "limit": lim, "scope": scope or None, "months_n": mn, **({"diff_basis": cmpb} if cmpb else {})}
                 kor = {"bar": "막대", "line": "선", "donut": "도넛", "waterfall": "워터폴"}[ct]
                 notes.append(f"블록 추가: {mt} {kor} 차트" + (f"({', '.join(org_names)})" if org_names else "") + (f" — {cmpb} 대비 차이" if cmpb else ""))
             elif kind == "numbercard":
