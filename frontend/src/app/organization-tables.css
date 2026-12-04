@@ -16,12 +16,12 @@
 .app-layout .main-content:not(.home-overview) .organization-progress .organization-progress-row:is(.expanded,.mg-selected-row) { background:#e6f3ea; }
 .app-layout .main-content:not(.home-overview) .organization-progress .organization-progress-row:is(.expanded,.mg-selected-row) > td:first-child { box-shadow:inset 3px 0 #0e8448; }
 .app-layout .main-content:not(.home-overview) .organization-progress .organization-progress-row :is(.text-button,.mg-row-link) { min-height:28px; padding:0; font:inherit; font-weight:600; text-align:left; color:inherit; }
-.app-layout .main-content:not(.home-overview) .organization-progress .organization-status { display:inline-flex; align-items:center; gap:6px; padding:4px 8px; border:1px solid; border-radius:6px; font-size:12px; font-weight:600; line-height:18px; white-space:nowrap; }
-.app-layout .main-content:not(.home-overview) .organization-progress .organization-status::before { content:''; width:5px; height:5px; border-radius:50%; background:currentColor; flex-shrink:0; }
-.app-layout .main-content:not(.home-overview) .organization-progress .organization-status[data-status="요청 필요"] { color:#66716e; background:#f0f4f2; border-color:#d5e0d8; }
-.app-layout .main-content:not(.home-overview) .organization-progress .organization-status[data-status="제출 대기"] { color:#1d6ae5; background:#eef4ff; border-color:#b3cdf7; }
-.app-layout .main-content:not(.home-overview) .organization-progress .organization-status[data-status="검토 필요"] { color:#a35500; background:#fff3e0; border-color:#f5cf99; }
-.app-layout .main-content:not(.home-overview) .organization-progress .organization-status[data-status="승인 완료"] { color:#367152; background:#edf7ef; border-color:#c5e0cc; }
+.app-layout .main-content:not(.home-overview) .organization-progress .organization-status { display:inline-flex; align-items:center; padding:3px 10px; border:0; border-radius:999px; font-size:12px; font-weight:600; line-height:18px; white-space:nowrap; }
+.app-layout .main-content:not(.home-overview) .organization-progress .organization-status::before { content:none; } /* 점 없이 알약 하나로(사이트 공통 상태 표시) */
+.app-layout .main-content:not(.home-overview) .organization-progress .organization-status[data-status="요청 필요"] { color:#52525b; background:#f1f3f2; }
+.app-layout .main-content:not(.home-overview) .organization-progress .organization-status[data-status="제출 대기"] { color:#1d5bbf; background:#eef3fc; }
+.app-layout .main-content:not(.home-overview) .organization-progress .organization-status[data-status="검토 필요"] { color:#a35500; background:#fdf1e3; }
+.app-layout .main-content:not(.home-overview) .organization-progress .organization-status[data-status="승인 완료"] { color:#0b6b32; background:#eef8f2; }
 .app-layout .main-content:not(.home-overview) .organization-progress .organization-version { color:#636e68; font-variant-numeric:tabular-nums; }
 .app-layout .main-content:not(.home-overview) .organization-progress :is(.reply-cell,.mg-expanded > td) { padding:12px; background:#f6f9f7; }
 .app-layout .main-content:not(.home-overview) .organization-progress :is(.reply-card,.mg-reply) { padding:16px; gap:12px; border:1px solid var(--line,#dee5e1); border-radius:8px; background:#fff; }
@@ -30,6 +30,6 @@
 .app-layout .main-content .organization-progress > :is(.table-scroll,.mg-table-scroll)::-webkit-scrollbar { display:none; }
 .app-layout .main-content .organization-progress thead { position:sticky; top:0; z-index:2; }
 
-.app-layout .main-content:not(.home-overview) .organization-progress .organization-status[data-status="소명 대기"] { color:#77519e; background:#f3edfa; border-color:#ddcdee; }
+.app-layout .main-content:not(.home-overview) .organization-progress .organization-status[data-status="소명 대기"] { color:#6b4a96; background:#f4effb; }
 /* 알림으로 들어온 조직 행을 펼치는 동안(회신 불러오는 중) 펼친 칸을 숨긴다. reveal-organization.js가 높이를 0부터 키우며 보여 준다. */
 .organization-reveal-row[data-opening] + tr:not(.organization-reveal-row) { display:none; }

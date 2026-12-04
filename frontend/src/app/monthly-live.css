@@ -106,8 +106,8 @@
  .app-layout .main-content:not(.home-overview) .status-tabs button{font-size:12px;padding:5px 6px;gap:5px}
 }
 
-.monthly-panel .badge.monthly-organization-status.review { background:#fff3e0; color:#a35500; border:1px solid #f5cf99; font-weight:700; }
-.monthly-panel .badge.monthly-organization-status.waiting { background:#f0f4f2; color:#596b61; border:1px solid #c4cfc9; font-weight:700; }
+.monthly-panel .badge.monthly-organization-status.review { background:#fdf1e3; color:#a35500; border:0; border-radius:999px; font-weight:600; }
+.monthly-panel .badge.monthly-organization-status.waiting { background:#f1f3f2; color:#52525b; border:0; border-radius:999px; font-weight:600; }
 
 .monthly-panel .org-row { cursor:pointer; }
 .monthly-panel .org-row:hover > td { background:#eaeeec; }
