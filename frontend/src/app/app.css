@@ -7,3 +7,11 @@
 @media(min-width:1680px){.main-content{margin:0 auto}}@media(max-width:1050px){.sidebar{width:194px;min-width:194px;padding:20px 12px}.main-content{padding:24px}.nav-link{padding:10px 12px}.card{padding:20px}}@media(max-width:760px){.app-banner{height:auto;min-height:32px;flex-wrap:wrap;padding:5px 12px;gap:2px 8px;text-align:center}.app-banner span{font-size:10px}.app-layout{display:block}.sidebar{width:100%;min-width:0;position:relative;height:auto;padding:18px 20px;gap:12px}.role-caption{display:none}.sidebar nav{flex-direction:row;overflow-x:auto;gap:6px}.nav-link{white-space:nowrap;font-size:12px;padding:8px 10px;min-height:36px}.sidebar nav>.nav-link{width:auto;flex-shrink:0}.workspace-nav{display:flex;margin:0;padding:0;border:0}.workspace-nav .nav-link{min-width:100px}.sidebar-user{position:absolute;right:20px;top:17px;margin:0;padding:0;border:0}.sidebar-user strong,.sidebar-user small{display:none}.sidebar-user .text-button{font-size:11px}.main-content{padding:24px 16px}.card{padding:18px}h1{font-size:24px}.row-between{align-items:flex-start}.auth-page{padding:24px}.auth-main{padding:40px 0}}
 
 .skip-link{position:fixed;top:8px;left:8px;z-index:100;padding:12px 20px;background:white;border:2px solid var(--accent);border-radius:8px;transform:translateY(-160%)}.skip-link:focus{transform:translateY(0)}.main-content:focus{outline:none}main h1:focus-visible{outline:2px solid #8fd0aa;outline-offset:6px}.table-scroll:focus-visible{outline:2px solid var(--accent)}@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+/* 사이트 공통 배경: 흰 바탕 + 옅은 초록 번짐. 화면(viewport)에 고정해 한 겹만 깔고 메뉴바도 같은 배경을 써서
+   메뉴바·본문, 화면마다 색이 같다. 작업 영역은 투명(겹치면 색이 달라진다). */
+#app .app-layout.top-layout, #app .app-layout.top-layout .topbar-shell {
+  background: radial-gradient(55% 40% at 30% 30%, rgba(47, 214, 123, .10), transparent 70%), radial-gradient(40% 35% at 90% 85%, rgba(47, 214, 123, .08), transparent 70%), #ffffff;
+  background-attachment: fixed;
+}
+#app .app-layout.top-layout .workspace-shell { background: transparent; }
