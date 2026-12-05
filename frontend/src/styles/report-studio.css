@@ -1,6 +1,6 @@
 /* 보고서 만들기(데모 구성) 전용 스타일. 모든 규칙은 .rs 안에서만 적용된다(앱의 다른 화면과 충돌하지 않게 rs- 접두사). 색·간격·모양은 AI 개발 데모와 같다. */
 .rs { --rs-bg:#f5f8f6; --rs-card:#fff; --rs-line:#e1e8e4; --rs-line2:#ecf1ef; --rs-ink:#121915; --rs-sub:#53655b; --rs-blue:#1d6ae5; --rs-blue-bg:#eef4ff; --rs-blue-d:#1d6ae5; --rs-warn:#f5cf99; --rs-warn-bg:#fff3e0; --rs-warn-chip:#fff3e0; --rs-warn-ink:#a35500; --rs-ok:#1F7A4D; --rs-ok-bg:#E3F4EA; --rs-gray:#c7d1cb;
-  font-family:'Noto Sans KR',-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif; color:var(--rs-ink); font-size:14px; background:var(--rs-bg); border-radius:12px; overflow:hidden; min-width:0; }
+  font-family:'Spoqa Han Sans Neo','Noto Sans KR',-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif; color:var(--rs-ink); font-size:14px; background:var(--rs-bg); border-radius:12px; overflow:hidden; min-width:0; }
 .rs *, .rs *::before, .rs *::after { box-sizing:border-box; }
 .rs button { font:inherit; cursor:pointer; }
 .rs fieldset { border:0; padding:0; margin:0; min-width:0; }

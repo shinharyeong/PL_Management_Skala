@@ -9,7 +9,6 @@
 .live-management .mg-file-btn { white-space:normal; overflow-wrap:anywhere; text-align:left; }
 .live-management .mg-org-picker small,.live-management .mg-submission-state { display:block; margin-top:6px; color:var(--muted); font-size:12px; }
 .live-management .mg-org-picker button { overflow-wrap:anywhere; }
-.live-management .mg-back-link { align-self:flex-start; }
 .live-management .mg-field input[type=number] { max-width:140px; }
 .live-management .mg-unavailable,.live-management button:disabled { cursor:not-allowed; }
 .live-management .mg-unavailable:hover { border-color:#b9c5be; background:#f6f9f7; }
@@ -115,3 +114,8 @@
 .live-management .mg-archive-content { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; display:flex; flex-direction:column; gap:10px; }
 .live-management .mg-archive-content > * { flex-shrink:0; }
 .app-layout .main-content:not(.home-overview) .live-management .mg-archive-content > .mg-table-scroll { max-height:none; flex:0 0 auto; }
+
+/* 연간 관리 조직 이름: 월간 시트처럼 올리면 밑줄 없이 초록 글자 */
+#app .mg-row-link { transition:color .15s ease; }
+#app .mg-row-link:hover { color:#0e8448; text-decoration:none; }
+@media (prefers-reduced-motion: reduce) { #app .mg-row-link { transition:none; } }

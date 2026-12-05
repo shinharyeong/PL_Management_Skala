@@ -190,9 +190,14 @@ async function sendMonthly() {
 watch([feedback,conditionError,bulkError,requestError],(values,old=[])=>{
   values.forEach((message,index)=>{if(message&&message!==old[index])store.notify(message,index?'error':'info')})
 })
-watch([()=>props.page,()=>store.monthlyRequest,()=>store.monthlyLoaded],([page,request,loaded])=>{
+// 요청 화면에서 돌아온 직후에는 아직 요청 화면(이번 달) 기준 데이터가 남아 있다. 다시 불러올 때까지 '요청 없음' 안내를 미룬다.
+const reloadingFromRequest=ref(false)
+watch([()=>props.page,()=>store.monthlyRequest,()=>store.monthlyLoaded],([page,request,loaded],[oldPage]=[])=>{
+  if(oldPage==='monthly-request'&&page==='monthly'){reloadingFromRequest.value=true;return}
+  if(!loaded){reloadingFromRequest.value=false;return}
+  if(reloadingFromRequest.value)return
   // 요청 작성 화면에서는 '요청을 작성해 주세요' 안내가 중복이라 월간 관리 화면에서만 띄운다
-  if(loaded&&page==='monthly'&&!request)store.notify('이번 달 월간 시트 요청이 없습니다. 월간 시트 요청에서 요청을 작성해 주세요.')
+  if(page==='monthly'&&!request)store.notify('이번 달 월간 시트 요청이 없습니다. 월간 시트 요청에서 요청을 작성해 주세요.')
 },{immediate:true})
 watch([() => props.page, requestRecipients], ([page, recipients]) => {
   if (page === 'monthly-request') { recipientIds.value = recipients.map(o => o.id); bulkError.value = '' }
@@ -251,8 +256,8 @@ function downloadMonthlySubmission(org) { return store.run(() => store.downloadS
 </script>
 
 <template>
-  <div ref="panelElement" class="page-stack monthly-panel" :data-page="page"><p v-if="store.monthlyLoaded && !store.monthlyRequest && page !== 'monthly-request'" class="notice"><span data-copy-key="monthlyText.text001">{{ copy.monthlyText.text001 }}</span></p>
-    <header class="page-heading"><h1><span :data-copy-key="'pages.'+page">{{ copy.pages[page] }}</span><template v-if="['calculator','workspace'].includes(page)">/{{currentOrg.name}}</template></h1><p v-if="['workspace','cell'].includes(page)">{{ currentOrg.name }} · {{ currentOrg.code }} · {{ shown.year }}<span data-copy-key="monthlyText.text003">{{ copy.monthlyText.text003 }}</span> {{ shown.month }}<span data-copy-key="monthlyText.text004">{{ copy.monthlyText.text004 }}</span></p><button v-if="page==='cell'" class="btn" @click="emit('navigate','calculator')">← Gap 화면</button></header>
+  <div ref="panelElement" class="page-stack monthly-panel" :data-page="page"><p v-if="store.monthlyLoaded && !reloadingFromRequest && !store.monthlyRequest && page !== 'monthly-request'" class="notice"><span data-copy-key="monthlyText.text001">{{ copy.monthlyText.text001 }}</span></p>
+    <header class="page-heading"><h1><button v-if="page==='monthly-request'" type="button" class="back-link" title="월간 관리로 돌아가기" @click="emit('navigate','monthly')"><span :data-copy-key="'pages.'+page">{{ copy.pages[page] }}</span><span class="back-link-hint">, 월간 관리로 돌아가기</span></button><span v-else :data-copy-key="'pages.'+page">{{ copy.pages[page] }}</span><template v-if="['calculator','workspace'].includes(page)">/{{currentOrg.name}}</template></h1><p v-if="page==='workspace'">{{ currentOrg.name }} · {{ currentOrg.code }} · {{ shown.year }}<span data-copy-key="monthlyText.text003">{{ copy.monthlyText.text003 }}</span> {{ shown.month }}<span data-copy-key="monthlyText.text004">{{ copy.monthlyText.text004 }}</span></p></header>
     <p v-if="ai.error.value" role="alert">AI 근거를 불러오지 못했습니다. <button class="btn" @click="ai.reload">다시 시도</button></p><div v-if="feedback" class="notice" role="status">{{ feedback }}</div>
 
 
@@ -312,7 +317,7 @@ function downloadMonthlySubmission(org) { return store.run(() => store.downloadS
     <template v-if="page === 'cell'">
 
       <div v-if="!detail" class="empty-state"><span data-copy-key="monthlyText.text069">{{ copy.monthlyText.text069 }}</span></div>
-      <div v-else class="cell-layout"><aside class="answer-list"><h2><span data-copy-key="monthly.reviewItems">{{ copy.monthly.reviewItems }}</span></h2><button v-for="item in detailItems" :key="item.id" class="answer-card" :class="{active:activeCell===item.id}" @click="activeCell=item.id"><strong>{{ item.name }}</strong><small>{{ item.group }} / {{ item.category }}</small></button></aside><LiveReviewDetail :id="detail.id" /></div>
+      <div v-else class="cell-layout"><aside class="answer-list"><h2><span data-copy-key="monthly.reviewItems">{{ copy.monthly.reviewItems }}</span></h2><button v-for="item in detailItems" :key="item.id" class="answer-card" :class="{active:activeCell===item.id}" @click="activeCell=item.id"><strong>{{ item.name }}</strong><small>{{ item.group }} / {{ item.category }}</small></button></aside><LiveReviewDetail :id="detail.id" @back="emit('navigate','calculator')" /></div>
       <AiGapStrip v-if="detail && ai.markOf(detail)?.gapNote" :note="ai.markOf(detail).gapNote" />
       <div v-if="requestCount" class="selection-bar"><p><span data-copy-key="monthlyText.text070">{{ copy.monthlyText.text070 }}</span> {{ requestCount }}<span data-copy-key="monthlyText.text071">{{ copy.monthlyText.text071 }}</span></p><button class="btn primary" @click="dockOpen = !dockOpen"><span data-copy-key="monthly.requestExplanation">{{ copy.monthly.requestExplanation }}</span></button></div>
     </template>

@@ -50,6 +50,8 @@ const logoutVisible = ref(false)
 const logoutDialog = ref(null)
 const developmentEntry = isDevelopmentEntry(window.location.pathname)
 const localAccounts=ref([]), devAccountsError=ref('')
+/** 개발용 계정 선택에서 경영진·경영기획팀·조직 담당자를 색으로 나눈다. 계정 이름(소속 조직명)이 글자로도 구분해 준다. */
+const accountKind=account=>account.name==='경영진'?'executive':account.name==='경영기획팀'?'planner':'org'
 // 배포 환경은 접근 키가 있어야 계정 목록·로그인이 열린다(로컬은 키 없이 열림). 키는 메모리에만 둔다.
 const devAccessKey=ref(''), devKeyRequired=ref(false)
 async function loadDevAccounts() {
@@ -157,14 +159,18 @@ watch(()=>store.actor,actor=>{if(!actor)router.replace({name:'login'})})
 watch(()=>[page.value,store.actor?.role],([current,role])=>{if(role==='executive'&&current==='executive'&&!window.location.pathname.startsWith('/pl-agent'))window.location.assign('/pl-agent/')},{immediate:true})
 let pageLoad=0
 onUnmounted(()=>pageLoad++)
-watch(page,async value=>{
+// 요청 화면에 들어가기 전에 보던 월간 기간. 요청을 새로 만들지 않고 나오면 이 기간으로 되돌린다(이번 달로 바뀐 채 남지 않게).
+let periodBeforeRequest=null, requestIdOnEntry=null
+watch(page,async (value,old)=>{
   const current=++pageLoad
   if(!store.actor)return
   try{
     await store.refreshBadge()
     // 월간 시트 요청은 달력의 이번 달 요청을 만들거나 보탠다. 지난달 마감을 보던 중이어도 이번 달로 맞춘다(#130).
-    if(value==='monthly-request'){const p=seoulPeriod();store.monthlyPeriod={year:p.year,month:p.month}}
+    if(value==='monthly-request'){periodBeforeRequest=store.monthlyPeriod;const p=seoulPeriod();store.monthlyPeriod={year:p.year,month:p.month}}
+    else if(old==='monthly-request'&&(store.monthlyRequest?.request?.id??null)===requestIdOnEntry)store.monthlyPeriod=periodBeforeRequest
     if(current===pageLoad&&['monthly','monthly-request'].includes(value))await store.loadMonthly()
+    if(current===pageLoad&&value==='monthly-request')requestIdOnEntry=store.monthlyRequest?.request?.id??null
   }catch(error){if(current===pageLoad&&error.name!=='AbortError')store.error=error.message}
 }, { immediate: true })
 watch(() => route.fullPath, () => settleBusinessConfirmation(false))
@@ -180,7 +186,7 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
     <a v-if="developmentEntry" class="brand auth-brand" href="#/" aria-label="셀장고 소개로 돌아가기"><img class="brand-logo" src="/assets/sheetfridge-logo-transparent.svg" alt="셀장고" width="124" height="48"></a>
     <main class="auth-main">
       <a v-if="!developmentEntry" class="brand auth-brand" href="#/" aria-label="셀장고 소개로 돌아가기"><img class="brand-logo" src="/assets/sheetfridge-logo-transparent.svg" alt="셀장고" width="145" height="56"></a>
-      <section v-if="developmentEntry" class="auth-form local-account-form"><h1><span data-copy-key="shellText.text003">{{ copy.shellText.text003 }}</span></h1><p class="muted"><span data-copy-key="shellText.text004">{{ copy.shellText.text004 }}</span></p><p class="muted">DB에 있는 계정을 선택하면 이메일 인증 없이 로그인합니다.</p><form v-if="devKeyRequired" class="dev-access-key" @submit.prevent="loadDevAccounts"><label for="dev-access-key">접근 키</label><input id="dev-access-key" v-model="devAccessKey" type="password" autocomplete="off" required><button class="btn primary" type="submit" :disabled="!devAccessKey.trim()">확인</button></form><p v-if="devAccountsError" class="error" role="alert">{{devAccountsError}}</p><p v-if="authError" class="error" role="alert">{{authError}}</p><div class="local-account-list"><button v-for="account in localAccounts" :key="account.email" class="local-account-button" :disabled="store.busy" @click="localSignIn(account)"><strong>{{account.name}}</strong><span>{{account.hint}}</span></button></div><p v-if="store.busy" class="muted" role="status"><span data-copy-key="shellText.text005">{{ copy.shellText.text005 }}</span></p><p v-if="store.error" class="error" role="alert">{{store.error}}</p></section>
+      <section v-if="developmentEntry" class="auth-form local-account-form"><h1><span data-copy-key="shellText.text003">{{ copy.shellText.text003 }}</span></h1><p class="muted"><span data-copy-key="shellText.text004">{{ copy.shellText.text004 }}</span></p><p class="muted">DB에 있는 계정을 선택하면 이메일 인증 없이 로그인합니다.</p><form v-if="devKeyRequired" class="dev-access-key" @submit.prevent="loadDevAccounts"><label for="dev-access-key">접근 키</label><input id="dev-access-key" v-model="devAccessKey" type="password" autocomplete="off" required><button class="btn primary" type="submit" :disabled="!devAccessKey.trim()">확인</button></form><p v-if="devAccountsError" class="error" role="alert">{{devAccountsError}}</p><p v-if="authError" class="error" role="alert">{{authError}}</p><div class="local-account-list"><button v-for="account in localAccounts" :key="account.email" class="local-account-button" :class="`is-${accountKind(account)}`" :disabled="store.busy" @click="localSignIn(account)"><strong>{{account.name}}</strong><span>{{account.hint}}</span></button></div><p v-if="store.busy" class="muted" role="status"><span data-copy-key="shellText.text005">{{ copy.shellText.text005 }}</span></p><p v-if="store.error" class="error" role="alert">{{store.error}}</p></section>
       <form v-else class="auth-form" @submit.prevent="signIn">
         <LoginArtwork v-if="!developmentEntry" />
         <h1>로그인</h1>
@@ -232,6 +238,7 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
         <PMenu v-if="store.actor.role==='planner'" id="top-ai-menu" ref="aiMenu" class="top-ai-menu" :model="aiMenuModel" popup @show="aiMenuOpen=true" @hide="aiMenuOpen=false" />
       </nav>
       <MonthlyTabs v-if="monthlyPages.includes(page)" :page="page" @navigate="navigate" />
+      <div id="topbar-period-slot" class="topbar-period-slot"></div>
       <button class="topbar-user" type="button" :aria-label="`내 정보 (${store.actor.name})`" aria-haspopup="menu" aria-controls="top-user-menu" :aria-expanded="userMenuOpen" @click="userMenu.toggle($event)"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="4.2" fill="currentColor"/><path d="M3.8 20.2c.6-4 4-6.7 8.2-6.7s7.6 2.7 8.2 6.7c.1.5-.3.8-.7.8H4.5c-.4 0-.8-.3-.7-.8Z" fill="currentColor"/></svg></button>
       <PMenu id="top-user-menu" ref="userMenu" class="top-user-menu" :model="userMenuModel" popup @show="userMenuOpen=true" @hide="userMenuOpen=false">
         <template #start><div class="top-user-menu-head"><strong>{{ store.actor.name }}</strong><small>{{ store.actor.role === 'org' ? store.actor.department : '경영기획팀' }}</small><small>{{ store.actor.email }}</small></div></template>

@@ -117,7 +117,7 @@ function send(text) {
     <div class="rs-bar">
       <div class="rs-brand"><b>{{ definition.name }}</b><span>{{ base.year }}년 {{ base.month }}월<template v-if="statusText"> · {{ statusText }}</template></span></div>
       <div class="rs-bar-acts">
-        <button type="button" class="rs-btn ghost" :disabled="busy" @click="emit('back')">← 소명 분류</button>
+        <button type="button" class="back-link" :disabled="busy" @click="emit('back')">소명 분류</button>
         <button v-if="canUndo" type="button" class="rs-btn ghost" :disabled="busy" @click="emit('undo')">되돌리기</button>
         <button type="button" class="rs-btn" :disabled="busy || !definition.blocks.length" @click="emit('fill')">현재 데이터로 채우기</button>
         <button type="button" class="rs-btn ghost" :disabled="busy || !results" @click="emit('png')">전체 PNG</button>

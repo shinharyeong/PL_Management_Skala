@@ -58,7 +58,7 @@ export function createLandingScene(host, { reducedMotion = false, onContextLost 
     canvas.height = Math.max(64, Math.round(height * 240))
     const context = canvas.getContext('2d')
     if (!context) return
-    context.font = `${weight} ${Math.round(canvas.height * .58)}px 'Noto Sans KR', sans-serif`
+    context.font = `${weight} ${Math.round(canvas.height * .58)}px 'Spoqa Han Sans Neo', 'Noto Sans KR', sans-serif`
     context.fillStyle = color
     context.textBaseline = 'middle'
     context.textAlign = align

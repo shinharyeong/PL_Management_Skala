@@ -191,9 +191,6 @@
   background: #fff;
   transition: background-color .15s ease;
 }
-.monthly-panel .detail-row:hover {
-  background: #f7faf8;
-}
 .monthly-panel .detail-row.checked {
   background: #e6ece9;
   box-shadow: inset 4px 0 0 var(--accent);

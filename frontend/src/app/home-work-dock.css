@@ -1,51 +1,53 @@
-/* A persistent narrow rail, with a non-modal panel over the financial content. */
-.app-layout .main-content.home-overview { padding-right:104px; }
-.hp-work-rail { position:fixed; z-index:28; right:16px; top:220px; display:flex; flex-direction:column; gap:8px; width:64px; padding:6px; background:#fff; border:1px solid #d4e2d9; border-radius:14px; }
-.hp-work-rail-button { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; min-height:72px; padding:10px 2px; background:transparent; color:#63746b; border:0; border-radius:9px; font:inherit; font-size:11px; white-space:nowrap; }
-.hp-work-rail-button:hover { background:#ecf4ee; color:#0e8448; }
-.hp-work-rail-button.active { background:#0e8448; color:#fff; }
-.hp-work-rail-button svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
-.hp-rail-count { position:absolute; top:4px; right:1px; min-width:19px; padding:0 4px; border-radius:10px; background:#e1f0e6; color:#0e8448; font-size:10px; line-height:19px; }
-.hp-work-panel { position:fixed; top:220px; right:96px; z-index:29; width:min(430px,calc(100vw - 112px)); max-height:calc(100dvh - 240px); display:flex; flex-direction:column; background:#fff; border:1px solid #d4e2d9; border-radius:14px; overflow:hidden; }
-.hp-work-panel-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px 20px; border-bottom:1px solid #e2ebe5; flex-shrink:0; }
-.hp-work-panel-heading h2 { margin:0; font-size:16px; }
-.hp-work-panel-close { border:0; background:transparent; color:#63746b; width:32px; height:32px; font-size:22px; line-height:1; border-radius:6px; }
-.hp-work-panel-close:hover { background:#ecf4ee; }
-.hp-work-panel-content { padding:20px; overflow:auto; overscroll-behavior:contain; min-height:0; scrollbar-width:none; }
-.hp-work-panel-content::-webkit-scrollbar { display:none; }
-#app .home-live .hp-work-panel .hp-close-card { display:flex; flex-direction:column; align-items:stretch; gap:16px; min-height:0; }
-#app .home-live .hp-work-panel .hp-close-card h2 { white-space:normal; }
-#app .home-live .hp-work-panel .hp-progress-stack { overflow:visible; }
-#app .home-live .hp-work-panel .hp-close-steps { display:grid; grid-template-columns:minmax(0,1fr)!important; min-width:0; gap:0; padding:0; }
-#app .home-live .hp-work-panel .hp-close-steps li { display:grid; grid-template-columns:36px minmax(0,1fr) max-content; align-items:center; gap:12px; min-height:66px; padding:12px 0; border:0; border-bottom:1px solid #e8f0ea; white-space:normal; }
-#app .home-live .hp-work-panel .hp-close-steps li:last-child { border-bottom:0; }
-#app .home-live .hp-work-panel .hp-close-steps li::after { display:none; }
-#app .home-live .hp-work-panel .hp-step-dot { width:36px; height:36px; }
-#app .home-live .hp-work-panel .hp-step-name { order:0; text-align:left; white-space:nowrap; }
-.hp-dock-step-value { color:#6e7d75; font-size:12px; white-space:nowrap; }
+/* 홈 조회 기간(월·연도): 상단 바 프로필 왼쪽(App.vue #topbar-period-slot)에 붙는 알약 모양 토글 */
+.topbar-period-slot { display:flex; align-items:center; flex-shrink:0; }
+.topbar-period-slot:empty { display:none; }
+.hp-top-period { display:flex; gap:2px; padding:3px; border:1px solid #eceeed; border-radius:999px; background:#f6f8f7; }
+.hp-top-period-button { min-width:58px; min-height:32px; padding:4px 14px; border:0; border-radius:999px; background:transparent; color:#52525b; font:inherit; font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; cursor:pointer; transition:background-color .18s ease, color .18s ease, box-shadow .18s ease; }
+.hp-top-period-button:hover { color:#0b0d0e; }
+.hp-top-period-button.active { background:#0e8448; color:#fff; box-shadow:0 2px 8px rgba(14,132,72,.25); }
+.hp-top-period-button:focus-visible { outline:2px solid #0e8448; outline-offset:2px; }
+
+/* 오른쪽 열 첫 카드: 마감 / To Do 탭('최근 본 셀' 자리) */
+.home-live .hp-work-card { display:flex; flex-direction:column; gap:12px; min-width:0; min-height:330px; box-sizing:border-box; }
+.home-live .hp-side-column > .hp-work-card { flex:1 0 auto; }
+.hp-work-tabs { display:flex; gap:2px; width:fit-content; padding:3px; border:1px solid var(--lp-line,#eceeed); border-radius:999px; background:var(--lp-soft,#f6f8f7); }
+.hp-work-tab { display:inline-flex; align-items:center; gap:6px; min-height:34px; padding:5px 16px; border:0; border-radius:999px; background:transparent; color:var(--lp-ink-2,#52525b); font:inherit; font-size:14px; font-weight:700; cursor:pointer; transition:background-color .18s ease, color .18s ease, box-shadow .18s ease; }
+.hp-work-tab:hover { color:var(--lp-ink,#0b0d0e); }
+.hp-work-tab.active { background:#fff; color:var(--lp-ink,#0b0d0e); box-shadow:0 1px 2px rgba(16,24,20,.06), 0 4px 12px rgba(16,24,20,.08); }
+.hp-work-tab:focus-visible { outline:2px solid var(--lp-green,#0e8448); outline-offset:2px; }
+.hp-work-tab-count { min-width:20px; padding:0 6px; border-radius:999px; background:var(--lp-green,#0e8448); color:#fff; font-size:11px; font-weight:700; line-height:20px; text-align:center; font-variant-numeric:tabular-nums; }
+.hp-work-card-body > * { animation:hp-work-fade .22s ease-out both; }
+@keyframes hp-work-fade { from { opacity:0; } to { opacity:1; } } /* 위아래로 밀면 잠깐 스크롤바 자리가 생겨 오른쪽 값이 흔들린다 */
+.hp-work-card-body { min-height:0; overflow:auto; scrollbar-width:none; }
+.hp-work-card-body::-webkit-scrollbar { display:none; }
+#app .home-live .hp-work-card .hp-close-card { display:flex; flex-direction:column; align-items:stretch; gap:8px; min-height:0; padding:0; border:0; background:transparent; }
+#app .home-live .hp-work-card .hp-close-card h2 { font-size:13px; font-weight:600; color:var(--lp-ink-3,#6b6b73); white-space:normal; }
+#app .home-live .hp-work-card .hp-close-card h2::before { display:none; }
+#app .home-live .hp-work-card .hp-progress-stack { overflow:visible; }
+#app .home-live .hp-work-card .hp-close-steps { display:grid; grid-template-columns:minmax(0,1fr)!important; min-width:0; gap:0; padding:0; }
+#app .home-live .hp-work-card .hp-close-steps li { display:grid; grid-template-columns:26px minmax(0,1fr) max-content; align-items:center; gap:12px; min-height:54px; padding:9px 0; border:0; border-bottom:1px solid var(--lp-line,#eceeed); border-radius:0; background:transparent; white-space:normal; }
+#app .home-live .hp-work-card .hp-close-steps li:last-child { border-bottom:0; }
+#app .home-live .hp-work-card .hp-close-steps li::after { display:none; }
+#app .home-live .hp-work-card .hp-step-dot { grid-column:1; grid-row:1; order:0; width:26px; height:26px; align-self:center; }
+/* 진행 링은 글자 없이 굵기로만 보여 준다(숫자는 오른쪽 값 하나) */
+#app .home-live .hp-work-card .hp-step-ring { width:26px; height:26px; }
+#app .home-live .hp-work-card .hp-step-ring .ring-track, #app .home-live .hp-work-card .hp-step-ring .ring-fill { stroke-width:4.5; }
+#app .home-live .hp-work-card .hp-step-ring .ring-track { stroke:#e3ece6; }
+#app .home-live .hp-work-card .hp-step-name { grid-column:2; grid-row:1; order:0; text-align:left; white-space:nowrap; color:var(--lp-ink,#0b0d0e); font-size:13px; font-weight:600; }
+#app .home-live .hp-work-card .hp-dock-step-value { grid-column:3; grid-row:1; order:0; }
+.hp-dock-step-value { color:var(--lp-ink-3,#6b6b73); font-size:12px; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .hp-dock-todos { display:flex; flex-direction:column; gap:0; }
-#app .home-live .hp-dock-todos .hp-todo-row { grid-template-columns:minmax(0,1fr) max-content; gap:14px; min-height:58px; border-bottom:1px solid #e8f0ea; }
+#app .home-live .hp-dock-todos .hp-todo-row { grid-template-columns:minmax(0,1fr) max-content; gap:14px; min-height:50px; padding:0 8px; margin:0 -8px; border-bottom:1px solid var(--lp-line,#eceeed); border-radius:12px; transition:background-color .15s ease; }
+#app .home-live .hp-dock-todos .hp-todo-row:hover { background:var(--lp-soft,#f6f8f7); }
+#app .home-live .hp-dock-todos .hp-todo-text { color:var(--lp-ink,#0b0d0e); font-size:13px; font-weight:500; }
+#app .home-live .hp-dock-todos .hp-todo-text.hp-review { color:#a35500; }
+/* 고를 수 있는 글자는 사이트 공통으로 밑줄 없이 초록 글자로 바뀐다(월간 시트 조직 이름과 같게) */
+#app .home-live .hp-dock-todos .hp-todo-text { transition:color .15s ease; }
+#app .home-live .hp-dock-todos .hp-todo-text:hover { color:var(--lp-green,#0e8448); text-decoration:none; }
+#app .home-live .hp-dock-todos .hp-todo-pending { padding:2px 9px; border-radius:999px; background:var(--lp-green-tint,#eef8f2); color:var(--lp-green,#0e8448); font-size:12px; font-weight:700; font-variant-numeric:tabular-nums; }
 #app .home-live .hp-dock-todos .hp-todo-row:last-child { border-bottom:0; }
 #app .home-live .hp-dock-todos .hp-todo-text { white-space:normal; text-align:left; line-height:1.6; }
-.hp-work-rail-button:focus-visible,.hp-work-panel-close:focus-visible { outline:2px solid #0e8448; outline-offset:2px; }
-@media(max-width:760px) {
- .app-layout .main-content.home-overview { padding-right:82px; }
- .hp-work-rail { right:8px; width:60px; top:190px; }
- .hp-work-panel { right:78px; top:190px; width:calc(100vw - 90px); max-height:calc(100dvh - 206px); }
- .hp-work-panel-content { padding:12px; }
-}
-#app .home-live .hp-work-panel .hp-close-steps li { background:transparent; border-radius:0; }
-#app .home-live .hp-work-panel .hp-step-dot { grid-column:1; grid-row:1; order:0; }
-#app .home-live .hp-work-panel .hp-step-name { grid-column:2; grid-row:1; order:0; }
-#app .home-live .hp-work-panel .hp-dock-step-value { grid-column:3; grid-row:1; order:0; }
-
-.hp-work-period { display:flex; flex-direction:column; gap:4px; padding-bottom:8px; border-bottom:1px solid #e2ebe5; }
-.hp-work-period-button { min-height:40px; width:100%; font-size:11px; padding:6px 0; }
-/* 업무 패널 열기·닫기: 레일 쪽(오른쪽 위)에서 살짝 밀려 나오고, 닫을 때는 같은 방향으로 빠르게 사라진다. */
-.hp-work-panel-enter-active { transition:opacity .26s cubic-bezier(.22,1,.36,1), transform .26s cubic-bezier(.22,1,.36,1); transform-origin:top right; }
-.hp-work-panel-leave-active { transition:opacity .14s ease-in, transform .14s ease-in; transform-origin:top right; }
-.hp-work-panel-enter-from { opacity:0; transform:translateX(16px) scale(.97); }
-.hp-work-panel-leave-to { opacity:0; transform:translateX(12px) scale(.98); }
 @media (prefers-reduced-motion: reduce) {
-  .hp-work-panel-enter-from, .hp-work-panel-leave-to { transform:none; }
+  .hp-top-period-button, .hp-work-tab, #app .home-live .hp-dock-todos .hp-todo-row { transition:none; }
+  .hp-work-card-body > * { animation:none; }
 }

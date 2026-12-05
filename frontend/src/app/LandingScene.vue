@@ -21,7 +21,7 @@ onMounted(async () => {
   try {
     // 3D 코드는 소개 화면에서만 불러오고, 텍스처 생성 전 로컬 한글 폰트를 준비한다.
     const [{ createLandingScene }] = await Promise.all([
-      import('./landing-scene.js'), document.fonts.load('500 32px "Noto Sans KR"').catch(() => {}),
+      import('./landing-scene.js'), document.fonts.load('500 32px "Spoqa Han Sans Neo"').catch(() => {}),
     ])
     if (gone) return
     scene = createLandingScene(host.value, {
