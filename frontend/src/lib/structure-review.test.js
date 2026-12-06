@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { blockPlainText, boxStyle, changeKind, kindChoices, listRows, pageSizes, reviewCount, reviewReasons, tableView, tidyNotes } from './structure-review.js'
+import { blockPlainText, boxStyle, changeKind, kindChoices, listRows, numberBlocks, pageSizes, reviewCount, reviewReasons, tableView, tidyNotes } from './structure-review.js'
 
 const definition = { extraction: { pages: [{ no: 1, width: 842, height: 595 }, { no: 2, width: 0, height: 595 }, { no: 'x', width: 1, height: 1 }] } }
 
@@ -95,4 +95,22 @@ test('plain text of data blocks joins their visible words', () => {
   assert.equal(blockPlainText({ kind: 'list', items: [{ text: 'a', children: [{ text: 'b' }] }] }), 'a b')
   assert.equal(blockPlainText({ kind: 'chart', title: '추이', categories: ['6월', '7월'], series: ['영업이익'] }), '추이 6월 7월 영업이익')
   assert.equal(blockPlainText({ kind: 'numbercard', cards: [{ label: '매출' }, { label: '비용' }] }), '매출 비용')
+})
+
+test('block numbers are assigned once, kept across moves, and new blocks always get a fresh number', () => {
+  const def = { blocks: [{ id: 'b1' }, { id: 'b2' }, { id: 'b3' }] }
+  numberBlocks(def)
+  assert.deepEqual(def.blocks.map(b => b.display_number), [1, 2, 3])
+  const [first, , third] = def.blocks
+  def.blocks = [third, first, def.blocks[1]]                 // 순서만 바꿈(이동) — 번호는 그대로 따라가야 한다
+  numberBlocks(def)
+  assert.deepEqual(def.blocks.map(b => ({ id: b.id, n: b.display_number })), [{ id: 'b3', n: 3 }, { id: 'b1', n: 1 }, { id: 'b2', n: 2 }])
+  def.blocks.push({ id: 'b4' })                               // 새 블록은 기존 번호와 안 겹치는 새 번호를 받는다
+  numberBlocks(def)
+  assert.equal(def.blocks.at(-1).display_number, 4)
+  def.blocks.splice(1, 1)                                     // b1 제거 후에도 남은 번호를 재사용하지 않는다
+  def.blocks.push({ id: 'b5' })
+  numberBlocks(def)
+  assert.equal(def.blocks.at(-1).display_number, 5)
+  assert.deepEqual(numberBlocks({ blocks: [] }).blocks, [])
 })

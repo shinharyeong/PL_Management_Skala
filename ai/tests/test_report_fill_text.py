@@ -32,9 +32,11 @@ def test_direction_word_follows_the_real_sign_and_value_is_absolute():
     text, missing = D._fill_sentence(None, {}, BASE, sentence, ["영업이익"])
     assert not missing and "계획 대비 559.0억 상회" in text and "하회" not in text                          # 차이 +559: '하회'가 '상회'로
     text2, _ = D._fill_sentence(None, {}, BASE, "영업이익 {수치} · 전월 대비 {수치} 감소", ["영업이익"])
-    assert "△241.0억" in text2 or "-241.0억" in text2                                                       # 방향 말이 없으면 부호 표기를 그대로 쓴다
+    assert "241.0억 감소" in text2                                                                          # 차이 −241: 실제로 감소가 맞으므로 '감소'가 그대로 유지(증가로 안 바뀜)
     neg, _ = D._fill_sentence(None, {}, BASE, "영업이익 {수치} · 전월 대비 {수치} 상회", ["영업이익"])
     assert "241.0억 하회" in neg and "상회" not in neg                                                       # 차이 −241: '상회'가 '하회'로
+    up, _ = D._fill_sentence(None, {}, BASE, "영업이익 {수치} · 전월 대비 {수치} 증가", ["영업이익"])
+    assert "241.0억 감소" in up and "증가" not in up                                                         # 차이 −241인데 '증가'라고 적혀 있으면 실제 부호에 맞게 '감소'로 바꾼다(QA에서 재현된 역할 혼동 방지)
 
 
 def test_org_count_and_gap_total_are_filled_and_nothing_leaks_as_a_placeholder():
@@ -100,6 +102,71 @@ def test_fill_table_shows_loaded_org_names_values_and_a_note(monkeypatch):
     rows = _table("사업부1", "사업부2", "사업부3", "사업부4")
     out2, _ = D._fill_table(None, {}, BASE, {"rows": rows, "header_rows": 1}, ["영업이익"], ORGS, {}, None)
     assert len(out2) == 4 and all(row[0]["text"] in {x["name"] for x in ORGS} for row in out2[1:])        # 조직이 모자라 남는 행은 '데이터 없음'으로 두지 않고 뺀다
+
+
+def test_unresolved_rows_cause_column_never_echoes_the_original_pdf_example_text(monkeypatch):
+    """QA 재현: 조직이 안 풀린(resolved=False) 행의 '주요 원인' 칸은, PDF에 적혀 있던 예시 문구를 그대로 보여주지 않고 '—'로 둔다."""
+    monkeypatch.setattr(D, "_calc", lambda con, info, base, cache, col, metric, org: ("1.0", False, 100))
+    head = [{"type": "text", "text": "사업부"}, {"type": "text", "text": "영업이익"}, {"type": "text", "text": "주요 원인"}]
+    rows = [head,
+            [{"type": "text", "text": "MNO사업부"}, {"type": "number"}, {"type": "number"}],
+            [{"type": "text", "text": "전사 합계 예시"}, {"type": "number"}, {"type": "text", "text": "여기에 소명 요약 예시를 적습니다"}]]
+    b = {"rows": rows, "header_rows": 1}
+    out, _ = D._fill_table(None, {}, BASE, b, ["영업이익"], ORGS, {"F10": "진짜 승인된 사유"}, None)
+    assert out[1][2]["text"] == "진짜 승인된 사유"                                 # 풀린 조직은 실제 원인
+    assert out[2][2]["text"] == "—" and out[2][2]["missing"] is True              # 안 풀린 행은 PDF 예시 문구가 새지 않는다
+    assert "여기에 소명 요약 예시를 적습니다" not in [c["text"] for r in out for c in r]
+
+
+def test_scope_orgs_wider_than_the_original_pdf_rows_expands_the_table_instead_of_capping_it(monkeypatch):
+    """3단계에서 원본(2행)보다 많은 조직을 범위로 고르면, 원본 행 수로 자르지 않고 그만큼 행을 늘려 보여준다."""
+    monkeypatch.setattr(D, "_calc", lambda con, info, base, cache, col, metric, org: (f"{org}-값", False, 100))
+    b = {"rows": _table("사업부1", "사업부2"), "header_rows": 1}
+    scoped = D.SCOPE_ORGS.set(["F10", "F12", "F13"])                         # 원본은 2행인데 조직 3개를 범위로 골랐다
+    try:
+        out, missing = D._fill_table(None, {}, BASE, b, ["영업이익"], ORGS, {}, None)
+    finally:
+        D.SCOPE_ORGS.reset(scoped)
+    assert [row[0]["text"] for row in out[1:]] == ["MNO사업부", "미디어사업부", "B2B사업부"]       # 3행으로 늘어남(2행으로 안 잘림)
+    assert out[3][1]["text"] == "F13-값" and not missing
+    assert "3곳" in b["_org_note"]
+
+
+def test_headline_with_a_single_slot_after_the_compare_word_fills_the_difference_not_the_current_value(monkeypatch):
+    """QA 재현: '전년 동월 대비 {수치} 증가'처럼 비교 말이 자리보다 앞에 오고 자리가 하나뿐이면, 그 자리는 현재값이 아니라
+    현재−전년동월의 차이여야 한다. 640.6억→−613.4억(실제로는 감소)이면 차이는 −1,254.0억이고 '증가'는 '감소'로 바뀌어야 한다."""
+    monkeypatch.setattr(D, "_bases", lambda con, info, y, m, col, org: {"현재": -61_340_000_000, "계획": None, "직전 월": None, "전년 동월": 64_060_000_000, "직전 추정": None})
+    text, missing = D._fill_sentence(None, {}, BASE, "11월 영업이익, 전년 동월 대비 {수치} 증가", ["영업이익"])
+    assert not missing
+    assert "1,254.0억 감소" in text                      # 올바른 차이와, 실제 부호에 맞춘 방향 말
+    assert "613.4" not in text                           # 현재값이 증감 자리에 새지 않는다
+    assert "증가" not in text
+
+
+def test_a_basis_word_without_compare_asks_for_that_years_own_value_not_a_difference(monkeypatch):
+    """QA 재현: '전년 11월 {수치}원 → 올해 11월 {수치}원'처럼 '대비'가 없는 기준 말은 그 시점 자신의 값이지, 현재와의 차이가 아니다."""
+    monkeypatch.setattr(D, "_bases", lambda con, info, y, m, col, org: {"현재": -61_340_000_000, "계획": None, "직전 월": None, "전년 동월": 64_060_000_000, "직전 추정": None})
+    text, missing = D._fill_sentence(None, {}, BASE, "영업이익 전년 11월 {수치}원 → 올해 11월 {수치}원", ["영업이익"])
+    assert not missing
+    assert "640.6억" in text and "613.4억" in text        # 두 값 모두 각자의 절대값(전년 실적·올해 실적)이지 차이가 아니다
+
+
+def test_bridge_explanation_sentence_reuses_the_chart_values_instead_of_recomputing():
+    """QA 재현: '전년 11월 {수치}원 + 매출 효과 {수치}원 - 비용 효과 {수치}원 = 올해 11월 {수치}원' 같은 설명 문장은
+    바로 위 워터폴 차트가 이미 계산한 시작·기여·끝 값을 그대로 쓴다(따로 계산해 다른 숫자가 나오지 않는다)."""
+    chart_rows = [{"name": "전년 동월", "won": "66221870000", "text": "662.2", "type": "total"},
+                  {"name": "매출", "won": "14269124000", "text": "+142.7", "type": "delta"},
+                  {"name": "영업비용", "won": "-542750000", "text": "△5.4", "type": "delta"},
+                  {"name": "실적", "won": "79948244000", "text": "799.5", "type": "total"}]
+    text, missing = D._fill_bridge_text("전년 11월 {수치}원 + 매출 효과 {수치}원 - 비용 효과 {수치}원 = 올해 11월 {수치}원", chart_rows)
+    assert not missing
+    assert text == "전년 11월 662.2억원 + 매출 효과 +142.7억원 - 비용 효과 △5.4억원 = 올해 11월 799.5억원"
+
+
+def test_bridge_explanation_without_a_preceding_chart_or_with_mismatched_slot_count_falls_back():
+    assert D._fill_bridge_text("전년 11월 {수치}원 + 매출 효과 {수치}원", None) is None
+    assert D._fill_bridge_text("전년 11월 {수치}원 + 매출 효과 {수치}원", [{"won": "1", "type": "total"}]) is None  # 자리 수 안 맞음
+    assert D._fill_bridge_text("영업이익은 {수치}입니다", [{"won": "1", "type": "total"}]) is None               # '효과' 글자가 없으면 브리지 문장이 아니다
 
 
 def test_negated_keyword_is_not_a_hit():

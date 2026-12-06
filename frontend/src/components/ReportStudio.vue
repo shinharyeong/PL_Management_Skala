@@ -119,7 +119,7 @@ function send(text) {
       <div class="rs-bar-acts">
         <button type="button" class="back-link" :disabled="busy" @click="emit('back')">소명 분류</button>
         <button v-if="canUndo" type="button" class="rs-btn ghost" :disabled="busy" @click="emit('undo')">되돌리기</button>
-        <button type="button" class="rs-btn" :disabled="busy || !definition.blocks.length" @click="emit('fill')">현재 데이터로 채우기</button>
+        <button type="button" class="rs-btn" :disabled="busy || !definition.blocks.length" @click="emit('fill')">최신 자료 다시 조회</button>
         <button type="button" class="rs-btn ghost" :disabled="busy || !results" @click="emit('png')">전체 PNG</button>
         <button type="button" class="rs-btn ghost" :disabled="busy || !results" @click="emit('print')">인쇄 · PDF</button>
         <button type="button" class="rs-btn ghost" :disabled="busy || !dirty" @click="emit('save')">{{ saved ? '새 버전 저장' : '틀 저장' }}</button>
@@ -167,7 +167,7 @@ function send(text) {
                   <ReportChart v-if="block.kind === 'chart' && Array.isArray(dataOf(block).rows)" :block="{ ...block, ...dataOf(block) }" />
                   <ul v-if="dataOf(block).items"><li v-for="(item, i) in dataOf(block).items" :key="i">{{ reportCell(item) }}</li></ul>
                 </template>
-                <div v-else class="rs-empty5">{{ block.kind === 'chart' ? '차트' : block.kind === 'numbercard' ? '숫자 카드' : '표' }} · “현재 데이터로 채우기”를 누르면 값이 들어옵니다.</div>
+                <div v-else class="rs-empty5">{{ block.kind === 'chart' ? '차트' : block.kind === 'numbercard' ? '숫자 카드' : '표' }} · 잠시 후 자동으로 채워집니다. 그대로면 “최신 자료 다시 조회”를 눌러 주세요.</div>
               </template>
             </template>
           </article>

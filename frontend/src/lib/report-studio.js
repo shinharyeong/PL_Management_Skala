@@ -133,7 +133,73 @@ export function periodWhen(block, base) {
   return periodText(block)
 }
 
+export const COMPARE_LABEL = { plan: '계획 대비', mom: '전월 대비', yoy: '전년 동월 대비', qoq: '전분기 대비', previous_estimate: '직전 추정 대비' }
+
+/** 2단계 분류(block.data_spec)가 없는(예전에 저장된) 블록도 안전하게 같은 모양으로 다루는 기본 자료 조건.
+ * block.spec 은 표 계산용(rows/cols)의 기존 필드라 이름이 다르다 — 절대 섞어 쓰지 않는다. */
+export function specOf(block) { return block?.data_spec || { period: { mode: 'single' }, org: { mode: 'company' } } }
+
+/** 이 블록이 실제로 읽을 기간을 한 줄로: single/compare 는 '기준 월(·비교 기준)', trend 는 '최근 N개월 추이'. */
+export function periodLabel(block) {
+  const p = specOf(block).period || {}
+  if (p.mode === 'trend') return `최근 ${p.trend_months || ''}개월 추이`
+  if (p.mode === 'compare' && p.compare_basis) return `기준 월 · ${COMPARE_LABEL[p.compare_basis] || p.compare_basis}`
+  return '기준 월'
+}
+
+/** 블록의 조직 범위 모양(company·single·fixed_set·select_n). */
+export function orgMode(block) { return specOf(block).org?.mode || 'company' }
+/** 조직 선택 자체가 필요한 블록인지(전사 지표는 필요 없다). */
+export function scopeNeeded(block) { return orgMode(block) !== 'company' }
+
+/** 지금 고른 조직 코드들. 서버 계약의 필드 이름이 종류마다 달라도(표 scope_orgs·차트 scope·숫자카드 scope_org 단일값) 배열 하나로 다룬다. */
+export function scopeOf(block) {
+  return (block.kind === 'chart' ? block.scope : block.kind === 'numbercard' ? [block.scope_org].filter(Boolean) : block.scope_orgs) || []
+}
+
+/** 조직 코드 하나를 고르거나 뺐을 때의 다음 선택 목록. single 은 새로 고르면 이전 선택을 대체하고, max_count 가 있으면 상한을 넘겨 고를 수 없다. */
+export function nextScope(block, code) {
+  const spec = specOf(block).org || {}
+  const now = scopeOf(block)
+  if (now.includes(code)) return now.filter(c => c !== code)
+  if (spec.mode === 'single') return [code]
+  if (Number.isInteger(spec.max_count) && now.length >= spec.max_count) return now
+  return [...now, code]
+}
+
+/** 지금 선택이 이 블록의 자료 조건(data_spec.org)을 어기는지, 어기면 왜·어떻게 고치는지 한 줄로 알려 준다(서버 apply_org_spec 과 같은 규칙).
+ * 예전 저장 틀에 남아 있던 선택이 나중에 좁아진 조건과 안 맞을 때처럼, 체크박스 조작만으로는 안 생기지만 생길 수 있는 상태를 알려 준다. */
+export function orgSpecIssue(block) {
+  const spec = specOf(block).org
+  if (!spec) return null
+  const now = scopeOf(block)
+  const name = block.title || block.id || '이 블록'
+  if (spec.mode === 'company' && now.length) return `'${name}'은 전사 범위입니다. 조직 선택을 모두 해제해 주세요.`
+  if (spec.mode === 'single' && now.length > 1) return `'${name}'은 조직을 1개만 선택할 수 있습니다. ${now.length}개 중 1개만 남겨 주세요.`
+  if (Number.isInteger(spec.max_count) && now.length > spec.max_count) return `'${name}'은 최대 ${spec.max_count}개까지 선택할 수 있습니다. ${now.length - spec.max_count}개를 빼 주세요.`
+  return null
+}
+
 const CHART_KO = { bar: '막대', line: '선', donut: '도넛', waterfall: '브리지', other: '그래프' }
+
+export const SCENARIO_KO = { ACTUAL: '실적', PLAN: '계획', ESTIMATE: '추정' }
+
+/** 이 블록이 두 시점을 직접 비교하는 조건을 요구하는지(compare·trend 모드의 차트). */
+export function needsCompare(block) {
+  return block.kind === 'chart' && ['compare', 'trend'].includes(specOf(block).period?.mode)
+}
+
+/** 지금 고른 자료 A/B(없으면 null — 아직 원본 글자로 자동 추정 중이라는 뜻). */
+export function compareOf(block) {
+  const c = block.compare
+  return c && c.a && c.b ? c : null
+}
+
+/** 자료 A 또는 B의 연·월·시나리오 중 일부를 바꾼 다음 값(없던 쪽은 같은 기준 월로 시작). */
+export function nextCompare(block, side, patch, base) {
+  const now = compareOf(block) || { a: { year: base?.year, month: base?.month, scenario: 'ACTUAL' }, b: { year: base?.year, month: base?.month, scenario: 'ACTUAL' } }
+  return { ...now, [side]: { ...now[side], ...patch } }
+}
 
 /** 블록 바로 위(같은 쪽, 가로로 겹치는)에 놓인 제목 글자. 두 단 배치에서는 읽는 순서상 앞 블록이 아니라 위치가 가까운 제목이 그 블록의 제목이다. 위치를 모르면 읽는 순서상 바로 앞 제목. */
 export function titleAbove(block, blocks) {
@@ -163,7 +229,8 @@ export function blockLabel(block, blocks, kindName) {
   if (!name) name = titleAbove(block, blocks)
   if (!name && block.kind === 'table') name = (block.table?.rows?.[0] || []).map(c => c.text).filter(Boolean).slice(0, 3).join(' / ')
   if (!name && block.kind === 'list') name = String(block.items?.[0]?.text || '').slice(0, 30)
-  return name ? `${kindName} · ${name}` : kindName
+  const prefix = Number.isInteger(block.display_number) ? `#${block.display_number} ` : ''
+  return prefix + (name ? `${kindName} · ${name}` : kindName)
 }
 
 /** 블록이 무엇을 채우는지 한 줄(읽은 구조 요약). 표시 전용. */

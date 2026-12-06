@@ -15,6 +15,39 @@ from ..report_template.model import Period
 STATE_LABEL = {"master": "확정", "provisional": "잠정"}
 COMPARE_WORDS = (("전년", "전년 동월"), ("전월", "직전 월"), ("지난달", "직전 월"), ("계획", "계획"), ("추정", "직전 추정"))
 DERIVED = {"영업이익": "v_op"}                      # 합계 행이 없어 DB 뷰가 계산하는 지표(챗봇과 같은 규칙: 매출 − 영업비용)
+STRUCT_UNCERTAIN_CODES = {"table_shape", "split_invalid"}   # 2단계 추출이 이미 표 구조 자체를 의심한 경우(머리칸 병합·줄 수 불일치 등) — 이 표는 계산하지 않는다
+
+
+class OrgSpecViolation(ValueError):
+    """block.data_spec.org의 조직 선택 제약을 사용자가 위반했을 때. 조용히 자르거나 하나만 골라 통과시키지 않고,
+    어느 박스가 왜 안 되는지 사용자가 고칠 수 있게 그대로 올린다."""
+
+
+def apply_org_spec(block: dict) -> dict:
+    """block.data_spec.org가 있으면 요청의 scope_org/scope_orgs가 그 조건을 지키는지 검사한다.
+
+    - company: 조직을 하나라도 선택해 보냈으면 위반(전사와 개별 조직 선택은 동시에 성립 불가).
+    - single: 조직을 2개 이상 보냈으면 위반(임의로 첫 번째만 골라 성공 처리하지 않는다).
+    - max_count: select_n/fixed_set이 선언한 상한(원본 PDF 행 수가 아니라 AI/사용자가 확정한 업무 제약)을
+      넘겨 보냈으면 위반.
+    위반이 없으면 block을 그대로 돌려준다. data_spec이 없으면 검사하지 않는다(이전 저장 틀과 호환).
+    Raises:
+        OrgSpecViolation: 제약을 넘은 선택을 보냈을 때. 메시지에 박스 제목/ID와 현재·허용 개수를 담는다.
+    """
+    spec = (block.get("data_spec") or {}).get("org")
+    if not spec:
+        return block
+    mode = spec.get("mode")
+    max_count = spec.get("max_count")
+    scope_orgs = block.get("scope_orgs")
+    name = block.get("title") or block.get("id") or "이 블록"
+    if mode == "company" and (block.get("scope_org") or scope_orgs):
+        raise OrgSpecViolation(f"'{name}'은 전사 범위입니다. 조직 선택을 해제한 뒤 다시 시도해 주세요.")
+    if mode == "single" and isinstance(scope_orgs, list) and len(scope_orgs) > 1:
+        raise OrgSpecViolation(f"'{name}'은 조직을 정확히 1개만 선택할 수 있습니다. 현재 {len(scope_orgs)}개가 선택됐습니다.")
+    if max_count and isinstance(scope_orgs, list) and len(scope_orgs) > max_count:
+        raise OrgSpecViolation(f"'{name}'은 조직을 최대 {max_count}개까지 선택할 수 있습니다. 현재 {len(scope_orgs)}개가 선택됐습니다.")
+    return block
 
 
 def _con() -> db.Conn | None:
@@ -308,6 +341,55 @@ def _accepted_causes(gap_set: dict, year: int, month: int) -> dict[str, str]:
     return {org: " / ".join(dict.fromkeys(texts)) for org, texts in parts.items()}
 
 
+def apply_confirmed_to_gset(gset: dict, confirmed: dict[str, str]) -> dict:
+    """4단계에서 확정한 포함/제외가 원인 칸뿐 아니라 그 Gap을 쓰는 소명 목록(explist)·문장(_fill_text)에도 같이 적용되게,
+    카드의 summary·explained를 확정 선택으로 덮어쓴 사본을 돌려준다(원본 gset은 바꾸지 않는다)."""
+    out = dict(gset)
+    out["groups"] = [
+        {**g, "cards": [{**c, "summary": confirmed.get(c["org_code"]), "explained": c["org_code"] in confirmed} for c in g["cards"]]}
+        for g in gset.get("groups", [])
+    ]
+    return out
+
+
+def _confirmed_causes(con, info: dict, block: dict, year: int, month: int) -> dict[str, str] | None:
+    """block.explanations(4단계에서 사용자가 포함/제외를 확정한 소명 ID 목록)가 있으면 그 선택만 DB로 다시 검증해
+    조직별 원인 칸을 만든다. 없으면 None을 돌려줘 호출부가 기존 자동 집계(_accepted_causes)를 쓰게 한다.
+
+    Args:
+        block: {"explanations": [{"id": 소명ID, "included": bool(기본 True)}, ...]}를 가질 수 있는 블록.
+        year, month: 이 블록이 실제로 채워질 기준 연월(기간 규칙 적용 후).
+    Returns:
+        조직 코드별 원인 문장, 또는 explanations 필드가 없으면 None.
+    Side Effects:
+        읽기 전용 DB 조회만 한다. 아래를 모두 만족해야만 쓴다(프런트가 보낸 값을 그대로 믿지 않는다):
+        소명 자체의 수락 상태, 그 소명이 달린 Gap 전체의 수락 상태(둘 중 하나만 바뀌어도 더는 안 씀),
+        해당 블록 기준 연월·실적(ACTUAL) 시나리오 일치, 그리고 블록이 조직 범위를 좁혀 뒀으면 그 범위 안의 조직인지.
+    """
+    sel = block.get("explanations")
+    if sel is None or not isinstance(sel, list):                      # 필드가 아예 없으면(예전 저장 틀) 자동 집계를 쓰게 한다
+        return None
+    if not sel:                                                        # 명시적으로 빈 배열(전부 제외)이면 자동으로 다시 채우지 않는다 — 빈 결과를 그대로 돌려준다
+        return {}
+    ver = next((v["version"] for v in info["months"] if v["year"] == year and v["month"] == month), None)
+    if not ver:
+        return {}
+    scope = set(SCOPE_ORGS.get() or [])
+    parts: dict[str, list[str]] = {}
+    for item in sel:
+        eid = item.get("id") if isinstance(item, dict) else None
+        if not eid or (isinstance(item, dict) and item.get("included") is False):
+            continue
+        row = con.execute(
+            "SELECT e.org_code, e.answer FROM explanation e WHERE e.version=? AND e.explanation_id=? AND e.status='수락' "
+            "AND e.year=? AND e.month=? AND e.scenario='ACTUAL' "
+            "AND EXISTS (SELECT 1 FROM gap g WHERE g.version=e.version AND g.gap_id LIKE e.gap_key || '-%' AND g.explanation_status='수락')",
+            (ver, eid, year, month)).fetchone()
+        if row and row["answer"] and (not scope or row["org_code"] in scope):
+            parts.setdefault(row["org_code"], []).append(row["answer"])
+    return {org: " / ".join(dict.fromkeys(texts)) for org, texts in parts.items()}
+
+
 @amount_precision()
 def _title_above(chart: dict, blocks: list[dict]) -> str:
     """차트 바로 위(같은 쪽, 가로로 겹치는)에 놓인 제목 글자. 없으면 빈 글자."""
@@ -323,6 +405,28 @@ def _title_above(chart: dict, blocks: list[dict]) -> str:
         if ob[3] <= cb[1] + 4 and overlap > 0.3 * min(cb[2] - cb[0], ob[2] - ob[0]) and (best_y is None or ob[3] > best_y):
             best, best_y = str(o.get("text") or ""), ob[3]
     return best
+
+
+def _fill_bridge_text(txt: str, chart_rows: list[dict] | None) -> tuple[str, bool] | None:
+    """워터폴처럼 '시작값 + 효과1 - 효과2 = 끝값' 모양으로 차트를 설명하는 문장은, 따로 다시 계산하지 않고
+    바로 위에서 이미 채운 차트의 값(시작·기여·끝)을 자리 순서대로 그대로 쓴다 — 차트와 설명 문장이 서로 다른 값을
+    말하지 않도록 같은 계산 결과를 공유한다. 차트가 없거나(바로 앞이 차트가 아님) 자리 수가 안 맞으면 None을 돌려줘
+    호출부가 기존 방식(_fill_text)으로 대신 채우게 한다."""
+    if not chart_rows or "효과" not in txt:
+        return None
+    slots = txt.count("{수치}")
+    if slots != len(chart_rows):
+        return None
+    it = iter(chart_rows)
+    missing = [False]
+
+    def put(_):
+        row = next(it)
+        if row.get("won") is None:
+            missing[0] = True
+            return "[값]"
+        return eok(Decimal(row["won"]), diff=row.get("type") == "delta") + "억"
+    return re.sub(r"\{수치\}", put, txt), missing[0]
 
 
 def fill_report(base: dict, blocks: list[dict], orig: tuple[int, int] | None = None) -> dict:
@@ -353,7 +457,13 @@ def fill_report(base: dict, blocks: list[dict], orig: tuple[int, int] | None = N
         orgs = info["orgs"]
         gset = gaps(y, m) if cur else {"groups": []}
         gap_sets = {(y, m): gset}
-        for b in blocks:
+        last_chart_rows: list[dict] | None = None                                                                 # 바로 앞에 채운 차트의 행(워터폴 등) — 뒤따르는 설명 문장이 같은 값을 쓰게
+        for b0 in blocks:
+            try:
+                b = apply_org_spec(b0)                                                                          # data_spec.org 제약(전사/단일/최대개수) 위반을 조용히 자르지 않고 그대로 올린다
+            except OrgSpecViolation as e:
+                out["blocks"].append({"id": b0["id"], "kind": b0.get("kind"), "missing": True, "error": "org_spec", "why": [str(e)]})
+                continue
             kind = b.get("kind")
             above = _title_above(b, blocks) if kind == "chart" and not b.get("title") else ""                  # 차트 자체 제목이 비면 그 위에 놓인 제목을 뜻을 읽는 단서로 쓴다
             res = {"id": b["id"], "kind": kind, "missing": False}
@@ -370,13 +480,24 @@ def fill_report(base: dict, blocks: list[dict], orig: tuple[int, int] | None = N
             if (by, bm) not in gap_sets:
                 gap_sets[(by, bm)] = gaps(by, bm)
             cause = _accepted_causes(gap_sets[(by, bm)], by, bm)
+            confirmed = _confirmed_causes(con, info, b, by, bm)
+            geff = gap_sets[(by, bm)]
+            if confirmed is not None:
+                cause = confirmed                                                                              # 4단계에서 사용자가 확정한 소명 선택이 있으면 자동 집계 대신 그 선택(서버 재검증 후)만 쓴다
+                geff = apply_confirmed_to_gset(geff, confirmed)                                                 # 표의 원인 칸뿐 아니라 소명 목록(explist)·문장도 같은 포함/제외를 따르게 한다
             if by != y or bm != m:
                 res["period"] = f"{by}.{bm:02d}"
+            chart_rows_for_this_block = last_chart_rows                                                           # 바로 앞 블록이 채운 차트 행(이 블록이 그걸 설명하는 문장일 때만 쓴다)
+            last_chart_rows = None                                                                                 # 기본은 초기화(바로 다음 kind=="chart" 분기가 다시 채운다)
             if b.get("sql"):                                        # 지표 사전·자연어 질의로 확정한 SQL(FR-RPT-005·006): 기준 월 인자로 다시 실행
                 res.update(_sql_block(con, info, bmeta, b["sql"], b.get("scenario")))
             elif kind in ("title", "paragraph", "footnote"):
                 txt = retime(str(b.get("text") or ""), orig, bmeta)
-                txt, res["missing"] = _fill_text(con, info, bmeta, txt, metrics, gset, orgs)
+                bridged = _fill_bridge_text(txt, chart_rows_for_this_block)
+                if bridged is not None:
+                    txt, res["missing"] = bridged
+                else:
+                    txt, res["missing"] = _fill_text(con, info, bmeta, txt, metrics, geff, orgs)
                 if "{수치}" in txt:                                       # 어떤 경우에도 {수치} 표시가 화면에 새지 않게 한다
                     txt, res["missing"] = txt.replace("{수치}", "[값]"), True
                 res["text"] = txt
@@ -393,7 +514,7 @@ def fill_report(base: dict, blocks: list[dict], orig: tuple[int, int] | None = N
                 cb = {**b, "title": b.get("title") or above}                                                                                                   # 제목이 비면 바로 위 제목을 쓴다
                 metric = b.get("metric") or _metric_in(" ".join([str(cb.get("title") or "")] + [str(x) for x in (b.get("series") or [])] + cats), known)      # 지표를 글자에서 못 찾으면 '데이터 없음'(영업이익 같은 기본값으로 메우지 않는다)
                 month_axis = len(ms) >= 2 and len(ms) == len(cats) and not b.get("months")                                                                # 축이 월(6월…11월)이면 그 월의 추이
-                smart = None if (month_axis or b.get("metric") or b.get("months") or b.get("scope")) else _chart_by_meaning(con, info, bmeta, cb, known, int(b.get("limit") or 8))     # 글자 뜻이 분명한 차트(브리지·지표 비교·계획 차이·소명 현황)는 뜻대로 채운다
+                smart = None if (b.get("metric") or b.get("months") or b.get("scope")) else _chart_by_meaning(con, info, bmeta, cb, known, int(b.get("limit") or 8))     # 글자 뜻이 분명한 차트(브리지·지표 비교·계획 차이·소명 현황·두 연도 월별 추이)는 뜻대로 채운다
                 if smart is not None:
                     res["rows"], res["missing"] = smart["rows"], smart["missing"]
                     for extra in ("datasets", "unit_label", "note"):
@@ -402,18 +523,26 @@ def fill_report(base: dict, blocks: list[dict], orig: tuple[int, int] | None = N
                     res["chart_type"] = b.get("chart_type") or "bar"
                     if res["missing"]:
                         res["why"] = [smart.get("note") or "이 차트가 가리키는 값이 조회 DB 에 없습니다"]
+                    last_chart_rows = res["rows"] if not res["missing"] else None
                     out["blocks"].append(res)
                     continue
                 res["rows"], res["missing"] = _chart(con, info, bmeta, metric, b.get("limit") or 10, "line" if month_axis else (b.get("chart_type") or "bar"), b.get("scope"), b.get("months_n"), ms if month_axis else b.get("months"), b.get("diff_basis"))
                 res["chart_type"] = b.get("chart_type") or "bar"
+                last_chart_rows = res["rows"] if not res["missing"] else None
             elif kind == "numbercard":
                 res["cards"], res["missing"] = _numbercards(con, info, bmeta, b.get("cards") or [], metrics)
             elif kind == "explist":
-                res["rows"], res["missing"] = _explist(gset)
+                res["rows"], res["missing"] = _explist(geff)
             elif kind == "query":
                 r = query_exec(b.get("qspec") or {}, bmeta)
                 res["text"], res["table"], res["missing"] = r["text"], r.get("table"), "데이터 없음" in r["text"]
             elif kind == "table":
+                struct_flags = [f.get("reason") for f in (b.get("needs_review") or []) if f.get("code") in STRUCT_UNCERTAIN_CODES]
+                if struct_flags:                           # 2단계 추출이 이미 '머리칸·줄 수가 원본과 다르다'고 표시한 표는, 계산을 강행해 그럴듯한 오답을 보여주지 않는다
+                    res["rows"], res["missing"] = [], True
+                    res["why"] = ["2단계에서 표 구조(머리칸·줄 수)가 원본과 다르다고 표시된 표라 계산을 보류합니다. 2단계로 돌아가 구조를 확인해 주세요: " + "; ".join(struct_flags)]
+                    out["blocks"].append(res)
+                    continue
                 res["rows"], res["missing"] = _fill_table(con, info, bmeta, b, metrics, orgs, cause, orig)
                 res["spec"] = derive_spec(b.get("rows") or [], int(b.get("header_rows") or 0), metrics, orgs, b.get("header_spans"))
                 if b.get("_org_note"):
@@ -523,28 +652,38 @@ def _why(kind, res, b, metrics, orgs) -> list[str]:
     return out or ["조회 DB 에서 계산할 수 없는 값이 있습니다"]
 
 
-_DIR_PAIR = {"하회": ("하회", "상회"), "상회": ("하회", "상회"), "미달": ("미달", "초과"), "초과": ("미달", "초과")}      # (값이 음수일 때 말, 양수일 때 말)
-_SLOT = re.compile(r"\{수치\}(?P<unit>\s*(?:억원|억|원))?(?P<dir>\s*(?:하회|상회|미달|초과))?")
+_DIR_PAIR = {"하회": ("하회", "상회"), "상회": ("하회", "상회"), "미달": ("미달", "초과"), "초과": ("미달", "초과"),
+             "증가": ("감소", "증가"), "감소": ("감소", "증가"), "상승": ("하락", "상승"), "하락": ("하락", "상승")}      # (값이 음수일 때 말, 양수일 때 말)
+_SLOT = re.compile(r"\{수치\}(?P<unit>\s*(?:억원|억|원))?(?P<dir>\s*(?:하회|상회|미달|초과|증가|감소|상승|하락))?")
 
 
 def _fill_sentence(con, info, base, txt, metrics):
     """'영업이익은 {수치}으로 계획 {수치}, 전월 {수치}' 처럼 지표 이름과 비교 말(계획·전월·전년·추정)이 순서대로 나오는 문장을 채운다. 채울 수 없는 자리는 [값].
-    비교 값 바로 뒤에 '하회·상회·미달·초과'가 있으면 부호 대신 그 말이 방향을 말하므로, 실제 차이의 부호에 맞는 말로 바꾸고 값은 절댓값으로 쓴다(양수 차이에 '하회'가 남지 않게)."""
+
+    각 {수치} 자리는 그 자리 '바로 앞'(이전 자리 뒤부터)에 비교 말이 있는지로 역할을 가른다.
+    - 비교 말 없음 → 현재값 그대로("올해 {수치}원").
+    - 비교 말 있음 → 보통 현재와 그 기준의 차이("계획 {수치}" = 계획 대비 차이, '대비'라는 글자가 없어도 그렇게 읽힌다).
+      비교 말이 자리보다 앞에 오는 문장도, 첫 자리라고 무조건 현재값으로 채우지 않는다 — 현재값과 증감액의 역할을 혼동하면 안 된다.
+    - 다만 비교 말 바로 뒤에 '숫자+월'이 붙어 날짜를 가리키면("전년 11월 {수치}원") 비교가 아니라 그 시점 자신의 값이다.
+    비교 값 뒤에 '하회·상회·미달·초과·증가·감소·상승·하락'이 있으면 부호 대신 그 말이 방향을 말하므로, 실제 차이의 부호에 맞는 말로 바꾸고 값은 절댓값으로 쓴다."""
     metric = _metric_in(txt, metrics)
-    slots = txt.count("{수치}")
     if not metric:
         return txt.replace("{수치}", "[값]"), True
     b = _bases(con, info, base["year"], base["month"], METRIC_COL[metric], SCOPE_ORG.get())
-    words = [_cname(w) for w in _KEYWORD.findall(txt)]
-    vals, missing = [], False
-    for i in range(slots):
-        if i == 0:
-            v = b["현재"]
-            vals.append(("v", v))
-        elif i - 1 < len(words) and b["현재"] is not None and b.get(words[i - 1]) is not None:
-            vals.append(("d", b["현재"] - b[words[i - 1]]))
+    vals, pos = [], 0
+    for mo in _SLOT.finditer(txt):
+        segment = txt[pos:mo.start()]
+        kws = _KEYWORD.findall(segment)                                   # 이 자리 바로 앞 구간에서만 비교 말을 찾는다(전체 문장에서 찾지 않는다)
+        basis = _cname(kws[-1]) if kws else None
+        if basis is None:
+            vals.append(("v", b["현재"]))
+        elif re.search(r"\d{1,2}\s*월\s*$", segment):                     # '전년 11월 {수치}원'처럼 날짜를 가리키면 비교가 아니라 그 시점 자신의 값
+            vals.append(("v", b.get(basis)))
+        elif b["현재"] is not None and b.get(basis) is not None:
+            vals.append(("d", b["현재"] - b[basis]))
         else:
-            vals.append(("x", None))
+            vals.append(("d", None))
+        pos = mo.end()
     it = iter(vals)
     miss = [False]
 
@@ -555,8 +694,8 @@ def _fill_sentence(con, info, base, txt, metrics):
             return "[값]" + (m.group("unit") or "") + (m.group("dir") or "")
         word = (m.group("dir") or "").strip()
         if kind == "d" and word in _DIR_PAIR and v != 0:
-            neg, pos = _DIR_PAIR[word]
-            return eok(abs(v)) + "억" + (" " if m.group("dir") and m.group("dir")[0] == " " else "") + (neg if v < 0 else pos)       # 값 뒤의 '원'은 방향 말로 대신한다
+            neg, pos_ = _DIR_PAIR[word]
+            return eok(abs(v)) + "억" + (" " if m.group("dir") and m.group("dir")[0] == " " else "") + (neg if v < 0 else pos_)       # 값 뒤의 '원'은 방향 말로 대신한다
         return (eok(v) if kind == "v" else eok(v, diff=True)) + "억" + re.sub(r"억원|억", "", m.group("unit") or "") + (m.group("dir") or "")
     out = _SLOT.sub(put, txt)
     return out, miss[0]
@@ -725,6 +864,17 @@ def _fill_table(con, info, base, b, metrics, orgs, cause, orig):
     extra = [x for x in (b.get("extra_cols") or []) if x in ("계획", "직전 월", "전년 동월", "직전 추정")]
     out, any_missing, cache, acc = [], False, {}, _Acc()
     bound, dropped = bind_placeholder_orgs(rows, hr, lc, metrics, orgs)
+    if bound:                                           # 범위로 고른 조직이 원본 행 수보다 많으면, 모자란 만큼 같은 모양의 행을 더 만들어 뒤에 끼워 넣는다(원본 행 수로 자르지 않는다)
+        scope = set(SCOPE_ORGS.get() or [])
+        have = {o["code"] for o in bound.values()}
+        more = [o for o in sorted(orgs, key=lambda o: o["code"]) if o["code"] in scope and o["code"] not in have]
+        if more:
+            at = max(bound) + 1                                            # 마지막으로 묶은 조직 행 바로 다음(그 뒤 소계·합계 행이 이 조직들도 포함해 더하게)
+            template = [dict(c) for c in rows[max(bound)]]
+            new_rows = [[dict(c) for c in template] for _ in more]
+            rows[at:at] = new_rows
+            bound = {(i if i < at else i + len(more)): v for i, v in bound.items()}
+            bound.update({at + k: org for k, org in enumerate(more)})
     if bound or dropped:
         b["_org_note"] = (f"PDF의 '{_cell_text(rows[min(bound or {hr: 0})], lc).strip()}' 같은 조직 이름이 적재된 데이터에 없어, 적재된 조직 {len(bound)}곳을 표 순서대로 채웠습니다"
                           + (f"(조직이 모자라 {dropped}행은 뺐습니다)" if dropped else "") + ". 다른 조직으로 바꾸려면 3단계 ‘범위’에서 조직을 고르세요.")
@@ -769,8 +919,8 @@ def _fill_table(con, info, base, b, metrics, orgs, cause, orig):
             c = row[j] if j < len(row) else {"type": "number"}
             col = cols[j - lc - 1] if j - lc - 1 < len(cols) else {"t": "unknown"}
             raw = None
-            if col["t"] == "cause" and resolved:
-                t = cause.get(org) if org else None
+            if col["t"] == "cause":                                        # 원인 칸은 조직이 안 풀려도(resolved=False) 원본 PDF의 예시 문구를 그대로 보여주지 않는다
+                t = cause.get(org) if (resolved and org) else None
                 txt, miss = (t, False) if t else ("—", True)
             elif resolved:
                 txt, miss, raw = _calc(con, info, base, cache, col, _metric_for(col, metric, row_is_metric), org)
@@ -1278,15 +1428,16 @@ def derive_spec(rows, hr, metrics, orgs, spans=None) -> dict:
         if mt and col["t"] != "cause":
             col["metric"], col["label"] = mt, (path[-1] if path else "")
         cols.append(col)
+    bound, _dropped = bind_placeholder_orgs(rows, hr, lc, metrics, orgs)     # _fill_table()과 같은 조직 식별(자리표시 이름 묶기)을 써서, 저장한 spec으로 다시 채워도 같은 조직으로 풀리게 한다
     out_rows = []
-    for r in rows[hr:]:
+    for ri, r in enumerate(rows[hr:], hr):
         label = _cell_text(r, lc)
         lead = [_cell_text(r, j) for j in range(lc)]
         rk = next((k for k in (_row_kind(t) for t in lead + [label]) if k), None)
         if rk:
             out_rows.append({"t": rk, "label": label or next((t for t in lead if t), ""), **({"texts": lead + [label]} if lc else {})})
             continue
-        org = match_org(label, orgs)
+        org = bound[ri]["code"] if ri in bound else match_org(label, orgs)
         mt = _metric_in(label, metrics)
         row = {"t": "org", "code": org} if org else ({"t": "metric", "metric": mt} if mt else {"t": "unknown", "label": label})
         if lc:
@@ -1484,6 +1635,36 @@ def _chart_by_meaning(con, info, base: dict, b: dict, metrics: list[str], limit:
     miss = lambda note: {"rows": [], "missing": True, "note": note}                                  # noqa: E731
     org = SCOPE_ORG.get()
 
+    compare = b.get("compare")
+    if isinstance(compare, dict) and isinstance(compare.get("a"), dict) and isinstance(compare.get("b"), dict):   # ⓪ 사용자가 3단계에서 직접 고른 두 시점(연월·실적/계획/추정) 비교 — 원문 글자 추측보다 우선한다
+        target = b.get("metric") or _metric_in(text, metrics) or "영업이익"
+        if target not in METRIC_COL:
+            return miss("이 차트가 가리키는 지표를 찾을 수 없습니다")
+
+        def _at(p: dict, col: str):
+            yy, mm, sc = p.get("year"), p.get("month"), (p.get("scenario") or "ACTUAL")
+            if not (isinstance(yy, int) and isinstance(mm, int) and 1 <= mm <= 12):
+                return None
+            vy = _best_version(info, yy, mm)
+            return _val(con, vy, yy, mm, sc, col, org) if vy else None
+        pa, pb = compare["a"], compare["b"]
+        start, end = _at(pa, METRIC_COL[target]), _at(pb, METRIC_COL[target])
+        if start is None or end is None:
+            return miss("선택한 두 시점의 값이 조회 DB 에 없습니다")
+        a_label, b_label = f"{pa.get('year')}년 {pa.get('month')}월", f"{pb.get('year')}년 {pb.get('month')}월"
+        mid = [_metric_in(c, metrics) for c in cats[1:-1]] if ctype == "waterfall" and len(cats) >= 3 else []
+        if ctype == "waterfall" and mid and all(mid):
+            steps = []
+            for label, mk in zip(cats[1:-1], mid):
+                av, bv = _at(pa, METRIC_COL[mk]), _at(pb, METRIC_COL[mk])
+                if av is None or bv is None:
+                    return miss(f"‘{label}’ 계산에 필요한 값이 조회 DB 에 없습니다")
+                sign = -1 if (mk == "영업비용" and target == "영업이익") else 1
+                steps.append((label, sign * (bv - av)))
+            out = [_row(a_label, start, kind="total")] + [_row(l, v, diff=True, kind="delta") for l, v in steps] + [_row(b_label, end, kind="total")]
+            return {"rows": out, "missing": False, "note": f"{target} {a_label}에서 {b_label}까지 단계별 차이"}
+        return {"rows": [_row(a_label, start), _row(b_label, end)], "missing": False}
+
     if _ACCEPT_WORDS.search(text):                                                                  # ① 소명 현황
         if ver is None:
             return miss("이 월의 소명 데이터가 조회 DB 에 없습니다")
@@ -1504,6 +1685,24 @@ def _chart_by_meaning(con, info, base: dict, b: dict, metrics: list[str], limit:
 
     metric = _metric_in(text, metrics)
     base_names = [_basis_of(x) for x in series]
+
+    month_nums = [int(mo.group(1)) for mo in (re.fullmatch(r"\s*(\d{1,2})월\s*", c) for c in cats) if mo and 1 <= int(mo.group(1)) <= 12]
+    years = list(dict.fromkeys(int(yr.group(1)) for yr in (re.search(r"(20\d{2})", s) for s in series) if yr))
+    if ctype in ("line", "bar", "other") and len(month_nums) >= 2 and len(month_nums) == len(cats) and len(years) == 2:    # ⓪ 두 연도의 월별 추이 비교(예: 'YoY' 선그래프)
+        target = metric or _metric_in(title, metrics) or "영업이익"
+        if target not in METRIC_COL:
+            return miss("이 추이 차트가 가리키는 지표를 찾을 수 없습니다")
+        col = METRIC_COL[target]
+        datasets = []
+        for yy in years:
+            vals = []
+            for mo in month_nums:
+                vy = _best_version(info, yy, mo)
+                vals.append(_val(con, vy, yy, mo, "ACTUAL", col, org) if vy else None)
+            datasets.append({"label": f"{yy}년 실적", "rows": [_row(f"{mo}월", v) for mo, v in zip(month_nums, vals)]})
+        if all(r["won"] is None for d in datasets for r in d["rows"]):
+            return miss("이 추이의 값이 조회 DB 에 없습니다")
+        return {"rows": datasets[0]["rows"], "datasets": datasets, "missing": False}
 
     cat_metrics = [_metric_in(c, metrics) for c in cats]
     if ctype == "waterfall" and len(cats) >= 3 and _basis_of(cats[0]) and _basis_of(cats[-1]):      # ② 브리지

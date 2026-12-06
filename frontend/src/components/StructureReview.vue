@@ -17,7 +17,7 @@ const emit = defineEmits(['edited', 'move', 'remove', 'acknowledge'])
 const selected = ref(null)
 const checked = ref({})          // 확인한 블록의 원래 확인 필요 표시(확인 취소용)
 const cards = {}
-const indexed = computed(() => props.blocks.map((block, i) => ({ block, n: i + 1, reasons: reviewReasons(block), style: boxStyle(block, props.sizes), done: !!checked.value[block.id] })))
+const indexed = computed(() => props.blocks.map((block, i) => ({ block, n: block.display_number || i + 1, reasons: reviewReasons(block), style: boxStyle(block, props.sizes), done: !!checked.value[block.id] })))
 const reviews = computed(() => reviewCount(props.blocks))
 const positioned = computed(() => indexed.value.some(item => item.style))
 const current = computed(() => indexed.value.find(item => item.block.id === selected.value) || null)

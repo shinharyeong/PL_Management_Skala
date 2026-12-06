@@ -19,7 +19,7 @@ const step = computed(() => steps[activeStep.value])
 const { scrollStory, hasScrolled, heroProgress, selectStep, stepProgress } = useLandingScroll({ root, activeStep, activeSection, count: steps.length })
 const agents = [
   { icon: 'chart', label: '전사 인사이트', title: '반복된 이유에서\n놓친 신호를 찾고', kind: 'insight' },
-  { icon: 'sheet', label: '보고서 생성 에이전트', title: '쌓인 숫자와 근거를\n보고 자료로 정리하고', kind: 'report' },
+  { icon: 'sheet', label: '보고서 자료 생성 에이전트', title: '쌓인 숫자와 근거를\n보고 자료로 정리하고', kind: 'report' },
   { icon: 'sparkle', label: '목표 의사결정 에이전트', title: '경영 질문에 필요한\n판단 근거를 모아요', kind: 'decision' },
 ]
 

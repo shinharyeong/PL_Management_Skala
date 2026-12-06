@@ -125,11 +125,14 @@
 .rs-mbtn.none { background:#fafcfb; color:#93a49b; cursor:not-allowed; } .rs-mbtn.prov small { color:var(--rs-warn-ink); } .rs-mbtn.on { outline:3px solid var(--rs-ink); background:var(--rs-blue-bg); } .rs-mbtn.def small { color:var(--rs-ok); font-weight:700; }
 .rs-tbl { display:flex; flex-direction:column; border:1px solid var(--rs-line); border-radius:10px; overflow:hidden; background:#fff; }
 .rs-tr { display:grid; grid-template-columns:1.3fr 1.5fr 1.1fr .6fr; gap:8px; padding:10px 14px; border-top:1px solid var(--rs-line2); align-items:center; font-size:13px; text-align:left; width:100%; background:#fff; border-left:0; border-right:0; border-bottom:0; }
-.rs-tr.th { background:#fafcfb; color:var(--rs-sub); font-size:12px; border-top:0; } .rs-tr.sel { outline:3px solid var(--rs-ink); outline-offset:-3px; }
+.rs-tr.th { background:#fafcfb; color:var(--rs-sub); font-size:12px; border-top:0; } .rs-tr.sel { outline:3px solid var(--rs-ink); outline-offset:-3px; } .rs-tr.issue { outline:2px solid #d22030; outline-offset:-2px; }
 .rs-tag { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; } .rs-tag.ok { background:var(--rs-ok-bg); color:var(--rs-ok); } .rs-tag.prov { background:var(--rs-warn-chip); color:var(--rs-warn-ink); } .rs-tag.none { background:#ffeeee; color:#d22030; }
 .rs-pctl { display:flex; gap:8px; flex-wrap:wrap; align-items:center; background:#fafcfb; border-top:1px solid var(--rs-line2); padding:10px 14px; font-size:13px; }
 .rs-pctl button { height:32px; padding:0 12px; border:1px solid var(--rs-line); background:#fff; border-radius:8px; } .rs-pctl button.on { background:var(--rs-ink); color:#fff; border-color:var(--rs-ink); }
 .rs-pctl input, .rs-pctl select { width:90px; height:32px; border:1px solid var(--rs-line); border-radius:8px; padding:0 8px; background:#fff; }
+.rs-scope { display:flex; flex-wrap:wrap; gap:6px; width:100%; }
+.rs-chip { display:inline-flex; align-items:center; gap:5px; font-size:12.5px; border:1px solid var(--rs-line); border-radius:999px; padding:4px 10px; background:#fff; cursor:pointer; }
+.rs-chip input { width:auto; height:auto; }
 .rs-extra { margin:0 32px 24px; }
 .rs-extra h3 { margin:0 0 8px; font-size:15px; }
 

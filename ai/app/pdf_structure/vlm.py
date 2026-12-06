@@ -566,7 +566,21 @@ def build_blocks(out: dict, page: dict, lines: list | None = None, report: dict 
         lid_owner.setdefault(_lid(nm), set()).add(gi)
     for gi, b in enumerate(res):                                       # 줄이 떨어져 있으면(사이에 다른 블록의 줄이 끼어 있음) 박스가 넓어진다 → 확인 요청
         ls_ = sorted({_lid(n) for n in b["line_ids"]})
-        if len(ls_) >= 2 and any(gi not in lid_owner.get(i, {gi}) and lid_owner.get(i) for i in range(ls_[0], ls_[-1] + 1)):
+        if len(ls_) < 2:
+            continue
+        own = [by_id[i] for i in ls_ if i in by_id]
+        x_lo = min((l.x0 for l in own), default=None)
+        x_hi = max((l.x1 for l in own), default=None)
+
+        def _really_between(i: int) -> bool:                           # 줄 번호상으로는 사이지만, 다른 칸(가로 범위가 안 겹침)이면 실제로 끼어든 게 아니다(여러 단 레이아웃의 흔한 오탐)
+            owners = lid_owner.get(i, set())
+            if not owners or gi in owners:
+                return False
+            line = by_id.get(i)
+            if line is None or x_lo is None:
+                return True
+            return not (line.x1 < x_lo or line.x0 > x_hi)
+        if any(_really_between(i) for i in range(ls_[0], ls_[-1] + 1)):
             b["needs_review"].append(X._flag("kind_ambiguous", "다른 내용이 사이에 끼어 영역이 넓게 잡혔어요. 묶음을 확인해 주세요"))
     if invalid:
         bad = set(invalid)

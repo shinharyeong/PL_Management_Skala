@@ -56,6 +56,8 @@ export async function reportRequest(api, action, input = {}) {
     }
     case 'periods':
       return api(`${root}/periods${input.year ? `?year=${encodeURIComponent(input.year)}` : ''}`)
+    case 'organizations':
+      return api('/api/v1/organizations')
     case 'metrics':
       for (const key of ['q', 'cursor', 'limit']) if (input[key] != null && input[key] !== '') query.set(key, String(input[key]))
       return api(`${root}/metrics${query.size ? `?${query}` : ''}`)

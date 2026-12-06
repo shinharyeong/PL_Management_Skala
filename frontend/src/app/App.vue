@@ -81,7 +81,7 @@ const aiMenu = ref(null), aiMenuOpen = ref(false)
 const aiPages = ['insights', 'reports', 'decision-agent']
 const aiMenuModel = computed(() => [
   {label:'AI 소명 추적 에이전트',command:()=>navigate('insights')},
-  {label:'보고서 생성 에이전트',command:()=>navigate('reports')},
+  {label:'보고서 자료 생성 에이전트',command:()=>navigate('reports')},
   {label:'목표 의사결정 에이전트',command:()=>navigate('decision-agent')},
 ])
 watch(page,()=>aiMenu.value?.hide())
