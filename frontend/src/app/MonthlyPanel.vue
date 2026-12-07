@@ -11,7 +11,7 @@ import PInputText from 'primevue/inputtext'
 import PSelect from 'primevue/select'
 import PTag from 'primevue/tag'
 import PTextarea from 'primevue/textarea'
-import {calculatorStages,calculatorStageCounts,matchesCalculatorStage,canSelectForReview,calculatorStage,defaultCalculatorStage} from './calculator-stages.js'
+import {calculatorStages,calculatorStageCounts,matchesCalculatorStage,canSelectForReview,canOpenForReview,calculatorStage,defaultCalculatorStage} from './calculator-stages.js'
 import {versionLabel,dateTime as tableDateTime} from './presentation.js'
 import {revealOrganization} from './reveal-organization.js'
 import {calculatorConditionsSnapshot,calculatorConditionsError,convertMinimumUnit} from './calculator-conditions.js'
@@ -117,9 +117,12 @@ const cart = computed(() => store.carts[store.activeOrg] || [])
 const detailItems = computed(() => detailSource.value === 'recent' && store.recentCellTarget?.organizationId === store.activeOrg ? [store.recentCellTarget.item, ...cart.value.filter(item => String(item.id) !== String(store.recentCellTarget.id))] : cart.value)
 // 조직 목록을 받기 전에는 currentOrg가 id 없는 안내용 값이라 조회하지 않는다(organizationId=undefined 400 방지)
 const ai = useMonthlyMarks(() => (store.currentOrg?.id ? { ...store.currentOrg, requestId: store.monthlyRequest?.request?.id } : null))   // AI 표시(칩·카드·질문 초안·안내 줄)
-// 셀 화면 왼쪽 목록은 일괄 소명 요청 대상만 보인다. 소명 대기·회신 도착 항목은 Gap 표에서 눌렀을 때 상세로만 연다
-const requestItems = computed(() => detailItems.value.filter(canSelectForReview))
-const detail = computed(() => detailItems.value.find(i => (i.key || i.id) === activeCell.value) || requestItems.value[0] || detailItems.value[0])
+// 셀 화면 왼쪽 목록: 기본은 검토 항목(검토 전·회신 도착). 표에서 소명 대기 항목을 열면 같은 조직의 소명 대기만 모아 보인다
+const reviewItems = computed(() => detailItems.value.filter(canOpenForReview))
+const detail = computed(() => detailItems.value.find(i => (i.key || i.id) === activeCell.value) || reviewItems.value[0] || detailItems.value[0])
+const detailList = computed(() => detail.value?.status === '소명 진행중'
+  ? { label: '소명 대기', copyKey: undefined, items: detailItems.value.filter(i => i.status === '소명 진행중') }
+  : { label: copy.monthly.reviewItems, copyKey: 'monthly.reviewItems', items: reviewItems.value })
 const sameCartContext = computed(() => new Set(cart.value.map(i => JSON.stringify(i.conditions))).size <= 1)
 const detailConditions = computed(() => detail.value?.conditions || applied.value || draft.value)
 const requestCount = computed(() => cart.value.filter(canSelectForReview).length)
@@ -143,20 +146,22 @@ function total(items){const values=items.map(i=>valuesFor(i,applied.value?.type|
 function openAiDetail(row) {
   if (store.busy) return
   if (cart.value.some(item => item.id === row.id)) return openDetail(row)
-  if (!canSelectForReview(row)) { feedback.value = `"${row.name}"은(는) 지금 '${row.status}' 상태라 여기서 상세를 열 수 없어요. 검토 필요·검토 완료 항목에서 열어 주세요.`; return }
+  if (!canOpenForReview(row)) { feedback.value = `"${row.name}"은(는) 지금 '${row.status}' 상태라 여기서 상세를 열 수 없어요. 검토 전·회신 도착 항목에서 열어 주세요.`; return }
   selection.value = [row.id]; addSelected()
 }
 function toggle(id) { selection.value = selection.value.includes(id) ? selection.value.filter(x => x !== id) : [...selection.value,id] }
-function selectVisible(checked,visibleIds) { selection.value = checked ? rows.value.filter(i=>canSelectForReview(i)&&(!visibleIds||visibleIds.includes(i.id))).map(i=>i.id) : [] }
+function selectVisible(checked,visibleIds) { selection.value = checked ? rows.value.filter(i=>canOpenForReview(i)&&(!visibleIds||visibleIds.includes(i.id))).map(i=>i.id) : [] }
 async function addSelected() {
   const org=store.activeOrg,targetSession=store.monthlySession(org)
-  const chosen = rows.value.filter(i => selection.value.includes(i.id) && canSelectForReview(i))
+  const chosen = rows.value.filter(i => selection.value.includes(i.id) && canOpenForReview(i))
   if (!chosen.length) return
   if(!await store.run(()=>store.addToCart(org, chosen, applied.value)))return
   targetSession.activeCell=chosen[0].id;targetSession.detailSource='cart';targetSession.selection=[]
   if(store.activeOrg===org&&props.page==='calculator')emit('navigate','cell')
 }
-async function excludeSelected(){if(await store.run(()=>store.excludeItems(store.activeOrg,selection.value,'')))selection.value=[]}
+// 회신 도착 항목은 소명 수락·보완 요청으로 처리하므로 바로 승인하지 않는다
+const approvableSelection = computed(() => rows.value.filter(i => selection.value.includes(i.id) && canSelectForReview(i)).map(i => i.id))
+async function excludeSelected(){const ids=approvableSelection.value;if(!ids.length)return;if(await store.run(()=>store.excludeItems(store.activeOrg,ids,'')))selection.value=selection.value.filter(id=>!ids.includes(id))}
 function openDetail(item){if(!cart.value.some(row=>row.id===item.id))return;activeCell.value=item.id;detailSource.value='cart';emit('navigate','cell')}
 function openCalculator(org) {store.activeOrg=org;emit('navigate','calculator')}
 async function sendRequest() {
@@ -311,7 +316,7 @@ function downloadMonthlySubmission(org) { return store.run(() => store.downloadS
       <div v-if="!applied" class="empty-state calculator-empty"><h3><span data-copy-key="monthlyText.text048">{{ copy.monthlyText.text048 }}</span></h3></div>
       <div v-else-if="!rows.length" class="empty-state"><h3><span data-copy-key="monthlyText.text049">{{ copy.monthlyText.text049 }}</span></h3><p><span data-copy-key="monthlyText.text050">{{ copy.monthlyText.text050 }}</span></p></div>
       <LiveGapTable v-else v-model:column-widths="columnWidths" grouped-statuses :rows="rows" :selected="selection" :unit="unit" :type="applied.type" :editable="store.currentSubmission?.status==='PENDING'" :openable-ids="cart.map(item => item.id)" @select="toggle" @all="selectVisible" @detail="openDetail" :mark-of="ai.markOf" @ai-detail="openAiDetail" />
-      <div v-if="applied" class="calculator-actions-space" :style="{height:(actionBarHeight+24)+'px'}" aria-hidden="true" /><div v-if="applied" ref="actionBarElement" class="selection-bar calculator-actions-dock" :style="actionBarStyle" role="region" aria-label="선택 항목 처리"><strong>{{ selection.length }}<span data-copy-key="monthlyText.text051">{{ copy.monthlyText.text051 }}</span></strong><div class="actions"><button class="btn text" :disabled="!selection.length" @click="selection = []"><span data-copy-key="monthly.clearSelection">{{ copy.monthly.clearSelection }}</span></button><button class="btn" :disabled="!selection.length || store.busy" @click="excludeSelected"><span data-copy-key="monthly.exclude">{{ copy.monthly.exclude }}</span></button><button class="btn primary" :disabled="!selection.length || store.busy" @click="addSelected"><span data-copy-key="monthly.reviewSelected">{{ copy.monthly.reviewSelected }}</span></button></div></div>
+      <div v-if="applied" class="calculator-actions-space" :style="{height:(actionBarHeight+24)+'px'}" aria-hidden="true" /><div v-if="applied" ref="actionBarElement" class="selection-bar calculator-actions-dock" :style="actionBarStyle" role="region" aria-label="선택 항목 처리"><strong>{{ selection.length }}<span data-copy-key="monthlyText.text051">{{ copy.monthlyText.text051 }}</span></strong><div class="actions"><button class="btn text" :disabled="!selection.length" @click="selection = []"><span data-copy-key="monthly.clearSelection">{{ copy.monthly.clearSelection }}</span></button><button class="btn" :disabled="!approvableSelection.length || store.busy" :title="selection.length && !approvableSelection.length ? '회신 도착 항목은 셀 화면에서 소명을 수락하거나 보완 요청해 주세요' : undefined" @click="excludeSelected"><span data-copy-key="monthly.exclude">{{ copy.monthly.exclude }}</span></button><button class="btn primary" :disabled="!selection.length || store.busy" @click="addSelected"><span data-copy-key="monthly.reviewSelected">{{ copy.monthly.reviewSelected }}</span></button></div></div>
 
     </template>
 
@@ -319,7 +324,7 @@ function downloadMonthlySubmission(org) { return store.run(() => store.downloadS
     <template v-if="page === 'cell'">
 
       <div v-if="!detail" class="empty-state"><span data-copy-key="monthlyText.text069">{{ copy.monthlyText.text069 }}</span></div>
-      <div v-else class="cell-layout" :class="{'no-answer-list':!requestItems.length}"><aside v-if="requestItems.length" class="answer-list"><h2><span data-copy-key="monthly.reviewItems">{{ copy.monthly.reviewItems }}</span> <small class="answer-group-count">{{ requestItems.length }}</small></h2><button v-for="item in requestItems" :key="item.id" class="answer-card" :class="{active:detail?.id===item.id}" @click="activeCell=item.id"><strong>{{ item.name }}</strong><small>{{ item.group }} / {{ item.category }}</small></button></aside><LiveReviewDetail :id="detail.id" @back="emit('navigate','calculator')" /></div>
+      <div v-else class="cell-layout" :class="{'no-answer-list':!detailList.items.length}"><aside v-if="detailList.items.length" class="answer-list"><h2><span :data-copy-key="detailList.copyKey">{{ detailList.label }}</span> <small class="answer-group-count">{{ detailList.items.length }}</small></h2><button v-for="item in detailList.items" :key="item.id" class="answer-card" :class="{active:detail?.id===item.id}" @click="activeCell=item.id"><strong>{{ item.name }}</strong><small>{{ item.group }} / {{ item.category }}</small></button></aside><LiveReviewDetail :id="detail.id" @back="emit('navigate','calculator')" /></div>
       <AiGapStrip v-if="detail && ai.markOf(detail)?.gapNote" :note="ai.markOf(detail).gapNote" />
       <div v-if="requestCount && detail && canSelectForReview(detail)" class="selection-bar"><p><span data-copy-key="monthlyText.text070">{{ copy.monthlyText.text070 }}</span> {{ requestCount }}<span data-copy-key="monthlyText.text071">{{ copy.monthlyText.text071 }}</span></p><button class="btn primary" @click="dockOpen = !dockOpen"><span data-copy-key="monthly.requestExplanation">{{ copy.monthly.requestExplanation }}</span></button></div>
     </template>
