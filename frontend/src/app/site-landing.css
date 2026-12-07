@@ -289,16 +289,6 @@
 #app .main-content:not(.home-overview) .wb-viewer .wb-parts button + button { border-left: 0; }
 #app .main-content:not(.home-overview) .wb-viewer .wb-parts button.on { background: var(--lp-green); color: #ffffff; box-shadow: 0 2px 8px rgba(14, 132, 72, .25); }
 #app .main-content:not(.home-overview) .wb-viewer .wb-scroll { border-color: var(--lp-line); border-radius: var(--lp-radius-sm); }
-/* 표 스크롤바: 전역 투명 막대 대신 표 머리와 같은 연회색 홈에, 늘 보이는 옅은 막대(올리면 진해짐). */
-#app .main-content:not(.home-overview) .wb-viewer .wb-scroll::-webkit-scrollbar { width: 10px !important; height: 10px !important; }
-#app .main-content:not(.home-overview) .wb-viewer .wb-scroll::-webkit-scrollbar-track { background: var(--lp-soft) !important; }
-#app .main-content:not(.home-overview) .wb-viewer .wb-scroll::-webkit-scrollbar-track:horizontal { box-shadow: inset 0 1px 0 var(--lp-line); }
-#app .main-content:not(.home-overview) .wb-viewer .wb-scroll::-webkit-scrollbar-track:vertical { box-shadow: inset 1px 0 0 var(--lp-line); }
-#app .main-content:not(.home-overview) .wb-viewer .wb-scroll::-webkit-scrollbar-corner { background: var(--lp-soft) !important; }
-#app .main-content:not(.home-overview) .wb-viewer .wb-scroll::-webkit-scrollbar-thumb { background: linear-gradient(var(--sb-thumb), var(--sb-thumb)) padding-box, #cfd8d3 padding-box !important; }
-@supports not selector(::-webkit-scrollbar) {
-  #app .main-content:not(.home-overview) .wb-viewer .wb-scroll { scrollbar-color: #b9c4be var(--lp-soft) !important; }
-}
 #app .main-content:not(.home-overview) .wb-viewer .wb-grid th { background: var(--lp-soft); color: var(--lp-ink-3); border-right-color: var(--lp-line); }
 #app .main-content:not(.home-overview) .wb-viewer .wb-grid td { border-right-color: #f0f2f1; border-bottom-color: #f0f2f1; }
 #app .main-content:not(.home-overview) .wb-viewer .wb-grid tr.wb-frozen :is(td, th) { background: var(--lp-soft); color: var(--lp-ink-2); border-bottom-color: var(--lp-line); }
@@ -308,8 +298,17 @@
 #app .main-content:not(.home-overview) .wb-viewer .wb-grid td.wb-picked { box-shadow: inset 0 0 0 3px var(--lp-green) !important; }
 #app .main-content:not(.home-overview) .wb-viewer .wb-copy { padding: 5px 12px; border-color: var(--lp-line); border-radius: 999px; background: var(--lp-soft); color: var(--lp-ink); font-weight: 600; }
 #app .main-content:not(.home-overview) .wb-viewer .wb-history-scroll { border-color: var(--lp-line); border-radius: var(--lp-radius-sm); }
-#app .main-content:not(.home-overview) .wb-viewer .wb-history-table thead th { background: var(--lp-soft); color: var(--lp-ink-3); }
-#app .main-content:not(.home-overview) .wb-viewer .wb-history-table :is(th, td) { border-bottom-color: #f0f2f1; }
+/* 소명 원문 표: 바깥 아카이브 표(.mg-table)의 th·td 규칙이 스며들지 않게 다시 정하고, 아카이브 표와 같은 결로 맞춘다. */
+#app .main-content:not(.home-overview) .wb-viewer .wb-history-scroll { background: #ffffff; }
+#app .main-content:not(.home-overview) .wb-viewer .wb-history-table { font-size: 13px; white-space: normal; }
+#app .main-content:not(.home-overview) .wb-viewer .wb-history-table :is(th, td) { padding: 11px 14px; border-bottom: 1px solid #f0f2f1; font-size: 13px; line-height: 1.55; text-align: left; vertical-align: top; }
+#app .main-content:not(.home-overview) .wb-viewer .wb-history-table thead th { padding-top: 10px; padding-bottom: 10px; background: var(--lp-soft); color: var(--lp-ink-3); font-size: 12px; font-weight: 600; border-bottom-color: var(--lp-line); }
+#app .main-content:not(.home-overview) .wb-viewer .wb-history-table tbody th { background: transparent; color: var(--lp-ink); font-weight: 600; }
+#app .main-content:not(.home-overview) .wb-viewer .wb-history-table tbody td { color: var(--lp-ink-2); }
+#app .main-content:not(.home-overview) .wb-viewer .wb-history-table .wb-history-date { color: var(--lp-ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+#app .main-content:not(.home-overview) .wb-viewer .wb-history-table tbody tr:last-child > * { border-bottom: 0; }
+#app .main-content:not(.home-overview) .wb-viewer .wb-history-table tbody tr { transition: background-color .15s ease-out; }
+#app .main-content:not(.home-overview) .wb-viewer .wb-history-table tbody tr:not(.on):hover { background: #fafbfa; }
 #app .main-content:not(.home-overview) .wb-viewer .wb-history-table tr.on { background: var(--lp-green-tint); }
 #app .main-content:not(.home-overview) .wb-viewer .wb-history-table tr.on th { box-shadow: inset 3px 0 var(--lp-green); }
 #app .wb-tip { background: var(--lp-ink, #18211d); }

@@ -384,7 +384,7 @@ function placeTip(cx, cy) {
         </div>
         <span v-if="unit" class="muted wb-unit">단위 {{ unit }}</span>
       </div>
-      <div ref="scroller" class="wb-scroll" tabindex="0" @mousemove="hover" @mouseleave="tip = null" @click="pick" @keydown.enter="pick" @keydown.space="pick">
+      <div ref="scroller" v-overlay-scroll class="wb-scroll" tabindex="0" @mousemove="hover" @mouseleave="tip = null" @click="pick" @keydown.enter="pick" @keydown.space="pick">
         <table class="wb-grid" :style="{ width: grid.width + 'px' }">
           <colgroup><col style="width:36px"><col v-if="grid.labelWidth" :style="{ width: grid.labelWidth + 'px' }"><col v-for="col in grid.cols" :key="col.letter" :style="{ width: col.width + 'px' }"></colgroup>
           <tbody>
@@ -404,7 +404,7 @@ function placeTip(cx, cy) {
       </div>
       <p v-if="!changeHistory" class="muted" role="status">소명 원문을 불러오는 중입니다…</p>
       <p v-else-if="!explanations.length" class="muted">이 제출본에 작성된 소명이 없습니다.</p>
-      <div v-else class="wb-history-scroll">
+      <div v-else v-overlay-scroll class="wb-history-scroll">
         <table ref="historyTable" class="wb-history-table">
           <thead><tr><th scope="col">변경 일자</th><th scope="col">변경 항목</th><th scope="col">소명 사유</th></tr></thead>
           <tbody>
