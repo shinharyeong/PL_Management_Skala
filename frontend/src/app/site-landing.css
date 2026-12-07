@@ -278,7 +278,8 @@
 /* 제출본 엑셀 보기: 시트 탭은 알약, 계획·실적 고르기는 홈 기간 토글과 같은 묶음, 격자는 옅은 선의 흰 표.
    소명 칸·근거 칸의 빨강은 범례와 짝이라 그대로 둔다. */
 #app .main-content:not(.home-overview) .wb-viewer .wb-head h3 { font-size: 15px; font-weight: 700; color: var(--lp-ink); }
-#app .main-content:not(.home-overview) .wb-viewer .wb-legend { color: var(--lp-ink-3); }
+#app .main-content:not(.home-overview) .wb-viewer .wb-legend,
+#app .main-content:not(.home-overview) .wb-viewer .wb-unit { color: var(--lp-ink-3); }
 #app .main-content:not(.home-overview) .wb-viewer .wb-tabs { gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--lp-line); }
 #app .main-content:not(.home-overview) .wb-viewer .wb-tabs button { padding: 5px 12px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--lp-ink-2); font-weight: 600; box-shadow: none; }
 #app .main-content:not(.home-overview) .wb-viewer .wb-tabs button:hover:not(.on) { background: var(--lp-soft); color: var(--lp-ink); }

@@ -349,7 +349,7 @@ function placeTip(cx, cy) {
   <section class="card wb-viewer" aria-label="제출본 엑셀 보기">
     <div class="wb-head">
       <h3>{{ fileName || '제출 원본' }}</h3>
-      <span class="muted wb-legend"><template v-if="unit">단위 {{ unit }}</template><template v-else-if="loading">단위 억원</template><template v-if="submissionId"><span><i class="wb-key wb-key-answer"></i>소명 칸</span><span><i class="wb-key wb-key-source"></i>근거 칸</span><span>칸에 마우스를 올리면 사유가 보이고, 누르면 아래 소명 원문이 강조됩니다</span></template></span>
+      <span v-if="submissionId" class="muted wb-legend"><span><i class="wb-key wb-key-answer"></i>소명 칸</span><span><i class="wb-key wb-key-source"></i>근거 칸</span><span>칸에 마우스를 올리면 사유가 보이고, 누르면 아래 소명 원문이 강조됩니다</span></span>
     </div>
     <template v-if="loading"><p class="sr-only" role="status">엑셀을 여는 중입니다…</p>
       <!-- 실제 엑셀 표와 같은 틀(시트 탭·행 번호·격자·고정 머리행)에 값 자리만 반짝이는 막대로 채운다. -->
@@ -375,10 +375,14 @@ function placeTip(cx, cy) {
           {{ name }}<b v-if="counts[name]?.answer" title="소명이 붙은 칸">{{ counts[name].answer }}</b><em v-if="counts[name]?.source" title="근거로 바뀐 세부 칸">{{ counts[name].source }}</em>
         </button>
       </div>
-      <div v-if="bothParts" class="wb-parts" role="group" aria-label="계획·실적 구분">
-        <button v-for="p in PARTS" :key="p.key" type="button" :aria-pressed="part === p.key" :class="{ on: part === p.key }" @click="part = p.key; tip = null">
-          {{ p.label }}<b v-if="partCounts[p.key]">{{ partCounts[p.key] }}</b>
-        </button>
+      <!-- 표 바로 위 줄: 왼쪽 계획·실적 구분, 오른쪽 이 시트의 금액 단위 -->
+      <div v-if="bothParts || unit" class="wb-bar">
+        <div v-if="bothParts" class="wb-parts" role="group" aria-label="계획·실적 구분">
+          <button v-for="p in PARTS" :key="p.key" type="button" :aria-pressed="part === p.key" :class="{ on: part === p.key }" @click="part = p.key; tip = null">
+            {{ p.label }}<b v-if="partCounts[p.key]">{{ partCounts[p.key] }}</b>
+          </button>
+        </div>
+        <span v-if="unit" class="muted wb-unit">단위 {{ unit }}</span>
       </div>
       <div ref="scroller" class="wb-scroll" tabindex="0" @mousemove="hover" @mouseleave="tip = null" @click="pick" @keydown.enter="pick" @keydown.space="pick">
         <table class="wb-grid" :style="{ width: grid.width + 'px' }">
@@ -446,6 +450,8 @@ function placeTip(cx, cy) {
 .wb-grid tr.wb-frozen td, .wb-grid tr.wb-frozen th { position:sticky; top:var(--top); z-index:2; background:#f9fafa; color:#344054; font-weight:600; }
 .wb-grid tr.wb-frozen th { z-index:3; }
 .wb-grid td.wb-label { color:#344054; }
+.wb-bar { display:flex; align-items:flex-end; gap:12px; }
+.wb-unit { margin-left:auto; font-size:12px; white-space:nowrap; }
 .wb-parts { display:inline-flex; align-self:flex-start; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
 .wb-parts button { border:0; background:#fff; padding:5px 14px; font-size:12px; display:flex; gap:6px; align-items:center; }
 .wb-parts button + button { border-left:1px solid var(--line); }
