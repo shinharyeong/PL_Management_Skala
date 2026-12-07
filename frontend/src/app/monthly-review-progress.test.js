@@ -20,6 +20,9 @@ test('monthly progress includes estimate replies and preserves a workspace compa
 test('monthly progress distinguishes waiting, received, unfinished and completed reviews', () => {
   const items=(...states)=>states.map(status=>({status}))
   assert.equal(monthlyExplanationStatus(items('소명 진행중','소명 승인 완료')),'소명 진행중')
+  assert.equal(monthlyExplanationStatus(items('소명 진행중','검토 필요')),'소명 진행중')
+  assert.equal(monthlyExplanationStatus([{status:'소명 진행중'},{status:'검토 필요',gapExceeded:true}]),'검토 중')
+  assert.equal(monthlyExplanationStatus([{status:'소명 진행중'},{status:'검토 완료',gapExceeded:true}]),'검토 중')
   assert.equal(monthlyExplanationStatus(items('검토 필요','소명 승인 완료')),'검토 중')
   assert.equal(monthlyExplanationStatus(items('소명 승인 완료','제외됨')),'소명 승인 완료')
   assert.equal(monthlyExplanationStatus([]),'대상 없음')

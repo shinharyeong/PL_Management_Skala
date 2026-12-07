@@ -57,7 +57,7 @@ export function flattenGapTree(tree, type, organizationName) {
         actualAmount:(node.scenario || (type === '실적 vs 계획' ? 'ACTUAL' : 'ESTIMATE')) === 'ACTUAL' ? node.actual : null,
         estimateAmount:(node.scenario || (type === '실적 vs 계획' ? 'ACTUAL' : 'ESTIMATE')) === 'ESTIMATE' ? node.actual : null,
         previousEstimate:node.previousEstimate ?? (type === '추정 vs 추정' ? node.plan : null),
-        baselineAmount:node.plan, currentAmount:node.actual, gapAmount:node.diff, gapRate:node.rate, status:stages[node.tab] || node.tab,
+        baselineAmount:node.plan, currentAmount:node.actual, gapAmount:node.diff, gapRate:node.rate, status:stages[node.tab] || node.tab, gapExceeded:!!node.gapExceeded,
         conditions:{ type }, reportItemId:node.reportItemId })
       visit(node.children, node.reviewItemId ? parents : [...parents,node.name])
     }
