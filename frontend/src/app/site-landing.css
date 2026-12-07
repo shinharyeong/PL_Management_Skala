@@ -95,7 +95,8 @@
 }
 #app .main-content:not(.home-overview) .status-tabs button:hover { background: var(--lp-soft); }
 #app .main-content:not(.home-overview) .status-tabs button.selected { background: var(--lp-green); border-color: var(--lp-green); color: #ffffff; }
-#app .main-content:not(.home-overview) .status-tabs button.selected b { color: #ffffff; }
+#app .main-content:not(.home-overview) .status-tabs button b { background: #eceeed; color: var(--lp-ink); font-weight: 700; }
+#app .main-content:not(.home-overview) .status-tabs button.selected b { background: #ffffff; color: #0b6b32; }
 #app .main-content:not(.home-overview) .result-toolbar :is(input, select) { border-radius: 999px; }
 
 /* Gap 결과 표(.live-gap-table)는 계층 줄 색(대분류 짙은 초록 띠 등)을 원래 규칙대로 둔다 */
