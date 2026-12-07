@@ -1,6 +1,23 @@
 /** PDF 구성 확인 화면의 순수 계산: 박스 위치, 노란 표시 이유, 종류 변경, 표·목록 표시용 변환.
  * 데이터 조회·AI 호출 없이 PDF 분석 결과(definition.blocks, definition.extraction.pages)만 쓴다. DOM·네트워크를 만지지 않는다. */
 
+/** 블록마다 안정적인 표시 번호(display_number)를 매긴다. 이미 가진 번호는 절대 바꾸지 않고, 없거나 겹친 블록에만 새 번호를 준다.
+ * 2~5단계가 전부 이 번호를 쓴다(이동·종류 변경은 번호를 유지하고, 새로 추가된 블록만 새 번호를 받는다).
+ * 예전에 저장된 틀(번호 없음)도 불러오는 순서대로 안전하게 매길 수 있다. definition 을 제자리에서 바꾸고 그대로 반환한다. */
+export function numberBlocks(definition) {
+  const blocks = definition?.blocks || []
+  const used = new Set(blocks.map(b => b.display_number).filter(n => Number.isInteger(n) && n > 0))
+  let next = Number(definition?.next_display_number) || 1
+  for (const n of used) next = Math.max(next, n + 1)
+  const seen = new Set()
+  for (const b of blocks) {
+    if (!Number.isInteger(b.display_number) || b.display_number < 1 || seen.has(b.display_number)) b.display_number = next++
+    seen.add(b.display_number)
+  }
+  definition.next_display_number = next
+  return definition
+}
+
 /** 노란 표시(needs_review) 코드의 이름. 업무 담당자가 읽는 말로 쓴다. 설명은 REASON_HELP. */
 export const REASON_LABELS = {
   "kind_ambiguous": "제목인지 문장인지 확인",

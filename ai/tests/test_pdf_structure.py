@@ -361,6 +361,155 @@ def test_fill_report_numbers_come_from_db_and_unmatched_orgs_do_not_collide(monk
     assert bd[0][0].startswith("영업비용 상세") and bd[1][0] == "분류" and bd[1][1] == "14.0"
 
 
+def test_fill_report_rejects_org_selection_that_violates_data_spec_and_keeps_other_blocks(monkeypatch):
+    """data_spec.org 제약을 넘는 조직 선택은 조용히 자르지 않고 그 박스만 오류로 알려주고, 다른 박스는 그대로 채워진다."""
+    monkeypatch.setenv("AI_PDF_DEV", "1")
+    from tests import db_support as db
+    con = db.open_writer()
+    with con:
+        con.executemany("INSERT INTO dim_org VALUES(?,?)", [(f"A{i}", f"사업부{i}") for i in range(1, 5)])
+        con.execute("INSERT INTO dim_version(version, kind, label, year, month, loaded_at, source, row_count, is_latest) VALUES('m','master','확정',2033,6,'t','t',0,0)")
+        con.executemany("INSERT INTO fact VALUES('m',?,?,?,'분류',NULL,'i',NULL,NULL,NULL,'s',2033,6,'ACTUAL',?)",
+                        [(f"A{i}", f"사업부{i}", "매출", 1_000_000_000) for i in range(1, 5)])
+        db.mark_latest(con)
+    con.close()
+    num = lambda: {"type": "number"}
+    blocks = [
+        {"id": "over", "kind": "table", "title": "조직별 상위 변동", "data_spec": {"org": {"mode": "select_n", "max_count": 2}},
+         "scope_orgs": ["A1", "A2", "A3"], "header_rows": 1, "rows": [[{"type": "text", "text": "조직"}, {"type": "text", "text": "매출"}], [{"type": "text", "text": "사업부1"}, num()]]},
+        {"id": "ok", "kind": "breakdown", "metric": "영업비용"},
+    ]
+    j = client.post("/v1/dev/report-data/fill", json={"base": {"year": 2033, "month": 6}, "blocks": blocks}).json()
+    by = {b["id"]: b for b in j["blocks"]}
+    assert by["over"]["missing"] is True and by["over"]["error"] == "org_spec"
+    assert "2개" in by["over"]["why"][0] and "3개" in by["over"]["why"][0]
+    assert "rows" not in by["over"]                                             # 잘못된 선택으로 조회를 강행하지 않는다
+    assert by["ok"].get("error") is None                                       # 다른 박스는 org_spec 오류에 영향받지 않는다
+
+
+def _cause_fixture_blocks():
+    num = lambda: {"type": "number"}
+    txt = lambda t: {"type": "text", "text": t}
+    return [{"id": "t", "kind": "table", "header_rows": 1,
+             "rows": [[txt("조직"), txt("매출"), txt("주요 원인")], [txt("사업부1"), num(), num()], [txt("사업부2"), num(), num()]]}]
+
+
+def test_confirmed_explanations_are_reverified_and_empty_or_all_excluded_blocks_auto_fill(monkeypatch):
+    """4단계에서 확정한 소명 ID만 서버가 다시 검증해 쓰고, 빈 배열·전부 제외는 자동 집계로 되돌아가지 않는다."""
+    monkeypatch.setenv("AI_PDF_DEV", "1")
+    from tests import db_support as db
+    con = db.open_writer()
+    with con:
+        con.executemany("INSERT INTO dim_org VALUES(?,?)", [("A1", "사업부1"), ("A2", "사업부2")])
+        con.execute("INSERT INTO dim_version(version, kind, label, year, month, loaded_at, source, row_count, is_latest) VALUES('m','master','확정',2034,3,'t','t',0,0)")
+        con.executemany("INSERT INTO fact VALUES('m',?,?,?,'분류',NULL,'i',NULL,NULL,NULL,'s',2034,3,'ACTUAL',?)",
+                        [("A1", "사업부1", "매출", 1_000_000_000), ("A2", "사업부2", "매출", 1_000_000_000)])
+        con.execute("INSERT INTO gap(version,gap_id,gap_type,org_code,org_name,item,year,month,scenario,basis,previous_won,current_won,diff_won,rate_percent,status,explanation_status) "
+                    "VALUES('m','k1-PLAN','ITEM_GAP','A1','사업부1','매출',2034,3,'ACTUAL','PLAN',0,0,10,'0','ACCEPTED','수락')")
+        con.execute("INSERT INTO explanation(version,explanation_id,gap_key,gap_id,org_code,org_name,kind,item,year,month,scenario,link_type,status,verdict,rounds,answer,src) "
+                    "VALUES('m','e1','k1','k1-PLAN','A1','사업부1','매출','항목1',2034,3,'ACTUAL','GAP','수락','v',1,'진짜 승인된 사유',null)")
+        db.mark_latest(con)
+    con.close()
+    base = {"base": {"year": 2034, "month": 3}}
+
+    j1 = client.post("/v1/dev/report-data/fill", json={**base, "blocks": [{**_cause_fixture_blocks()[0], "explanations": [{"id": "e1"}]}]}).json()
+    assert j1["blocks"][0]["rows"][1][2]["text"] == "진짜 승인된 사유"                       # 확정 목록에 있으면 반영
+
+    j2 = client.post("/v1/dev/report-data/fill", json={**base, "blocks": [{**_cause_fixture_blocks()[0], "explanations": []}]}).json()
+    assert j2["blocks"][0]["rows"][1][2]["text"] == "—"                                     # 빈 배열은 자동 집계로 되돌아가지 않는다
+
+    j3 = client.post("/v1/dev/report-data/fill", json={**base, "blocks": [{**_cause_fixture_blocks()[0], "explanations": [{"id": "e1", "included": False}]}]}).json()
+    assert j3["blocks"][0]["rows"][1][2]["text"] == "—"                                     # 전부 제외해도 자동으로 다시 채우지 않는다
+
+    j4 = client.post("/v1/dev/report-data/fill", json={**base, "blocks": [{**_cause_fixture_blocks()[0], "explanations": [{"id": "e1"}], "scope_orgs": ["A2"]}]}).json()
+    rows4 = j4["blocks"][0]["rows"]
+    assert len(rows4) == 2 and rows4[1][0]["text"] == "사업부2" and rows4[1][2]["text"] == "—"    # A1 전용 소명은 범위를 A2로 좁히면 A2 쪽에 새지 않는다
+
+    j5 = client.post("/v1/dev/report-data/fill", json={**base, "blocks": [_cause_fixture_blocks()[0]]}).json()
+    assert j5["blocks"][0]["rows"][1][2]["text"] == "진짜 승인된 사유"                       # explanations 필드가 아예 없으면(예전 저장 틀) 자동 집계 그대로
+
+    j6 = client.post("/v1/dev/report-data/fill", json={**base, "blocks": [{"id": "lst", "kind": "explist", "explanations": []}]}).json()
+    assert all(not r[2].get("text", "").startswith("진짜") for r in j6["blocks"][0]["rows"][1:])    # 표뿐 아니라 소명 목록도 같은 제외를 따른다
+    j7 = client.post("/v1/dev/report-data/fill", json={**base, "blocks": [{"id": "lst", "kind": "explist", "explanations": [{"id": "e1"}]}]}).json()
+    assert any(r[2].get("text") == "진짜 승인된 사유" for r in j7["blocks"][0]["rows"][1:])
+
+
+def test_table_flagged_structurally_uncertain_at_extraction_is_not_computed_with_possibly_wrong_column_mapping(monkeypatch):
+    """2단계에서 '머리칸·줄 수가 원본과 다르다'고 이미 표시된 표는, 계산을 강행해 칸마다 같은 값이 중복되는 등 그럴듯한 오답을 내놓지 않고 확인을 요청한다."""
+    monkeypatch.setenv("AI_PDF_DEV", "1")
+    from tests import db_support as db
+    con = db.open_writer()
+    with con:
+        con.executemany("INSERT INTO dim_org VALUES(?,?)", [("A1", "사업부1")])
+        con.execute("INSERT INTO dim_version(version, kind, label, year, month, loaded_at, source, row_count, is_latest) VALUES('m','master','확정',2035,1,'t','t',0,0)")
+        con.execute("INSERT INTO fact VALUES('m','A1','사업부1','매출','분류',NULL,'i',NULL,NULL,NULL,'s',2035,1,'ACTUAL',1000000000)")
+        db.mark_latest(con)
+    con.close()
+    num = lambda: {"type": "number"}
+    txt = lambda t: {"type": "text", "text": t}
+    rows = [[txt("사업부"), txt("영업이익"), txt("계획"), txt("실적"), txt("차이"), txt("판정")],
+            [txt("사업부1"), num(), num(), num(), txt("Gap"), num()]]
+    block = {"id": "b1", "kind": "table", "header_rows": 1, "rows": rows,
+             "needs_review": [{"code": "table_shape", "reason": "읽은 표(11줄×6칸)와 원본 글자 표(10줄×5칸)가 달라요"}]}
+    j = client.post("/v1/dev/report-data/fill", json={"base": {"year": 2035, "month": 1}, "blocks": [block]}).json()
+    b = j["blocks"][0]
+    assert b["missing"] is True and b["rows"] == [] and "구조" in b["why"][0]
+
+
+def test_table_without_structural_flags_is_computed_as_before(monkeypatch):
+    monkeypatch.setenv("AI_PDF_DEV", "1")
+    from tests import db_support as db
+    con = db.open_writer()
+    with con:
+        con.executemany("INSERT INTO dim_org VALUES(?,?)", [("A1", "사업부1")])
+        con.execute("INSERT INTO dim_version(version, kind, label, year, month, loaded_at, source, row_count, is_latest) VALUES('m','master','확정',2035,2,'t','t',0,0)")
+        con.execute("INSERT INTO fact VALUES('m','A1','사업부1','매출','분류',NULL,'i',NULL,NULL,NULL,'s',2035,2,'ACTUAL',1000000000)")
+        db.mark_latest(con)
+    con.close()
+    num = lambda: {"type": "number"}
+    txt = lambda t: {"type": "text", "text": t}
+    rows = [[txt("사업부"), txt("영업이익")], [txt("사업부1"), num()]]
+    block = {"id": "b1", "kind": "table", "header_rows": 1, "rows": rows}      # needs_review 없음(기존 저장 틀과 동일)
+    j = client.post("/v1/dev/report-data/fill", json={"base": {"year": 2035, "month": 2}, "blocks": [block]}).json()
+    assert j["blocks"][0]["rows"] != []                                       # 구조 의심 플래그가 없으면 그대로 계산한다(회귀 없음)
+
+
+def test_first_generation_and_saved_spec_regeneration_give_identical_org_names_and_cause(monkeypatch):
+    """QA 재현: fill()이 첫 생성 결과의 spec을 block.spec에 저장해 두면, 다음 생성부터 fill_spec_table()이 쓰인다.
+    같은 조건·같은 원천이면 조직 식별(자리표시 이름→실제 조직)과 원인 칸이 두 번째 생성에서도 똑같아야 한다."""
+    monkeypatch.setenv("AI_PDF_DEV", "1")
+    from tests import db_support as db
+    con = db.open_writer()
+    with con:
+        con.executemany("INSERT INTO dim_org VALUES(?,?)", [("F10", "MNO사업부"), ("F12", "미디어사업부")])
+        con.execute("INSERT INTO dim_version(version, kind, label, year, month, loaded_at, source, row_count, is_latest) VALUES('m','master','확정',2036,9,'t','t',0,0)")
+        con.executemany("INSERT INTO fact VALUES('m',?,?,'매출','분류',NULL,'i',NULL,NULL,NULL,'s',2036,9,'ACTUAL',?)",
+                        [("F10", "MNO사업부", 1_000_000_000), ("F12", "미디어사업부", 2_000_000_000)])
+        con.execute("INSERT INTO gap(version,gap_id,gap_type,org_code,org_name,item,year,month,scenario,basis,previous_won,current_won,diff_won,rate_percent,status,explanation_status) "
+                    "VALUES('m','k1-PLAN','ITEM_GAP','F10','MNO사업부','매출',2036,9,'ACTUAL','PLAN',0,0,10,'0','ACCEPTED','수락')")
+        con.execute("INSERT INTO explanation(version,explanation_id,gap_key,gap_id,org_code,org_name,kind,item,year,month,scenario,link_type,status,verdict,rounds,answer,src) "
+                    "VALUES('m','e1','k1','k1-PLAN','F10','MNO사업부','매출','항목1',2036,9,'ACTUAL','GAP','수락','v',1,'진짜 승인된 사유',null)")
+        db.mark_latest(con)
+    con.close()
+    num = lambda: {"type": "number"}
+    txt = lambda t: {"type": "text", "text": t}
+    rows = [[txt("조직"), txt("매출"), txt("주요 원인")], [txt("사업부1"), num(), num()], [txt("사업부2"), num(), num()]]
+    base = {"year": 2036, "month": 9}
+    block = {"id": "t1", "kind": "table", "header_rows": 1, "rows": rows}
+
+    first = client.post("/v1/dev/report-data/fill", json={"base": base, "blocks": [block]}).json()["blocks"][0]
+    # 프런트가 하는 것과 똑같이: 첫 생성 결과의 spec을 블록에 저장해 둔다(재조회부터는 fill_spec_table 경로를 탄다)
+    block_with_spec = {**block, "spec": first["spec"]}
+    second = client.post("/v1/dev/report-data/fill", json={"base": base, "blocks": [block_with_spec]}).json()["blocks"][0]
+
+    body1 = first["rows"][first["header_rows"]:]
+    body2 = second["rows"][second["header_rows"]:]
+    names1, names2 = [r[0]["text"] for r in body1], [r[0]["text"] for r in body2]
+    assert names1 == names2 == ["MNO사업부", "미디어사업부"]                 # 자리표시 이름이 실제 조직으로, 두 번 다 같게
+    assert body1[0][2]["text"] == body2[0][2]["text"] == "진짜 승인된 사유"   # 원인 칸도 같다
+    assert [r[1]["text"] for r in body1] == [r[1]["text"] for r in body2] == ["10.0", "20.0"]      # 값도 완전히 동일(머리 구조 모양만 두 경로가 다를 수 있다)
+
+
 def _seed_report_db():
     """회귀 테스트용 합성 자료를 구성한다.
 
@@ -835,6 +984,18 @@ def test_vlm_line_in_two_blocks_belongs_to_first_and_second_is_flagged():
     assert bl[0]["line_ids"] == ids[0:3] and bl[1]["line_ids"] == ids[3:5]       # 겹친 줄은 먼저 배정한 블록만 갖는다
     assert not bl[0]["needs_review"] and [f["code"] for f in bl[1]["needs_review"]] == ["kind_ambiguous"]
     assert bl[1]["bbox"] == _bbox([by[i] for i in ids[3:5]]) and rep["overlap"] == [ids[2]] and rep["missing"] == [ids[5]]      # 글자가 있는 줄은 무시 목록에 넣어도 '놓친 줄'로 본다
+
+
+def test_vlm_gap_line_with_no_owner_at_all_does_not_crash():
+    """회귀: 두 줄 사이에 낀 줄이 '다른 블록 것'도 '내 것'도 아니고 아예 주인이 없을 때(무시 목록 등) kind_ambiguous 판정이 TypeError 없이 끝나야 한다."""
+    from app.pdf_structure import vlm as V
+    from app.pdf_structure.extract import read_pdf
+    _, lines, _, _ = read_pdf(_ko_pdf())
+    ls = lines[0]
+    ids = [l.lid for l in ls]
+    out = {"blocks": [{"kind": "paragraph", "lines": [ids[0], ids[2]], "text": "줄 하나를 건너뛴 문장"}], "ignored_lines": [ids[1]]}
+    bl = V.build_blocks(out, {"page": 1, "width": 595.0, "height": 842.0}, ls, {})
+    assert bl[0]["line_ids"] == [ids[0], ids[2]]
 
 
 def test_vlm_page_without_text_layer_keeps_vlm_box_but_flags_every_block():

@@ -117,10 +117,12 @@ def analyze_pdf(pdf: bytes, filename: str | None, mask_numbers: bool, settings: 
         info = data_select.months()
         known = {"metrics": info["metrics"], "orgs": [o["name"] for o in info["orgs"]] + [o["code"] for o in info["orgs"]]}
         r = extract_structure(pdf, with_images=not mask_numbers, use_ai=s.key_present, allow_raw_image=not mask_numbers, known=known)
+        from .pdf_structure import block_classify
+        spec_info = block_classify.classify_blocks(s, r["blocks"])    # 블록마다 '기간 몇 개·조직 몇 개' 자료 조건을 제안(실패 시 안전한 기본값)
         name = (PurePath(filename).stem if filename else "") or "PDF 자료 틀"
         # 저장 봉투(schema_version·name·blocks[].id·kind) 모양. 추출이 블록마다 id·kind 를 붙이고, backend 가 저장(RPT-04) 때 다시 검사한다
         definition = {"schema_version": 1, "name": name[:120], "source": "pdf", "blocks": r["blocks"],
-                      "extraction": {"stats": r.get("stats"), "vlm": r.get("vlm"),
+                      "extraction": {"stats": r.get("stats"), "vlm": r.get("vlm"), "spec": spec_info,
                                        "pages": [{"no": p["page"], "width": p["width"], "height": p["height"]} for p in r["pages"]]}}      # 쪽 크기(pt): 블록 bbox 는 이 크기 기준이라 화면이 박스를 그림 위에 올릴 때 쓴다(backend 의 pages 응답에는 크기가 없다)
         return {"status": "SUCCEEDED", "definition": definition, "pages": _pages(pdf, r, mask_numbers), "error": None}
     except ValueError as e:

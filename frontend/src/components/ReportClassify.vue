@@ -10,8 +10,9 @@ const props = defineProps({
   categories: { type: Array, default: () => [] },
   busy: { type: Boolean, default: false },
   unit: { type: String, default: '억원' },
+  excluded: { type: Object, default: () => new Set() },   // 이 초안에서만 생성 제외(5단계 전달), 전사 공통 소명 상태는 바꾸지 않는다
 })
-const emit = defineEmits(['classify', 'load'])
+const emit = defineEmits(['classify', 'load', 'toggleInclude'])
 const dragId = ref(null), overBin = ref(null)
 const items = computed(() => props.explanations?.items || [])
 const loose = computed(() => items.value.filter(item => !item.categoryId))
@@ -29,7 +30,7 @@ function drop(categoryId) {
 
 <template>
   <div>
-    <div class="rs-cbanner">승인된 소명을 오른쪽 분류함에 끌어 놓으세요. 분류 합계가 Gap 합계와 같아지면 보고서에 그대로 쓸 수 있습니다.</div>
+    <div class="rs-cbanner">승인된 소명을 오른쪽 분류함에 끌어 놓으세요. 분류 합계가 Gap 합계와 같아지면 보고서에 그대로 쓸 수 있습니다. “포함” 해제는 이 보고서에서만 빼는 것으로, 전사 공통 소명 상태는 바꾸지 않습니다.</div>
     <div class="rs-row" style="padding:0 32px 12px">
       <span class="rs-cap">기준 월에 쌓인 승인 소명을 불러옵니다.</span>
       <button type="button" class="rs-btn ghost" :disabled="busy" @click="emit('load')">새로고침</button>
@@ -38,10 +39,11 @@ function drop(categoryId) {
     <div v-else class="rs-cls">
       <section class="rs-panel">
         <b>분류할 소명 <small class="rs-cap">{{ loose.length }}건</small></b>
-        <div v-for="item in loose" :key="item.explanationId" class="rs-gcard" :class="{ dragging: dragId === item.explanationId }" draggable="true"
+        <div v-for="item in loose" :key="item.explanationId" class="rs-gcard" :class="{ dragging: dragId === item.explanationId, excluded: excluded.has(item.explanationId) }" draggable="true"
           @dragstart="start($event, item)" @dragend="dragId = null; overBin = null">
           <div class="r"><b>{{ item.organization?.name }} · {{ item.item }}</b><span :class="tone(item.gapAmount)" :title="`${item.gapAmount}원`">{{ money(item.gapAmount) }}</span></div>
           <div class="s">{{ item.answer }}</div>
+          <label class="rs-cap"><input type="checkbox" :checked="!excluded.has(item.explanationId)" :disabled="busy" @change="emit('toggleInclude', item.explanationId)" /> 이 보고서에 포함</label>
         </div>
         <div v-if="!loose.length" class="rs-hint">{{ items.length ? '모든 소명을 분류했습니다.' : '분류할 승인 소명이 없습니다.' }}</div>
         <template v-if="explanations.reviewing?.length">
@@ -54,7 +56,8 @@ function drop(categoryId) {
         <b>분류함</b>
         <div v-for="c in categories" :key="c.id" class="rs-bin" :class="{ over: overBin === c.id }" @dragover.prevent="overBin = c.id" @dragleave="overBin = null" @drop.prevent="drop(c.id)">
           <div class="bh"><b>{{ c.name }}</b><span class="rs-cap">{{ inBin(c.id).length }}건</span></div>
-          <div v-for="item in inBin(c.id)" :key="item.explanationId" class="rs-chip"><span>{{ item.organization?.name }} · {{ item.item }} <span :class="tone(item.gapAmount)">{{ money(item.gapAmount) }}</span></span>
+          <div v-for="item in inBin(c.id)" :key="item.explanationId" class="rs-chip" :class="{ excluded: excluded.has(item.explanationId) }"><span>{{ item.organization?.name }} · {{ item.item }} <span :class="tone(item.gapAmount)">{{ money(item.gapAmount) }}</span></span>
+            <label class="rs-cap"><input type="checkbox" :checked="!excluded.has(item.explanationId)" :disabled="busy" @change="emit('toggleInclude', item.explanationId)" /> 포함</label>
             <button type="button" :disabled="busy" :aria-label="`${item.item} 분류 해제`" @click="emit('classify', item, '')">✕</button></div>
           <div v-if="!inBin(c.id).length" class="ph">여기로 끌어 놓기</div>
         </div>

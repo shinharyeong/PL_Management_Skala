@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { titleAbove, circled, eok, highlightParts, isTextual, layoutWidth, monthCell, periodText, reorder, styleCss, withStyle, blockLabel, blockSummary, detectOriginalMonth, periodWhen, shiftMonth } from './report-studio.js'
+import { titleAbove, circled, compareOf, eok, highlightParts, isTextual, layoutWidth, monthCell, needsCompare, nextCompare, nextScope, orgMode, orgSpecIssue, periodLabel, periodText, reorder, scopeNeeded, scopeOf, styleCss, withStyle, blockLabel, blockSummary, detectOriginalMonth, periodWhen, shiftMonth } from './report-studio.js'
 
 test('amounts are shown in 억원 with one decimal and a sign when asked', () => {
   assert.equal(eok('53780000000'), '537.8억')
@@ -108,6 +108,12 @@ test('3단계 블록 이름은 내부 번호 대신 제목·카드 이름·바�
   assert.equal(blockSummary(blocks[3]), '막대 · 2개 항목')
 })
 
+test('표시 번호가 있으면 2단계와 같은 번호가 3단계 블록 이름 앞에 그대로 보인다', () => {
+  const blocks = [{ id: 'b2', display_number: 7, kind: 'table', table: { rows: [[{ type: 'text', text: '사업부' }]] } }]
+  assert.equal(blockLabel(blocks[0], blocks, '표'), '#7 표 · 사업부')
+  assert.equal(blockLabel({ id: 'x', kind: '표' }, [], '표'), '표')             // 번호가 없으면(예전 저장 틀) 접두어 없이 그대로
+})
+
 test('두 단 배치에서는 읽는 순서가 아니라 위치가 가까운 위쪽 제목을 블록 제목으로 쓰고, 가려 둔 {수치} 자리는 이름에 남기지 않는다', () => {
   const blocks = [
     { id: 'l', kind: 'title', page: 1, bbox: [40, 100, 300, 120], text: 'I. 왼쪽 표 제목' },
@@ -120,4 +126,55 @@ test('두 단 배치에서는 읽는 순서가 아니라 위치가 가까운 위
   assert.equal(blockLabel(blocks[3], blocks, '차트'), '차트 · II. 오른쪽 차트 제목')
   assert.equal(blockSummary({ kind: 'numbercard', cards: [{ label: '소명 대상 Gap', delta_label: 'OP Gap {수치} · 수락 {수치}' }] }), '소명 대상 Gap (OP Gap · 수락)')
   assert.equal(blockSummary({ kind: 'numbercard', cards: [{ label: '매출', delta_label: '계획比 {수치}' }] }), '매출 (계획比)')
+})
+
+test('블록 자료 조건(spec)에 따라 기간 표시·조직 선택 필요 여부가 달라진다', () => {
+  assert.equal(periodLabel({}), '기준 월')                                                              // 분류 없음(예전 블록) → 안전한 기본값
+  assert.equal(periodLabel({ data_spec: { period: { mode: 'single' } } }), '기준 월')
+  assert.equal(periodLabel({ data_spec: { period: { mode: 'compare', compare_basis: 'yoy' } } }), '기준 월 · 전년 동월 대비')
+  assert.equal(periodLabel({ data_spec: { period: { mode: 'trend', trend_months: 11 } } }), '최근 11개월 추이')
+  assert.equal(orgMode({}), 'company')
+  assert.equal(scopeNeeded({ data_spec: { org: { mode: 'company' } } }), false)
+  assert.equal(scopeNeeded({ data_spec: { org: { mode: 'select_n' } } }), true)
+})
+
+test('조직 선택은 종류마다 다른 필드를 배열 하나로 다루고, 1개 제한·상한을 지킨다', () => {
+  const table = { kind: 'table', data_spec: { org: { mode: 'select_n', max_count: 2 } }, scope_orgs: ['F10'] }
+  assert.deepEqual(scopeOf(table), ['F10'])
+  assert.deepEqual(nextScope(table, 'F12'), ['F10', 'F12'])                     // 상한 안이면 추가
+  assert.deepEqual(nextScope({ ...table, scope_orgs: ['F10', 'F12'] }, 'F13'), ['F10', 'F12'])   // 상한(2) 넘으면 그대로
+  assert.deepEqual(nextScope(table, 'F10'), [])                                 // 이미 고른 건 다시 누르면 빠진다
+  const card = { kind: 'numbercard', data_spec: { org: { mode: 'single' } }, scope_org: 'F10' }
+  assert.deepEqual(scopeOf(card), ['F10'])
+  assert.deepEqual(nextScope(card, 'F12'), ['F12'])                             // single: 새로 고르면 이전 선택을 대체
+  const chart = { kind: 'chart', data_spec: { org: { mode: 'select_n' } }, scope: ['F10'] }
+  assert.deepEqual(nextScope(chart, 'F12'), ['F10', 'F12'])
+})
+
+test('orgSpecIssue는 체크박스로는 못 만들지만 저장 틀이 바뀌어 생길 수 있는 어긋남을 수정 방법과 함께 알려준다', () => {
+  assert.equal(orgSpecIssue({ title: '전사 요약', data_spec: { org: { mode: 'company' } }, scope_orgs: ['F10'] }),
+    "'전사 요약'은 전사 범위입니다. 조직 선택을 모두 해제해 주세요.")
+  assert.equal(orgSpecIssue({ title: '사업부 카드', data_spec: { org: { mode: 'single' } }, scope_orgs: ['F10', 'F12'] }),
+    "'사업부 카드'은 조직을 1개만 선택할 수 있습니다. 2개 중 1개만 남겨 주세요.")
+  assert.equal(orgSpecIssue({ title: '상위 변동', data_spec: { org: { mode: 'select_n', max_count: 2 } }, scope_orgs: ['F10', 'F12', 'F13'] }),
+    "'상위 변동'은 최대 2개까지 선택할 수 있습니다. 1개를 빼 주세요.")
+  assert.equal(orgSpecIssue({ data_spec: { org: { mode: 'select_n', max_count: 2 } }, scope_orgs: ['F10'] }), null)
+  assert.equal(orgSpecIssue({}), null)
+})
+
+test('두 시점 비교가 필요한 차트는 자료 A/B를 임의로 고를 수 있고, 한쪽만 바꿔도 다른 쪽은 그대로 남는다', () => {
+  const trendChart = { kind: 'chart', data_spec: { period: { mode: 'trend' } } }
+  const waterfall = { kind: 'chart', data_spec: { period: { mode: 'compare', compare_basis: 'yoy' } } }
+  const single = { kind: 'chart', data_spec: { period: { mode: 'single' } } }
+  assert.equal(needsCompare(trendChart), true)
+  assert.equal(needsCompare(waterfall), true)
+  assert.equal(needsCompare(single), false)
+  assert.equal(compareOf(trendChart), null)                                       // 아직 직접 고르지 않음(원문 글자로 자동 추정 중)
+  const base = { year: 2026, month: 11 }
+  const first = nextCompare(trendChart, 'b', { year: 2026, month: 4 }, base)
+  assert.deepEqual(first, { a: { year: 2026, month: 11, scenario: 'ACTUAL' }, b: { year: 2026, month: 4, scenario: 'ACTUAL' } })
+  const withCompare = { ...trendChart, compare: first }
+  const second = nextCompare(withCompare, 'a', { month: 10 }, base)
+  assert.deepEqual(second.a, { year: 2026, month: 10, scenario: 'ACTUAL' })
+  assert.deepEqual(second.b, { year: 2026, month: 4, scenario: 'ACTUAL' })          // b 쪽은 안 바꿨으니 그대로
 })

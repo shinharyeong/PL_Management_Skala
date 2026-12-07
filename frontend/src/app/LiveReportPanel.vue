@@ -13,19 +13,24 @@ import PnlReference from './PnlReference.vue'
 import ReportDataSelect from '../components/ReportDataSelect.vue'
 import ReportClassify from '../components/ReportClassify.vue'
 import ReportStudio from '../components/ReportStudio.vue'
-import ReportDataTable from '../components/ReportDataTable.vue'
-import { pageSizes } from '../lib/structure-review.js'
+import { numberBlocks, pageSizes } from '../lib/structure-review.js'
 import { STEP_LABELS, isTextual } from '../lib/report-studio.js'
 import '../styles/report-studio.css'
 
 const store = useAppStore()
 const steps = STEP_LABELS
 const step = ref(0), busy = ref(false), error = ref(''), notice = ref('')
-const definition = ref(null), draftName = ref('새 경영 보고서'), templates = ref([]), cursor = ref(null), metrics = ref([])
+const definition = ref(null), draftName = ref('새 경영 보고서'), templates = ref([]), cursor = ref(null), metrics = ref([]), orgs = ref([])
 const saved = ref(null), savedContent = ref(''), job = ref(null), pageImages = ref([])
 const periods = ref(null), base = ref(seoulPeriod())
 const validBase=computed(()=>periods.value?.months?.some(p=>p.month===base.value.month&&['CONFIRMED','PROVISIONAL'].includes(p.state)))
 const categories = ref([]), explanations = ref(null), editPreview = ref([])
+const excludedExplanations = ref(new Set())   // 이 초안에서만 제외(생성에서 뺀다); 전사 공통 소명 상태는 바꾸지 않는다
+function toggleExplanationInclude(id) {
+  const next = new Set(excludedExplanations.value)
+  if (next.has(id)) next.delete(id); else next.add(id)
+  excludedExplanations.value = next
+}
 /** 3단계에서 고른 금액 단위 중 가장 많이 쓴 단위(없으면 억원). 4단계 소명 금액을 이 단위로 보여 준다. */
 const reportUnit = computed(() => {
   const count = {}
@@ -33,7 +38,7 @@ const reportUnit = computed(() => {
   return Object.entries(count).sort((a, b) => b[1] - a[1])[0]?.[0] || '억원'
 })
 const COMPARISONS = ['ACTUAL_VS_PLAN', 'ESTIMATE_VS_PLAN']   // 실적 비교(기준 월 항목)와 추정 비교(기준 월+1 항목)를 모두 불러와 한 목록으로 쓴다. 화면에서 고르지 않는다.
-const results = ref(null), question = ref(''), queryResult = ref(null), metricCode = ref(''), metricName = ref('')
+const results = ref(null)
 const instruction = ref(''), editResult = ref(null), editSource = ref(''), undo = ref(null)
 const addedKind = ref('metric_table'), addedMetric = ref('영업이익')
 const pdfInput = ref(null), uploading = ref(false), controller = new AbortController()
@@ -89,6 +94,7 @@ async function initialize() {
     metrics.value.push(...(response.items || [])); metricCursor = response.nextCursor
   } while (metricCursor)
   categories.value = (await reportRequest(api, 'categories')).items || []
+  orgs.value = (await reportRequest(api, 'organizations')).items?.map(o => ({ code: o.code, name: o.name })) || []
 }
 onMounted(() => run(initialize))
 
@@ -105,9 +111,9 @@ onBeforeUnmount(() => { controller.abort(); clearImages(); document.body.classLi
  * Side Effects: 편집·조회·저장 상태 초기화.
  */
 function openDefinition(value, record = null) {
-  definition.value = reportDefinition(value); saved.value = record
+  definition.value = numberBlocks(reportDefinition(value)); saved.value = record
   savedContent.value = record ? JSON.stringify(definition.value) : ''
-  results.value = null; editResult.value = null; undo.value = null; queryResult.value = null
+  results.value = null; editResult.value = null; undo.value = null
   step.value = record ? 2 : 1
 }
 
@@ -181,7 +187,7 @@ function acknowledgeBlock(block) { block.needs_review = []; invalidate() }
  * Args: month 선택한 월 숫자. Returns: 없음. Raises: 없음.
  * Side Effects: 기준 월과 데이터·소명·질문 결과를 변경한다.
  */
-function changeMonth(month) { base.value.month = month; invalidate(); explanations.value = null; queryResult.value = null }
+function changeMonth(month) { base.value.month = month; invalidate(); explanations.value = null; excludedExplanations.value = new Set() }
 
 /** 선택한 기간 관계를 서버의 기준 월 규칙으로 변환한다.
  * Args: block 편집할 블록, rule base 또는 base_offset. Returns: 없음. Raises: 없음.
@@ -200,12 +206,30 @@ function changeOffset(block, offset) {
   invalidate()
 }
 
+/** 블록의 조직 범위를 바꾼다. 비우면(전체 선택 해제) 적재된 조직 전체를 그대로 쓴다.
+ * 서버 계약의 필드 이름이 종류마다 다르다(표: scope_orgs 배열, 차트: scope 배열, 숫자 카드: scope_org 단일 코드) — 화면은 몰라도 되게 여기서 맞춘다.
+ * Args: block 블록, codes 포함할 조직 코드 목록. Returns: 없음. Raises: 없음. Side Effects: 블록 정의 변경. */
+function changeScope(block, codes) {
+  if (block.kind === 'numbercard') block.scope_org = codes[0] || undefined
+  else if (block.kind === 'chart') block.scope = codes.length ? codes : undefined
+  else block.scope_orgs = codes.length ? codes : undefined
+  invalidate()
+}
+
+/** 두 자료(A·B) 비교 차트의 각 자료 연·월·실적/계획/추정을 바꾼다(원본 글자 추측 대신 사용자가 직접 고른 조건).
+ * Args: block 차트 블록, next {a,b} 전체. Returns: 없음. Raises: 없음. Side Effects: 블록 정의 변경. */
+function changeCompare(block, next) {
+  block.compare = next
+  invalidate()
+}
+
 
 /** 사용자가 고른 종류의 빈 보고 블록을 추가한다.
- * Args: 없음. Returns: 없음. Raises: Error 잘못된 정의.
- * Side Effects: 현재 정의 변경; 숫자는 채우기 전까지 생성하지 않는다.
+ * Args: 없음. Returns: Promise<void>. Raises: Error 잘못된 정의, HTTP 오류.
+ * Side Effects: 현재 정의 변경. 이미 채운 결과가 있으면(5단계) 새 블록 값만 조회해 이어 붙이고, 그 전이면(1단계) 그대로 둔다.
  */
-function addBlock() {
+async function addBlock() {
+  const before = new Set(definition.value.blocks.map(block => block.id))
   if (addedKind.value === 'paragraph') {
     let index = definition.value.blocks.length + 1
     while (definition.value.blocks.some(block => block.id === `text-${index}`)) index++
@@ -216,24 +240,31 @@ function addBlock() {
         : { type: 'metric_table', metrics: [addedMetric.value], compare: ['계획'] }
     definition.value = applyReportProposals(definition.value, [{ op: 'add_block', patch: { spec } }])
   }
-  invalidate()
+  numberBlocks(definition.value)
+  const added = definition.value.blocks.filter(block => !before.has(block.id))
+  if (results.value && added.length) {
+    const data = await reportRequest(api, 'data', { base: { ...base.value }, blocks: added })
+    results.value = { ...results.value, blocks: [...results.value.blocks, ...(data.blocks || [])] }
+  } else {
+    invalidate()
+  }
 }
 
 /** 한 블록을 이동하거나 삭제한다.
  * Args: id 블록 ID, direction up/down/remove.
  * Returns: 없음. Raises: Error 잘못된 편집 대상.
- * Side Effects: 화면 정의 변경.
+ * Side Effects: 화면 정의 변경. 이동은 기존 결과를 그대로 두고, 삭제는 그 블록의 결과만 지운다(전체를 비우지 않는다).
  */
 function changeBlock(id, direction) {
   definition.value = applyReportProposals(definition.value, [{ op: direction === 'remove' ? 'remove_block' : 'move_block', target: id, patch: { direction } }])
-  invalidate()
+  if (direction === 'remove' && results.value) results.value = { ...results.value, blocks: results.value.blocks.filter(block => block.id !== id) }
 }
 
 /** 기준 연도의 조회 가능 월과 소명 상태를 갱신한다.
  * Args: 없음. Returns: Promise<void>. Raises: HTTP 오류.
  * Side Effects: 서버 조회와 오래된 결과 초기화.
  */
-async function changeYear() { periods.value = await reportRequest(api, 'periods', base.value);const available=periods.value.months?.filter(p=>['CONFIRMED','PROVISIONAL'].includes(p.state))||[];if(!available.some(p=>p.month===base.value.month))base.value.month=available.at(-1)?.month||null; invalidate(); explanations.value = null; queryResult.value = null }
+async function changeYear() { periods.value = await reportRequest(api, 'periods', base.value);const available=periods.value.months?.filter(p=>['CONFIRMED','PROVISIONAL'].includes(p.state))||[];if(!available.some(p=>p.month===base.value.month))base.value.month=available.at(-1)?.month||null; invalidate(); explanations.value = null; excludedExplanations.value = new Set() }
 
 /** InputNumber가 확정한 연도로 조회 가능 월을 갱신한다.
  * Args: year 확정한 연도 숫자. Returns: Promise<boolean>. Raises: 없음(화면 오류로 표시).
@@ -258,20 +289,24 @@ async function loadExplanations() {
   if(got.length!==COMPARISONS.length)throw new Error('일부 소명을 불러오지 못했습니다. 새로고침으로 실적·추정 소명을 모두 불러온 뒤 진행해 주세요.')
   const total = key => got.reduce((sum, entry) => sum + (Number(entry.result.value[key]) || 0), 0)
   const seen = new Set()
+  const overrides = definition.value?.explanationClassification || {}                 // 이 초안에서만 바꾼 분류(전사 공통 상태는 그대로 둔다)
   const items = got.flatMap(entry => (entry.result.value.items || []).map(item => ({ ...item, comparison: entry.comparison })))
     .filter(item => !seen.has(item.explanationId) && seen.add(item.explanationId))
-  explanations.value = { ...got[0].result.value, items, reviewing: got.flatMap(entry => entry.result.value.reviewing || []),
-    gapTotal: total('gapTotal'), classifiedTotal: total('classifiedTotal'), matchesGapTotal: got.every(entry => entry.result.value.matchesGapTotal) }
+    .map(item => Object.hasOwn(overrides, item.explanationId) ? { ...item, categoryId: overrides[item.explanationId] || null } : item)
+  const reviewing = got.flatMap(entry => entry.result.value.reviewing || [])
+  const classifiedTotal = items.reduce((sum, item) => sum + (item.categoryId ? Number(item.gapAmount) || 0 : 0), 0)
+  explanations.value = { ...got[0].result.value, items, reviewing, gapTotal: total('gapTotal'), classifiedTotal,
+    matchesGapTotal: classifiedTotal === total('gapTotal') && !reviewing.length }
 }
 
-/** 소명 분류를 사용자가 선택한 값으로 저장한다.
+/** 소명 분류를 이 초안에서만 바꾼다(전사 공통 소명 분류는 건드리지 않는다).
  * Args: item 소명 카드, categoryId 분류 ID 또는 빈 문자열.
- * Returns: Promise<void>. Raises: HTTP 오류.
- * Side Effects: 서버 분류 저장 후 최신 합계 조회.
+ * Returns: void. Raises: 없음.
+ * Side Effects: definition.explanationClassification(초안 안에 저장되어 틀과 함께 저장·재사용됨)과 화면 목록 갱신.
  */
-async function classify(item, categoryId) {
-  await reportRequest(api, 'classify', { id: item.explanationId, categoryId, comparison: item.comparison || COMPARISONS[0] })
-  await loadExplanations()
+function classifyLocally(item, categoryId) {
+  definition.value.explanationClassification = { ...(definition.value.explanationClassification || {}), [item.explanationId]: categoryId || null }
+  loadExplanations()
 }
 
 /** 현재 블록을 기준 월의 실제 데이터로 채운다.
@@ -281,7 +316,9 @@ async function classify(item, categoryId) {
 async function fill() {
   if(!validBase.value)throw new Error('데이터가 있는 기준 월을 선택해 주세요.')
   await loadExplanations()
+  const confirmed = (explanations.value?.items || []).map(item => ({ id: item.explanationId, included: !excludedExplanations.value.has(item.explanationId) }))
   const value = reportDefinition(definition.value)
+  for (const block of value.blocks) if (['table', 'spec_table', 'explist', 'title', 'paragraph', 'footnote'].includes(block.kind)) block.explanations = confirmed   // 표의 원인 칸뿐 아니라 소명 목록·문장도 같은 포함/제외를 쓰게(서버가 다시 검증)
   results.value = await reportRequest(api, 'data', { base: { ...base.value }, blocks: value.blocks })
   for (const block of definition.value.blocks) {
     const result = results.value.blocks?.find(item => item.id === block.id)
@@ -290,34 +327,6 @@ async function fill() {
   step.value = 4
 }
 
-/** 자연어 질문의 SQL과 데이터 미리보기를 요청한다.
- * Args: 없음. Returns: Promise<void>. Raises: HTTP 오류.
- * Side Effects: 읽기 전용 조회와 화면 응답 갱신.
- */
-async function ask() { queryResult.value = await reportRequest(api, 'query', { question: question.value.trim(), base: { ...base.value } }) }
-
-/** 모호한 질문에 대한 선택을 원래 질문에 덧붙이고 지난 조회를 비운다.
- * Args: option 서버가 제안한 확인 선택지.
- * Returns: 없음. Raises: 없음.
- * Side Effects: 질문 입력과 조회 결과만 변경한다.
- */
-function clarifyQuestion(option) {
-  const label = typeof option === 'string' ? option : option.label
-  question.value = `${question.value}\n추가 조건: ${label}`.slice(0, 1000)
-  queryResult.value = null
-}
-
-/** 확인한 질문 결과를 재사용할 지표로 등록한다.
- * Args: 없음. Returns: Promise<void>. Raises: HTTP·SQL 검증 오류.
- * Side Effects: 서버 지표 사전 저장과 블록 추가.
- */
-async function registerMetric() {
-  await confirmBusinessAction({title:'지표 사전에 등록할까요?',confirmLabel:'지표 등록',message:'확인한 SQL을 재사용할 수 있는 지표로 저장합니다.',details:[{label:'지표',value:metricName.value},{label:'코드',value:metricCode.value},{label:'SQL',value:queryResult.value?.sql}]})
-  const metric = await reportRequest(api, 'metric', { code: metricCode.value.trim(), name: metricName.value.trim(), description: question.value, sqlText: queryResult.value.sql })
-  metrics.value = [...metrics.value, metric]
-  addMetric(metric.id); metricCode.value = ''; metricName.value = ''
-  notice.value = '지표를 저장하고 보고서에 추가했습니다.'
-}
 
 /** 저장된 지표를 자료 틀에 참조로 추가한다.
  * Args: id 서버 지표 ID. Returns: 없음. Raises: 없음.
@@ -363,7 +372,7 @@ async function acceptEdit() {
   if(!proposals.length)throw new Error('적용할 편집안이 없습니다.')
   await confirmBusinessAction({title:'AI 편집안을 적용할까요?',confirmLabel:'편집안 적용',message:'확인한 변경안을 현재 보고서에 적용합니다.',impact:'적용 후 되돌리기로 이전 구성으로 돌아갈 수 있습니다.',details:[{label:'보고서',value:definition.value.name},{label:'변경',value:proposals.map(p=>({add_block:'블록 추가',remove_block:'블록 삭제',move_block:'블록 이동',set_style:'서식 변경',update_block:'블록 수정'}[p.op]||'블록 변경')+' · '+(definition.value.blocks.find(b=>b.id===p.target)?.title||'선택한 블록')).join('\n')}]})
   if (JSON.stringify(definition.value) !== editSource.value) throw new Error('자료 구성이 바뀌었습니다. 편집안을 다시 요청해 주세요.')
-  const next = applyReportProposals(definition.value, proposals)
+  const next = numberBlocks(applyReportProposals(definition.value, proposals))
   undo.value = JSON.stringify(definition.value); definition.value = next; invalidate(); await fill()
 }
 
@@ -371,7 +380,12 @@ async function acceptEdit() {
  * Args: 없음. Returns: 없음. Raises: 없음.
  * Side Effects: 정의 복원과 결과 초기화.
  */
-function undoEdit() { if (undo.value) { definition.value = JSON.parse(undo.value); undo.value = null; invalidate() } }
+async function undoEdit() {
+  if (!undo.value) return
+  const hadResults = !!results.value
+  definition.value = JSON.parse(undo.value); undo.value = null; invalidate()
+  if (hadResults) await fill()                                                  // 되돌린 뒤에도 빈 화면으로 두지 않고 복원한 조건으로 바로 다시 채운다
+}
 
 /** 현재 구성을 새 틀 또는 기존 틀의 다음 버전으로 저장한다.
  * Args: 없음. Returns: Promise<void>. Raises: HTTP·버전 충돌 오류.
@@ -428,7 +442,7 @@ function printReport() {
 async function restart() {
   if (busy.value) return
   if (dirty.value) try { await confirmBusinessAction({ title: '처음으로 돌아갈까요?', confirmLabel: '처음으로', message: '저장하지 않은 변경은 사라집니다. 저장한 틀과 서버 데이터는 그대로예요.', impact: '시작 화면에서 PDF나 저장한 틀을 다시 고를 수 있습니다.', details: [{ label: '보고서', value: definition.value?.name || '' }] }) } catch { return }       // 확인 창에서 취소하면 그대로 둔다
-  definition.value = null; saved.value = null; savedContent.value = ''; results.value = null; editResult.value = null; undo.value = null; queryResult.value = null
+  definition.value = null; saved.value = null; savedContent.value = ''; results.value = null; editResult.value = null; undo.value = null
   explanations.value = null; editPreview.value = []; error.value = ''; notice.value = ''; step.value = 0
 }
 
@@ -441,14 +455,15 @@ function goto(next) {
   if(next>=3&&!validBase.value){error.value='데이터가 있는 기준 월을 선택해 주세요.';return}
   step.value = next
   if (next === 3 && !explanations.value) run(loadExplanations)   // 소명 분류 단계에 처음 들어오면 쌓인 승인 소명을 불러온다
+  if (next === 4 && !results.value && validBase.value) run(fill)  // 위 단계 탭으로 바로 5단계에 와도(4단계 '보고서 생성'을 거치지 않아도) 빈 화면 대신 바로 채운다
 }
 </script>
 
 
 <template>
-  <section class="rs viewport-screen" v-table-viewport="48" tabindex="0" aria-label="보고서 생성 콘텐츠">
+  <section class="rs viewport-screen" v-table-viewport="48" tabindex="0" aria-label="보고서 자료 만들기 콘텐츠">
     <header class="rs-top">
-      <div class="rs-brand"><b>보고서 만들기</b><span>PDF나 저장한 틀로 시작해 확인한 데이터로 채웁니다</span></div>
+      <div class="rs-brand"><b>보고서 자료 만들기</b><span>PDF나 저장한 틀로 시작해 확인한 데이터로 채웁니다</span></div>
       <button v-if="step > 0" type="button" class="rs-home" :disabled="busy" title="지금 작업을 닫고 PDF·저장한 틀 고르는 첫 화면으로 돌아갑니다" @click="restart">↺ 처음으로</button>
       <nav class="rs-steps" aria-label="보고서 작성 단계">
         <button v-for="(label, i) in steps" :key="label" type="button" class="rs-step" :class="{ on: step === i, done: step > i }" :disabled="busy || (i > 0 && !definition)" :aria-current="step === i ? 'step' : undefined" @click="goto(i)">{{ i + 1 }}. {{ label }}</button>
@@ -473,39 +488,26 @@ function goto(next) {
           <div class="rs-extra"><div class="rs-addmenu"><label for="rs-s1-kind">항목 추가</label>
             <select id="rs-s1-kind" v-model="addedKind" :disabled="busy"><option value="metric_table">손익 표</option><option value="chart">조직별 차트</option><option value="numbercard">숫자 카드</option><option value="paragraph">문장</option></select>
             <select v-if="addedKind !== 'paragraph'" v-model="addedMetric" aria-label="지표" :disabled="busy"><option>매출</option><option>영업비용</option><option>영업이익</option></select>
-            <button type="button" class="rs-btn ghost" style="height:32px" :disabled="busy" @click="addBlock">+ 추가</button></div></div>
+            <button type="button" class="rs-btn ghost" style="height:32px" :disabled="busy" @click="run(addBlock)">+ 추가</button></div></div>
         </template>
 
         <template v-else-if="step === 2">
           <div class="rs-bar"><div class="rs-bar-acts"><button type="button" class="back-link" :disabled="busy" @click="goto(1)">구성 확인</button></div>
             <div class="rs-bar-acts"><button type="button" class="rs-btn" :disabled="busy || !validBase" @click="goto(3)">소명 분류</button></div></div>
-          <ReportDataSelect :definition="definition" :base="base" :periods="periods" :metrics="metrics" :busy="busy"
-            @year="changeYearValue" @month="changeMonth" @period="changePeriod" @offset="changeOffset" @edited="invalidate" @addMetric="addMetric" />
-          <div class="rs-extra rs-panel">
-            <b>데이터에 질문하기</b>
-            <form class="rs-row" @submit.prevent="run(ask)"><input v-model="question" class="rs-input" style="flex:1;min-width:200px" maxlength="1000" placeholder="계획 대비 영업이익 차이가 큰 조직을 알려줘" aria-label="데이터에 질문하기" required :disabled="busy" @input="queryResult = null" /><button type="submit" class="rs-btn" :disabled="busy || !question.trim()">조회</button></form>
-            <div v-if="queryResult" class="rs-hint">
-              <p style="margin:0 0 6px">{{ queryResult.explanation || queryResult.clarifyQuestion || queryResult.message || queryResult.status }}</p>
-              <div class="rs-acts"><button v-for="option in queryResult.clarifyOptions || []" :key="String(option)" type="button" class="rs-btn ghost" :disabled="busy" @click="clarifyQuestion(option)">{{ typeof option === 'string' ? option : option.label }}</button></div>
-              <ReportDataTable v-if="queryResult.preview" :data="{ table: queryResult.preview }" />
-              <form v-if="queryResult.status === 'OK' && queryResult.sql" class="rs-row" style="margin-top:8px" @submit.prevent="run(registerMetric)">
-                <input v-model="metricCode" class="rs-input" style="width:180px" pattern="[A-Z][A-Z0-9_]{1,79}" placeholder="지표 코드 OP_BY_ORG" aria-label="지표 코드" required :disabled="busy" />
-                <input v-model="metricName" class="rs-input" style="width:200px" maxlength="200" placeholder="지표 이름" aria-label="지표 이름" required :disabled="busy" />
-                <button type="submit" class="rs-btn" :disabled="busy">확인한 조회를 지표로 저장·추가</button></form>
-            </div>
-          </div>
+          <ReportDataSelect :definition="definition" :base="base" :periods="periods" :metrics="metrics" :orgs="orgs" :busy="busy"
+            @year="changeYearValue" @month="changeMonth" @period="changePeriod" @offset="changeOffset" @scope="changeScope" @compare="changeCompare" @edited="invalidate" @addMetric="addMetric" />
         </template>
 
         <template v-else-if="step === 3">
           <div class="rs-bar"><div class="rs-bar-acts"><button type="button" class="back-link" :disabled="busy" @click="goto(2)">데이터 선택</button></div>
             <div class="rs-bar-acts"><button type="button" class="rs-btn" :disabled="busy || !validBase || !explanations" @click="run(fill)">보고서 생성</button></div></div>
-          <ReportClassify :explanations="explanations" :categories="assignable" :unit="reportUnit" :busy="busy"
-            @classify="(item, id) => run(() => classify(item, id))" @load="run(loadExplanations)" />
+          <ReportClassify :explanations="explanations" :categories="assignable" :unit="reportUnit" :busy="busy" :excluded="excludedExplanations"
+            @classify="classifyLocally" @load="run(loadExplanations)" @toggleInclude="toggleExplanationInclude" />
         </template>
 
         <ReportStudio v-else :definition="definition" :results="results" :base="base" :busy="busy" :canUndo="!!undo" :editResult="editResult" :preview="editPreview" :saved="saved" :dirty="!!dirty"
-          @back="goto(3)" @fill="run(fill)" @undo="undoEdit" @png="run(exportPng)" @print="run(printReport)" @save="run(saveTemplate)" @xlsx="run(exportExcel)"
-          @reorder="definition.blocks = $event" @edited="invalidate" @remove="changeBlock($event, 'remove')" @add="addedKind = $event.kind; addedMetric = $event.metric; addBlock()"
+          @back="goto(3)" @fill="run(fill)" @undo="run(undoEdit)" @png="run(exportPng)" @print="run(printReport)" @save="run(saveTemplate)" @xlsx="run(exportExcel)"
+          @reorder="definition.blocks = $event" @remove="changeBlock($event, 'remove')" @add="addedKind = $event.kind; addedMetric = $event.metric; run(addBlock)"
           @edit="instruction = $event; run(requestEdit)" @accept="run(acceptEdit)" @dismiss="editResult = null" />
       </template>
     </fieldset>

@@ -1,20 +1,37 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { blockLabel, blockSummary, detectOriginalMonth, isTextual, monthCell, periodWhen } from '../lib/report-studio.js'
+import { blockLabel, blockSummary, compareOf, detectOriginalMonth, isTextual, monthCell, needsCompare, nextCompare, nextScope, orgMode, orgSpecIssue, periodLabel, scopeNeeded, scopeOf, SCENARIO_KO, specOf } from '../lib/report-studio.js'
 import { kindLabel } from '../lib/structure-review.js'
 
-/** 보고서 만들기 3단계(데이터): 공통 기준 월과 블록별 기간·단위. 서버 호출은 하지 않고 이벤트로 알린다.
- * Props: definition 자료 틀, base {year, month}, periods 서버가 준 월별 상태, metrics 등록된 지표, busy.
- * Emits: year(숫자), month(숫자), period(block, rule), offset(block, 개월), edited, addMetric(id). 단위는 block.unit 을 직접 바꾼다. */
+/** 보고서 만들기 3단계(데이터): 공통 기준 월과 블록별 기간·조직·단위. 서버 호출은 하지 않고 이벤트로 알린다.
+ * 블록마다 2단계에서 확인한 자료 조건(block.data_spec)만큼만 선택지를 보여준다 — 필요 없는 블록엔 기간·조직 조정 자체를 주지 않는다.
+ * Props: definition 자료 틀, base {year, month}, periods 서버가 준 월별 상태, metrics 등록된 지표, orgs 적재된 조직 목록, busy.
+ * Emits: year(숫자), month(숫자), period(block, rule), offset(block, 개월), scope(block, 코드 배열), edited, addMetric(id). 단위는 block.unit 을 직접 바꾼다. */
 const props = defineProps({
   definition: { type: Object, required: true },
   base: { type: Object, required: true },
   periods: { type: Object, default: null },
   metrics: { type: Array, default: () => [] },
+  orgs: { type: Array, default: () => [] },
   busy: { type: Boolean, default: false },
 })
-const emit = defineEmits(['year', 'month', 'period', 'offset', 'edited', 'addMetric'])
+const emit = defineEmits(['year', 'month', 'period', 'offset', 'scope', 'compare', 'edited', 'addMetric'])
+function toggleOrg(block, code) { emit('scope', block, nextScope(block, code)) }
+function setCompare(block, side, patch) { emit('compare', block, nextCompare(block, side, patch, props.base)) }
+const YEARS = Array.from({ length: 5 }, (_, i) => props.base.year - 2 + i)
+const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1)
 const open = ref(null)
+const orgQuery = ref({})
+const filteredOrgs = block => {
+  const q = (orgQuery.value[block.id] || '').trim().toLowerCase()
+  return q ? props.orgs.filter(o => o.name.toLowerCase().includes(q) || o.code.toLowerCase().includes(q)) : props.orgs
+}
+function selectAll(block) {
+  const spec = specOf(block).org || {}
+  const codes = filteredOrgs(block).map(o => o.code)
+  emit('scope', block, Number.isInteger(spec.max_count) ? codes.slice(0, spec.max_count) : codes)
+}
+function clearScope(block) { emit('scope', block, []) }
 const UNITS = ['원', '천원', '만원', '백만원', '억원', '조원']
 const allUnit = ref('')
 const STATE_LABEL = { def: '확정 자료', prov: '잠정 자료', none: '데이터 없음' }
@@ -74,16 +91,51 @@ const gotoOriginal = () => { if (!original.value) return; if (original.value.yea
       <div class="rs-tbl">
         <div class="rs-tr th"><span>블록</span><span>채울 내용</span><span>읽을 기간</span><span>단위</span></div>
         <template v-for="block in dataBlocks" :key="block.id">
-          <button type="button" class="rs-tr" :class="{ sel: open === block.id }" @click="open = open === block.id ? null : block.id">
-            <span class="rs-bname">{{ nameOf(block) }}</span><span class="rs-bfill">{{ fillsOf(block) }}</span><span :class="{ shifted: block.period?.rule === 'base_offset' && Number(block.period.offset) }">{{ periodWhen(block, base) }}</span><span>{{ block.unit || '억원' }}</span>
+          <button type="button" class="rs-tr" :class="{ sel: open === block.id, issue: !!orgSpecIssue(block) }" @click="open = open === block.id ? null : block.id">
+            <span class="rs-bname">{{ nameOf(block) }}</span>
+            <span class="rs-bfill">{{ fillsOf(block) }}<template v-if="scopeNeeded(block)"> · <b>사업부 선택 · 현재 {{ scopeOf(block).length || '전체' }}{{ scopeOf(block).length ? '개' : '' }}</b></template></span>
+            <span :class="{ shifted: block.period?.rule === 'base_offset' && Number(block.period.offset) }">{{ periodLabel(block) }}</span><span>{{ block.unit || '억원' }}</span>
           </button>
+          <div v-if="orgSpecIssue(block)" class="rs-hint rs-vbad">{{ orgSpecIssue(block) }}</div>
           <div v-if="open === block.id" class="rs-pctl">
-            <span>기준 월과의 관계</span>
-            <button type="button" :class="{ on: (block.period?.rule || 'base') === 'base' }" :disabled="busy" @click="emit('period', block, 'base')">기준 월</button>
-            <button type="button" :class="{ on: block.period?.rule === 'base_offset' }" :disabled="busy" @click="emit('period', block, 'base_offset')">기준 월에서 이동</button>
-            <template v-if="block.period?.rule === 'base_offset'">
-              <label :for="`rs-off-${block.id}`">이동(개월)</label>
-              <input :id="`rs-off-${block.id}`" type="number" min="-24" max="24" step="1" :value="block.period.offset" :disabled="busy" @change="emit('offset', block, $event.target.value === '' ? 0 : Number($event.target.value))" />
+            <template v-if="needsCompare(block)">
+              <span>자료 A · B 비교(기본값: {{ periodLabel(block) }})</span>
+              <div class="rs-row" v-for="side in ['a', 'b']" :key="side">
+                <b style="width:56px">자료 {{ side.toUpperCase() }}</b>
+                <select :disabled="busy" :value="(compareOf(block)?.[side]?.year) ?? base.year" @change="setCompare(block, side, { year: Number($event.target.value) })">
+                  <option v-for="y in YEARS" :key="y" :value="y">{{ y }}년</option>
+                </select>
+                <select :disabled="busy" :value="(compareOf(block)?.[side]?.month) ?? base.month" @change="setCompare(block, side, { month: Number($event.target.value) })">
+                  <option v-for="mo in MONTHS" :key="mo" :value="mo">{{ mo }}월</option>
+                </select>
+                <select :disabled="busy" :value="(compareOf(block)?.[side]?.scenario) ?? 'ACTUAL'" @change="setCompare(block, side, { scenario: $event.target.value })">
+                  <option v-for="(label, code) in SCENARIO_KO" :key="code" :value="code">{{ label }}</option>
+                </select>
+              </div>
+              <div class="rs-cap">YoY·MoM은 원본에서 읽은 기본 추천입니다. 두 자료의 연·월·실적/계획/추정을 자유롭게 바꿀 수 있습니다(예: 2026년 11월 실적 vs 2026년 4월 실적).</div>
+            </template>
+            <template v-else-if="specOf(block).period?.allow_user_shift">
+              <span>기준 월과의 관계</span>
+              <button type="button" :class="{ on: (block.period?.rule || 'base') === 'base' }" :disabled="busy" @click="emit('period', block, 'base')">기준 월</button>
+              <button type="button" :class="{ on: block.period?.rule === 'base_offset' }" :disabled="busy" @click="emit('period', block, 'base_offset')">기준 월에서 이동</button>
+              <template v-if="block.period?.rule === 'base_offset'">
+                <label :for="`rs-off-${block.id}`">이동(개월)</label>
+                <input :id="`rs-off-${block.id}`" type="number" min="-24" max="24" step="1" :value="block.period.offset" :disabled="busy" @change="emit('offset', block, $event.target.value === '' ? 0 : Number($event.target.value))" />
+              </template>
+            </template>
+            <div v-else class="rs-cap">{{ periodLabel(block) }} — 블록 자신의 글에 다른 날짜가 없어 조정할 수 없습니다.</div>
+            <template v-if="scopeNeeded(block) && orgs.length">
+              <span>조직 범위{{ orgMode(block) === 'single' ? '(1개만)' : '' }}</span>
+              <div class="rs-row">
+                <input type="search" class="rs-input" style="width:160px" placeholder="조직 검색" :value="orgQuery[block.id] || ''" :disabled="busy" @input="orgQuery = { ...orgQuery, [block.id]: $event.target.value }" />
+                <button v-if="orgMode(block) !== 'single'" type="button" class="rs-btn ghost" style="height:30px" :disabled="busy" @click="selectAll(block)">전체 선택</button>
+                <button type="button" class="rs-btn ghost" style="height:30px" :disabled="busy || !scopeOf(block).length" @click="clearScope(block)">선택 해제</button>
+              </div>
+              <div class="rs-scope">
+                <label v-for="org in filteredOrgs(block)" :key="org.code" class="rs-chip"><input :type="orgMode(block) === 'single' ? 'radio' : 'checkbox'" :checked="scopeOf(block).includes(org.code)" :disabled="busy" @change="toggleOrg(block, org.code)" />{{ org.name }}</label>
+                <div v-if="!filteredOrgs(block).length" class="rs-cap">검색과 일치하는 조직이 없습니다.</div>
+              </div>
+              <div class="rs-cap">{{ scopeOf(block).length ? `${scopeOf(block).length}개 선택(원본보다 많이 골라도 결과 행이 그만큼 늘어납니다)` : `전체(적재된 조직 전부${specOf(block).org?.default_count ? `, 원본은 ${specOf(block).org.default_count}개` : ''})` }}</div>
             </template>
             <label :for="`rs-unit-${block.id}`">금액 단위</label>
             <select :id="`rs-unit-${block.id}`" :value="block.unit || '억원'" @change="block.unit = $event.target.value; emit('edited')"><option v-for="u in UNITS" :key="u" :value="u">{{ u }}</option></select>
