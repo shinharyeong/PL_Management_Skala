@@ -394,8 +394,8 @@
 #app .main-content:not(.home-overview) .current-reviews :is(.review-group, .review-period) > summary:hover { background: #eef1ef; }
 #app .main-content:not(.home-overview) .current-reviews :is(.review-group, .review-period) > summary:focus-visible { outline: 2px solid var(--lp-green); outline-offset: 1px; }
 #app .main-content:not(.home-overview) .current-reviews .review-item { margin-bottom: 6px; padding: 10px 12px; border: 1px solid var(--lp-line); border-radius: 10px; background: #ffffff; color: var(--lp-ink); box-shadow: none; transition: border-color .15s ease-out, background-color .15s ease-out; }
-#app .main-content:not(.home-overview) .current-reviews .review-item:hover:not(:disabled):not(.active) { border-color: #c9dfd2; background: #ffffff; color: var(--lp-ink); }
-#app .main-content:not(.home-overview) .current-reviews .review-item.active { border-color: #c9dfd2; background: var(--lp-green-tint); color: var(--lp-ink); box-shadow: inset 3px 0 0 var(--lp-green); }
+#app .main-content:not(.home-overview) .current-reviews .p-button.review-item:hover:not(:disabled):not(.active) { border-color: #c9dfd2; background: #f6faf7; color: var(--lp-ink); }
+#app .main-content:not(.home-overview) .current-reviews .p-button.review-item:not(.p-button-secondary):not(.p-button-text):not(.p-button-outlined).active, #app .main-content:not(.home-overview) .current-reviews .p-button.review-item:not(.p-button-secondary):not(.p-button-text):not(.p-button-outlined).active:hover:not(:disabled) { border-color: #c9dfd2; background: var(--lp-green-tint); color: var(--lp-ink); box-shadow: inset 3px 0 0 var(--lp-green); }
 #app .main-content:not(.home-overview) .current-reviews .review-item:focus-visible { outline: 2px solid var(--lp-green); outline-offset: 2px; }
 #app .main-content:not(.home-overview) .current-reviews .review-item-content { gap: 3px; }
 #app .main-content:not(.home-overview) .current-reviews .review-item-content strong { font-size: 13px; font-weight: 700; }
