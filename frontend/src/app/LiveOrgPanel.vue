@@ -35,6 +35,10 @@ const reviewsVersion=ref(0)
 const file=ref(null),submission=ref(null),diagnostics=ref(null),preview=ref(null),reply=ref(''),request=ref(null),loading=ref(false)
 const dragOver=ref(false)
 const statusClass=value=>['REJECTED','RESUBMIT_REQUESTED'].includes(value)?'recheck':value==='APPROVED'?'approved':value==='PENDING'?'progress':'waiting'
+/** 요청 카드의 종류(알림 카드와 같은 색 구분용). */
+const requestKind=item=>item.isResubmit?'resubmit':item.kind==='EXPLANATION'?'explanation':'submission'
+/** 회신 기한이 지났는지. */
+const isOverdue=value=>!!value&&new Date(value).getTime()<Date.now()
 function dropFile(event){dragOver.value=false;chooseFile({files:Array.from(event.dataTransfer?.files||[])})}
 const fileInput=ref(null),fileError=ref(''),historyType=ref('monthly'),historyYear=ref('all'),historyMonth=ref('all'),historyStatus=ref('all'),openHistoryId=ref('')
 const historyKind=computed(()=>historyType.value==='annual'?'ANNUAL_PLAN':'MONTHLY_ACTUAL')
@@ -163,8 +167,8 @@ async function template(){await store.run(async()=>{const blob=await store.api('
     <section class="card org-card" aria-labelledby="org-open-title">
       <div class="org-section-heading"><h2 id="org-open-title"><span data-copy-key="organizationText.text002">{{ copy.organizationText.text002 }}</span></h2></div>
       <div class="task-card-grid task-request-grid">
-      <article v-for="item in store.orgRequests" :key="item.id" class="org-request-card" :class="{'org-resubmit':item.isResubmit}">
-        <div class="org-live-request-content"><span class="badge" :class="item.isResubmit?'recheck':item.kind==='EXPLANATION'?'progress':'submitted'">{{item.isResubmit?'재제출 필요':item.kind==='EXPLANATION'?'소명 요청':'제출 요청'}}</span><h3>{{item.title}}</h3><div v-if="item.reviewComment" class="org-rerequest-comment"><strong><span data-copy-key="organizationText.text004">{{ copy.organizationText.text004 }}</span></strong><p>{{item.reviewComment}}</p></div><p v-if="item.gapCriteria" class="org-request-message"><strong>소명 작성 기준</strong> · {{submissionGapLabel(item.gapCriteria)}}</p><p v-if="item.message" class="org-request-message">{{item.message}}</p><p class="muted"><span data-copy-key="organizationText.text005">{{ copy.organizationText.text005 }}</span> {{date(item.dueAt)}}</p></div>
+      <article v-for="item in store.orgRequests" :key="item.id" class="org-request-card" :class="['org-request-kind-'+requestKind(item),{'org-resubmit':item.isResubmit}]">
+        <div class="org-live-request-content"><span class="org-request-type">{{item.isResubmit?'재제출 필요':item.kind==='EXPLANATION'?'소명 요청':'제출 요청'}}</span><h3>{{item.title}}</h3><div v-if="item.reviewComment" class="org-rerequest-comment"><strong><span data-copy-key="organizationText.text004">{{ copy.organizationText.text004 }}</span></strong><p>{{item.reviewComment}}</p></div><p v-if="item.gapCriteria" class="org-request-message"><strong>소명 작성 기준</strong> · {{submissionGapLabel(item.gapCriteria)}}</p><p v-if="item.message" class="org-request-message">{{item.message}}</p><p class="org-request-due" :class="{overdue:isOverdue(item.dueAt)}"><span data-copy-key="organizationText.text005">{{ copy.organizationText.text005 }}</span><time :datetime="item.dueAt">{{date(item.dueAt)}}</time></p></div>
         <button class="btn primary" :disabled="store.busy" @click="open(item)">{{item.draftSubmissionId?'작성 이어가기':item.isResubmit?'재제출 시작':item.kind==='EXPLANATION'?'소명 시작':'제출 시작'}}</button>
       </article>
       </div>
