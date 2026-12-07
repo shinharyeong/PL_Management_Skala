@@ -839,7 +839,10 @@ components:
               errorCount:
                 type: integer
           baseline:
-            $ref: '#/components/schemas/Baseline'
+            description: 초안이면 지금 고른 비교 기준, 제출된 뒤면 검증할 때 비교한 기준(월간은 저장된 비교 제출본, 연간은 직전 제출본). 알 수 없으면 null.
+            oneOf:
+            - $ref: '#/components/schemas/Baseline'
+            - type: 'null'
           previousSubmission:
             oneOf:
             - $ref: '#/components/schemas/SubmissionSummary'
@@ -3844,6 +3847,11 @@ paths:
                           - type: 'null'
                         dueAt:
                           $ref: '#/components/schemas/Timestamp'
+                        receivedAt:
+                          description: 조직이 이 요청을 받은 시각. 제출 요청은 발송 시각(추가 발송이면 조직별 발송 시각), 재제출은 반려 시각, 소명 요청은 가장 최근 소명 요청 시각.
+                          oneOf:
+                          - $ref: '#/components/schemas/Timestamp'
+                          - type: 'null'
                         message:
                           type: [string, "null"]
                           description: 이 조직에 보낸 제출 요청 메시지. 추가 발송 시 조직별 메시지.
