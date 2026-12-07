@@ -159,7 +159,7 @@ async function template(){await store.run(async()=>{const blob=await store.api('
 <template>
 <section class="org-panel org-live" :data-page="page">
   <template v-if="page==='org-requests'">
-    <h1>{{ copy.pages['org-requests'] }}</h1>
+    <h1 class="sr-only">{{ copy.pages['org-requests'] }}</h1>
     <section class="card org-card" aria-labelledby="org-open-title">
       <div class="org-section-heading"><h2 id="org-open-title"><span data-copy-key="organizationText.text002">{{ copy.organizationText.text002 }}</span></h2></div>
       <div class="task-card-grid task-request-grid">
@@ -172,7 +172,7 @@ async function template(){await store.run(async()=>{const blob=await store.api('
     </section>
   </template>
   <template v-else-if="page==='org-history'">
-    <h1>{{ copy.pages['org-history'] }}</h1>
+    <h1 class="sr-only">{{ copy.pages['org-history'] }}</h1>
     <section class="card org-card">
       <div class="org-history-toolbar">
       <div class="org-section-heading"><h2><span data-copy-key="organizationText.text007">{{ copy.organizationText.text007 }}</span></h2></div>

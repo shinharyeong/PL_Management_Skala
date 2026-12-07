@@ -447,3 +447,6 @@
 #app .main-content:not(.home-overview) .submission-history .p-panel-content > article > strong { display: block; font-size: 13px; font-weight: 700; color: var(--lp-ink); }
 #app .main-content:not(.home-overview) .submission-history .p-panel-content > article > p { margin: 6px 0 0; font-size: 13px; line-height: 1.6; color: var(--lp-ink-2); }
 @media (prefers-reduced-motion: reduce) { #app .main-content:not(.home-overview) .org-history-reset { transition: none; } }
+
+/* 요청함 카드 머리 줄을 제출 이력 도구 줄과 같은 높이로(제목 위치·구분선이 두 화면에서 같게) */
+#app .main-content:not(.home-overview) .org-section-heading:has(#org-open-title) { box-sizing: border-box; min-height: 53px; padding: 2px 0 12px; align-items: center; }
