@@ -43,7 +43,7 @@ const historyPeriods=computed(()=>[...new Set(historyByKind.value.map(s=>s.perio
 const historyStatuses=computed(()=>[...new Set(historyByKind.value.map(historyState).filter(Boolean))])
 const historyRows=computed(()=>historyByKind.value.filter(s=>(historyPeriod.value==='all'||s.period===historyPeriod.value)&&(historyStatus.value==='all'||historyState(s)===historyStatus.value)))
 watch(historyType,()=>{historyPeriod.value='all';historyStatus.value='all';openHistoryId.value=''})
-const historyTypeOptions=[{label:'월간 실적·추정',value:'monthly'},{label:'연간 계획',value:'annual'}]
+const historyTypeOptions=[{label:'월간 시트',value:'monthly'},{label:'연간 계획',value:'annual'}]
 const historyPeriodOptions=computed(()=>[{label:'전체 연월',value:'all'},...historyPeriods.value.map(value=>({label:value,value}))])
 const historyStatusOptions=computed(()=>[{label:'전체 상태',value:'all'},...historyStatuses.value.map(value=>({label:historyStatusLabel(value),value}))])
 /** 제출 상태를 PrimeVue 상태 색상으로 표시한다.
@@ -154,7 +154,6 @@ async function template(){await store.run(async()=>{const blob=await store.api('
 </script>
 <template>
 <section class="org-panel org-live" :data-page="page">
-  <p v-if="loading" class="muted" role="status"><span data-copy-key="organizationText.text001">{{ copy.organizationText.text001 }}</span></p>
   <template v-if="page==='org-requests'">
     <h1>{{ copy.pages['org-requests'] }}</h1>
     <section class="card org-card" aria-labelledby="org-open-title">
@@ -182,7 +181,7 @@ async function template(){await store.run(async()=>{const blob=await store.api('
   </template>
   <template v-else>
     <h1><button type="button" class="back-link" title="요청함으로 돌아가기" @click="emit('navigate','org-requests')">{{store.activeOrgRequest?.title || '제출 요청을 선택해 주세요'}}<span class="back-link-hint">, 요청함으로 돌아가기</span></button></h1>
-    <p v-if="submission?.kind==='MONTHLY_ACTUAL' || store.activeOrgRequest?.gapCriteria || (store.activeOrgRequest?.kind==='SUBMISSION' && store.activeOrgRequest?.title?.includes('실적'))" class="notice submission-gap-notice"><strong>제출 전 소명 작성 기준</strong> · {{submissionGapLabel(submission?.gapCriteria || store.activeOrgRequest?.gapCriteria)}}</p>
+    <p v-if="submission?.kind==='MONTHLY_ACTUAL' || store.activeOrgRequest?.gapCriteria || (store.activeOrgRequest?.kind==='SUBMISSION' && /실적|월간 시트/.test(store.activeOrgRequest?.title||''))" class="notice submission-gap-notice"><strong>제출 전 소명 작성 기준</strong> · {{submissionGapLabel(submission?.gapCriteria || store.activeOrgRequest?.gapCriteria)}}</p>
     <section v-if="store.activeOrgRequest" class="card org-card">
       <template v-if="page==='org-upload'">
         <h2>{{store.activeOrgRequest?.isResubmit?'엑셀 파일 재제출':'엑셀 파일 업로드'}}</h2><aside v-if="store.activeOrgRequest?.reviewComment" class="org-rerequest-comment"><strong><span data-copy-key="organizationText.text004">{{ copy.organizationText.text004 }}</span></strong><p>{{store.activeOrgRequest.reviewComment}}</p><small><span data-copy-key="organizationText.text022">{{ copy.organizationText.text022 }}</span></small></aside>

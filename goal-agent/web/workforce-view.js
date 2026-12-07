@@ -3,6 +3,8 @@ import { exactWon } from './monthly-pnl.js';
 import { formatCompactNumber } from './display-numbers.js';
 import { workforceMoneyHint } from './workforce-money.js';
 import { workforceProfitMarkup, manMonthLabel } from './workforce-profit-view.js';
+import { workforceDecisionMarkup } from './workforce-decision-view.js';
+import { workforceScenarioStudioMarkup } from './workforce-scenario-view.js';
 
 const COLORS = ['#377ba7', '#47958a', '#a180b4', '#ba9360', '#657cba', '#b87779'];
 const CHART = Object.freeze({ left: 84, top: 30, width: 1092, height: 180 });
@@ -21,11 +23,11 @@ function initialInteger(value) {
 /**
  * 자연어에서 선택한 시나리오를 편집 가능한 인력 가정으로 만든다.
  * Args: scenarios(이름·hires·exits·month가 명시된 선택 시나리오 배열).
- * Returns: 목업 기준·전사 손익 연결·공통 만원 단위와 결정적 ID를 가진 2026년 초안. 직접 입력값은 비워 두며 명시한 입퇴사 0명은 현행 유지한다.
+ * Returns: 목업 기준·전사 손익 연결·공통 만원 단위와 결정적 ID를 가진 2026년 초안. 기본은 한 안이고 입력값은 비운다. 명시한 입퇴사 0명은 현행 유지한다.
  * Raises: 없음. Side Effects: 없음. 원본 입력·날짜·네트워크에 의존하지 않는다.
  */
 export function initialWorkforceDraft(scenarios = []) {
-  const sources = Array.isArray(scenarios) && scenarios.length ? scenarios : [{ name: '시나리오 A' }, { name: '시나리오 B' }];
+  const sources = Array.isArray(scenarios) && scenarios.length ? scenarios : [{ name: '시나리오 A' }];
   return { year: 2026, moneyUnit: 'manwon', profitTarget: 'company', baselineMode: 'mock', baselineHeadcount: '', annualCostPerPersonWon: '', scenarios: sources.map((source, index) => {
     const values = source && typeof source === 'object' ? source : {};
     const month = initialInteger(values.month);
@@ -55,7 +57,7 @@ export function workforceLinkMarkup({ draft, profitContext = {}, busy = false } 
     : !validBasis ? '확정본을 선택해 주세요.'
       : `${basis.year}년 ${basis.month}월 · ${basis.label || '선택 확정본'}`;
   const mismatch = target !== 'none' && validBasis && String(draft?.year) !== String(basis.year);
-  return `<div class="workforce-link"><label><span>연결할 영업이익</span><select data-workforce-field="profitTarget"${busy ? ' disabled' : ''}>
+  return `<div class="workforce-link"><label><span>비교 대상</span><select data-workforce-field="profitTarget"${busy ? ' disabled' : ''}>
       <option value="company"${target === 'company' ? ' selected' : ''}>전사</option>
       ${organizations.map(item => `<option value="${esc(item.id)}"${String(item.id) === target ? ' selected' : ''}>${esc(item.name)}</option>`).join('')}
       ${missingTarget ? `<option value="${esc(target)}" selected disabled>선택 조직 확인 필요</option>` : ''}
@@ -115,10 +117,10 @@ export function workforceBaselineMarkup({ draft, baselineContext = {}, busy = fa
   const moneyUnit = Object.hasOwn(MONEY_UNITS, current.moneyUnit) ? current.moneyUnit : 'won';
   const example = { won: '예: 60,000,000 또는 6천만원', manwon: '예: 6,000 또는 6천만원', eok: '예: 0.6 또는 6천만원' }[moneyUnit];
   const controls = `<div class="workforce-baseline-controls"><label><span>인력 기준</span><select ${fieldAttributes('baselineMode')}${locked}><option value="mock"${mock ? ' selected' : ''}>목업 기준</option><option value="manual"${mock ? '' : ' selected'}>직접 입력</option></select></label><label class="workforce-baseline-year"><span>연도</span><input type="number" inputmode="numeric" min="2000" max="2100" step="1" ${fieldAttributes('year')} value="${esc(current.year ?? '')}" required${locked}></label></div>`;
-  if (!mock) return `${controls}<section class="workforce-baseline-inputs" aria-label="직접 입력 기준"><label><span>기준 인원</span><div class="workforce-input-unit"><input type="number" inputmode="numeric" min="0" max="1000000" step="1" ${fieldAttributes('baselineHeadcount')} value="${esc(current.baselineHeadcount ?? '')}" placeholder="입력" required${locked}><small>명</small></div></label><label class="workforce-baseline-cost"><span>1인당 연간 총인건비</span><div class="workforce-money-input"><input type="text" inputmode="text" ${fieldAttributes('annualCostPerPersonWon')} value="${esc(current.annualCostPerPersonWon ?? '')}" placeholder="${example}" required${locked}></div><small class="workforce-money-hint" data-workforce-money-hint="baseline" aria-live="polite">${esc(workforceMoneyHint(current.annualCostPerPersonWon, moneyUnit))}</small></label></section>`;
+  if (!mock) return `${controls}<section class="workforce-baseline-inputs" aria-label="직접 입력 기준"><label><span>현재 인원</span><div class="workforce-input-unit"><input type="number" inputmode="numeric" min="0" max="1000000" step="1" ${fieldAttributes('baselineHeadcount')} value="${esc(current.baselineHeadcount ?? '')}" placeholder="입력" required${locked}><small>명</small></div></label><label class="workforce-baseline-cost"><span>1인당 연간 총인건비</span><div class="workforce-money-input workforce-input-unit"><input type="text" inputmode="text" ${fieldAttributes('annualCostPerPersonWon')} value="${esc(current.annualCostPerPersonWon ?? '')}" placeholder="${example}" required${locked}><small>${MONEY_UNITS[moneyUnit]}</small></div><small class="workforce-money-hint" data-workforce-money-hint="baseline" aria-live="polite">${esc(workforceMoneyHint(current.annualCostPerPersonWon, moneyUnit))}</small></label></section>`;
   if (!selection.ready) return `${controls}<p class="workforce-baseline-state" role="status">${esc(selection.message)}</p>`;
   const { item, catalog } = selection;
-  return `${controls}<section class="workforce-baseline-summary" aria-label="목업 인력 기준"><header><div><strong>${esc(item.organizationName)}</strong><span class="workforce-mock-badge">목업</span></div><span>${esc(catalog.asOf || `${catalog.year}년`)} 기준</span></header><dl><div><dt>기준 인원</dt><dd>${esc(countLabel(item.headcount))}</dd></div><div><dt>1인당 연간 총인건비</dt><dd>${baselineMoneyMarkup(item.annualCostPerPersonWon)}</dd></div><div><dt>연간 총인건비</dt><dd>${baselineMoneyMarkup(item.annualCostWon)}</dd></div></dl><p>${esc(catalog.label || '인력 기준')} · 실제 인사 자료와 무관한 가정값</p></section>`;
+  return `<section class="workforce-baseline-summary" aria-label="목업 인력 기준"><header><div><strong>${esc(item.organizationName)}</strong><span class="workforce-mock-badge">목업</span></div><span>${esc(catalog.asOf || `${catalog.year}년`)} 기준</span></header><dl><div><dt>현재 인원</dt><dd>${esc(countLabel(item.headcount))}</dd></div><div><dt>1인당 연간 총인건비</dt><dd>${baselineMoneyMarkup(item.annualCostPerPersonWon)}</dd></div><div><dt>연간 총인건비</dt><dd>${baselineMoneyMarkup(item.annualCostWon)}</dd></div></dl><p>${esc(catalog.label || '인력 기준')} · 실제 인사 자료와 무관한 가정값</p></section><details class="workforce-baseline-options"><summary>기준 방식·연도 변경</summary>${controls}</details>`;
 }
 
 /**
@@ -156,8 +158,8 @@ function eventRow(event, scenarioId, busy, index, moneyUnit) {
     <label><span>구분</span><select ${fieldAttributes('type', scenarioId, event.id)}${locked}><option value="HIRE"${!exit ? ' selected' : ''}>입사</option><option value="EXIT"${exit ? ' selected' : ''}>퇴사</option></select></label>
     <label><span>인원</span><div class="workforce-input-unit"><input type="number" inputmode="numeric" min="1" max="1000000" step="1" ${fieldAttributes('count', scenarioId, event.id)} value="${esc(event.count ?? '')}" aria-label="${index + 1}번 ${exit ? '퇴사' : '입사'} 인원" placeholder="입력" required${locked}><small>명</small></div></label>
     <label><span>적용월</span><select ${fieldAttributes('month', scenarioId, event.id)} required${locked}><option value=""${!event.month ? ' selected' : ''}>월 선택</option>${Array.from({ length: 12 }, (_, monthIndex) => `<option value="${monthIndex + 1}"${String(event.month) === String(monthIndex + 1) ? ' selected' : ''}>${monthIndex + 1}월</option>`).join('')}</select></label>
-    <label class="workforce-event-cost"><span>채용자 1인당 연간 인건비 <small>선택</small></span><div class="workforce-money-input"><input type="text" inputmode="text" ${fieldAttributes('annualCostPerPersonWon', scenarioId, event.id)} value="${exit ? '' : esc(event.annualCostPerPersonWon ?? '')}" placeholder="${exit ? '기준 인건비 적용' : '기준과 다를 때 입력'}"${busy || exit ? ' disabled' : ''}></div><small class="workforce-money-hint" data-workforce-money-hint="${esc(event.id)}" data-workforce-scenario="${esc(scenarioId)}" aria-live="polite">${esc(moneyHint)}</small></label>
-    ${actionButton('remove-event', '행 삭제', busy, scenarioId, event.id)}</div>`;
+    <label class="workforce-event-cost"><span>채용자 1인당 연간 총인건비 <small>선택</small></span><div class="workforce-money-input workforce-input-unit"><input type="text" inputmode="text" ${fieldAttributes('annualCostPerPersonWon', scenarioId, event.id)} value="${exit ? '' : esc(event.annualCostPerPersonWon ?? '')}" placeholder="${exit ? '기준 인건비 적용' : '기준과 다를 때 입력'}"${busy || exit ? ' disabled' : ''}><small>${MONEY_UNITS[moneyUnit]}</small></div><small class="workforce-money-hint" data-workforce-money-hint="${esc(event.id)}" data-workforce-scenario="${esc(scenarioId)}" aria-live="polite">${esc(moneyHint)}</small></label>
+    ${actionButton('remove-event', '행 삭제', busy, scenarioId, event.id)}<details class="workforce-event-assumptions"><summary>${exit ? '퇴직 비용 가정' : '채용 유형·일회성 비용'}</summary><div>${!exit ? `<label><span>채용 유형</span><select ${fieldAttributes('hireType', scenarioId, event.id)}${locked}>${Object.entries({ GENERAL: '일반', NEW_GRAD: '신입', EXPERIENCED: '경력', CONTRACT: '계약' }).map(([key, label]) => `<option value="${key}"${(event.hireType || 'GENERAL') === key ? ' selected' : ''}>${label}</option>`).join('')}</select></label>` : ''}<label><span>1인당 일회성 ${exit ? '퇴직' : '채용'} 비용</span><div class="workforce-input-unit"><input type="text" inputmode="text" ${fieldAttributes('oneTimeCostPerPersonWon', scenarioId, event.id)} value="${esc(event.oneTimeCostPerPersonWon ?? '')}" placeholder="별도 비용이 있을 때 입력"${locked}><small>${MONEY_UNITS[moneyUnit]}</small></div></label></div><p>해당 월 한 번만 반영 · 연간 총인건비에 포함된 비용은 제외</p></details></div>`;
 }
 
 /**
@@ -398,12 +400,13 @@ function profitComparisonMarkup(result, selectedScenarioId, busy) {
 
 /**
  * 서버가 계산한 인력 가정의 연간 비교와 월별 차트를 표시한다.
- * Args: result(상위 화면이 표시하도록 선택한 현재 또는 직전 계산 결과), profitScenarioId(선택 시나리오), busy(동작 잠금), focus(선택한 결과 보기).
- * Returns: 인건비·인원·손익 보기의 실제 선택 콘텐츠. overview와 settings는 전체 비교 결과를 유지한다.
+ * Args: result(현재 또는 직전 계산 결과), profitScenarioId(선택안), busy(잠금), focus(선택 보기), selectedMonth(0 연간·1~12월), reportContext(계산 전 확인한 범위), referenceScenarioId(차이 비교 기준안).
+ * Returns: 원인·조건 판단·인건비·인원·손익 콘텐츠. 신규 overview는 보고서, 구형 응답은 기존 전체 결과를 유지한다.
  * Raises: 없음. Side Effects: 없음. 계획·실적 조회 결과로 표현하거나 결과를 계산하지 않는다.
  */
-function resultMarkup(result, profitScenarioId = '', busy = false, focus = 'overview') {
-  if (result?.kind !== 'WORKFORCE_SIMULATION' || !Array.isArray(result.scenarios) || !result.scenarios.length) return '<section class="workforce-empty"><strong>가정을 입력하고 계산해 보세요.</strong><p>시나리오별 인원과 인건비, 영업이익 영향을 비교합니다.</p></section>';
+function resultMarkup(result, profitScenarioId = '', busy = false, focus = 'overview', selectedMonth = 0, reportContext = {}, referenceScenarioId = '') {
+  if (result?.kind !== 'WORKFORCE_SIMULATION' || !Array.isArray(result.scenarios) || !result.scenarios.length) return workforceDecisionMarkup({ busy, reportContext });
+  if (['drivers', 'decision'].includes(focus) || ['overview', 'settings'].includes(focus) && result.scenarios.some(scenario => scenario.costBreakdown || scenario.decision)) return workforceDecisionMarkup({ result, selectedScenarioId: profitScenarioId, referenceScenarioId, selectedMonth, focus, busy, reportContext });
   const assumptions = Array.isArray(result.assumptions) ? result.assumptions.filter(item => typeof item === 'string') : [];
   const mockBadge = result.baselineSource?.source === 'MOCK' ? '<span class="workforce-mock-badge">목업 인력 기준</span>' : '';
   const selected = result.scenarios.find(item => item.id === profitScenarioId) || result.scenarios[0];
@@ -418,23 +421,24 @@ function resultMarkup(result, profitScenarioId = '', busy = false, focus = 'over
 
 /**
  * 목업 또는 직접 입력한 인력 기준과 서버 계산 결과를 한 화면에 구성한다.
- * Args: draft(공통 단위·연결 대상·인력 초안), result(표시할 서버 결과), busy(편집 잠금), error(계산 실패 안내), profitScenarioId(선택 손익 시나리오), profitContext(현재 기준과 조직 목록), baselineContext(목업 기준 조회 상태), focus(overview·settings·cost·headcount·profit), previewPending(새 계산 중 직전 결과 표시).
- * Returns: 결과를 먼저 보여 주고 입력 설정을 접을 수 있는 인력 화면 HTML. 전달된 결과는 오류가 있어도 보존한다.
+ * Args: draft(초안), result(서버 결과), busy(잠금), error(실패 안내), profitScenarioId(선택안), referenceScenarioId(차이 비교 기준안), profitContext(손익 문맥), baselineContext(목업 문맥), focus(선택 보기), previewPending(직전 결과 표시), selectedMonth(0 연간·1~12월), composerMode(선택 방향), composerEditor(적용 전 조건), composerOpen(조건 편집 펼침).
+ * Returns: 기본 노출 현재 기준·단일 시나리오 입력·계산 후 결과와 접힌 세부 편집 HTML. 기존 결과와 적용 전 스냅샷을 구분한다.
  * Raises: 없음. Side Effects: 없음. 네트워크·저장·입력 변경·업무 데이터 조회를 수행하지 않는다.
  */
-export function workforceMarkup({ draft, result, busy = false, error = '', profitScenarioId = '', profitContext = {}, baselineContext = {}, focus = 'overview', previewPending = false } = {}) {
+export function workforceMarkup({ draft, result, busy = false, error = '', profitScenarioId = '', referenceScenarioId = '', profitContext = {}, baselineContext = {}, focus = 'overview', previewPending = false, selectedMonth = 0, composerMode = 'choose', composerEditor = null, composerOpen = false } = {}) {
   const current = draft || initialWorkforceDraft();
   const locked = busy ? ' disabled' : '';
   const moneyUnit = Object.hasOwn(MONEY_UNITS, current.moneyUnit) ? current.moneyUnit : 'won';
-  const baselineReady = baselineSelection(current, baselineContext).ready;
+  const baseline = baselineSelection(current, baselineContext), baselineReady = baseline.ready;
   const hasResult = result?.kind === 'WORKFORCE_SIMULATION' && Array.isArray(result.scenarios) && result.scenarios.length > 0;
-  const activeFocus = ['overview', 'settings', 'cost', 'headcount', 'profit'].includes(focus) ? focus : 'overview';
-  return `<div class="workforce-workspace" data-workforce-focus="${activeFocus}"><header class="workforce-heading"><h2>인력 시뮬레이션</h2><p>인원 × 근무 개월 → 인건비 → 월별 영업이익</p></header>
-    <p id="workforceError" class="workforce-error" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p>${previewPending && hasResult ? '<p class="workforce-preview-warning" role="status">새 조건 계산 중 · 아래는 직전 조건의 미리보기입니다.</p>' : error && hasResult ? '<p class="workforce-preview-warning">마지막 계산 결과입니다.</p>' : ''}<div id="workforceResults" aria-live="polite">${resultMarkup(result, profitScenarioId, busy || previewPending, activeFocus)}</div>
-    <details id="workforceSettings" class="workforce-settings"${!hasResult || activeFocus === 'settings' ? ' open' : ''}><summary><span>시뮬레이션 설정</span><small>기준 · 채용·퇴직 · 인건비 조정</small></summary><form id="workforceForm"${busy ? ' aria-busy="true"' : ''}>
+  const activeFocus = ['overview', 'settings', 'drivers', 'decision', 'cost', 'headcount', 'profit'].includes(focus) ? focus : 'overview';
+  const reportContext = { year: current.year, scopeName: baseline.item?.organizationName || (current.profitTarget === 'company' ? '전사' : profitContext.organizations?.find(item => item.id === current.profitTarget)?.name || ''), baselineLabel: baseline.item ? '목업 인력 기준' : current.baselineMode === 'manual' ? '직접 입력 기준' : '' };
+  return `<div class="workforce-workspace" data-workforce-focus="${activeFocus}"><header class="workforce-heading"><h2>인력 시나리오</h2><ol class="workforce-flow-steps" aria-label="시뮬레이션 순서"><li><span>1</span>현재 기준 확인</li><li><span>2</span>변경 조건 선택</li><li><span>3</span>결과 비교</li></ol></header>
+    <form id="workforceForm"${busy ? ' aria-busy="true"' : ''}><section id="workforceBasis" class="workforce-basis-step" tabindex="-1" aria-label="대상과 현재 기준"><header><span>01</span><div><h3>대상과 현재 기준</h3><p>이 기준에서 인원과 인건비가 얼마나 달라지는지 비교합니다.</p></div></header>
     <div id="workforceProfitLink">${workforceLinkMarkup({ draft: current, profitContext, busy })}</div>
-    <div class="workforce-unit-toolbar"><label><span>금액 입력 단위</span><select ${fieldAttributes('moneyUnit')}${locked}>${Object.entries(MONEY_UNITS).map(([key, label]) => `<option value="${key}"${key === moneyUnit ? ' selected' : ''}>${label}</option>`).join('')}</select></label><span>${current.baselineMode === 'mock' ? '채용자 인건비 입력에 적용' : '모든 인건비에 적용'}</span></div>
     <div id="workforceBaseline">${workforceBaselineMarkup({ draft: current, baselineContext, busy })}</div>
-    <div class="workforce-scenarios-heading"><h3>시나리오 가정</h3>${actionButton('add-scenario', '+ 시나리오 추가', busy)}</div><div class="workforce-scenarios">${(current.scenarios || []).map((scenario, index) => scenarioCard(scenario, index, busy, moneyUnit)).join('')}</div><div class="workforce-submit-row"><p>월초 입퇴사 · 매출과 기타 비용 고정</p><button class="workforce-calculate" type="submit" data-workforce-baseline-ready="${baselineReady}"${busy || !baselineReady ? ' disabled' : ''}>${busy ? '계산 중…' : '비교 계산'}</button></div></form>
-    </details></div>`;
+    <div class="workforce-unit-toolbar"><label><span>금액 입력 단위</span><select ${fieldAttributes('moneyUnit')}${locked}>${Object.entries(MONEY_UNITS).map(([key, label]) => `<option value="${key}"${key === moneyUnit ? ' selected' : ''}>${label}</option>`).join('')}</select></label></div></section>
+    <details id="workforceSettings" class="workforce-settings"><summary><span>세부 항목 직접 편집</span><small>여러 입퇴사 항목 · 비교안 이름</small></summary><div class="workforce-advanced-fields"><div class="workforce-scenarios-heading"><h3>시나리오 가정</h3>${actionButton('add-scenario', '+ 시나리오 추가', busy)}</div><div class="workforce-scenarios">${(current.scenarios || []).map((scenario, index) => scenarioCard(scenario, index, busy, moneyUnit)).join('')}</div><div class="workforce-submit-row"><p>월초 입퇴사 · 매출과 기타 비용 고정</p><button class="workforce-calculate" type="submit" data-workforce-baseline-ready="${baselineReady}"${busy || !baselineReady ? ' disabled' : ''}>${busy ? '계산 중…' : '조건 적용하고 비교'}</button></div></div></details></form>
+    <details id="workforceScenarioStudio" class="workforce-studio-shell"${!hasResult || composerOpen ? ' open' : ''}><summary><span>02 변경 조건</span><small>채용 · 퇴직 · 급여 조정</small></summary><div id="workforceScenarioStudioContent">${workforceScenarioStudioMarkup({ draft: current, selectedScenarioId: profitScenarioId, selectedEventId: composerEditor?.eventId || '', mode: composerMode, editor: composerEditor, busy: busy || previewPending })}</div></details>
+    <p id="workforceError" class="workforce-error" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p>${previewPending && hasResult ? '<p class="workforce-preview-warning" role="status">새 조건 계산 중 · 아래는 직전 조건의 미리보기입니다.</p>' : error && hasResult ? '<p class="workforce-preview-warning">마지막 계산 결과입니다.</p>' : ''}${hasResult ? `<div class="workforce-result-section-heading"><span>03</span><h3>비교 결과</h3></div><nav class="workforce-view-nav" aria-label="인력 분석 보기">${[['overview', '검토 보고서'], ['drivers', '증감 원인'], ['decision', '조건 판단'], ['cost', '인건비'], ['headcount', '인원·투입량'], ['profit', '영업이익']].map(([key, label]) => `<button type="button" data-workforce-chat="${key}" aria-pressed="${activeFocus === key || activeFocus === 'settings' && key === 'overview'}"${busy || previewPending ? ' disabled' : ''}>${label}</button>`).join('')}</nav>` : ''}<div id="workforceResults" aria-live="polite">${hasResult ? resultMarkup(result, profitScenarioId, busy || previewPending, activeFocus, selectedMonth, reportContext, referenceScenarioId) : ''}</div></div>`;
 }

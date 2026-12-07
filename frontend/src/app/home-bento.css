@@ -64,7 +64,7 @@
 :is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-kpi > strong {
   font-size: 36px;
   line-height: 42px;
-  font-weight: 800;
+  font-weight: 500;
   letter-spacing: -.03em;
   font-variant-numeric: tabular-nums;
   color: var(--lp-ink);

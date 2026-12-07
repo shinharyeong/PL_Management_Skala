@@ -35,3 +35,14 @@ export const statusTone = label => /기한 경과|반려/.test(label)?'red':/소
  * Args: label 서버 라벨(예: 2026-11-01). Returns: 표시 문자열(예: ver11.01), 형식이 다르면 원래 값. Raises: 없음.
  */
 export function versionLabel(label){const m=/^\d{4}-(\d{2})-(\d{2})$/.exec(label||'');return m?`ver${Number(m[1])}.${m[2]}`:label}
+
+/** 알림 제목에는 업무만 남기고 카드에 별도로 표시되는 조직·상태는 생략한다. */
+export function notificationTitle(item) {
+ let title=String(item?.title??'').replace(/월간\s*실적\s*[·ㆍ]\s*추정/g,'월간 시트').trim()
+ const organization=String(item?.organization?.name??'').trim()
+ if(organization&&title.startsWith(organization+' ')) title=title.slice(organization.length).trimStart()
+ title=title.replace(/\s+기한 경과$/,'')
+ if(['SUBMISSION','OVERDUE'].includes(item?.type)) title=title.replace(/\s+제출$/,'')
+ if(item?.type==='REPLY') title=title.replace(/\s+소명 회신$/,' 소명')
+ return title
+}

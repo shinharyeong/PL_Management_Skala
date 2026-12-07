@@ -1,0 +1,37 @@
+.workspace-archive { color: #294552; }
+.archive-intro { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; margin: 12px 0; }
+.archive-intro span, .archive-intro p, .archive-note { color: #647985; font-size: 12px; line-height: 1.7; }
+.archive-intro h3 { margin: 3px 0; font-size: 21px; letter-spacing: -.03em; }
+.archive-records { display: grid; gap: 10px; margin-top: 20px; }
+.archive-record { display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; width: 100%; padding: 18px; text-align: left; border: 1px solid #dce6e9; background: #fff; border-radius: 12px; color: #294552; }
+.archive-record:hover { border-color: #6a9da2; background: #f7fbfb; }
+.archive-record:focus-visible { outline: 2px solid #168b91; outline-offset: 2px; }
+.archive-record strong { grid-column: 1; font-size: 16px; }
+.archive-record small { grid-column: 1; font-size: 12px; color: #637b86; }
+.archive-record p { grid-column: 1 / -1; margin: 8px 0 0; font-size: 14px; color: #526d78; white-space: pre-wrap; }
+.archive-kind { color: #367e7a; font-size: 12px; }
+.archive-open { grid-column: 2; grid-row: 1 / 4; align-self: center; color: #54777f; font-size: 12px; }
+.archive-error { color: #a54b3b; font-size: 14px; }
+.archive-empty { padding: 32px 18px; background: #f5f8fa; border-radius: 12px; color: #617985; line-height: 1.8; }
+.archive-sessions { border-top: 1px solid #dce6e9; margin-top: 24px; padding-top: 12px; }
+.archive-sessions summary, .archive-conditions summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-size: 14px; }
+.archive-snapshot { margin: 20px 0; }
+.archive-question { margin: 16px 0; padding: 12px 16px; border-left: 3px solid #92b6b6; background: #f4f8fa; color: #416570; font-size: 14px; line-height: 1.7; white-space: pre-wrap; }
+.archive-snapshot .pnl-answer-card { max-width: 640px; margin: auto; }
+.archive-snapshot [data-pnl-answer-action], .archive-snapshot [data-pnl-answer-case] { display: none; }
+.archive-table-scroll { overflow-x: auto; }
+.archive-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.archive-table caption { text-align: left; margin: 0 0 12px; color: #5f7883; font-size: 12px; }
+.archive-table th, .archive-table td { padding: 12px 10px; text-align: right; border-bottom: 1px solid #e2eaed; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.archive-table th:first-child { text-align: left; }
+.archive-table thead { background: #f4f8fa; color: #607682; font-size: 12px; }
+.archive-conditions { margin-top: 16px; padding: 0 14px; background: #f7f9fa; border-radius: 9px; }
+.archive-conditions article { padding: 10px 0; border-top: 1px solid #dfe8eb; }
+.archive-conditions h4, .archive-conditions p { margin: 5px 0; font-size: 14px; line-height: 1.7; }
+.archive-memo { display: grid; gap: 8px; padding-top: 18px; border-top: 1px solid #dfe8eb; font-size: 14px; }
+.archive-memo textarea { width: 100%; padding: 12px; border: 1px solid #cbdde3; border-radius: 8px; font: inherit; line-height: 1.7; resize: vertical; }
+.archive-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.archive-actions button { min-height: 44px; font-size: 14px; }
+.archive-workflow article { padding: 14px; border: 1px solid #dfe8eb; margin: 10px 0; border-radius: 8px; }
+.archive-workflow article > span { float: right; color: #3f7e77; font-size: 12px; }
+@media (max-width: 540px) { .archive-record { grid-template-columns: 1fr; } .archive-open { grid-column: 1; grid-row: auto; } .archive-intro h3 { font-size: 18px; } }

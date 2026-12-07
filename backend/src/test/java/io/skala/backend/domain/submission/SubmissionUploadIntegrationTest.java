@@ -105,7 +105,7 @@ class SubmissionUploadIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(header().exists("Location"))
                 .andExpect(jsonPath("$.status").value("DRAFT"))
                 .andExpect(jsonPath("$.kind").value("MONTHLY_ACTUAL"))
-                .andExpect(jsonPath("$.title").value("2026년 11월 월간 실적·추정 제출"))
+                .andExpect(jsonPath("$.title").value("2026년 11월 월간 시트 제출"))
                 .andExpect(jsonPath("$.parsingJob.attemptNo").value(1))
                 .andReturn().getResponse().getContentAsString();
         String id = objectMapper.readTree(body).get("id").asText();

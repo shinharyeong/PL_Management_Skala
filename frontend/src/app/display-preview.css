@@ -41,11 +41,22 @@
  /* Equal card tracks accommodate larger titles without clipping metadata. */
  #app .task-card-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,390px),1fr)); }
  #app .task-card-grid .mg-notification { grid-template-rows:minmax(38px,auto) minmax(62px,1fr) auto auto; min-height:260px; }
- #app .task-card-grid :is(.mg-notification h3,.org-live-request-content h3) { white-space:nowrap; overflow-wrap:normal; }
+ #app .task-card-grid .org-live-request-content h3 { white-space:nowrap; overflow-wrap:normal; }
+ #app .task-card-grid .mg-notification h3 { min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere; word-break:keep-all; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; max-height:3.2em; overflow:hidden; }
  #app .task-card-grid .mg-notification-meta { min-height:38px; }
  #app .task-card-grid .notification-source { grid-template-rows:minmax(24px,auto) minmax(24px,auto); min-height:52px; }
  #app .task-card-grid .notification-source>span { white-space:nowrap; }
  #app .task-card-grid .mg-notification-action { min-height:48px; }
+ /* Compact notification cards; keep request cards on their existing layout. */
+ #app .notification-inbox .task-card-grid { grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+ #app .notification-inbox .task-card-grid .mg-notification { min-height:224px; padding:14px; gap:8px 10px; grid-template-columns:minmax(0,1fr); grid-template-rows:32px 54px minmax(44px,1fr) auto; }
+ #app .notification-inbox .task-card-grid .mg-notification-meta { grid-column:1/-1; min-height:32px; gap:8px; flex-wrap:nowrap; align-items:center; }
+ #app .notification-inbox .task-card-grid .mg-notification h3 { font-size:15px; line-height:1.5; max-height:3em; }
+ #app .notification-inbox .task-card-grid .notification-source { min-height:44px; grid-template-rows:minmax(20px,auto) minmax(20px,auto); align-self:start; align-content:start; }
+ #app .notification-inbox .task-card-grid .mg-notification-action { min-height:24px; padding-top:8px; gap:6px; }
+ @media(max-width:1150px) { #app .notification-inbox .task-card-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+ @media(max-width:900px) { #app .notification-inbox .task-card-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+ @media(max-width:600px) { #app .notification-inbox .task-card-grid { grid-template-columns:minmax(0,1fr); } }
  #app .org-live .task-request-grid .org-request-card { min-height:280px; }
  /* A table scrolls as one surface; its header and body use the same columns. */
  #app .organization-progress table { min-width:1180px; }

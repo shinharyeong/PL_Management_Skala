@@ -211,7 +211,7 @@ test('전사 모드에서는 조직 필터와 소명·추이·차이 상세를 �
   assert.match(html, /title="-250,000,000원"/);
   assert.match(html, /class="timeline-bar is-plan"/);
   assert.doesNotMatch(html, /id="timelineOrganization"|사업부 B|수락 소명|timeline-org-table|전사 손익 추이|전사 계획 대비 차이/);
-  assert.equal((html.match(/<section class="timeline-section">/g) || []).length, 1);
+  assert.equal((html.match(/<section class="timeline-section"(?:\s|>)/g) || []).length, 1);
   assert.match(html, /<details class="timeline-basis"><summary>조회 기준·출처/);
 });
 

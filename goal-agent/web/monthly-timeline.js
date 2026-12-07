@@ -238,7 +238,7 @@ function barChart(months, organizationId, busy, gap = false) {
 /**
  * 전사 매출·비용·영업이익의 결측 구간을 끊어 선으로 표시한다.
  * Args: months(12개월 응답), busy(월 선택 잠금).
- * Returns: 전사 자료가 있을 때의 추이 차트와 범례. 자료가 없으면 빈 문자열.
+ * Returns: 전사 자료가 있을 때의 추이 차트·범례·집중 보기 진입. 자료가 없으면 빈 문자열.
  * Raises: 없음. Side Effects: 없음. 연간 전망을 월 실적에 합치거나 결측 사이를 연결하지 않는다.
  */
 function companyTrend(months, busy) {
@@ -258,7 +258,7 @@ function companyTrend(months, busy) {
     }
     return `<g class="timeline-line is-${className}" data-series="${key}"><path d="${path.trim()}"/>${points}</g>`;
   }).join('');
-  return `<section class="timeline-section"><div class="timeline-section-heading"><div><span class="timeline-section-number">03</span><h3>전사 손익 추이</h3><p>매출·비용·영업이익의 월간 실적 · 결측 구간은 연결하지 않습니다.</p></div>${legend([['매출', 'revenue'], ['비용', 'cost'], ['영업이익', 'op']])}</div><div class="timeline-chart-scroll" tabindex="0" role="region" aria-label="전사 매출 비용 영업이익 추이, 가로 스크롤"><div class="timeline-chart"><svg viewBox="0 0 1200 240" role="img" aria-label="전사 월간 매출 비용 영업이익 추이">${plotAxes(scale)}${lines}</svg>${chartMonths(months, busy)}</div></div></section>`;
+  return `<section class="timeline-section" data-focus-panel="timeline-trend" data-focus-title="전사 손익 추이"><div class="timeline-section-heading"><div><span class="timeline-section-number">03</span><h3>전사 손익 추이</h3><p>매출·비용·영업이익의 월간 실적 · 결측 구간은 연결하지 않습니다.</p></div>${legend([['매출', 'revenue'], ['비용', 'cost'], ['영업이익', 'op']])}<button type="button" class="text-btn focus-panel-open" data-focus-open="timeline-trend" aria-label="전사 손익 추이 크게 보기"${busy ? ' disabled' : ''}>크게 보기 ↗</button></div><div class="timeline-chart-scroll" tabindex="0" role="region" aria-label="전사 매출 비용 영업이익 추이, 가로 스크롤"><div class="timeline-chart"><svg viewBox="0 0 1200 240" role="img" aria-label="전사 월간 매출 비용 영업이익 추이">${plotAxes(scale)}${lines}</svg>${chartMonths(months, busy)}</div></div></section>`;
 }
 
 /**
@@ -302,7 +302,7 @@ function stateMarkup(status, message) {
 /**
  * 확정 마스터의 월별 손익을 표·차트·조직 비교가 이어지는 보고형 화면으로 만든다.
  * Args: basis(조회 범위의 기준 확정본), timeline(월별 서버 응답), status(signed-out/no-basis/loading/error/ready), message(상태 설명), busy(동작 잠금), selectedOrganizationId(선택 조직), activeMasterId(현재 상세를 보는 확정본 ID), mode(all/control/company/organizations).
- * Returns: 현재 기준에 일치하는 월별 관제 HTML 또는 분리된 상태 화면.
+ * Returns: 현재 기준에 일치하는 월별 관제와 개별 표·차트 집중 보기 진입 HTML 또는 분리된 상태 화면.
  * Raises: 없음. Side Effects: 없음. 조회·이벤트·초점 이동·금액 집계는 수행하지 않는다.
  */
 export function monthlyTimelineMarkup({ basis, timeline, status, message, busy = false, selectedOrganizationId = '', activeMasterId = '', mode = 'all' } = {}) {
@@ -312,11 +312,11 @@ export function monthlyTimelineMarkup({ basis, timeline, status, message, busy =
   const companyOnly = mode === 'company', organizationsOnly = mode === 'organizations';
   const selectedId = companyOnly ? '' : String(selectedOrganizationId || '');
   const selectedName = selectedId ? organizations.find(organization => String(organization.id) === selectedId)?.name || '선택 조직' : '전사';
-  const organizationSection = `<section class="timeline-section"><div class="timeline-section-heading"><div>${organizationsOnly ? '' : '<span class="timeline-section-number">04</span>'}<h3>조직별 월간 실적과 소명</h3><p>월·조직을 선택해 질문합니다.</p></div></div>${organizationTable(months, organizations, busy, selectedId)}<p class="timeline-footnote">소명 건수는 계획 차이 임계값을 넘은 보고 항목 기준입니다.</p></section>`;
+  const organizationSection = `<section class="timeline-section" data-focus-panel="timeline-organizations" data-focus-title="조직별 월간 실적과 소명"><div class="timeline-section-heading"><div>${organizationsOnly ? '' : '<span class="timeline-section-number">04</span>'}<h3>조직별 월간 실적과 소명</h3><p>월·조직을 선택해 질문합니다.</p></div><button type="button" class="text-btn focus-panel-open" data-focus-open="timeline-organizations" aria-label="조직별 월간 실적과 소명 크게 보기"${busy ? ' disabled' : ''}>크게 보기 ↗</button></div>${organizationTable(months, organizations, busy, selectedId)}<p class="timeline-footnote">소명 건수는 계획 차이 임계값을 넘은 보고 항목 기준입니다.</p></section>`;
   return `<div class="monthly-timeline" data-timeline-status="ready" data-timeline-mode="${companyOnly ? 'company' : organizationsOnly ? 'organizations' : 'all'}"><header class="timeline-header"><div><span class="timeline-eyebrow">${companyOnly ? '전사 월간 손익' : '월별 손익 관제'}</span><h2>${esc(basis.year)}년 영업이익</h2><p>1월부터 ${esc(basis.month)}월까지 · 월별 확정본 기준</p></div>${companyOnly ? '' : `<label class="timeline-filter">조회 조직<select id="timelineOrganization"${busy ? ' disabled' : ''}><option value=""${!selectedId ? ' selected' : ''}>${organizationsOnly ? '전체 조직' : '전사'}</option>${organizations.map(organization => `<option value="${esc(organization.id)}"${String(organization.id) === selectedId ? ' selected' : ''}>${esc(organization.name || organization.id)}</option>`).join('')}</select></label>`}</header>
     ${companyOnly ? '' : `<details class="timeline-basis"><summary>조회 기준</summary><p>이전 월 최신 확정본 · 기준월 선택 확정본</p><p class="timeline-policy">각 월의 확정 실적과 해당 월 승인 계획을 비교합니다. 기준월 이후·확정본 없음·조회 미확인은 구분하며, 연간 전망을 월간 실적에 합치지 않습니다.<br>월을 선택하면 아래 조직·소명과 오른쪽 대화가 해당 확정본으로 전환됩니다.</p>${timeline.message ? `<p class="timeline-notice">${esc(timeline.message)}</p>` : ''}</details>`}
     ${organizationsOnly ? organizationSection : ''}
-    ${!organizationsOnly || selectedId ? `<section class="timeline-section"><div class="timeline-section-heading"><div>${companyOnly || organizationsOnly ? '' : '<span class="timeline-section-number">01</span>'}<h3>${esc(selectedName)} 월별 영업이익</h3><p>억 원 요약 · 정확한 금액은 숫자에 마우스를 올려 확인</p></div>${legend([['계획', 'plan'], ['실적', 'actual']])}</div>${monthlyTable(months, selectedId, busy, companyOnly)}${barChart(months, selectedId, busy)}</section>` : ''}
-    ${!companyOnly && !organizationsOnly ? `<section class="timeline-section"><div class="timeline-section-heading"><div><span class="timeline-section-number">02</span><h3>${esc(selectedName)} 계획 대비 차이</h3><p>실적 − 계획 · 음수는 미달, 양수는 초과</p></div>${legend([['계획 미달', 'negative'], ['계획 초과', 'positive']])}</div>${barChart(months, selectedId, busy, true)}</section>${companyTrend(months, busy)}${organizationSection}` : ''}
+    ${!organizationsOnly || selectedId ? `<section class="timeline-section" data-focus-panel="timeline-profit" data-focus-title="${esc(selectedName)} 월별 영업이익"><div class="timeline-section-heading"><div>${companyOnly || organizationsOnly ? '' : '<span class="timeline-section-number">01</span>'}<h3>${esc(selectedName)} 월별 영업이익</h3><p>억 원 요약 · 정확한 금액은 숫자에 마우스를 올려 확인</p></div>${legend([['계획', 'plan'], ['실적', 'actual']])}<button type="button" class="text-btn focus-panel-open" data-focus-open="timeline-profit" aria-label="${esc(selectedName)} 월별 영업이익 크게 보기"${busy ? ' disabled' : ''}>크게 보기 ↗</button></div>${monthlyTable(months, selectedId, busy, companyOnly)}${barChart(months, selectedId, busy)}</section>` : ''}
+    ${!companyOnly && !organizationsOnly ? `<section class="timeline-section" data-focus-panel="timeline-gap" data-focus-title="${esc(selectedName)} 계획 대비 차이"><div class="timeline-section-heading"><div><span class="timeline-section-number">02</span><h3>${esc(selectedName)} 계획 대비 차이</h3><p>실적 − 계획 · 음수는 미달, 양수는 초과</p></div>${legend([['계획 미달', 'negative'], ['계획 초과', 'positive']])}<button type="button" class="text-btn focus-panel-open" data-focus-open="timeline-gap" aria-label="${esc(selectedName)} 계획 대비 차이 크게 보기"${busy ? ' disabled' : ''}>크게 보기 ↗</button></div>${barChart(months, selectedId, busy, true)}</section>${companyTrend(months, busy)}${organizationSection}` : ''}
     </div>`;
 }

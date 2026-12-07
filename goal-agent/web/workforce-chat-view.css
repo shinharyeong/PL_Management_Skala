@@ -35,6 +35,9 @@
 .workforce-inline-source { margin: 11px 0 0; color: #9b87ad; font-size: 10px; line-height: 1.6; }
 .workforce-inline-note { margin: 12px 0 0; color: #91a5b3; font-size: 11px; line-height: 1.7; }
 .workforce-inline-error { margin: 10px 0 0; color: #b06e65; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.workforce-inline-footer { display: flex; justify-content: flex-end; margin-top: 12px; padding-top: 10px; border-top: 1px solid #dce7ef; }
+.workforce-inline-footer > button { min-height: 40px; padding: 7px 12px; border: 1px solid #c9d9e4; border-radius: 7px; background: #fff; color: #45657b; font-size: 13px; }
+.workforce-inline-footer > button:hover:not(:disabled) { background: #eaf2f7; border-color: #87a5ba; }
 .workforce-inline-preview { margin-top: 15px; padding-top: 13px; border-top: 1px solid #e1eaf1; }
 .workforce-chat button:focus-visible, .workforce-chat summary:focus-visible, .agent-answer summary:focus-visible { outline: 2px solid #85b4d2; outline-offset: 3px; }
 .workforce-chat-examples { margin-top: 15px; border-top: 1px solid #e3ebf1; padding-top: 12px; color: #8198a9; font-size: 10px; }
@@ -57,3 +60,117 @@
 .workforce-chat-group > span { font-size: 11px; color: #526c80; }
 .workforce-chat-status p, .workforce-chat-examples p { color: #526c80; }
 .workforce-chat-group button, .workforce-chat-examples button { color: #36576f; }
+.workforce-chat { container: workforce-chat / inline-size; padding: 16px; border-color: #cedfe9; background: #fff; color: #294d65; font-size: 16px; }
+.workforce-chat > header { margin: -16px -16px 0; padding: 16px; border-radius: 10px 10px 0 0; background: #173c54; color: #f4fbff; }
+.workforce-chat > header > strong { font-size: 16px; }
+.workforce-chat .workforce-chat-overview { font-size: 14px !important; color: #a6d5e3; }
+.workforce-chat-status { font-size: 13px; }
+.workforce-chat-status p { color: #5d7a8f; font-size: 13px; }
+.workforce-chat-status > small { font-size: 12px; }
+.workforce-chat-group { grid-template-columns: 30px 1fr; gap: 10px; margin-top: 15px; }
+.workforce-chat-group > span { padding-top: 9px; color: #668094; font-size: 12px; }
+.workforce-chat-group button { padding: 8px 10px; color: #466b84; font-size: 14px; }
+.workforce-inline-editor { padding: 15px 13px; background: #f7fbfd; border-color: #d6e5ee; }
+.workforce-inline-editor h4 { color: #294e68; font-size: 16px; }
+.workforce-inline-editor label, .workforce-inline-preview label { color: #4e6f85; font-size: 14px; }
+.workforce-inline-editor input, .workforce-inline-editor select, .workforce-inline-preview select { font-size: 16px; min-height: 42px; }
+.workforce-inline-stepper > button, .workforce-inline-presets > button { font-size: 14px; }
+.workforce-inline-note, .workforce-inline-source, .workforce-chat-examples, .workforce-chat-examples p, .workforce-chat-examples button { font-size: 12px; color: #617f94; }
+.workforce-inline-error { font-size: 13px; }
+.workforce-inline-criteria-note { margin: 0; color: #657e90; font-size: 12px; line-height: 1.7; }
+.workforce-constraint-clear { justify-self: end; margin-top: -7px; padding: 3px 0; border: 0; background: none; color: #526f84; font: inherit; font-size: 14px !important; }
+.workforce-chat-examples button, .workforce-chat-examples summary { font-size: 14px; }
+.workforce-constraint-clear:hover { color: #ae5e51; }
+.workforce-inline-money > span { color: #6e8c9f; }
+.workforce-chat > header > div { min-width: 0; }
+.workforce-chat > header > div > span { display: block; margin-bottom: 5px; color: #b7d0df; font-size: 13px; }
+.workforce-chat > header > div > strong { display: block; color: #fff; font-size: 16px; line-height: 1.45; overflow-wrap: anywhere; }
+.workforce-chat-status { margin: 12px 0 0; padding-bottom: 10px; font-size: 14px; }
+.workforce-chat-status p { margin-top: 5px; font-size: 13px; }
+.workforce-chat-status > small { font-size: 13px; }
+.workforce-chat-next { display: flex; align-items: baseline; gap: 8px; margin: 12px 0; color: #53697c; font-size: 14px; line-height: 1.65; }
+.workforce-chat-next > span { flex: 0 0 auto; color: #253e52; font-weight: 700; }
+.workforce-chat-primary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.workforce-chat-primary button { min-height: 44px; padding: 9px 4px; border: 1px solid #d5e1e9; border-radius: 8px; background: #f5f8fb; color: #36566e; font-size: 14px; font-weight: 650; transition: background-color .15s ease, border-color .15s ease; }
+.workforce-chat-primary button:hover:not(:disabled), .workforce-chat-primary button[aria-pressed="true"] { border-color: #7897af; background: #e6eff6; color: #153e5c; }
+.workforce-chat-more { margin-top: 14px; padding-top: 12px; border-top: 1px solid #e3eaf0; }
+.workforce-chat-more > summary { width: fit-content; color: #567185; font-size: 14px; cursor: pointer; }
+.workforce-chat-more[open] > summary { color: #233f54; font-weight: 650; }
+.workforce-chat-more .workforce-chat-group button { min-height: 40px; font-size: 14px; }
+.workforce-chat-more .workforce-chat-group > span { font-size: 13px; }
+.workforce-inline-note, .workforce-inline-source, .workforce-inline-criteria-note, .workforce-chat-examples p { font-size: 13px; }
+.workforce-inline-footer > button { min-height: 44px; font-size: 14px; }
+.workforce-chat-result { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 12px; border: 1px solid #c9e0de; border-radius: 9px; background: #f0f8f7; }
+.workforce-chat-result > div { min-width: 0; }
+.workforce-chat-result span { display: block; color: #52736f; font-size: 14px; }
+.workforce-chat-result strong { display: block; margin-top: 4px; color: #174e46; font-size: 18px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.workforce-chat-result strong small { margin-left: 4px; font-size: 13px; font-weight: 500; }
+.workforce-chat-result button { flex-shrink: 0; min-height: 44px; padding: 6px; border: 0; border-radius: 5px; background: transparent; color: #26675c; font-size: 14px; }
+.workforce-chat button:disabled { cursor: not-allowed; opacity: .55; }
+.workforce-answer { container: workforce-answer / inline-size; min-width: 0; max-width: 100%; padding: 20px; border: 1px solid #d7e2e8; border-radius: 14px; background: #fff; color: #243c4d; box-shadow: 0 4px 18px #1b3b5110; font-size: 16px; line-height: 1.6; white-space: normal; overflow-wrap: anywhere; }
+.workforce-answer > header { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.workforce-answer > header > div { min-width: 0; }
+.workforce-answer h3 { margin: 7px 0 0; color: #18364b; font-size: 19px; letter-spacing: -.025em; line-height: 1.45; }
+.workforce-answer h4 { margin: 0 0 10px; color: #415c70; font-size: 14px; font-weight: 650; }
+.wfa-status, .wfa-source { display: inline-block; padding: 3px 7px; border-radius: 5px; font-size: 14px; line-height: 1.5; }
+.wfa-status { background: #eaf5f1; color: #216b53; font-weight: 700; }
+.wfa-source { background: #f0f3f7; color: #6a7a8a; }
+.workforce-answer[data-workforce-answer-state="pending"] .wfa-status { background: #eaf0fb; color: #41669d; }
+.workforce-answer[data-workforce-answer-state="error"] .wfa-status { background: #fbeeea; color: #a34f3f; }
+.workforce-answer[data-workforce-answer-state="needs-input"] .wfa-status, .workforce-answer[data-workforce-answer-state="applied"] .wfa-status { background: #f4eff9; color: #79549b; }
+.wfa-message { margin: 14px 0 0; color: #536b7d; font-size: 14px; }
+.wfa-conditions { margin-top: 18px; }
+.wfa-conditions ul { display: grid; gap: 6px; list-style: none; padding: 0; margin: 0; }
+.wfa-conditions li { margin: 0; padding: 8px 11px; border-left: 2px solid #9fb4c6; border-radius: 0 6px 6px 0; background: #f4f7fa; color: #2e4e65; font-size: 14px; }
+.wfa-baseline { display: flex; flex-wrap: wrap; gap: 5px 14px; margin: 13px 0 0; color: #708290; font-size: 13px; }
+.wfa-baseline strong { color: #4f6676; font-weight: 550; }
+.wfa-baseline small { margin-left: 3px; font-size: inherit; }
+.wfa-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 18px; }
+.wfa-metrics > div { min-width: 0; padding: 14px; border: 1px solid #e0e8ed; border-radius: 9px; background: #fbfcfd; }
+.wfa-metrics > div:first-child { grid-column: 1 / -1; border-color: #cbdedc; background: #f2f8f7; color: #185a51; }
+.wfa-metrics > div > span { display: block; color: #5e7484; font-size: 14px; }
+.wfa-metrics > div > strong { display: block; margin-top: 6px; color: #203f55; font-size: 19px; font-weight: 680; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.wfa-metrics > div:first-child > strong { color: #185a51; font-size: 26px; }
+.wfa-number small, .wfa-metrics strong > small { margin-left: 4px; color: #708692; font-size: 13px; font-weight: 500; }
+.wfa-metrics > div > small { display: block; margin-top: 7px; color: #708290; font-size: 13px; }
+.wfa-metrics > div > small small { margin-left: 3px; font-size: inherit; }
+.wfa-missing { color: #82929d; font-size: 13px; font-weight: 500; }
+.wfa-scope { margin: 10px 0 0; color: #748795; font-size: 13px; line-height: 1.7; }
+.wfa-comparison { margin-top: 20px; }
+.wfa-comparison > div { display: grid; gap: 7px; }
+.wfa-comparison button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 58px; padding: 10px 12px; border: 1px solid #dce5ec; border-radius: 8px; background: #fff; color: #355368; font: inherit; text-align: left; cursor: pointer; transition: background-color .15s ease, border-color .15s ease; }
+.wfa-comparison button[aria-pressed="true"] { border-color: #9babc8; background: #f0f3fa; }
+.wfa-comparison button:hover:not(:disabled) { border-color: #6f8eaa; background: #edf4f9; }
+.wfa-comparison button > span { min-width: 0; }
+.wfa-comparison button > span:last-child { text-align: right; }
+.wfa-comparison button strong { display: block; font-size: 14px; }
+.wfa-comparison button > span > small { display: block; color: #728493; font-size: 13px; }
+.wfa-comparison .wfa-number { font-size: 13px; font-variant-numeric: tabular-nums; }
+.wfa-months, .wfa-interpretation, .wfa-conditions details { margin-top: 14px; }
+.workforce-answer summary { width: fit-content; color: #5a7285; font-size: 14px; cursor: pointer; }
+.workforce-answer details[open] > summary { margin-bottom: 10px; }
+.wfa-table-scroll { overflow: auto; max-width: 100%; border: 1px solid #dce5eb; border-radius: 7px; }
+.wfa-table-scroll table { width: 100%; min-width: 410px; border-collapse: collapse; font-size: 14px; }
+.wfa-table-scroll th, .wfa-table-scroll td { padding: 9px 11px; border-bottom: 1px solid #e8edf1; text-align: right; }
+.wfa-table-scroll thead th { background: #f2f6f9; color: #536b7c; font-weight: 550; }
+.wfa-table-scroll th:first-child { text-align: left; }
+.wfa-table-scroll td small { margin-left: 3px; color: #7a8a96; font-size: 13px; }
+.wfa-next { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 18px; padding-top: 16px; border-top: 1px solid #e2e9ee; }
+.wfa-next button { min-height: 44px; padding: 7px 11px; border: 1px solid #cddde8; border-radius: 7px; background: #f4f8fb; color: #325e7c; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background-color .15s ease; }
+.wfa-next button:hover:not(:disabled) { background: #e3eef6; }
+.workforce-answer button:disabled { opacity: .5; cursor: not-allowed; }
+.workforce-answer button:focus-visible, .workforce-answer summary:focus-visible, .wfa-table-scroll:focus-visible { outline: 2px solid #668ab0; outline-offset: 3px; }
+.wfa-interpretation { padding-top: 12px; border-top: 1px solid #e9edf2; }
+.wfa-interpretation p { margin: 10px 0 0; color: #62798a; font-size: 14px; line-height: 1.8; }
+@container workforce-chat (max-width: 360px) {
+  .workforce-chat-primary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .workforce-chat-result { align-items: start; flex-direction: column; }
+}
+@container workforce-answer (max-width: 360px) {
+  .wfa-metrics { grid-template-columns: 1fr; }
+  .wfa-comparison button { align-items: start; flex-direction: column; }
+  .wfa-comparison button > span:last-child { text-align: left; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workforce-chat *, .workforce-answer * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}

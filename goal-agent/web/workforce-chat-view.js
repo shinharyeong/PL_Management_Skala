@@ -1,18 +1,27 @@
 import { escapeHtml as esc } from './presentation.js';
+import { exactWon } from './monthly-pnl.js';
+import { exactEok } from './pnl-answer-view.js';
 
 const SETTINGS = Object.freeze([
   { key: 'baseline', label: '기준 인원', example: '기준 인원을 300명으로 바꿔줘', hint: '직접 입력 기준으로 전환하고 현재 인원을 설정합니다.' },
   { key: 'cost-setting', label: '인건비', example: '1인당 연간 인건비를 9,150만원으로 바꿔줘', extraExample: '기준 연간 총인건비를 4,000억원으로 설정해줘', hint: '1인당 금액 또는 전체 연간 인건비를 원·만원·억원으로 입력할 수 있습니다.' },
   { key: 'events', label: '채용·퇴직', example: '시나리오 A에 7월 100명 채용을 반영해줘', hint: '대상 시나리오와 인원, 적용월을 함께 입력합니다.' },
   { key: 'month', label: '적용월', example: '시나리오 A의 채용 적용월을 7월로 바꿔줘', hint: '선택한 입퇴사 조건이 시작되는 월을 바꿉니다.' },
-  { key: 'pay-rate', label: '인상률', example: '시나리오 A에 7월부터 인건비 5% 인상을 반영해줘', hint: '적용월부터 전체 인원의 인건비를 조정합니다.' }
+  { key: 'pay-rate', label: '인상률', example: '시나리오 A에 7월부터 인건비 5% 인상을 반영해줘', hint: '적용월부터 전체 인원의 인건비를 조정합니다.' },
+  { key: 'criteria', label: '운영 조건', example: '연간 필요 투입량 5,000 M/M, 추가 인건비 한도 10억원으로 비교해줘', hint: '선택 범위의 연간 총 M/M와 연간 순증 인건비 한도입니다.' }
 ]);
 const VIEWS = Object.freeze([
+  { key: 'drivers', label: '증감 원인' },
+  { key: 'decision', label: '조건 판단' },
   { key: 'cost', label: '인건비 증감' },
   { key: 'headcount', label: 'M/M' },
   { key: 'profit', label: '영업이익' }
 ]);
 const MONEY_UNITS = Object.freeze({ won: '원', manwon: '만원', eok: '억원' });
+const PRIMARY_ACTIONS = Object.freeze([
+  { key: 'events', label: '조건 변경' }, { key: 'cost', label: '인건비' },
+  { key: 'profit', label: '손익' }, { key: 'decision', label: '비교·보고' }
+]);
 
 /**
  * 채팅 안의 설정·결과 이동 버튼을 선택 상태와 함께 표시한다.
@@ -91,7 +100,7 @@ function inlineMonthField(value, busy) {
 /**
  * 상위 상태가 준비한 편집 스냅샷을 채팅의 실제 입력 컨트롤로 구성한다.
  * Args: draft(현재 초안), editor(선택 키·ID·값·오류 스냅샷), focus(설정 키), selectedScenarioId(시나리오), selectedEventId(입퇴사), busy(잠금).
- * Returns: 설정 패널 HTML. 값 수정·계산·초안 동기화는 수행하지 않는다.
+ * Returns: 설정 패널과 미적용 입력 취소 버튼 HTML. 버튼은 dirty·오류와 무관하게 표시하고 계산 중에는 잠근다.
  * Raises: 없음. Side Effects: 없음. 기본 인원·비율·월을 임의로 만들지 않는다.
  */
 function inlineEditorMarkup(draft, editor, focus, selectedScenarioId, selectedEventId, busy) {
@@ -108,28 +117,39 @@ function inlineEditorMarkup(draft, editor, focus, selectedScenarioId, selectedEv
   if (focus === 'baseline') fields = inlineCountField('baselineHeadcount', '기준 인원', values.baselineHeadcount, busy);
   if (focus === 'cost-setting') fields = `<label><span>1인당 연간 총인건비</span><div class="workforce-inline-money"><input type="text" inputmode="text" data-workforce-inline-field="annualCostPerPersonWon" aria-label="1인당 연간 총인건비" value="${esc(values.annualCostPerPersonWon ?? '')}" placeholder="금액 입력"${locked}><span>${unit}</span></div></label>`;
   if (focus === 'events') fields = `<label><span>구분</span><select data-workforce-inline-field="type" aria-label="채용 또는 퇴사"${locked}><option value=""${!['HIRE', 'EXIT'].includes(values.type) ? ' selected' : ''}>구분 선택</option><option value="HIRE"${values.type === 'HIRE' ? ' selected' : ''}>채용</option><option value="EXIT"${values.type === 'EXIT' ? ' selected' : ''}>퇴사</option></select></label>${inlineCountField('count', '입퇴사 인원', values.count, busy)}${inlineMonthField(values.month, busy)}`;
+  if (focus === 'events') fields += `${values.type === 'HIRE' ? `<label><span>채용 유형</span><select data-workforce-inline-field="hireType"${locked}>${Object.entries({ GENERAL: '일반', NEW_GRAD: '신입', EXPERIENCED: '경력', CONTRACT: '계약' }).map(([key, label]) => `<option value="${key}"${(values.hireType || 'GENERAL') === key ? ' selected' : ''}>${label}</option>`).join('')}</select></label><label><span>채용자 연간 단가 · ${unit}</span><input type="text" inputmode="text" data-workforce-inline-field="eventAnnualCostPerPersonWon" value="${esc(values.eventAnnualCostPerPersonWon ?? '')}" placeholder="비우면 기준 단가"${locked}></label>` : ''}<label><span>1인당 일회성 ${values.type === 'EXIT' ? '퇴직' : '채용'} 비용 · ${unit}</span><input type="text" inputmode="text" data-workforce-inline-field="oneTimeCostPerPersonWon" value="${esc(values.oneTimeCostPerPersonWon ?? '')}" placeholder="별도 비용만 입력"${locked}></label><p class="workforce-inline-criteria-note">적용월 한 번만 반영 · 연간 단가에 포함된 비용은 제외</p>`;
   if (focus === 'month') fields = inlineMonthField(values.month, busy);
   if (focus === 'pay-rate') fields = `<label><span>전체 인건비 조정률</span><div class="workforce-inline-money"><input type="text" inputmode="decimal" data-workforce-inline-field="ratePercent" aria-label="전체 인건비 조정률" value="${esc(values.ratePercent ?? '')}" placeholder="비율 입력"${locked}><span>%</span></div></label><div class="workforce-inline-presets" aria-label="인건비 조정률 빠른 선택">${['-3', '0', '3', '5'].map(value => `<button type="button" data-workforce-inline-value="${value}" data-workforce-inline-target="ratePercent" aria-label="인건비 ${value}% 조정" aria-pressed="${String(values.ratePercent) === value}"${locked}>${Number(value) > 0 ? '+' : ''}${value}%</button>`).join('')}</div>${inlineMonthField(values.month, busy)}`;
-  return `<section class="workforce-inline-editor" aria-label="${selected.label} 수정"><h4>${selected.label}</h4>${scoped ? inlineScenarioSelect(draft?.scenarios, scenarioId, false, busy) : ''}${['events', 'month'].includes(focus) ? inlineEventSelect(scenario, eventId, busy) : ''}<div class="workforce-inline-fields">${fields}</div>${draft?.baselineMode === 'mock' && !scoped ? '<p class="workforce-inline-source">목업 기준 · 수정하면 직접 입력으로 전환</p>' : ''}<p class="workforce-inline-note">값을 바꾸면 미리보기에 반영됩니다.</p>${editor.error ? `<p class="workforce-inline-error" role="alert">${esc(editor.error)}</p>` : ''}</section>`;
+  if (focus === 'criteria') fields = `<p class="workforce-inline-criteria-note">선택 범위 · 연간 기준</p><label><span>필요 총 투입량</span><div class="workforce-inline-money"><input type="number" inputmode="numeric" min="0" step="1" data-workforce-inline-field="requiredAnnualManMonths" aria-label="연간 필요 총 투입량" value="${esc(values.requiredAnnualManMonths ?? '')}" placeholder="미설정"${locked}><span>M/M</span></div></label><button type="button" class="workforce-constraint-clear" data-workforce-clear-constraint="requiredAnnualManMonths"${locked}>필요 투입량 해제</button><label><span>추가 인건비 한도</span><div class="workforce-inline-money"><input type="text" inputmode="text" data-workforce-inline-field="maxAdditionalCostWon" aria-label="연간 순증 인건비 한도" value="${esc(values.maxAdditionalCostWon ?? '')}" placeholder="미설정"${locked}><span>${unit}</span></div></label><button type="button" class="workforce-constraint-clear" data-workforce-clear-constraint="maxAdditionalCostWon"${locked}>인건비 한도 해제</button><p class="workforce-inline-criteria-note">M/M는 총 투입량, 인건비는 기준 대비 순증 금액입니다. 미설정 조건은 판정에서 제외됩니다.</p>`;
+  return `<section class="workforce-inline-editor" aria-label="${selected.label} 수정"><h4>${selected.label}</h4>${scoped ? inlineScenarioSelect(draft?.scenarios, scenarioId, false, busy) : ''}${['events', 'month'].includes(focus) ? inlineEventSelect(scenario, eventId, busy) : ''}<div class="workforce-inline-fields">${fields}</div>${draft?.baselineMode === 'mock' && ['baseline', 'cost-setting'].includes(focus) ? '<p class="workforce-inline-source">목업 기준 · 수정하면 직접 입력으로 전환</p>' : ''}<p class="workforce-inline-note">값을 바꾸면 미리보기에 반영됩니다.</p>${editor.error ? `<p class="workforce-inline-error" role="alert">${esc(editor.error)}</p>` : ''}<footer class="workforce-inline-footer"><button type="button" data-workforce-inline-cancel title="아직 반영하지 않은 입력을 취소합니다"${locked}>편집 취소</button></footer></section>`;
 }
 
 /**
- * 인력 작업의 짧은 상태와 설정·결과 바로가기를 채팅 패널에 구성한다.
+ * 현재 운영안과 다음 확인을 먼저 보여 주고 자주 쓰는 네 동작만 펼친다.
  * Args: draft(초안), result(현재 표시 결과), baselineContext(기준 조회 상태), focus(선택 키워드), busy(동작 잠금), error(오류), notice(상태 안내), editor(선택 설정의 편집 스냅샷), selectedScenarioId(선택 시나리오), selectedEventId(선택 입퇴사).
- * Returns: 설정을 직접 수정하고 결과를 선택할 채팅 도구 HTML. 접힌 예시 버튼은 입력란 채우기 동작만 요청한다.
+ * Returns: 현재 운영안·상태·핵심 동작·선택한 편집 HTML. 보조 설정/보기와 채팅 예시는 접어서 보존한다.
  * Raises: 없음. Side Effects: 없음. 직접 계산·입력 변경·메시지 전송을 하지 않는다.
  */
 export function workforceChatMarkup({ draft, result, baselineContext = {}, focus = 'overview', busy = false, error = '', notice = '', editor = null, selectedScenarioId = '', selectedEventId = '' } = {}) {
   const status = chatStatus(draft, result, baselineContext, busy, error, notice);
   const selected = SETTINGS.find(item => item.key === focus);
   const mock = result?.baselineSource?.source === 'MOCK' || !result && draft?.baselineMode === 'mock';
-  return `<section class="workforce-chat" aria-label="인력 시뮬레이션 대화"><header><strong>인력 시뮬레이션</strong><button type="button" class="workforce-chat-overview" data-workforce-chat="overview"${busy ? ' disabled' : ''}>전체 보기</button></header>
+  const scenarios = Array.isArray(draft?.scenarios) ? draft.scenarios : Array.isArray(result?.scenarios) ? result.scenarios : [];
+  const scenario = scenarios.find(item => item?.id === selectedScenarioId);
+  const extraFocus = SETTINGS.some(item => item.key === focus && item.key !== 'events') || ['drivers', 'headcount'].includes(focus);
+  const next = busy ? '계산이 끝나면 결과가 같은 답변에 표시됩니다.' : error ? '입력한 조건을 확인해 주세요.'
+    : result ? '인건비 변화와 손익 영향을 확인하세요.' : '채용·퇴직 인원과 적용월부터 정하세요.';
+  const results = result?.kind === 'WORKFORCE_SIMULATION' && Array.isArray(result.scenarios)
+    ? result.scenarios.filter(item => item?.id === selectedScenarioId) : [];
+  const live = !busy && !error && results.length === 1 && exactWon(results[0].deltaCostWon) !== '—' ? results[0] : null;
+  return `<section class="workforce-chat" aria-label="인력 시뮬레이션 대화"><header><div><span>현재 운영안</span><strong>${esc(scenario?.name || (selectedScenarioId ? '선택 운영안 확인 필요' : '운영안 선택'))}</strong></div><button type="button" class="workforce-chat-overview" data-workforce-chat="overview"${busy ? ' disabled' : ''}>미리보기 ↗</button></header>
     <div class="workforce-chat-status" data-state="${status.state}"${error ? ' role="alert"' : ' role="status"'}><span>${esc(status.label)}</span>${mock ? '<small>목업 기준</small>' : ''}<p>${esc(status.detail)}</p></div>
-    <div class="workforce-chat-group"><span>설정</span><div>${SETTINGS.map(item => keywordButton(item, focus, busy)).join('')}</div></div>
-    <div class="workforce-chat-group"><span>보기</span><div>${VIEWS.map(item => keywordButton(item, focus, busy)).join('')}</div></div>
+    ${live ? `<div class="workforce-chat-result"><div><span>선택안 · 연간 추가 인건비</span><strong title="${esc(exactWon(live.deltaCostWon, true))}원">${esc(exactEok(live.deltaCostWon, true))}<small>억원</small></strong></div><button type="button" data-workforce-chat="cost">결과 보기 ↗</button></div>` : ''}
+    <p class="workforce-chat-next"><span>다음</span>${esc(next)}</p><div class="workforce-chat-primary" role="group" aria-label="인력 시뮬레이션 주요 동작">${PRIMARY_ACTIONS.map(item => keywordButton(item, focus, busy)).join('')}</div>
+    <details class="workforce-chat-more"${extraFocus ? ' open' : ''}><summary>기준·세부 조건</summary><div class="workforce-chat-group"><span>설정</span><div>${SETTINGS.filter(item => item.key !== 'events').map(item => keywordButton(item, focus, busy)).join('')}</div></div><div class="workforce-chat-group"><span>보기</span><div>${VIEWS.filter(item => !['cost', 'profit', 'decision'].includes(item.key)).map(item => keywordButton(item, focus, busy)).join('')}</div></div></details>
     ${inlineEditorMarkup(draft, editor, focus, selectedScenarioId, selectedEventId, busy)}
     ${VIEWS.some(item => item.key === focus) ? `<div class="workforce-inline-preview">${inlineScenarioSelect(result?.scenarios || draft?.scenarios, selectedScenarioId, true, busy)}</div>` : ''}
-    <details class="workforce-chat-examples"><summary>${selected ? `${selected.label} 채팅 예시` : '채팅으로 입력하기'}</summary>${(selected ? [selected] : SETTINGS.slice(1, 3)).map(item => `<div><p>${esc(item.hint)}</p>${[item.example, item.extraExample].filter(Boolean).map(example => `<button type="button" data-workforce-prompt="${esc(example)}"${busy ? ' disabled' : ''}>${esc(example)}<span aria-hidden="true">↗</span></button>`).join('')}</div>`).join('')}</details></section>`;
+    <details class="workforce-chat-examples"><summary>${selected ? `${selected.label} 채팅 예시` : '채팅으로 입력하기'}</summary>${(selected ? [selected] : SETTINGS.slice(1, 3)).map(item => `<div><p>${esc(item.hint)}</p>${[item.example, item.extraExample].filter(Boolean).map(example => `<button type="button" data-workforce-prompt="${esc(example)}"${busy ? ' disabled' : ''}>${esc(example)}</button>`).join('')}</div>`).join('')}</details></section>`;
 }
 
 /**

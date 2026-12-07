@@ -251,6 +251,20 @@ class NotificationIntegrationTest extends PostgresIntegrationTest {
                 """,Long.class,submissionId,item,"0".repeat(64),"0".repeat(64),monthlyRequest);
         jdbc.update("INSERT INTO review_explanation(review_item_id,round,request_note,verdict) VALUES (?,1,'소명 요청','PENDING')",review);
         assertMonthlyWorkflow("ANSWER_WAITING");
+        // 기준을 넘었는데 아직 소명 요청 전인 항목이 남으면 경영기획팀 할 일이 있으므로 검토 필요가 우선한다.
+        long pending=jdbc.queryForObject("""
+                INSERT INTO review_item(submission_id,report_item_id,year,month,scenario,amount_present,current_amount,
+                    change_detected,gap_exceeded,source_fingerprint,context_fingerprint,current_round)
+                SELECT ?,?,p.year,11,'ESTIMATE',true,100,true,false,?,?,1 FROM submission_request r
+                JOIN annual_plan p ON p.id=r.annual_plan_id WHERE r.id=? RETURNING id
+                """,Long.class,submissionId,item,"0".repeat(64),"0".repeat(64),monthlyRequest);
+        assertMonthlyWorkflow("ANSWER_WAITING"); // 기준 안쪽 변동은 할 일로 세지 않는다.
+        jdbc.update("UPDATE review_item SET gap_exceeded=true WHERE id=?",pending);
+        assertMonthlyWorkflow("REVIEW_NEEDED");
+        jdbc.update("UPDATE review_item SET workflow_state='SELECTED' WHERE id=?",pending);
+        assertMonthlyWorkflow("REVIEW_NEEDED");
+        jdbc.update("UPDATE review_item SET workflow_state='APPROVED' WHERE id=?",pending);
+        assertMonthlyWorkflow("ANSWER_WAITING");
         jdbc.update("UPDATE review_explanation SET answer='조직 답변' WHERE review_item_id=? AND round=1",review);
         assertMonthlyWorkflow("REVIEW_NEEDED");
         jdbc.update("UPDATE review_item SET current_round=2 WHERE id=?",review);

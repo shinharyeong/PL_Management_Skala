@@ -6,13 +6,15 @@ export const UPDATED_REVIEW = '방금 사용자가 목표·보호 조건·선택
 
 /**
  * 현재 분석 버전에 묶인 실제 Agent 검토 실행을 시작한다.
- * Args: analysis(현재 분석), message(검토 요청), send(API 함수), options(선택 소명 또는 workforceContext 편집 문맥).
+ * Args: analysis(현재 분석), message(검토 요청), send(API 함수), options(선택 소명·workforceContext·preserveWorkspace 화면 유지).
  * Returns: 실행 ID와 대기 상태를 가진 서버 응답.
  * Raises: HTTP 오류 또는 잘못된 실행 계약.
  * Side Effects: 실제 모델·도구 실행 요청. 업무 데이터 저장·발송은 없다.
  */
 export async function startReview(analysis, message, send = request, options = {}) {
   const body = { message, expectedRevision: analysis.revision };
+  if (options.preserveWorkspace !== undefined && typeof options.preserveWorkspace !== 'boolean') throw new Error('화면 유지 조건을 확인해 주세요.');
+  if (options.preserveWorkspace === true) body.preserveWorkspace = true;
   if (options.workforceContext != null) body.workforceContext = structuredClone(options.workforceContext);
   if (options.focusSignalId !== undefined && options.focusSignalId !== null) {
     if (!/^[1-9][0-9]{0,18}$/.test(String(options.focusSignalId))) throw new Error('확인한 소명의 식별자가 올바르지 않습니다.');
