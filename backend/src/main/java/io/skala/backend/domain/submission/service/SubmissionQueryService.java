@@ -223,7 +223,7 @@ public class SubmissionQueryService {
         int year = request.getAnnualPlan().getYear();
         return request.getType() == RequestType.ANNUAL_PLAN
                 ? "%d년 연간 계획 제출".formatted(year)
-                : "%d년 %d월 월간 실적·추정 제출".formatted(year, request.getMonth());
+                : "%d년 %d월 월간 시트 제출".formatted(year, request.getMonth());
     }
 
     static String period(SubmissionRequest request) {
