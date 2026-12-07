@@ -29,7 +29,7 @@ class ReportDataSourceTests(unittest.TestCase):
         with patch("app.pdf_structure.data_select.fill_report", return_value=filled) as fill:
             result = contract.data(base, blocks)
         self.assertEqual(result, {"dataStatus": "CONFIRMED", "blocks": filled["blocks"],
-                                  "source": {"version": "master-2026-11", "year": 2026, "month": 11}})
+                                  "source": {"version": "master-2026-11", "year": 2026, "month": 11}, "organizations": []})
         self.assertEqual(fill.call_args.args, (base, blocks, None))
         self.assertEqual(filled, before)
 
@@ -86,9 +86,9 @@ class ReportDataSourceTests(unittest.TestCase):
             empty = client.post("/v1/data", json=request, headers={"X-Internal-Token": "synthetic-source-check"})
         self.assertEqual(value.status_code, 200)
         self.assertEqual(value.json(), {"dataStatus": "CONFIRMED", "blocks": request["blocks"],
-                                        "source": {"version": "master-2026-11", "year": 2026, "month": 11}})
+                                        "source": {"version": "master-2026-11", "year": 2026, "month": 11}, "organizations": []})
         self.assertEqual(empty.status_code, 200)
-        self.assertEqual(empty.json(), {"dataStatus": "NONE", "blocks": [], "source": None})
+        self.assertEqual(empty.json(), {"dataStatus": "NONE", "blocks": [], "source": None, "organizations": []})
 
 
 if __name__ == "__main__":

@@ -58,7 +58,8 @@ def data(base: dict, blocks: list[dict]) -> dict:
             and type(resolved_base.get("year")) is int and 2000 <= resolved_base["year"] <= 9999
             and type(resolved_base.get("month")) is int and 1 <= resolved_base["month"] <= 12):
         source = {"version": version, "year": resolved_base["year"], "month": resolved_base["month"]}
-    return {"dataStatus": status, "blocks": r.get("blocks", []), "source": source}
+    orgs = [{"code": o["code"], "name": o["name"]} for o in data_select.months().get("orgs", [])]       # 조회 DB 의 정규 조직(같은 이름의 값 없는 보조 코드는 뺀 목록) — 화면의 조직 선택이 이 목록을 쓴다
+    return {"dataStatus": status, "blocks": r.get("blocks", []), "source": source, "organizations": orgs}
 
 
 def sql_check(sql: str) -> dict:

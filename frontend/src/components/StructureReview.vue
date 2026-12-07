@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
-import { TEXT_KINDS, boxStyle, changeKind, kindChoices, kindLabel, listRows, reviewCount, reviewReasons, tableView, tidyNotes } from '../lib/structure-review.js'
+import { TEXT_KINDS, boxStyle, changeKind, chartShapeChoices, chartTypeOf, kindChoices, kindLabel, listRows, reviewCount, reviewReasons, shapeOf, tableView, tidyNotes } from '../lib/structure-review.js'
 
 /** PDF 구성 확인(시안 3열): 쪽 그림 위 번호 박스 | 블록 목록 | 고른 블록 고치기.
  * 데이터 조회·AI 호출은 하지 않는다. PDF 분석 결과(블록의 bbox·needs_review·tidy, 쪽 크기)만 쓴다.
@@ -32,6 +32,12 @@ async function select(id) {
   cards[id]?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
 }
 function setKind(block, kind) { if (changeKind(block, kind)) emit('edited') }
+/** 차트 모양을 바꾼다. 지원하지 않거나 이 데이터로 그릴 수 없는 모양은 목록에서 막혀 있고, 여기서도 한 번 더 거른다. 묶은 막대는 막대 + 계열 둘 이상. */
+function setShape(block, shape) {
+  const choice = chartShapeChoices(block).find(c => c.value === shape)
+  if (!choice || choice.disabled) return
+  block.chart_type = chartTypeOf(shape); emit('edited')
+}
 
 /** 확인했음을 표시한다. 원래 표시를 기억해 두어 "확인 취소"로 되살릴 수 있다. */
 function confirm(item) { checked.value = { ...checked.value, [item.block.id]: JSON.parse(JSON.stringify(item.block.needs_review || [])) }; emit('acknowledge', item.block) }
@@ -95,7 +101,10 @@ function remove(id) { if (selected.value === id) selected.value = null; emit('re
         <div><label class="l" :for="`sr-kind-${current.block.id}`">종류</label>
           <select :id="`sr-kind-${current.block.id}`" :value="current.block.kind" :disabled="busy" @change="setKind(current.block, $event.target.value)">
             <option v-for="c in kindChoices(current.block)" :key="c.value" :value="c.value">{{ c.label }}</option></select></div>
-        <div v-if="!isText(current.block)" class="rs-hint">표·목록·차트·숫자 카드는 문장·제목·각주로만 바꿀 수 있습니다(PDF에서 읽은 내용이 없는 표를 새로 만들 수는 없습니다).</div>
+        <div v-if="current.block.kind === 'chart'"><label class="l" :for="`sr-shape-${current.block.id}`">차트 모양</label>
+          <select :id="`sr-shape-${current.block.id}`" :value="shapeOf(current.block)" :disabled="busy" @change="setShape(current.block, $event.target.value)">
+            <option v-for="c in chartShapeChoices(current.block)" :key="c.value" :value="c.value" :disabled="c.disabled">{{ c.label }}{{ c.disabled ? ` — ${c.reason}` : '' }}</option></select></div>
+        <div v-if="current.block.kind === 'image'" class="rs-hint">이미지는 원본 영역을 그대로 두고, 데이터 조회 대상에서 빠집니다.</div>
         <div v-if="isText(current.block)"><label class="l" :for="`sr-text-${current.block.id}`">본문</label>
           <textarea :id="`sr-text-${current.block.id}`" v-model="current.block.text" rows="5" :disabled="busy" @input="emit('edited')"></textarea></div>
         <div v-else><label class="l" :for="`sr-title-${current.block.id}`">제목(다음 단계에서 이 이름으로 보입니다)</label>

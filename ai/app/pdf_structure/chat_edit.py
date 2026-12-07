@@ -32,7 +32,7 @@ SYSTEM = """당신은 보고서 편집·조회 도우미다. 사용자 요청을
 입력 context: base(기준 월), metrics(DB 지표 사전), compare_bases, orgs(DB 조직 이름), blocks(보고서의 블록: id·종류·설명·차트 종류), fonts, size_range, history(이 대화의 직전 주고받은 말 — 사용자가 "워터폴", "그거", "지금 막대로 된 거"처럼 짧게 답하면 history 의 직전 질문을 이어서 해석한다).
 출력 JSON:
 {"intent":"query|edit|chat|refuse|no_data|clarify|unknown",
- "query":{"type":"value|org_rank|org_plan_gap|gap_orgs|org_explanation|item_explanation|unexplained|gap_count|org_gap_count|explanation_count|cost_top|monthly","metric":지표 이름|null,"org":조직 이름|null,"keyword":찾을 말|null,"year":정수|null,"month":정수|null,"compare":"계획|직전 월|전년 동월|직전 추정"|null,"order":"desc|asc","limit":정수|null},
+ "query":{"type":"value|org_rank|org_plan_gap|gap_orgs|org_explanation|item_explanation|unexplained|gap_count|org_gap_count|explanation_count|cost_top|monthly","metric":지표 이름|null,"org":조직 이름|null,"keyword":찾을 말|null,"year":정수|null,"month":정수|null,"compare":"계획|직전 월|전년 동월|직전 추정"|null,"order":"desc|asc","limit":정수|null,"orgs":[조직 이름]|null,"gap_only":true|false},
  "edits":[
    {"op":"add_block","kind":"breakdown|metric_table|chart|numbercard","metric":지표|null,"metrics":[지표],"compare":[비교 기준],"chart_type":"bar|line|donut|waterfall"|null,"limit":정수|null,"months":정수|null,"orgs":[조직 이름],"after":블록 id|null,"title":"새 블록 제목(짧게)"|null},
    {"op":"replace_block","target":{같은 모양},"kind":"breakdown|metric_table|chart|numbercard","metric":지표|null,"metrics":[지표],"compare":[비교 기준],"chart_type":"bar|line|donut|waterfall"|null,"limit":정수|null,"months":정수|null,"orgs":[조직 이름],"title":"새 블록 제목"|null},
@@ -43,6 +43,10 @@ SYSTEM = """당신은 보고서 편집·조회 도우미다. 사용자 요청을
  "message":"거절·되묻기·모름일 때 사용자에게 보일 한국어 한 문장",
  "unknown_metric":DB 지표 사전에 없는 지표 이름|null}
 규칙:
+- 질문이 조직을 지정하면(예: "미디어, B2B, 엔터, 플랫폼, AI 5개 중에서", "AI사업부 …") query.orgs 에 그 조직 이름을 orgs 목록의 이름 그대로 채우고, 한 곳이면 org 에도 채운다. "이 5개 조직", "선택한 조직", "거기서"처럼 보고서의 선택을 가리키면 context.blocks 의 orgs(블록별로 고른 조직)를 쓴다. 가리키는 블록이 둘 이상이고 고른 조직이 서로 다르면 어느 블록인지 되묻는다(intent=clarify). 조직을 지정하지 않은 질문에만 전 조직으로 답한다.
+- 차트·표 추가 요청에서 "선택한 조직", "이 5개 조직", "고른 조직"처럼 보고서의 선택을 가리키면 add_block 의 orgs 에 context.blocks 의 orgs 를 그대로 쓴다.
+- "소명이 있는 Gap", "Gap 목록", "Gap 이 어느 조직"처럼 Gap 항목과 소명 여부를 나열해 달라는 말은 gap_orgs 로 한다(되묻지 않는다). "그래프에 있는 조직", "표에서 고른 조직"처럼 블록 종류로 가리키면 그 블록의 orgs 를 쓴다.
+- "Gap 소명", "Gap 소명 내용"처럼 Gap 에 연결된 소명만 묻는 말이면 org_explanation 과 gap_only=true 로 한다.
 - 사용자는 이 보고서를 처음 쓰는 사람일 수 있다. 말투가 거칠거나 오타가 있어도 의도를 읽는다. 대화(history)가 있으면 이어서 해석하고, 정말 모자란 것만 한 문장으로 되묻는다(되묻기는 clarify).
 - 인사, 사용법·기능 질문("뭘 할 수 있어?"), 보고서 구성에 대한 설명·의견 요청은 intent=chat 과 message(친절한 한국어 2~3문장, 할 수 있는 일 예시 포함)로 답한다. chat 의 message 에는 DB 숫자를 쓰지 않는다(숫자가 필요하면 intent=query).
 - "지금 있는 표/차트를 다른 모양(원·막대·선·워터폴·도넛 차트)으로 바꿔줘"는 replace_block 이다. target 은 blocks 의 id(사용자가 "막대그래프로 된 거"라고 하면 chart_type 이 bar 인 블록, "표로 된 거"는 kind 가 table 인 블록)로 쓰고, 어떤 지표·기준(compare)·조직으로 그릴지는 요청과 그 블록의 설명(label)에서 정한다. 표의 "계획, 실적" 열을 차트로 보이라는 말이면 chart_type=bar 와 compare=[](실적) 또는 ["계획"](차이)로 정한다. 대상 블록이 둘 이상이라 정말 모호할 때만 되묻는다.
@@ -110,7 +114,12 @@ def _call_ai(s, request: str, context: dict) -> tuple[dict, dict]:
         raise AiUnavailable("DAILY_LIMIT", f"오늘 AI 호출 한도({s.ai_daily_call_limit}회)에 도달했습니다.")
     t0 = time.perf_counter()
     try:
-        reply = llm.ask_json(s, SYSTEM, user, max_tokens=700, temperature=0)
+        try:
+            reply = llm.ask_json(s, SYSTEM, user, max_tokens=1200, temperature=0)
+        except Exception as first:  # noqa: BLE001 — 출력 한도에 걸렸으면 한 번만 더 넉넉히 시도한다(그 밖의 오류는 아래에서 처리)
+            if type(first).__name__ != "ModelOutputLimitError":
+                raise
+            reply = llm.ask_json(s, SYSTEM, user, max_tokens=3000, temperature=0)
         out, tin, tout = reply.data, reply.input_tokens, reply.output_tokens
         if not isinstance(out, dict):
             raise ValueError("JSON object expected")
@@ -119,6 +128,8 @@ def _call_ai(s, request: str, context: dict) -> tuple[dict, dict]:
         log.append({**meta, "outcome": "error", "input_tokens": 0, "output_tokens": 0, "error": kind})
         if "Connection" in kind or "Timeout" in kind:
             raise AiUnavailable("NETWORK", f"네트워크 연결 실패({kind}).") from e
+        if "OutputLimit" in kind:
+            raise AiUnavailable("OUTPUT_LIMIT", "AI가 답을 끝까지 만들지 못했어요. 질문을 조금 짧게 나누어 다시 보내 주세요. 입력한 내용은 그대로 남아 있어요.") from e
         if "Authentication" in kind or "401" in kind:
             raise AiUnavailable("AUTH", f"키가 거절되었습니다({kind}).") from e
         raise AiUnavailable("CALL_FAILED", f"AI 호출 실패({kind}).") from e
@@ -200,8 +211,10 @@ def interpret(request: str, base: dict, blocks: list[dict], conversation_id: str
     if re.search(r"(지난달|전월|지난 달|이전)\S*\s*(이랑|와|과|하고)?\s*비교", request) and not any(m in request for m in metrics):
         return res("clarify", f"무엇을 비교할까요? 지표를 알려 주세요(예: {', '.join(metrics)}).")
     have = {(m["year"], m["month"]) for m in info["months"]}
+    names = {o["code"]: o["name"] for o in info["orgs"]}
     context = {"base": base, "metrics": metrics, "compare_bases": list(COMPARES), "orgs": [o["name"] for o in info["orgs"]][:60],
-               "blocks": [{k: v for k, v in (("id", b["id"]), ("kind", b["kind"]), ("label", str(b["label"])[:60]), ("chart_type", b.get("chart_type")), ("metric", b.get("metric"))) if v} for b in blocks],
+               "blocks": [{k: v for k, v in (("id", b["id"]), ("kind", b["kind"]), ("label", str(b["label"])[:60]), ("chart_type", b.get("chart_type")), ("metric", b.get("metric")),
+                                    ("orgs", [names[c] for c in (b.get("scope_orgs") or b.get("scope") or []) if c in names] or None), ("period", b.get("period"))) if v} for b in blocks],
                "fonts": list(FONTS), "size_range": list(SIZE_RANGE), "history": _history(conversation_id)}
     try:
         out, usage = _call_ai(s, request, context)
@@ -224,6 +237,8 @@ def interpret(request: str, base: dict, blocks: list[dict], conversation_id: str
         return res("clarify", msg or "무슨 말씀인지 정확히 모르겠어요. 예: “영업이익 차트 추가”, “표를 막대그래프로 바꿔줘”, “제목 글자 크게”처럼 말씀해 주세요.")
     if intent == "query":
         q = dict(out.get("query") or {})
+        if q.get("type") == "org_explanation" and not q.get("org") and not q.get("orgs") and re.search(r"Gap|갭", request):     # 조직 없이 'Gap 목록'을 묻는 말은 되묻지 않고 그 월의 Gap·소명 상태 목록으로 답한다
+            q["type"] = "gap_orgs"
         if q.get("type") == "monthly" and not re.search(r"월별|추이|추세|매월|월간|흐름|변화|트렌드", request):     # '11월 전사 영업이익은?' 같은 한 달 질문을 월별 추이로 오해하지 않는다
             q["type"] = "value"
         return _run_query(q, base, info, metrics, have, res)
@@ -231,6 +246,28 @@ def interpret(request: str, base: dict, blocks: list[dict], conversation_id: str
 
 
 def _run_query(q, base, info, metrics, have, res):
+    names = [str(n) for n in (q.get("orgs") or []) if isinstance(n, str) and n.strip()]
+    if not names and isinstance(q.get("org"), str) and q["org"].strip() and q.get("type") in ("explanation_count", "unexplained", "gap_orgs", "gap_count", "org_gap_count"):
+        names = [q["org"]]                                                          # 한 조직만 말했어도 소명·Gap 목록/건수는 그 조직 안에서만 센다
+    if names:                                                                     # 질문이 지정한 조직: 못 찾으면 전 조직으로 넓히지 않고 모른다고 답한다
+        codes, missing = [], []
+        for n in names:
+            c = D.match_org(n, info["orgs"])
+            (codes.append(c) if c else missing.append(n))
+        if not codes:
+            return res("no_data", f"모름 — {', '.join(missing)}는 조회 DB 의 조직에 없어 전 조직으로 넓혀 답하지 않았습니다.")
+        tok = D.QUERY_ORGS.set(list(dict.fromkeys(codes)))
+        try:
+            r = _run_query_inner(q, base, info, metrics, have, res)
+        finally:
+            D.QUERY_ORGS.reset(tok)
+        if missing and isinstance(r, dict) and r.get("status") == "answer":
+            r["message"] = f"{r['message']} (조회 DB 에 없는 조직은 뺐습니다: {', '.join(missing)})"
+        return r
+    return _run_query_inner(q, base, info, metrics, have, res)
+
+
+def _run_query_inner(q, base, info, metrics, have, res):
     typ = q.get("type")
     if typ not in QTYPES:
         return res("clarify", "무엇을 조회할지 모르겠습니다. 예: 11월 전사 영업이익, 조직별 영업이익 순위, Gap 걸린 조직, 사업부3 소명 내용.")
@@ -252,6 +289,9 @@ def _run_query(q, base, info, metrics, have, res):
             return res("no_data", f"모름 — “{q['org']}”는 조회 DB 의 조직에 없습니다.")
     cmp_ = q.get("compare") if q.get("compare") in COMPARES else None
     if typ == "value":
+        partial = None if (org or D.QUERY_ORGS.get()) else D.partial_company_note(b)
+        if partial:
+            return res("answer", partial)
         r = D.q_value(b, metric, org, cmp_)
     elif typ == "org_rank":
         r = D.q_org_rank(b, metric, "asc" if q.get("order") == "asc" else "desc", q.get("limit") if isinstance(q.get("limit"), int) and 0 < q["limit"] <= 50 else None)
@@ -272,7 +312,7 @@ def _run_query(q, base, info, metrics, have, res):
     elif typ == "org_explanation":
         if org is None:
             return res("clarify", "어느 조직의 소명을 볼까요? 조직 이름을 알려 주세요.")
-        r = D.q_org_explanation(b, org)
+        r = D.q_org_explanation(b, org, gap_only=bool(q.get("gap_only")))
     elif typ == "item_explanation":
         kw = str(q.get("keyword") or "").strip()
         if len(kw) < 2:
@@ -299,6 +339,24 @@ def _subjects(request: str) -> list[str]:
     return out
 
 
+def _orgs_from_request(request: str, blocks: list[dict]) -> list[str]:
+    """AI 가 조직을 비웠지만 요청이 보고서의 선택을 가리키면("선택한 조직", "이 5개 조직", "그래프 조직 4개") 그 블록의 조직 이름을 쓴다.
+    조직 수(N개)가 정확히 한 블록의 선택과 맞거나, 고른 조직을 가진 블록이 하나뿐일 때만 쓴다(모호하면 비운다 = 조직을 임의로 고르지 않는다)."""
+    if not re.search(r"선택한|고른|이\s*\d+\s*개|\d+\s*개\s*(?:조직|사업부)|그래프\s*조직|표\s*조직|조직\s*\d+\s*개", request or ""):
+        return []
+    scoped = [(b, [c for c in (b.get("scope_orgs") or b.get("scope") or []) if isinstance(c, str)]) for b in blocks]
+    scoped = [(b, codes) for b, codes in scoped if codes]
+    n = re.search(r"(\d+)\s*개", request or "")
+    if n:
+        by_n = [(b, codes) for b, codes in scoped if len(codes) == int(n.group(1))]
+        if len(by_n) == 1:
+            scoped = by_n
+    if len(scoped) != 1:
+        return []
+    names = {o["code"]: o["name"] for o in D.months()["orgs"]}
+    return [names[c] for c in scoped[0][1] if c in names]
+
+
 def _plan_edits(edits, blocks, metrics, res, request="", info_orgs=None):
     if not isinstance(edits, list) or not edits:
         return res("clarify", "어떻게 편집할지 알려 주세요. 예: 비용 상세 표 추가, 제목 24pt, 본문 명조로.")
@@ -311,6 +369,9 @@ def _plan_edits(edits, blocks, metrics, res, request="", info_orgs=None):
                 return res("clarify", "어느 블록을 바꿀까요? 블록 이름이나 모양(예: ‘막대그래프로 된 거’)을 알려 주세요.")
             if len(old) > 1:
                 return res("clarify", f"바꿀 수 있는 블록이 {len(old)}개예요. 어느 것인지 알려 주세요(ID: {', '.join(old)}).")
+            target = next((b for b in blocks if b["id"] == old[0]), {})
+            if re.match(r"\s*(차트|그래프)\S*\s", request or "") and target.get("kind") != "chart":                     # '차트를 …로 바꿔줘'인데 보고서에 차트가 없으면 표 등을 몰래 교체하지 않고 먼저 묻는다
+                return res("clarify", f"이 보고서에는 바꿀 차트가 없어요. ‘{str(target.get('label') or target.get('kind'))[:20]}’ 블록을 차트로 바꿀까요, 아니면 새 차트를 추가할까요?")
             expanded += [{**e, "op": "add_block", "after": old[0]}, {"op": "remove_block", "target": {"id": old[0]}, "_replace": True}]
         else:
             expanded.append(e)
@@ -341,7 +402,7 @@ def _plan_edits(edits, blocks, metrics, res, request="", info_orgs=None):
                 if mt not in D.METRIC_COL:
                     return res("no_data", f"데이터 없음 — “{mt}” 은(는) 조회 DB 지표 사전({', '.join(metrics)})에 없습니다.")
                 ct = e.get("chart_type") if e.get("chart_type") in CHART_TYPES else "bar"
-                org_names = [o for o in (e.get("orgs") or []) if isinstance(o, str)]
+                org_names = [o for o in (e.get("orgs") or []) if isinstance(o, str)] or _orgs_from_request(request, blocks)
                 scope, badorg = [], []
                 for nm in org_names:
                     c = D.match_org(nm, info_orgs) if info_orgs else None

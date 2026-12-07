@@ -150,7 +150,20 @@ export function periodLabel(block) {
 /** 블록의 조직 범위 모양(company·single·fixed_set·select_n). */
 export function orgMode(block) { return specOf(block).org?.mode || 'company' }
 /** 조직 선택 자체가 필요한 블록인지(전사 지표는 필요 없다). */
-export function scopeNeeded(block) { return orgMode(block) !== 'company' }
+const ORG_LIKE = /^[가-힣A-Za-z]{1,8}\s*\d{1,3}(?:\s*\(.*\))?$|사업부|부문|조직|본부/
+export function scopeNeeded(block) {
+  if (orgMode(block) !== 'company') return true
+  if (block?.kind === 'chart' && (['compare', 'trend'].includes(specOf(block).period?.mode) || stepsLikeChart(block))) return true     // 두 시점 비교·월별 추이·고른 달의 조직별 막대는 조직을 골라 공통 조직끼리 비교할 수 있어야 한다
+  // 분석이 조직 제약을 정하지 못한 차트라도 범주가 조직 이름(사업부N·○○사업부)이면 사용자가 조직을 고를 수 있어야 한다.
+  const cats = block?.kind === 'chart' && Array.isArray(block.categories) ? block.categories.map(c => String(c ?? '').trim()).filter(Boolean) : []
+  if (cats.length >= 2 && cats.filter(c => ORG_LIKE.test(c)).length >= Math.ceil(cats.length * 0.6)) return true
+  // 사업부별 원인·Gap 을 늘어놓는 목록(소명 목록)도 그 블록만의 조직 범위를 고를 수 있어야 한다. 고르지 않으면 지금처럼 그 월의 Gap 전체를 쓴다.
+  if (['list', 'explist'].includes(block?.kind)) {
+    const text = [block.title, ...JSON.stringify(block.items ?? '').split('"text":').slice(1)].join(' ')
+    return /사업부\s*\d|사업부|부문|조직|\bF\d{2,}\b|\(F\d+/.test(text)
+  }
+  return false
+}
 
 /** 지금 고른 조직 코드들. 서버 계약의 필드 이름이 종류마다 달라도(표 scope_orgs·차트 scope·숫자카드 scope_org 단일값) 배열 하나로 다룬다. */
 export function scopeOf(block) {
@@ -186,7 +199,12 @@ export const SCENARIO_KO = { ACTUAL: '실적', PLAN: '계획', ESTIMATE: '추정
 
 /** 이 블록이 두 시점을 직접 비교하는 조건을 요구하는지(compare·trend 모드의 차트). */
 export function needsCompare(block) {
-  return block.kind === 'chart' && ['compare', 'trend'].includes(specOf(block).period?.mode)
+  return block.kind === 'chart' && (['compare', 'trend'].includes(specOf(block).period?.mode) || stepsLikeChart(block))
+}
+/** 워터폴의 단계 이름(전년 동월 실적·매출 효과·비용 효과·당월 실적)이 범주로 남은 채 다른 모양으로 바뀐 차트인가. 이런 차트는 단계가 아니라 '고른 달의 조직별'로 그려지므로 블록 자신의 달을 고를 수 있어야 한다. */
+export function stepsLikeChart(block) {
+  const cats = block?.kind === 'chart' && Array.isArray(block.categories) ? block.categories.map(c => String(c ?? '').trim()).filter(Boolean) : []
+  return block?.chart_type !== 'waterfall' && cats.length >= 3 && /실적|계획|전월|전년/.test(cats[0]) && /실적|계획|전월|전년/.test(cats[cats.length - 1])
 }
 
 /** 지금 고른 자료 A/B(없으면 null — 아직 원본 글자로 자동 추정 중이라는 뜻). */
@@ -229,6 +247,7 @@ export function blockLabel(block, blocks, kindName) {
   if (!name) name = titleAbove(block, blocks)
   if (!name && block.kind === 'table') name = (block.table?.rows?.[0] || []).map(c => c.text).filter(Boolean).slice(0, 3).join(' / ')
   if (!name && block.kind === 'list') name = String(block.items?.[0]?.text || '').slice(0, 30)
+  name = clean(name)                                                      // 목록·표 첫 글자 등에서 온 이름에도 가려 둔 숫자 자리({수치})가 새지 않게
   const prefix = Number.isInteger(block.display_number) ? `#${block.display_number} ` : ''
   return prefix + (name ? `${kindName} · ${name}` : kindName)
 }
@@ -244,4 +263,26 @@ export function blockSummary(block) {
   if (block.kind === 'chart') return `${CHART_KO[block.chart_type] || '그래프'} · ${(block.categories || []).length}개 항목${(block.series || []).length ? ` · ${(block.series || []).join('/')}` : ''}`
   if (block.kind === 'list') return `목록 ${(block.items || []).length}개`
   return ''
+}
+
+/** 사용자가 고친 '보이는 글'을 저장용 틀(숫자 자리 {수치} 포함)에 반영한다.
+ * 보이는 글에서 바뀐 부분(앞뒤 공통부분을 뺀 구간)이 틀 안에 정확히 한 번 있는 글이면 틀의 같은 자리를 고쳐서 숫자·날짜 연결을 유지한다.
+ * 숫자 값 자체를 건드렸거나 자리를 하나로 정할 수 없으면 고친 글을 그대로 저장한다(연결 없음, linked=false).
+ * Args: template 저장된 틀(block.text), shown 고치기 전에 보이던 글, next 고친 글. Returns: {text, linked}. Raises: 없음. Side Effects: 없음. */
+export function applyShownEdit(template, shown, next) {
+  const tpl = String(template ?? ''), a = String(shown ?? ''), b = String(next ?? '')
+  if (a === b) return { text: tpl, linked: true }
+  let p = 0
+  while (p < a.length && p < b.length && a[p] === b[p]) p++
+  let q = 0
+  while (q < a.length - p && q < b.length - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q++
+  for (let k = 0; k <= 10; k++) {                        // 바뀐 구간 앞뒤로 글자를 조금씩 늘려, 틀에서 한 번만 나오는 조각을 찾는다
+    const from = Math.max(0, p - k), toA = Math.min(a.length, a.length - q + k), toB = Math.min(b.length, b.length - q + k)
+    const oldPiece = a.slice(from, toA)
+    if (!oldPiece || /\d/.test(a.slice(p, a.length - q)) || a.slice(p, a.length - q).includes('[값]')) break      // 숫자·못 채운 자리를 건드린 고침은 연결할 수 없다
+    const parts = tpl.split(oldPiece)
+    if (parts.length === 2) return { text: parts[0] + b.slice(Math.max(0, p - k), toB) + parts[1], linked: true }
+    if (parts.length > 2 || oldPiece.length > 40) continue
+  }
+  return { text: b, linked: false }
 }

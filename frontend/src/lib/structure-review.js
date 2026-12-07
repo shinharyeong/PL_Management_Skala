@@ -20,6 +20,8 @@ export function numberBlocks(definition) {
 
 /** 노란 표시(needs_review) 코드의 이름. 업무 담당자가 읽는 말로 쓴다. 설명은 REASON_HELP. */
 export const REASON_LABELS = {
+  "kind_changed": "바꾼 종류의 구성 확인",
+  "unclassified": "종류를 정해 주세요",
   "kind_ambiguous": "제목인지 문장인지 확인",
   "table_alignment": "표 칸 위치 확인",
   "footnote_link": "각주가 붙는 곳 확인",
@@ -39,6 +41,8 @@ export const REASON_LABELS = {
 }
 
 export const REASON_HELP = {
+  "kind_changed": "종류를 바꾸면 이전 종류의 행·열이나 자료 조건은 쓰지 않아요. 이 박스에 맞는 구성(항목·열)을 확인한 뒤 ‘확인했습니다’를 눌러 주세요.",
+  "unclassified": "분류하기 어려운 영역이에요. 잘못된 자료가 연결되지 않도록, 사람이 종류를 정해 줄 때까지 데이터는 채우지 않아요.",
   "kind_ambiguous": "제목인지 일반 문장인지 자동으로 정하지 못했어요. 원본을 보고 오른쪽에서 맞는 종류를 골라 주세요.",
   "table_alignment": "표의 칸이 어느 열에 속하는지 분명하지 않아요. 원본과 비교해 보세요. 데이터를 채울 때 열이 어긋날 수 있어요.",
   "footnote_link": "‘※’ 같은 설명이 어느 표나 문장에 붙는지 정하지 못했어요. 값 채우기에는 영향이 없고, 원본과 같게 두고 싶을 때만 확인하세요.",
@@ -68,7 +72,7 @@ export const TIDY_LABELS = {
   "tidy:labels": "표·차트 옆 작은 이름을 함께 묶음"
 }
 
-export const KIND_LABELS = { title: '제목', paragraph: '문장', text: '문장', footnote: '각주', table: '표', list: '목록', chart: '차트', numbercard: '숫자 카드', metric_table: '손익 표' }
+export const KIND_LABELS = { title: '제목', paragraph: '문장', text: '문장', footnote: '주석 & 각주', table: '표', list: '목록', chart: '차트', numbercard: '핵심 지표 카드', metric_table: '손익 표', image: '이미지', other: '기타' }
 export const TEXT_KINDS = ['title', 'paragraph', 'footnote']
 const TEXT_LIKE = ['title', 'paragraph', 'text', 'footnote']
 
@@ -111,11 +115,35 @@ export function tidyNotes(block) {
   return (Array.isArray(block?.tidy) ? block.tidy : []).map(key => TIDY_LABELS[key] || String(key))
 }
 
-/** 이 블록을 바꿀 수 있는 종류. 글자 종류끼리는 자유롭게, 표·목록·차트·숫자 카드는 글자 종류로만(없는 표 내용을 만들 수 없다). */
+/** 2단계에서 고를 수 있는 블록 종류(화면 이름·순서). AI 가 먼저 고르고, 담당자는 기존 종류와 관계없이 이 목록에서 모두 고칠 수 있다. */
+export const ALL_KINDS = [
+  { value: 'title', label: '제목' }, { value: 'paragraph', label: '문장' }, { value: 'list', label: '목록' }, { value: 'table', label: '표' },
+  { value: 'chart', label: '차트' }, { value: 'numbercard', label: '핵심 지표 카드' }, { value: 'footnote', label: '주석 & 각주' },
+  { value: 'image', label: '이미지' }, { value: 'other', label: '기타' },
+]
 export function kindChoices(block) {
-  const keep = [block?.kind].filter(Boolean)
-  return [...new Set([...keep, ...TEXT_KINDS])].map(value => ({ value, label: kindLabel(value) }))
+  const have = ALL_KINDS.some(k => k.value === block?.kind)
+  return have ? ALL_KINDS : [...(block?.kind ? [{ value: block.kind, label: kindLabel(block.kind) }] : []), ...ALL_KINDS]
 }
+
+/** 차트 모양 후보. 지원하지 않거나 이 차트 데이터로 그릴 수 없는 모양은 disabled 와 이유를 함께 돌려준다. */
+export function chartShapeChoices(block) {
+  const cats = Array.isArray(block?.categories) ? block.categories.filter(Boolean) : []
+  const series = Array.isArray(block?.series) ? block.series.filter(Boolean) : []
+  const no = reason => ({ disabled: true, reason })
+  return [
+    { value: 'bar', label: '막대', disabled: false },
+    { value: 'grouped', label: '묶은 막대', ...(series.length >= 2 || block?.compare ? { disabled: false } : no('계열(예: 계획·실적)이 둘 이상일 때만 그릴 수 있어요')) },
+    { value: 'stacked', label: '누적 막대', ...no('아직 화면에서 그릴 수 없어요') },
+    { value: 'line', label: '선', disabled: false },
+    { value: 'waterfall', label: '워터폴', ...(cats.length >= 3 ? { disabled: false } : no('시작·끝과 그 사이 단계(3개 이상)가 있을 때만 그릴 수 있어요')) },
+    { value: 'donut', label: '원·도넛', ...(cats.length >= 2 ? { disabled: false } : no('항목이 둘 이상일 때만 그릴 수 있어요')) },
+    { value: 'combo', label: '복합', ...no('아직 화면에서 그릴 수 없어요') },
+  ]
+}
+/** 화면의 차트 모양 값을 저장 값(chart_type)으로. 묶은 막대는 막대 + 계열 둘 이상으로 그린다. */
+export const chartTypeOf = shape => (shape === 'grouped' ? 'bar' : shape)
+export function shapeOf(block) { return block?.chart_type === 'bar' && Array.isArray(block.series) && block.series.length >= 2 ? 'grouped' : (block?.chart_type || 'bar') }
 
 /** 표·목록·차트·숫자 카드를 한 덩어리 글자로(종류를 문장으로 바꿀 때 쓴다). */
 export function blockPlainText(block) {
@@ -127,15 +155,40 @@ export function blockPlainText(block) {
   return String(block?.title || '')
 }
 
-/** 종류를 바꾼다(제자리 수정). 허용되지 않는 변경이면 false. 글자 종류로 바꿀 때 본문이 비어 있으면 내용에서 만든다. */
+const KIND_FIELDS = {
+  table: ['table', 'extra_cols', 'spec', 'header_rows', 'header_spans'],
+  list: ['items'],
+  chart: ['categories', 'series', 'chart_type', 'metric', 'months', 'months_n', 'limit', 'diff_basis', 'compare', 'scope'],
+  numbercard: ['cards', 'scope_org'],
+  title: ['text', 'level'], paragraph: ['text'], footnote: ['text', 'marker'], text: ['text'],
+}
+const DATA_FIELDS = ['scope_orgs', 'scope_org', 'scope', 'compare', 'metric', 'months', 'months_n', 'limit', 'diff_basis', 'spec', 'extra_cols', 'guess', 'explanations', 'data_spec']
+
+/** 종류를 바꾼다(제자리 수정). 박스 ID·번호·쪽·원본 위치(bbox)는 그대로 두고, 이전 종류의 내용은 보관해 두었다가 그 종류로 돌아오면 되살린다.
+ * 새 종류와 맞지 않는 자료 조건(조직 범위·비교·지표·표 열 설정 등)은 지워서 이전 종류의 설정으로 조회하지 않게 하고, 다시 확인할 사유를 남긴다.
+ * 이미지는 원본 영역만 유지하고 데이터 조회 대상이 아니다. 기타는 잘못된 자료 연결을 막기 위해 확인 대상으로 둔다.
+ * Args: block 블록, kind 새 종류. Returns: 바뀌었으면 true. Raises: 없음. Side Effects: block 을 직접 고친다. */
 export function changeKind(block, kind) {
-  if (!block || block.kind === kind) return false
-  if (!TEXT_KINDS.includes(kind)) return false
-  if (!TEXT_LIKE.includes(block.kind)) block.text = blockPlainText(block)
-  else block.text = String(block.text || '')
+  if (!block || block.kind === kind || !ALL_KINDS.some(k => k.value === kind)) return false
+  const old = block.kind
+  const plain = blockPlainText(block)
+  block._stash = { ...(block._stash || {}) }
+  block._stash[old] = Object.fromEntries((KIND_FIELDS[old] || []).filter(key => block[key] !== undefined).map(key => [key, JSON.parse(JSON.stringify(block[key]))]))
+  for (const key of new Set([...(KIND_FIELDS[old] || []), ...DATA_FIELDS])) delete block[key]
+  const keep = block._stash[kind]
+  if (keep) Object.assign(block, JSON.parse(JSON.stringify(keep)))
+  else if (TEXT_LIKE.includes(kind)) block.text = plain
+  else if (kind === 'list') block.items = plain ? [{ text: plain }] : []
+  else if (kind === 'table') { block.table = { rows: [], header_rows: 0 } }
+  else if (kind === 'chart') { block.categories = []; block.series = []; block.chart_type = 'bar' }
+  else if (kind === 'numbercard') block.cards = plain ? [{ label: plain.slice(0, 40), unit: '억원' }] : []
   if (kind === 'title' && !block.level) block.level = 2
   if (kind === 'footnote' && !block.marker) block.marker = '※'
   block.kind = kind
+  const reason = kind === 'other' ? { code: 'unclassified', reason: '분류하기 어려운 영역이에요. 사람이 종류를 정해 주세요.' }
+    : (!keep && !TEXT_LIKE.includes(kind) && kind !== 'image') ? { code: 'kind_changed', reason: `종류를 ${kindLabel(kind)}(으)로 바꿨어요. 이 박스의 구성(행·열이나 항목)을 확인해 주세요.` } : null
+  block.needs_review = (Array.isArray(block.needs_review) ? block.needs_review : []).filter(f => !['kind_changed', 'unclassified'].includes(f?.code))
+  if (reason) block.needs_review.push(reason)
   return true
 }
 

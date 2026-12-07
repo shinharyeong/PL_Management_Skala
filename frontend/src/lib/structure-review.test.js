@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { blockPlainText, boxStyle, changeKind, kindChoices, listRows, numberBlocks, pageSizes, reviewCount, reviewReasons, tableView, tidyNotes } from './structure-review.js'
+import { blockPlainText, boxStyle, changeKind, chartShapeChoices, chartTypeOf, kindChoices, shapeOf, listRows, numberBlocks, pageSizes, reviewCount, reviewReasons, tableView, tidyNotes } from './structure-review.js'
 
 const definition = { extraction: { pages: [{ no: 1, width: 842, height: 595 }, { no: 2, width: 0, height: 595 }, { no: 'x', width: 1, height: 1 }] } }
 
@@ -70,25 +70,47 @@ test('nested list items are flattened with their depth', () => {
   assert.deepEqual(listRows(undefined), [])
 })
 
-test('kind choices allow text kinds, and data blocks can only become text', () => {
-  assert.deepEqual(kindChoices({ kind: 'paragraph' }).map(c => c.value), ['paragraph', 'title', 'footnote'])
-  assert.deepEqual(kindChoices({ kind: 'table' }).map(c => c.value), ['table', 'title', 'paragraph', 'footnote'])
+test('kind choices offer every kind whatever the current one is', () => {
+  const all = ['title', 'paragraph', 'list', 'table', 'chart', 'numbercard', 'footnote', 'image', 'other']
+  assert.deepEqual(kindChoices({ kind: 'paragraph' }).map(c => c.value), all)
+  assert.deepEqual(kindChoices({ kind: 'table' }).map(c => c.value), all)
+  assert.deepEqual(kindChoices({ kind: 'chart' }).map(c => c.label), ['제목', '문장', '목록', '표', '차트', '핵심 지표 카드', '주석 & 각주', '이미지', '기타'])
 })
 
-test('changing a block to a text kind keeps its words; other changes are refused', () => {
+test('changing the kind keeps id/number/position and replaces data conditions that belong to the old kind', () => {
   const title = { kind: 'paragraph', text: '제목 같은 문장' }
   assert.equal(changeKind(title, 'title'), true)
-  assert.deepEqual(title, { kind: 'title', text: '제목 같은 문장', level: 2 })
-  const table = { kind: 'table', table: { rows: [[{ type: 'text', text: '구분' }, { type: 'text', text: '매출' }], [{ type: 'number' }, { type: 'text', text: '억원' }]] } }
-  assert.equal(changeKind(table, 'paragraph'), true)
-  assert.equal(table.kind, 'paragraph')
-  assert.equal(table.text, '구분 매출 억원')
-  const note = { kind: 'paragraph', text: '주석' }
-  changeKind(note, 'footnote')
-  assert.equal(note.marker, '※')
-  assert.equal(changeKind({ kind: 'paragraph', text: 'x' }, 'table'), false)
+  assert.equal(title.kind, 'title'); assert.equal(title.text, '제목 같은 문장'); assert.equal(title.level, 2)
+  const table = { id: 'b8', n: 8, page: 1, bbox: [1, 2, 3, 4], kind: 'table', scope_orgs: ['F10'], extra_cols: ['계획'], table: { rows: [[{ type: 'text', text: '구분' }, { type: 'text', text: '매출' }]], header_rows: 1 } }
+  assert.equal(changeKind(table, 'chart'), true)
+  assert.deepEqual([table.id, table.n, table.page, table.bbox], ['b8', 8, 1, [1, 2, 3, 4]])
+  assert.equal(table.scope_orgs, undefined); assert.equal(table.extra_cols, undefined); assert.equal(table.table, undefined)   // 표의 행·열 설정으로 차트를 조회하지 않는다
+  assert.deepEqual(table.categories, []); assert.ok(table.needs_review.some(f => f.code === 'kind_changed'))              // 다시 확인할 사유
+  assert.equal(changeKind(table, 'table'), true)
+  assert.equal(table.table.rows[0][1].text, '매출')                                                                          // 돌아오면 이전 표 내용이 그대로
+  const chart = { kind: 'chart', categories: ['사업부1', '사업부2'], series: ['계획', '실적'], chart_type: 'bar', scope: ['F10'], title: '차트' }
+  changeKind(chart, 'table'); assert.equal(chart.scope, undefined); assert.equal(chart.categories, undefined)               // 이전 차트의 범주가 남지 않는다
+  changeKind(chart, 'chart'); assert.deepEqual(chart.categories, ['사업부1', '사업부2']); assert.deepEqual(chart.scope, ['F10'])
+  const img = { kind: 'paragraph', text: '로고' }
+  changeKind(img, 'image'); assert.equal(img.kind, 'image'); assert.ok(!(img.needs_review || []).some(f => f.code === 'kind_changed'))
+  const other = { kind: 'paragraph', text: '?' }
+  changeKind(other, 'other'); assert.ok(other.needs_review.some(f => f.code === 'unclassified'))
   assert.equal(changeKind({ kind: 'title', text: 'x' }, 'title'), false)
+  assert.equal(changeKind({ kind: 'paragraph', text: 'x' }, 'nope'), false)
   assert.equal(changeKind(null, 'title'), false)
+})
+
+test('chart shapes: every shape is listed and unsupported ones are disabled with a reason', () => {
+  const choices = chartShapeChoices({ kind: 'chart', categories: ['a', 'b'], series: ['계획'] })
+  assert.deepEqual(choices.map(c => c.label), ['막대', '묶은 막대', '누적 막대', '선', '워터폴', '원·도넛', '복합'])
+  const by = Object.fromEntries(choices.map(c => [c.value, c]))
+  assert.equal(by.bar.disabled, false); assert.equal(by.line.disabled, false); assert.equal(by.donut.disabled, false)
+  assert.equal(by.grouped.disabled, true); assert.match(by.grouped.reason, /계열/)
+  assert.equal(by.waterfall.disabled, true); assert.match(by.waterfall.reason, /3개/)
+  assert.equal(by.stacked.disabled, true); assert.equal(by.combo.disabled, true)
+  const rich = Object.fromEntries(chartShapeChoices({ kind: 'chart', categories: ['시작', '효과', '끝'], series: ['계획', '실적'] }).map(c => [c.value, c]))
+  assert.equal(rich.grouped.disabled, false); assert.equal(rich.waterfall.disabled, false)
+  assert.equal(chartTypeOf('grouped'), 'bar'); assert.equal(shapeOf({ chart_type: 'bar', series: ['a', 'b'] }), 'grouped'); assert.equal(shapeOf({ chart_type: 'line' }), 'line')
 })
 
 test('plain text of data blocks joins their visible words', () => {

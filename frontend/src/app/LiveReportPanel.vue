@@ -72,10 +72,28 @@ async function run(work) {
  * Returns: Promise<void>. Raises: HTTP 오류.
  * Side Effects: 자료 틀 목록과 다음 페이지 위치 변경.
  */
+const templateView = ref('active')                   // 'active' 사용 중 · 'archived' 보관함 — 같은 카드 안에서 거르는 보기
 async function loadTemplates(reset = false) {
-  const response = await reportRequest(api, 'templates', { cursor: reset ? null : cursor.value })
+  const response = await reportRequest(api, 'templates', { cursor: reset ? null : cursor.value, state: templateView.value })
   templates.value = [...(reset ? [] : templates.value), ...(response.items || [])]
   cursor.value = response.nextCursor
+}
+
+/** 틀 목록 보기를 바꾼다(사용 중 ↔ 보관함). 새 탭으로 가지 않고 같은 카드에서 목록만 다시 읽는다. */
+async function showTemplates(view) { templateView.value = view === 'archived' ? 'archived' : 'active'; await loadTemplates(true) }
+/** 틀을 보관함으로 옮기거나 되돌린다. 내용은 지우지 않으므로 확인 창 없이 바로 하고, 목록에서 빠지면 알려 준다. */
+async function moveTemplate(id, to) {
+  await reportRequest(api, to === 'archive' ? 'templateArchive' : 'templateRestore', { id })
+  await loadTemplates(true)
+  notice.value = to === 'archive' ? '보관함으로 옮겼어요. 보관함에서 복원하거나 삭제할 수 있어요.' : '사용 중 목록으로 되돌렸어요.'
+}
+/** 보관함의 틀을 완전히 지운다. 되돌릴 수 없으므로 먼저 확인한다. */
+async function deleteTemplate(id) {
+  const item = templates.value.find(t => t.id === id)
+  try { await confirmBusinessAction({ title: '이 틀을 완전히 삭제할까요?', confirmLabel: '삭제', message: '삭제한 틀은 목록과 불러오기에서 사라지고 되돌릴 수 없어요.', impact: '이미 만든 보고서 파일에는 영향이 없어요.', details: [{ label: '틀', value: item?.name || '' }] }) } catch { return }
+  await reportRequest(api, 'templateDelete', { id })
+  await loadTemplates(true)
+  notice.value = '삭제했어요.'
 }
 
 /** 화면 초기 목록과 기본 기준 월을 서버에서 읽는다.
@@ -94,7 +112,18 @@ async function initialize() {
     metrics.value.push(...(response.items || [])); metricCursor = response.nextCursor
   } while (metricCursor)
   categories.value = (await reportRequest(api, 'categories')).items || []
-  orgs.value = (await reportRequest(api, 'organizations')).items?.map(o => ({ code: o.code, name: o.name })) || []
+  orgs.value = await loadReportOrgs()
+}
+/** 조직 선택 목록. 조회 DB 의 정규 조직(같은 이름의 값 없는 보조 코드를 뺀 목록)을 서버에서 받고, 받지 못하면 앱 조직을 이름 기준으로 한 번씩만 보인다.
+ * 보조 코드(예: 같은 이름이 두 번 보이던 미디어사업부·네트워크인프라부문)를 고르면 값이 없어 조직이 조용히 빠지던 문제를 막는다.
+ * Args: 없음. Returns: [{code, name}]. Raises: HTTP 오류는 앱 조직 목록으로 대신한다. Side Effects: 읽기 조회만. */
+async function loadReportOrgs() {
+  try {
+    const reply = await reportRequest(api, 'data', { base: { ...base.value }, blocks: [] })
+    if (Array.isArray(reply.organizations) && reply.organizations.length) return reply.organizations.map(o => ({ code: o.code, name: o.name }))
+  } catch { /* 앱 조직 목록으로 대신한다 */ }
+  const seen = new Set()
+  return ((await reportRequest(api, 'organizations')).items || []).map(o => ({ code: o.code, name: o.name })).filter(o => !seen.has(o.name) && seen.add(o.name))
 }
 onMounted(() => run(initialize))
 
@@ -328,6 +357,24 @@ async function fill() {
 }
 
 
+/** 5단계 블록 편집 저장: 글 블록은 틀(block.text)에 반영하되 숫자 자리는 그대로 두고, 그 블록만 다시 조회해 보이는 글을 갱신한다.
+ * 서식·문구만 바꿀 때는 다른 블록의 조회 결과를 건드리지 않는다. 늦게 도착한 이전 응답이 새 편집을 덮어쓰지 않도록 요청 번호를 확인한다.
+ * Args: event {id, field: 'text'|'title', text 저장할 틀, rendered 지금 보이는 글}. Returns: Promise<void>. Raises: HTTP 오류(편집은 유지되고 다시 시도할 수 있게 오류를 표시). Side Effects: 정의 변경과 한 블록 조회. */
+let textSaveSeq = 0
+async function saveBlockText({ id, field, text, rendered }) {
+  const block = definition.value.blocks.find(item => item.id === id)
+  if (!block) return
+  block[field] = text
+  if (!results.value || field !== 'text') return
+  const seq = ++textSaveSeq
+  results.value = { ...results.value, blocks: results.value.blocks.map(item => item.id === id ? { ...item, text: rendered } : item) }       // 바로 보이게
+  const confirmed = (explanations.value?.items || []).map(item => ({ id: item.explanationId, included: !excludedExplanations.value.has(item.explanationId) }))
+  const data = await reportRequest(api, 'data', { base: { ...base.value }, blocks: [{ ...JSON.parse(JSON.stringify(block)), explanations: confirmed }] })
+  if (seq !== textSaveSeq || !results.value) return
+  const fresh = data.blocks?.find(item => item.id === id)
+  if (fresh) results.value = { ...results.value, blocks: results.value.blocks.map(item => item.id === id ? fresh : item) }
+}
+
 /** 저장된 지표를 자료 틀에 참조로 추가한다.
  * Args: id 서버 지표 ID. Returns: 없음. Raises: 없음.
  * Side Effects: 현재 정의 변경; SQL은 서버에서 해석한다.
@@ -475,7 +522,8 @@ function goto(next) {
 
     <fieldset :disabled="busy" :aria-busy="busy">
       <ReportStart v-if="step === 0" :templates="templates" :hasMore="!!cursor" :job="job" :busy="busy" :uploading="uploading"
-        @pick="file => uploadPdf({ files: [file] })" @refresh="run(refreshJob)" @load="id => run(() => loadTemplate(id))" @more="run(() => loadTemplates())"><PnlReference /></ReportStart>
+        @pick="file => uploadPdf({ files: [file] })" @refresh="run(refreshJob)" @load="id => run(() => loadTemplate(id))" @more="run(() => loadTemplates())"
+        :view="templateView" @view="view => run(() => showTemplates(view))" @archive="id => run(() => moveTemplate(id, 'archive'))" @restore="id => run(() => moveTemplate(id, 'restore'))" @remove="id => run(() => deleteTemplate(id))"><PnlReference /></ReportStart>
 
       <template v-else-if="definition">
         <template v-if="step === 1">
@@ -485,10 +533,6 @@ function goto(next) {
             <div class="rs-bar-acts"><button type="button" class="rs-btn" :disabled="busy" @click="goto(2)">구성 확정 → 데이터 선택</button></div>
           </div>
           <StructureReview :blocks="definition.blocks" :pages="pageImages" :sizes="pageSizeMap" :busy="busy" @edited="invalidate" @move="changeBlock($event.id, $event.dir)" @remove="changeBlock($event, 'remove')" @acknowledge="acknowledgeBlock" />
-          <div class="rs-extra"><div class="rs-addmenu"><label for="rs-s1-kind">항목 추가</label>
-            <select id="rs-s1-kind" v-model="addedKind" :disabled="busy"><option value="metric_table">손익 표</option><option value="chart">조직별 차트</option><option value="numbercard">숫자 카드</option><option value="paragraph">문장</option></select>
-            <select v-if="addedKind !== 'paragraph'" v-model="addedMetric" aria-label="지표" :disabled="busy"><option>매출</option><option>영업비용</option><option>영업이익</option></select>
-            <button type="button" class="rs-btn ghost" style="height:32px" :disabled="busy" @click="run(addBlock)">+ 추가</button></div></div>
         </template>
 
         <template v-else-if="step === 2">
@@ -507,7 +551,7 @@ function goto(next) {
 
         <ReportStudio v-else :definition="definition" :results="results" :base="base" :busy="busy" :canUndo="!!undo" :editResult="editResult" :preview="editPreview" :saved="saved" :dirty="!!dirty"
           @back="goto(3)" @fill="run(fill)" @undo="run(undoEdit)" @png="run(exportPng)" @print="run(printReport)" @save="run(saveTemplate)" @xlsx="run(exportExcel)"
-          @reorder="definition.blocks = $event" @remove="changeBlock($event, 'remove')" @add="addedKind = $event.kind; addedMetric = $event.metric; run(addBlock)"
+          @reorder="definition.blocks = $event" @textsave="run(() => saveBlockText($event))" @remove="changeBlock($event, 'remove')" @add="addedKind = $event.kind; addedMetric = $event.metric; run(addBlock)"
           @edit="instruction = $event; run(requestEdit)" @accept="run(acceptEdit)" @dismiss="editResult = null" />
       </template>
     </fieldset>

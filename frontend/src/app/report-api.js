@@ -43,7 +43,14 @@ export async function reportRequest(api, action, input = {}) {
     case 'templates':
       query.set('limit', '50')
       if (input.cursor) query.set('cursor', input.cursor)
+      if (input.state === 'archived') query.set('state', 'archived')     // 보관함(기본은 사용 중인 틀)
       return api(`${root}/templates?${query}`)
+    case 'templateArchive':                                              // 목록에서 치워 두기(내용은 그대로, 복원 가능)
+      return api(`${root}/templates/${id}/archive`, { method: 'POST' })
+    case 'templateRestore':
+      return api(`${root}/templates/${id}/restore`, { method: 'POST' })
+    case 'templateDelete':                                               // 보관함에서만 완전 삭제
+      return api(`${root}/templates/${id}`, { method: 'DELETE' })
     case 'template':
       if (input.version) query.set('version', String(input.version))
       return api(`${root}/templates/${id}${query.size ? `?${query}` : ''}`)
