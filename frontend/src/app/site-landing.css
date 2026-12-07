@@ -36,8 +36,6 @@
 
 /* 버튼: 알약 모양. 주 버튼은 초록 면, 보조는 옅은 회색 면 */
 /* 알림 카드도 홈의 검정·중립 회색·초록 팔레트를 따른다. */
-#app .app-layout.top-layout:has(.notification-inbox) { background: #f6f8f7; }
-#app .app-layout.top-layout:has(.notification-inbox) .topbar-shell { background: #ffffff; }
 #app .notification-inbox .task-card-grid .mg-notification {
   border-color: color-mix(in srgb, var(--notification-color) 65%, white);
   box-shadow: 0 1px 3px rgba(16, 24, 20, .05), 0 3px 10px rgba(16, 24, 20, .025) !important;

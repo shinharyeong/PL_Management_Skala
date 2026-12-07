@@ -19,7 +19,7 @@ export function query(values) {
  */
 export function requestTitle(item) {
   if (!item) return '제출 요청'
-  return item.type === 'ANNUAL_PLAN' ? `${item.year}년 연간 계획 제출` : `${item.year}년 ${item.month}월 실적·추정 제출`
+  return item.type === 'ANNUAL_PLAN' ? `${item.year}년 연간 계획 제출` : `${item.year}년 ${item.month}월 월간 시트 제출`
 }
 
 /** 서버의 시각을 한국 시간대로 표시한다.

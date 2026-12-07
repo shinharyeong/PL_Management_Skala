@@ -26,7 +26,7 @@ const gapRows = [
       </div>
     </div>
     <div v-else-if="mode === 'upload'" class="lp-demo-body">
-      <div class="lp-demo-title"><div><span class="lp-preview-eyebrow">조직 담당자 · 월간 실적·추정</span><h3>월간 시트 제출</h3></div><span class="lp-status lp-status--green">검증 완료</span></div>
+      <div class="lp-demo-title"><div><span class="lp-preview-eyebrow">조직 담당자 · 월간 시트</span><h3>월간 시트 제출</h3></div><span class="lp-status lp-status--green">검증 완료</span></div>
       <div class="lp-upload-file"><div class="lp-file-icon"><LandingIcon name="sheet" /></div><div><strong>11월_월간시트.xlsx</strong><span>매출 · 영업비용</span></div><LandingIcon name="check" /></div>
       <div class="lp-validation-row" v-for="text in ['제출 양식 확인', '시트·항목 확인', '금액 데이터 확인']" :key="text"><span>{{ text }}</span><span><LandingIcon name="check" /> 확인 완료</span></div>
       <div class="lp-preview-note"><LandingIcon name="sheet" /><span>원본 셀과 산출 근거를 함께 보관합니다.</span></div>
