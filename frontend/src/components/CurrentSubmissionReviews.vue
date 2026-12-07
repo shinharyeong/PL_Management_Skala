@@ -196,13 +196,13 @@ onBeforeUnmount(dispose)
         <p class="muted">금액 단위: 원<span v-if="hasPrevious"> · 승인 기준 차이와 직전 반려본 대비 수정 차이를 구분합니다.</span></p>
         <PDataTable :value="displayRows" stripedRows scrollable :tableStyle="{minWidth:'36rem'}" :pt="{table:{'aria-label':'원본 셀별 금액 비교 · 원'}}">
           <PColumn header="원본 셀"><template #body="{data}">{{data.sourceCell || '—'}}</template></PColumn>
-          <PColumn header="승인 기준값" bodyClass="number"><template #body="{data}">{{formatMoney(data.baseline)}}</template></PColumn>
-          <PColumn v-if="hasPrevious" header="직전 반려 제출값" bodyClass="number"><template #body="{data}">{{formatMoney(data.previous)}}</template></PColumn>
-          <PColumn header="이번 제출값" bodyClass="number"><template #body="{data}">{{formatMoney(data.current)}}</template></PColumn>
-          <PColumn header="승인 기준 차액" bodyClass="number"><template #body="{data}">{{formatMoney(data.diff)}}</template></PColumn>
-          <PColumn header="승인 기준 차이율"><template #body="{data}">{{data.rate === null ? '—' : data.rate + '%'}}</template></PColumn>
-          <PColumn v-if="hasPrevious" header="직전 반려본 대비 수정액" bodyClass="number"><template #body="{data}">{{formatMoney(data.correction.diff)}}</template></PColumn>
-          <PColumn v-if="hasPrevious" header="직전 반려본 대비 수정률"><template #body="{data}">{{data.correction.rate == null ? '—' : data.correction.rate + '%'}}</template></PColumn>
+          <PColumn header="승인 기준값" headerClass="number" bodyClass="number"><template #body="{data}">{{formatMoney(data.baseline)}}</template></PColumn>
+          <PColumn v-if="hasPrevious" header="직전 반려 제출값" headerClass="number" bodyClass="number"><template #body="{data}">{{formatMoney(data.previous)}}</template></PColumn>
+          <PColumn header="이번 제출값" headerClass="number" bodyClass="number"><template #body="{data}">{{formatMoney(data.current)}}</template></PColumn>
+          <PColumn header="승인 기준 차액" headerClass="number" bodyClass="number"><template #body="{data}">{{formatMoney(data.diff)}}</template></PColumn>
+          <PColumn header="승인 기준 차이율" headerClass="number" bodyClass="number"><template #body="{data}">{{data.rate === null ? '—' : data.rate + '%'}}</template></PColumn>
+          <PColumn v-if="hasPrevious" header="직전 반려본 대비 수정액" headerClass="number" bodyClass="number"><template #body="{data}">{{formatMoney(data.correction.diff)}}</template></PColumn>
+          <PColumn v-if="hasPrevious" header="직전 반려본 대비 수정률" headerClass="number" bodyClass="number"><template #body="{data}">{{data.correction.rate == null ? '—' : data.correction.rate + '%'}}</template></PColumn>
           <template #empty>비교할 원본 셀이 없습니다.</template>
         </PDataTable>
         <PMessage v-if="latest?.requestNote" severity="info" :closable="false" class="preserve-lines">{{latest.requestNote}}</PMessage>
@@ -211,7 +211,7 @@ onBeforeUnmount(dispose)
             <PColumn header="원본 위치"><template #body="{data}">{{data.sourceSheet}}!{{data.sourceCell}}</template></PColumn>
             <PColumn header="계정"><template #body="{data}">{{data.account?.name || '—'}}</template></PColumn>
             <PColumn header="산출 근거"><template #body="{data}">{{data.description || '—'}}</template></PColumn>
-            <PColumn header="금액" bodyClass="number"><template #body="{data}">{{formatMoney(data.amount)}}</template></PColumn>
+            <PColumn header="금액" headerClass="number" bodyClass="number"><template #body="{data}">{{formatMoney(data.amount)}}</template></PColumn>
             <template #empty>조회 가능한 원천 근거가 없습니다.</template>
           </PDataTable>
         </PPanel>

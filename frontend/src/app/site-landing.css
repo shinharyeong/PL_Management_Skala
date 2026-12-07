@@ -379,3 +379,40 @@
     #app .main-content .live-management[data-page="annual-request"]) :is(.organization-progress, .mg-request-form) thead th {
   font-weight:500;
 }
+
+/* 조직 제출 화면 · 변경 항목·소명: 왼쪽 항목 목록과 오른쪽 금액 비교 표를 컨셉(흰 카드·연회색 머리·초록 선택)에 맞춘다. */
+#app .main-content:not(.home-overview) .current-reviews .review-list { padding: 10px; gap: 4px; border: 1px solid var(--lp-line); border-radius: var(--lp-radius-sm); background: var(--lp-soft); }
+#app .main-content:not(.home-overview) .current-reviews :is(.review-group, .review-period) > summary { display: flex; align-items: center; gap: 6px; list-style: none; cursor: pointer; border-radius: 8px; transition: background-color .15s ease-out; }
+#app .main-content:not(.home-overview) .current-reviews :is(.review-group, .review-period) > summary::-webkit-details-marker { display: none; }
+#app .main-content:not(.home-overview) .current-reviews :is(.review-group, .review-period) > summary::before { content: ""; flex: 0 0 auto; width: 6px; height: 6px; margin: 0 4px 0 2px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(-45deg); transition: transform .15s ease-out; opacity: .7; }
+#app .main-content:not(.home-overview) .current-reviews :is(.review-group, .review-period)[open] > summary::before { transform: rotate(45deg); }
+#app .main-content:not(.home-overview) .current-reviews :is(.review-group, .review-period) > summary small { margin-left: auto; float: none; font-size: 12px; font-weight: 500; color: var(--lp-ink-3); }
+#app .main-content:not(.home-overview) .current-reviews .review-group > summary { padding: 8px 8px; background: transparent; color: var(--lp-ink); font-size: 14px; font-weight: 800; }
+#app .main-content:not(.home-overview) .current-reviews .review-group + .review-group { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--lp-line); }
+#app .main-content:not(.home-overview) .current-reviews .review-period { margin: 2px 0 6px; padding-left: 0; border-left: 0; }
+#app .main-content:not(.home-overview) .current-reviews .review-period > summary { margin-bottom: 6px; padding: 5px 8px; background: transparent; color: var(--lp-ink-2); font-size: 12px; font-weight: 700; }
+#app .main-content:not(.home-overview) .current-reviews :is(.review-group, .review-period) > summary:hover { background: #eef1ef; }
+#app .main-content:not(.home-overview) .current-reviews :is(.review-group, .review-period) > summary:focus-visible { outline: 2px solid var(--lp-green); outline-offset: 1px; }
+#app .main-content:not(.home-overview) .current-reviews .review-item { margin-bottom: 6px; padding: 10px 12px; border: 1px solid var(--lp-line); border-radius: 10px; background: #ffffff; color: var(--lp-ink); box-shadow: none; transition: border-color .15s ease-out, background-color .15s ease-out; }
+#app .main-content:not(.home-overview) .current-reviews .review-item:hover:not(:disabled):not(.active) { border-color: #c9dfd2; background: #ffffff; color: var(--lp-ink); }
+#app .main-content:not(.home-overview) .current-reviews .review-item.active { border-color: #c9dfd2; background: var(--lp-green-tint); color: var(--lp-ink); box-shadow: inset 3px 0 0 var(--lp-green); }
+#app .main-content:not(.home-overview) .current-reviews .review-item:focus-visible { outline: 2px solid var(--lp-green); outline-offset: 2px; }
+#app .main-content:not(.home-overview) .current-reviews .review-item-content { gap: 3px; }
+#app .main-content:not(.home-overview) .current-reviews .review-item-content strong { font-size: 13px; font-weight: 700; }
+#app .main-content:not(.home-overview) .current-reviews .review-item-content small { font-size: 12px; color: var(--lp-ink-3); opacity: 1; font-variant-numeric: tabular-nums; }
+#app .main-content:not(.home-overview) .current-reviews .answer-state { margin-top: 3px; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #fff4e5; color: #9a4f00; }
+#app .main-content:not(.home-overview) .current-reviews .answer-state:is(.WRITTEN, .INHERITED) { background: #e3f3ea; color: #0b6b32; }
+#app .main-content:not(.home-overview) .current-reviews .answer-state.NOT_REQUIRED { background: #eef1ef; color: var(--lp-ink-2); }
+#app .main-content:not(.home-overview) .current-reviews .review-detail { border: 1px solid var(--lp-line); border-radius: var(--lp-radius-sm); background: #ffffff; }
+#app .main-content:not(.home-overview) .current-reviews .review-detail > h3 { font-size: 16px; font-weight: 800; color: var(--lp-ink); border-bottom-color: var(--lp-line); }
+#app .main-content:not(.home-overview) .current-reviews .review-detail .p-datatable { border: 1px solid var(--lp-line); border-radius: 10px; overflow: hidden; }
+#app .main-content:not(.home-overview) .current-reviews .review-detail .p-datatable :is(th, td) { padding: 10px 12px; border: 0; border-bottom: 1px solid #f0f2f1; font-size: 13px; }
+#app .main-content:not(.home-overview) .current-reviews .review-detail .p-datatable th { background: var(--lp-soft); color: var(--lp-ink-3); font-size: 12px; font-weight: 600; border-bottom-color: var(--lp-line); }
+#app .main-content:not(.home-overview) .current-reviews .review-detail .p-datatable td { background: #ffffff; color: var(--lp-ink); }
+#app .main-content:not(.home-overview) .current-reviews .review-detail .p-datatable tbody tr:last-child td { border-bottom: 0; }
+#app .main-content:not(.home-overview) .current-reviews .review-detail .p-datatable tbody tr:hover td { background: #fafbfa; }
+#app .main-content:not(.home-overview) .current-reviews .review-detail .p-datatable td.number { text-align: right; font-variant-numeric: tabular-nums; }
+#app .main-content:not(.home-overview) .current-reviews .review-detail .p-datatable td:first-child { color: var(--lp-ink-2); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { #app .main-content:not(.home-overview) .current-reviews :is(.review-item, summary, summary::before) { transition: none; } }
+#app .main-content:not(.home-overview) .current-reviews .review-detail .p-datatable th.number .p-datatable-column-header-content { justify-content: flex-end; }
+#app .main-content:not(.home-overview) .current-reviews .review-detail .p-datatable th.number { text-align: right; }
