@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from goal_agent.app import create_app
 from goal_agent.config import Config
+from goal_agent.business import BusinessError
 from goal_agent.workflow import WorkflowClient
 from test_app import MockBusiness
 
@@ -36,6 +37,12 @@ class WorkflowBusiness(MockBusiness):
         self.submission_extra = {}
         self.has_submission = True
         self.item_tab = "NEEDS_REVIEW"
+        self.request_month = 11
+        self.request_year = 2026
+        self.request_type = "MONTHLY_ACTUAL"
+        self.managers = [{"id": "8", "name": "조직 담당자", "email": "owner@example.test"}]
+        self.response_override = None
+        self.organization_id = "20"
 
     def respond(self, request: httpx.Request) -> httpx.Response:
         """제출 업무 요청을 기록하고 실제 서비스와 같은 합성 JSON을 돌려준다.
@@ -64,24 +71,34 @@ class WorkflowBusiness(MockBusiness):
                 return httpx.Response(self.write_error)
             if self.bad_success:
                 return httpx.Response(200, json={})
+            if self.response_override is not None:
+                return httpx.Response(200, json=self.response_override)
             if path == "/api/v1/review-items/actions":
-                return httpx.Response(200, json={"items": [{"reviewItemId": item["reviewItemId"], "tab": "IN_PROGRESS", "stateToken": "after"} for item in body["items"]], "tabCounts": {}})
-            return httpx.Response(200, json={"submission": {"id": self.submission_id, "status": "REJECTED"}})
-        request_row = {"id": "40", "type": "MONTHLY_ACTUAL", "year": 2026, "month": 11, "title": "11월 실적",
+                tab = {"REQUEST_EXPLANATION": "IN_PROGRESS", "SELECT": "SELECTED", "APPROVE": "ACCEPTED", "EXCLUDE": "ACCEPTED"}[body["action"]]
+                return httpx.Response(200, json={"items": [{"reviewItemId": item["reviewItemId"], "tab": tab, "stateToken": "after"} for item in body["items"]], "tabCounts": {}})
+            if path == "/api/v1/review-items/701/decisions":
+                latest = self.tracking_details["701"]["explanations"][-1]
+                again = body["verdict"] == "REQUEST_AGAIN"
+                return httpx.Response(200, json={"explanation": {**latest, "id": "900" if again else latest["id"],
+                    "round": latest["round"] + (1 if again else 0), "verdict": "PENDING" if again else "ACCEPTED"},
+                    "tab": "IN_PROGRESS" if again else "ACCEPTED", "stateToken": "after"})
+            return httpx.Response(200, json={"submission": {"id": self.submission_id, "status": "APPROVED" if body.get("decision") == "APPROVE" else "REJECTED"}})
+        request_row = {"id": "40", "type": self.request_type, "year": self.request_year, "month": self.request_month, "title": "11월 실적",
                        "requestedAt": "2026-11-20T09:00:00+09:00", "dueAt": "2026-12-10T18:00:00+09:00"}
         if path == "/api/v1/submission-requests":
             return httpx.Response(200, json={"items": [request_row, {**request_row, "id": "39", "month": 10}], "nextCursor": None})
         if path == "/api/v1/submission-requests/40":
-            return httpx.Response(200, json={"request": request_row, "targets": [{"organization": {"id": "20"}, "selected": True,
+            return httpx.Response(200, json={"request": request_row, "targets": [{"organization": {"id": self.organization_id,
+                "name": "업무 대상 조직", "code": "TARGET", "managers": self.managers}, "selected": True,
                 "latestSubmission": {"id": self.submission_id, "status": self.submission_status} if self.has_submission else None}]})
         if path == "/api/v1/submissions/" + self.submission_id:
             return httpx.Response(200, json={"id": self.submission_id, "status": self.submission_status, "label": "media_ver11.02",
-                "requestId": "40", "requestTitle": "11월 실적", "period": self.period, "kind": "MONTHLY_ACTUAL",
-                "organization": {"id": "20"}, "stateToken": self.submission_token, **self.submission_extra})
+                "requestId": "40", "requestTitle": "11월 실적", "period": self.period, "kind": self.request_type,
+                "organization": {"id": self.organization_id}, "stateToken": self.submission_token, **self.submission_extra})
         if path.startswith("/api/v1/review-items/") and path.rsplit("/", 1)[-1] in self.tracking_details:
             return httpx.Response(200, json=self.tracking_details[path.rsplit("/", 1)[-1]])
         if path == "/api/v1/review-items":
-            row = {"name": "인건비", "reviewItemId": "701", "scenario": "ACTUAL", "month": 11, "tab": self.item_tab,
+            row = {"name": "인건비", "reviewItemId": "701", "scenario": "ACTUAL", "month": self.request_month, "tab": self.item_tab,
                    "stateToken": self.item_token, "plan": "100", "actual": "140", "diff": "40", "children": []}
             return httpx.Response(200, json={"submission": {"id": self.submission_id, "status": self.submission_status}, "tree": [
                 {"name": "비용", "children": [row, {**row, "reviewItemId": "702", "tab": "ACCEPTED"},
@@ -132,6 +149,244 @@ class WorkflowApiTests(unittest.TestCase):
         Args: 없음. Returns: 요청 목록. Raises: 없음. Side Effects: 없음.
         """
         return [row for row in self.business.workflow_calls if row["method"] == "POST"]
+
+    def pending_explanation(self) -> None:
+        """판단 대기 중인 최신 소명 회신을 같은 항목·월·상태에 연결한다.
+
+        Args: 없음. Returns: 없음. Raises: 없음. Side Effects: 합성 메모리만 갱신.
+        """
+        self.business.item_tab = "RE_REVIEW"
+        self.business.tracking_details["701"] = {"id": "701", "month": 11, "scenario": "ACTUAL",
+            "stateToken": self.business.item_token, "explanations": [{"id": "800", "round": 1, "verdict": "PENDING",
+            "requestedAt": "2026-12-01T00:00:00Z", "answeredAt": "2026-12-02T00:00:00Z", "answer": "채용 증원 근거입니다."}]}
+
+    def test_allowed_actions_use_submission_state_item_tab_and_verified_reply(self) -> None:
+        """상태와 회신 원문을 검증한 경우에만 해당 업무를 열고 담당자·기한을 보존한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 잘못된 권한 안내. Side Effects: 합성 GET만.
+        """
+        self.business.submission_extra["submittedAt"] = "2026-12-01T00:00:00Z"
+        context = self.context()
+        submission = context["submissions"][0]
+        self.assertEqual(context["organization"]["managers"], self.business.managers)
+        self.assertEqual(submission["submittedAt"], "2026-12-01T00:00:00Z")
+        self.assertEqual(submission["dueAt"], context["requests"][0]["dueAt"])
+        self.assertIn("APPROVE_SUBMISSION", submission["allowedActions"])
+        self.assertIn("SELECT_REVIEW_ITEMS", submission["reviewItems"][0]["allowedActions"])
+        self.assertNotIn("ACCEPT_EXPLANATION", submission["reviewItems"][0]["allowedActions"])
+        self.assertEqual(submission["reviewItems"][1]["allowedActions"], [])
+        self.pending_explanation()
+        item = self.context()["submissions"][0]["reviewItems"][0]
+        self.assertEqual(item["allowedActions"], ["ACCEPT_EXPLANATION", "REQUEST_EXPLANATION_AGAIN"])
+        self.assertEqual(item["latestExplanationId"], "800")
+        self.assertEqual(item["latestExplanation"]["answer"], "채용 증원 근거입니다.")
+        self.business.tracking_details.clear()
+        item = self.context()["submissions"][0]["reviewItems"][0]
+        self.assertNotIn("ACCEPT_EXPLANATION", item["allowedActions"])
+        self.assertIn("원문을 확인하지 못", item["actionUnavailableReasons"]["ACCEPT_EXPLANATION"])
+        self.assertFalse(self.writes())
+
+    def test_item_selection_and_approval_send_exact_platform_actions(self) -> None:
+        """선정과 두 승인 동작을 토큰을 붙인 원 서버 명령으로 한 번만 실행한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 계약 불일치. Side Effects: 합성 POST만.
+        """
+        for action, upstream in (("SELECT_REVIEW_ITEMS", "SELECT"), ("APPROVE_REVIEW_ITEMS", "APPROVE"), ("EXCLUDE_REVIEW_ITEMS", "EXCLUDE")):
+            with self.subTest(action=action):
+                preview = self.preview(action=action, message=None, dueAt=None, comment="검토했습니다.")
+                before = len(self.writes())
+                path = f"/api/workflow/actions/{preview['previewId']}/execute"
+                response = self.client.post(path, json={"confirm": True})
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(self.client.post(path, json={"confirm": True}).json(), response.json())
+                self.assertEqual(len(self.writes()), before + 1)
+                self.assertEqual(self.writes()[-1]["body"], {"action": upstream, "note": "검토했습니다.",
+                    "items": [{"reviewItemId": "701", "expectedStateToken": "item-state-v1"}]})
+                if action != "SELECT_REVIEW_ITEMS":
+                    self.assertIn("삭제나 검토 대상 제외가 아닙니다", preview["effect"])
+
+    def test_explanation_accept_and_request_again_verify_current_round(self) -> None:
+        """검증한 회신 한 건을 수락하거나 사유를 붙여 새 회차로 보완 요청한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 원문·판단 오류. Side Effects: 합성 POST만.
+        """
+        self.pending_explanation()
+        for action, verdict in (("ACCEPT_EXPLANATION", "ACCEPT"), ("REQUEST_EXPLANATION_AGAIN", "REQUEST_AGAIN")):
+            with self.subTest(action=action):
+                preview = self.preview(action=action, message=None, dueAt=None, comment="추가 근거 확인")
+                self.assertEqual(preview["explanation"]["id"], "800")
+                response = self.client.post(f"/api/workflow/actions/{preview['previewId']}/execute", json={"confirm": True})
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(self.writes()[-1]["path"], "/api/v1/review-items/701/decisions")
+                self.assertEqual(self.writes()[-1]["body"], {"verdict": verdict, "note": "추가 근거 확인", "expectedStateToken": "item-state-v1"})
+
+    def test_submission_approval_and_rejection_alias_keep_effect_and_tokens(self) -> None:
+        """제출본 승인 반영 한계를 미리 알리고 승인·재제출 별칭의 정확한 명령을 보낸다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 상태 전이 오류. Side Effects: 합성 POST만.
+        """
+        for action, decision in (("APPROVE_SUBMISSION", "APPROVE"), ("REJECT_SUBMISSION", "REJECT")):
+            with self.subTest(action=action):
+                preview = self.preview(action=action, reviewItemIds=[], message=None, dueAt=None, comment="검토 결과")
+                if decision == "APPROVE":
+                    self.assertIn("미검토 항목이 남아 있어도", preview["effect"])
+                    self.assertIn("새 확정본", preview["effect"])
+                response = self.client.post(f"/api/workflow/actions/{preview['previewId']}/execute", json={"confirm": True})
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(self.writes()[-1]["body"], {"decision": decision, "comment": "검토 결과",
+                    "rejectedReviewItemIds": [], "expectedStateToken": "submission-state-v1"})
+
+    def test_action_input_mismatch_and_unverified_explanations_never_write(self) -> None:
+        """상태에 맞지 않는 선택·빈 보완 사유·잘못된 기한은 실행 명령이 되지 않는다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 검증 우회. Side Effects: 합성 GET만.
+        """
+        self.context()
+        invalid = [
+            {"action": "APPROVE_SUBMISSION", "reviewItemIds": ["701"]},
+            {"action": "APPROVE_REVIEW_ITEMS", "reviewItemIds": ["702"]},
+            {"action": "SELECT_REVIEW_ITEMS", "reviewItemIds": []},
+            {"action": "ACCEPT_EXPLANATION", "reviewItemIds": ["701"]},
+        ]
+        for change in invalid:
+            response = self.client.post("/api/workflow/actions/preview", json={**self.payload, "message": None, "dueAt": None, **change})
+            self.assertIn(response.status_code, (409, 422), response.text)
+        self.pending_explanation()
+        for change in ({"comment": ""}, {"comment": "보완", "dueAt": "2020-01-01T00:00:00Z"}):
+            response = self.client.post("/api/workflow/actions/preview", json={**self.payload,
+                "action": "REQUEST_EXPLANATION_AGAIN", "message": None, "dueAt": None, **change})
+            self.assertEqual(response.status_code, 422, response.text)
+        self.assertFalse(self.writes())
+
+    def test_changed_reply_and_wrong_success_round_block_completion(self) -> None:
+        """미리보기 후 회신 변경은 발송 전에 막고 다른 회차 성공은 완료로 표시하지 않는다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 잘못된 완료. Side Effects: 합성 POST만.
+        """
+        self.pending_explanation()
+        preview = self.preview(action="ACCEPT_EXPLANATION", message=None, dueAt=None)
+        self.business.tracking_details["701"]["explanations"][0]["answer"] = "변경된 원문"
+        response = self.client.post(f"/api/workflow/actions/{preview['previewId']}/execute", json={"confirm": True})
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertFalse(self.writes())
+        preview = self.preview(action="REQUEST_EXPLANATION_AGAIN", message=None, dueAt=None, comment="보완")
+        self.business.response_override = {"explanation": {"id": "800", "round": 1, "verdict": "ACCEPTED"}, "tab": "ACCEPTED", "stateToken": "new"}
+        path = f"/api/workflow/actions/{preview['previewId']}/execute"
+        response = self.client.post(path, json={"confirm": True})
+        self.assertNotEqual(response.status_code, 200)
+        self.assertEqual(self.client.get(path.removesuffix("/execute")).json()["status"], "UNKNOWN")
+        self.client.post(path, json={"confirm": True})
+        self.assertEqual(len(self.writes()), 1)
+
+    def test_explicit_previous_month_request_preserves_financial_basis_and_uses_request_period(self) -> None:
+        """확정 손익은 유지하고 선택한 이전 월 요청의 제출본·항목·토큰만 처리한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 기간 혼합. Side Effects: 합성 POST만.
+        """
+        self.business.request_month = 10
+        self.business.period = "2026.10"
+        context = self.context(requestId="40")
+        self.assertEqual(context["basis"]["month"], 11)
+        self.assertEqual(context["requestId"], "40")
+        self.assertEqual(context["period"], "2026.10")
+        self.assertTrue(all(item["month"] == 10 for item in context["submissions"][0]["reviewItems"]))
+        self.assertEqual(context["submissions"][0]["tracking"]["scope"]["month"], 10)
+        response = self.client.post("/api/workflow/actions/preview", json={**self.payload, "requestId": "40"})
+        self.assertEqual(response.status_code, 200, response.text)
+        preview = response.json()
+        self.assertEqual(preview["submission"]["period"], "2026.10")
+        response = self.client.post(f"/api/workflow/actions/{preview['previewId']}/execute", json={"confirm": True})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(len(self.writes()), 1)
+
+    def test_annual_request_supports_submission_decisions_without_monthly_review_tree(self) -> None:
+        """연간 요청은 연도 제출본을 검증하고 월간 항목을 섞지 않고 승인한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 연간 범위 오류. Side Effects: 합성 POST만.
+        """
+        self.business.request_type = "ANNUAL_PLAN"
+        self.business.request_month = None
+        self.business.period = "2026"
+        context = self.context(requestId="40")
+        self.assertEqual(context["status"], "READY")
+        self.assertEqual(context["requestType"], "ANNUAL_PLAN")
+        self.assertEqual(context["period"], "2026")
+        row = context["submissions"][0]
+        self.assertEqual(row["reviewItems"], [])
+        self.assertEqual(row["tracking"]["detailStatus"], "NOT_SUPPORTED")
+        self.assertEqual(row["allowedActions"], ["APPROVE_SUBMISSION", "REJECT_SUBMISSION", "REQUEST_RESUBMISSION"])
+        self.assertFalse(any(call["path"] == "/api/v1/review-items" for call in self.business.workflow_calls))
+        response = self.client.post("/api/workflow/actions/preview", json={**self.payload, "requestId": "40",
+            "action": "APPROVE_SUBMISSION", "reviewItemIds": [], "message": None, "dueAt": None})
+        self.assertEqual(response.status_code, 200, response.text)
+        preview = response.json()
+        self.assertEqual(preview["requestType"], "ANNUAL_PLAN")
+        self.assertEqual(preview["reviewCoverage"], "NOT_SUPPORTED")
+        response = self.client.post(f"/api/workflow/actions/{preview['previewId']}/execute", json={"confirm": True})
+        self.assertEqual(response.status_code, 200, response.text)
+
+    def test_request_selection_change_and_wrong_year_block_commands(self) -> None:
+        """명시 요청 선택을 해제하거나 다른 연도 요청이면 이전 미리보기를 보내지 않는다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 요청 범위 우회. Side Effects: 합성 GET만.
+        """
+        self.context(requestId="40")
+        response = self.client.post("/api/workflow/actions/preview", json={**self.payload, "requestId": "40"})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.context()
+        response = self.client.post(f"/api/workflow/actions/{response.json()['previewId']}/execute", json={"confirm": True})
+        self.assertEqual(response.status_code, 409, response.text)
+        self.business.request_year = 2025
+        self.assertEqual(self.context(requestId="40")["status"], "UNAVAILABLE")
+        self.assertFalse(self.writes())
+
+    def test_explicit_request_can_review_new_target_outside_confirmed_basis(self) -> None:
+        """과거 확정 손익에 없는 새 조직도 같은 연도 요청의 실제 대상이면 검토한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 조직 범위 오류. Side Effects: 합성 GET만.
+        """
+        self.business.organization_id = "99"
+        context = self.context(requestId="40", organizationId="99")
+        self.assertEqual(context["status"], "READY")
+        self.assertEqual(context["organization"]["id"], "99")
+        self.assertEqual(context["organizationSource"], "REQUEST_TARGET")
+        self.assertEqual(context["basis"]["id"], "1")
+        self.assertEqual(context["submissions"][0]["tracking"]["scope"]["organizationId"], "99")
+        invalid = self.client.get("/api/workflow/context", params={**self.scope, "organizationId": "99"})
+        self.assertEqual(invalid.status_code, 400, invalid.text)
+        missing = self.client.get("/api/workflow/context", params={**self.scope, "requestId": "40", "organizationId": "98"})
+        self.assertEqual(missing.status_code, 400, missing.text)
+        self.assertFalse(self.writes())
+
+    def test_reply_decisions_remain_available_after_history_lookup_limit(self) -> None:
+        """앞선 일반 이력이 16개여도 뒤의 회신 대기 판단은 실제 원문을 확인한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 판단 항목 누락. Side Effects: 합성 GET만.
+        """
+        rows = [{"id": str(900 + index), "label": "합성 이력", "tab": "IN_PROGRESS"} for index in range(18)]
+        rows.append({"id": "701", "label": "판단할 회신", "tab": "RE_REVIEW"})
+        self.pending_explanation()
+        workflow = WorkflowClient(self.business("https://business.example.test", token="synthetic"))
+        tracking = asyncio.run(workflow.tracking_items(rows, 11, {"701": self.business.item_token}))
+        self.assertEqual(tracking[-1]["status"], "REPLY_RECEIVED")
+        self.assertEqual(tracking[-1]["rounds"][0]["id"], "800")
+        self.assertEqual([row["status"] for row in tracking[16:18]], ["NOT_LOADED", "NOT_LOADED"])
+        self.assertFalse(self.writes())
+
+    def test_workflow_write_allowlist_requires_supported_operation_and_idempotency(self) -> None:
+        """확인된 업무 경로도 중복 방지 키가 없거나 미지원 동작이면 호출하지 않는다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 허용 목록 우회. Side Effects: 없음.
+        """
+        workflow = WorkflowClient(self.business("https://business.example.test", token="synthetic"))
+        for path, body, key in (("/review-items/701/decisions", {"verdict": "DELETE"}, "key"),
+                                ("/submissions/90/decisions", {"decision": "APPROVE"}, None),
+                                ("/submission-requests", {"type": "ANNUAL_PLAN"}, None),
+                                ("/submission-requests/40/targets", {"organizationIds": ["20"]}, None),
+                                ("/users/1", {"action": "APPROVE"}, "key")):
+            with self.subTest(path=path, key=key), self.assertRaises(BusinessError):
+                asyncio.run(workflow.request("POST", path, body=body, idempotency_key=key))
+        self.assertFalse(self.business.workflow_calls)
 
     def test_context_separates_confirmed_basis_and_current_pending_submission(self) -> None:
         """확정본과 최신 제출본을 구별하고 기준월 실적만 선택 가능하게 한다.

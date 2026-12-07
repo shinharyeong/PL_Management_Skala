@@ -367,3 +367,174 @@ test('미제출 요청을 확인 상태로 보존하고 이력 원문의 HTML은
   assert.match(html, /제출본 미도착/);
   assert.doesNotMatch(html, /data-stage="REPLY" data-state="DONE"/);
 });
+
+/**
+ * 실제 확장 DTO의 허용 업무·담당자·기간·판단 가능한 최신 소명을 구성한다.
+ * Args: 없음. Returns: 각 항목의 허용 업무가 다른 합성 맥락.
+ * Raises: 없음. Side Effects: 메모리 객체만 생성하며 실제 업무를 조회하지 않는다.
+ */
+function reviewWorkflowContext() {
+  const context = trackingFixture(), submission = context.submissions[0];
+  context.requestId = '11'; context.requestType = 'MONTHLY_ACTUAL'; context.period = '2026.03';
+  context.organization.managers = [{ name: '다른 요청 담당자', email: 'other@example.test' }];
+  submission.period = '2026.03'; submission.submittedAt = '2026-03-04T01:00:00Z'; submission.dueAt = '2026-03-05T14:59:59Z';
+  submission.managers = [{ id: '51', name: '실제 담당자', email: 'owner@example.test' }];
+  submission.allowedActions = ['SELECT_REVIEW_ITEMS', 'APPROVE_REVIEW_ITEMS', 'EXCLUDE_REVIEW_ITEMS', 'REQUEST_EXPLANATION', 'ACCEPT_EXPLANATION', 'REQUEST_EXPLANATION_AGAIN', 'APPROVE_SUBMISSION', 'REQUEST_RESUBMISSION', 'REJECT_SUBMISSION'];
+  submission.actionUnavailableReasons = {};
+  for (const item of submission.reviewItems.slice(0, 2)) item.allowedActions = ['SELECT_REVIEW_ITEMS', 'APPROVE_REVIEW_ITEMS', 'EXCLUDE_REVIEW_ITEMS', 'REQUEST_EXPLANATION'];
+  const reply = submission.reviewItems[2];
+  reply.tab = 'RE_REVIEW'; reply.allowedActions = ['ACCEPT_EXPLANATION', 'REQUEST_EXPLANATION_AGAIN'];
+  reply.actionUnavailableReasons = { REQUEST_EXPLANATION: '회신이 도착했습니다. 수락 또는 보완 요청을 선택해 주세요.' };
+  reply.latestExplanationId = '99'; reply.latestExplanationRound = 2;
+  reply.latestExplanation = { id: '99', round: 2, verdict: 'PENDING', answer: '캠페인 집행 근거입니다.\n다음 달 정산 예정입니다.', requestNote: '집행 내역 확인', answeredAt: '2026-03-06T01:00:00Z' };
+  return context;
+}
+
+/**
+ * 확장 업무의 미리보기를 원문·효과와 동일 요청에 귀속시킨다.
+ * Args: context(합성 맥락), action(업무 종류). Returns: 명시적 실행 전 서버 응답 모양의 객체.
+ * Raises: 없음. Side Effects: 메모리 객체만 생성한다.
+ */
+function reviewPreviewFixture(context, action) {
+  const preview = previewFixture(context);
+  preview.action = action; preview.requestId = context.requestId; preview.requestType = context.requestType;
+  preview.submission.period = context.submissions[0].period; delete preview.message; delete preview.dueAt;
+  preview.effect = '현재 회차의 소명을 수락합니다. 제출본 승인은 별도입니다.';
+  preview.items = [{ id: '93', label: '광고비' }]; preview.comment = '';
+  preview.explanation = structuredClone(context.submissions[0].reviewItems[2].latestExplanation);
+  return preview;
+}
+
+/**
+ * 제출본 선택·담당·기한과 원 금액 표가 작성과 이력보다 먼저 표시되는지 검증한다.
+ * Args: 없음. Returns: 없음. Raises: AssertionError 누락·금액 변경·표시 순서 불일치.
+ * Side Effects: 합성 객체와 메모리 HTML만 사용한다.
+ */
+test('제출본 목록에서 담당·기한을 읽고 정확한 계획·실적·차이 표로 검토한다', function workflowReviewTable() {
+  const context = reviewWorkflowContext(), original = JSON.stringify(context);
+  const html = workflowMarkup(viewFixture({ context, draft: draftFixture(context) }));
+  assert.match(html, /<table class="workflow-table workflow-review-table">/);
+  for (const label of ['계획액', '실적액', '차이', '실제 담당자', 'owner@example.test', '제출 기한', '수신일']) assert.ok(html.includes(label), label);
+  assert.match(html, /9,007,199,254,740,993,123\.12원/); assert.match(html, /9,007,199,254,740,993,124\.12원/);
+  assert.match(html, /\+1원/); assert.match(html, /차이 미확인/);
+  assert.match(html, /data-workflow-select-submission="9007199254740993124" aria-pressed="true"/);
+  assert.ok(html.indexOf('제출본 현황') < html.indexOf('id="workflowForm"'));
+  assert.ok(html.indexOf('id="workflowForm"') < html.indexOf('후속 조치 흐름'));
+  assert.doesNotMatch(html, /다른 요청 담당자/);
+  assert.equal(JSON.stringify(context), original);
+});
+
+/**
+ * 새 업무는 행·제출본 권한이 함께 필요하며 권한 결측을 허용으로 바꾸지 않는지 검증한다.
+ * Args: 없음. Returns: 없음. Raises: AssertionError 권한 확대·사유 누락.
+ * Side Effects: 메모리 합성 응답만 변경한다.
+ */
+test('새 업무는 서버 허용 목록을 따르며 불가 사유와 동일 효과 별칭을 구분한다', function workflowAllowedActions() {
+  const context = reviewWorkflowContext(), draft = { ...draftFixture(context), action: 'APPROVE_REVIEW_ITEMS', reviewItemIds: ['92'] };
+  assert.ok(workflowPreviewPayload(context, draft).payload);
+  const html = workflowMarkup(viewFixture({ context, draft }));
+  assert.match(html, /data-workflow-action="APPROVE_REVIEW_ITEMS"/);
+  assert.doesNotMatch(html, /data-workflow-action="EXCLUDE_REVIEW_ITEMS"|data-workflow-action="REJECT_SUBMISSION"/);
+  assert.match(html, /소명 없이 승인/);
+  assert.equal(workflowPreviewPayload(context, { ...draft, reviewItemIds: ['93'] }).payload, null);
+  context.submissions[0].allowedActions = [];
+  context.submissions[0].actionUnavailableReasons.APPROVE_REVIEW_ITEMS = '조회 실패 <확인 필요>';
+  assert.equal(workflowPreviewPayload(context, draft).error, '조회 실패 <확인 필요>');
+  assert.match(workflowMarkup(viewFixture({ context, draft })), /조회 실패 &lt;확인 필요&gt;/);
+  assert.equal(workflowPreviewPayload(contextFixture(), draft).payload, null);
+});
+
+/**
+ * 항목 선정·직접 승인과 제출본 승인의 입력 범위·선택 제한을 검증한다.
+ * Args: 없음. Returns: 없음. Raises: AssertionError 다른 업무 입력 전송·선택 범위 오류.
+ * Side Effects: 메모리 객체만 사용하며 실행 API를 호출하지 않는다.
+ */
+test('항목 업무는 선택 행만 전달하고 제출본 승인은 항목 없이 메모만 전달한다', function workflowReviewPayloads() {
+  const context = reviewWorkflowContext();
+  for (const action of ['SELECT_REVIEW_ITEMS', 'APPROVE_REVIEW_ITEMS', 'EXCLUDE_REVIEW_ITEMS']) {
+    const result = workflowPreviewPayload(context, { ...draftFixture(context), action, reviewItemIds: ['92'] });
+    assert.deepEqual(result.payload.reviewItemIds, ['92']); assert.equal(result.payload.requestId, '11');
+    assert.equal(result.payload.action, action); assert.equal(Object.hasOwn(result.payload, 'message'), false); assert.equal(Object.hasOwn(result.payload, 'dueAt'), false);
+    assert.equal(workflowPreviewPayload(context, { ...draftFixture(context), action, reviewItemIds: [] }).payload, null);
+  }
+  const approved = { ...initialWorkflowDraft(context, 'APPROVE_SUBMISSION'), comment: '검토 완료' };
+  assert.equal(workflowPreviewPayload(context, approved).payload.comment, '검토 완료');
+  assert.equal(workflowPreviewPayload(context, { ...approved, reviewItemIds: ['92'] }).payload, null);
+  assert.equal(workflowPreviewPayload(context, { ...approved, comment: '가'.repeat(4001) }).payload, null);
+  assert.equal(workflowPreviewPayload(context, { ...draftFixture(context), action: 'REQUEST_RESUBMISSION', comment: '재제출', reviewItemIds: Array.from({ length: 501 }, (_, index) => String(index + 1)) }).error, '선택 항목을 다시 확인해 주세요.');
+});
+
+/**
+ * 회신 판단은 한 항목에만 적용하고 보완 요청 사유·선택 기한을 검증한다.
+ * Args: 없음. Returns: 없음. Raises: AssertionError 복수 판단·필수 사유·날짜 오류 허용.
+ * Side Effects: 메모리 검증만 수행한다.
+ */
+test('소명 수락·보완 요청은 최신 회신 한 건과 해당 입력만 사용한다', function workflowExplanationDecisions() {
+  const context = reviewWorkflowContext(), accepted = { ...initialWorkflowDraft(context, 'ACCEPT_EXPLANATION'), reviewItemIds: ['93'] };
+  const result = workflowPreviewPayload(context, accepted);
+  assert.ok(result.payload); assert.equal(Object.hasOwn(result.payload, 'comment'), false); assert.equal(Object.hasOwn(result.payload, 'explanationId'), false);
+  assert.equal(workflowPreviewPayload(context, { ...accepted, reviewItemIds: ['92', '93'] }).payload, null);
+  const again = { ...accepted, action: 'REQUEST_EXPLANATION_AGAIN', comment: '근거 보완 요청' };
+  assert.ok(workflowPreviewPayload(context, again).payload); assert.equal(Object.hasOwn(workflowPreviewPayload(context, again).payload, 'dueAt'), false);
+  assert.equal(workflowPreviewPayload(context, { ...again, dueDate: '2027-01-03' }).payload.dueAt, '2027-01-03T23:59:59+09:00');
+  for (const change of [{ comment: '' }, { dueDate: '2027-02-29' }]) assert.equal(workflowPreviewPayload(context, { ...again, ...change }).payload, null);
+  const html = workflowMarkup(viewFixture({ context, draft: accepted }));
+  assert.match(html, /검토할 소명 원문/); assert.match(html, /캠페인 집행 근거입니다\.\n다음 달 정산 예정입니다/);
+  assert.match(html, /검토 메모 \(선택\)/); assert.doesNotMatch(html, /data-workflow-field="dueDate"/);
+});
+
+/**
+ * 최종 판단 화면의 원문·회차·요청 기간과 효과가 같은 근거에 속하는지 검증한다.
+ * Args: 없음. Returns: 없음. Raises: AssertionError 다른 원문·기간 실행 허용.
+ * Side Effects: 메모리 렌더링만 수행한다.
+ */
+test('소명 판단 미리보기는 원문과 실행 효과를 표시하고 충돌하면 실행을 막는다', function workflowDecisionPreview() {
+  const context = reviewWorkflowContext(), preview = reviewPreviewFixture(context, 'ACCEPT_EXPLANATION');
+  const html = workflowMarkup(viewFixture({ context, preview }));
+  assert.match(html, /현재 회차의 소명을 수락합니다/); assert.match(html, /캠페인 집행 근거입니다/);
+  assert.match(html, /소명 수락 실행/); assert.match(html, /data-workflow-execute=/);
+  for (const change of [{ requestId: '12' }, { requestType: 'ANNUAL_PLAN' }, { effect: '' }, { explanation: { ...preview.explanation, id: '100' } }, { explanation: { ...preview.explanation, answer: '다른 원문' } }, { explanation: { ...preview.explanation, round: 3 } }, { submission: { ...preview.submission, period: '2026.04' } }]) {
+    const invalid = workflowMarkup(viewFixture({ context, preview: { ...preview, ...change } }));
+    assert.doesNotMatch(invalid, /data-workflow-execute=/); assert.match(invalid, /현재 기준과 일치하지 않습니다/);
+  }
+  context.submissions[0].allowedActions = [];
+  assert.match(workflowMarkup(viewFixture({ context, preview })), /data-workflow-execute="prepared-123" disabled/);
+});
+
+/**
+ * 제출본 승인의 실제 반영 범위와 미검토 상태를 최종 확인에서 숨기지 않는지 검증한다.
+ * Args: 없음. Returns: 없음. Raises: AssertionError 효과·범위 누락 또는 소명 승인과 혼동.
+ * Side Effects: 메모리 렌더링만 수행한다.
+ */
+test('제출본 승인 전 서버의 반영 범위와 승인 항목·부분 조회 상태를 보여 준다', function workflowSubmissionApprovalPreview() {
+  const context = reviewWorkflowContext(), preview = reviewPreviewFixture(context, 'APPROVE_SUBMISSION');
+  preview.items = []; delete preview.explanation;
+  preview.effect = '미검토 항목이 남아 있어도 제출본은 승인되며, 새 확정본이 생성될 수 있습니다.';
+  preview.approvedItemCount = 2; preview.reviewCoverage = 'PARTIAL';
+  const html = workflowMarkup(viewFixture({ context, preview }));
+  assert.match(html, /미검토 항목이 남아 있어도/); assert.match(html, /새 확정본이 생성될 수 있습니다/);
+  assert.match(html, /승인 항목 기록 2건 · 항목 조회 범위 일부 조회/); assert.match(html, /제출본 승인 실행/);
+  assert.doesNotMatch(html, /확정 손익은 그대로 유지됩니다|검토할 소명 원문/);
+});
+
+/**
+ * 확정 손익 기준과 별도로 선택한 이전월·연간 제출 요청의 이력 범위를 검증한다.
+ * Args: 없음. Returns: 없음. Raises: AssertionError 다른 요청 이력 연결·연간 미지원 누락.
+ * Side Effects: 메모리 응답만 변경한다.
+ */
+test('이전월·연간 요청의 이력은 요청 기간에 연결하고 손익 확정월과 구분한다', function workflowRequestPeriodTracking() {
+  const context = reviewWorkflowContext(), row = context.submissions[0];
+  context.requests = [{ id: '11', title: '3월 실적 요청' }];
+  context.basis.month = 10;
+  assert.match(workflowTrackingMarkup(context), /data-workflow-tracking=/);
+  context.period = '2026.04'; assert.doesNotMatch(workflowTrackingMarkup(context), /data-workflow-tracking=|제출본 미도착/);
+  context.requestType = 'ANNUAL_PLAN'; context.period = '2026'; row.period = '2026'; row.reviewItems = [];
+  row.tracking.scope.month = null; row.tracking.detailStatus = 'NOT_SUPPORTED'; row.tracking.detailMessage = '연간 계획의 항목별 검토는 기존 플랫폼에서 확인해 주세요. 제출본 승인·재제출 요청을 지원합니다.';
+  row.allowedActions = ['APPROVE_SUBMISSION', 'REQUEST_RESUBMISSION'];
+  const html = workflowMarkup(viewFixture({ basis: context.basis, context, draft: initialWorkflowDraft(context, 'APPROVE_SUBMISSION') }));
+  assert.match(html, /data-workflow-tracking=/); assert.match(html, /연간 계획의 항목별 검토는 기존 플랫폼에서/);
+  assert.match(html, /<td>항목별 조회 미지원<\/td>/);
+  assert.match(html, /2026년 10월/); assert.match(html, /<td>2026<\/td>/);
+  assert.match(html, /data-workflow-action="APPROVE_SUBMISSION"[^>]*>/);
+  assert.equal(workflowPreviewPayload(context, initialWorkflowDraft(context, 'APPROVE_SUBMISSION')).payload.requestId, '11');
+});

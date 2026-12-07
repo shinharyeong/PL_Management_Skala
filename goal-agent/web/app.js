@@ -19,6 +19,7 @@ import { workforceAnswerMarkup } from './workforce-answer-view.js';
 import { workforceScenarioStudioMarkup } from './workforce-scenario-view.js';
 import { installPnlSceneMotion } from './pnl-scene-motion.js';
 import { workflowMarkup, initialWorkflowDraft, workflowPreviewPayload } from './workflow-view.js';
+import { requestCenterMarkup, initialRequestDraft, requestPreviewPayload } from './request-center-view.js';
 import { installPanelFocus } from './panel-focus.js';
 import { readWorkspaceRecords, saveWorkspaceRecord, annotateWorkspaceRecord, removeWorkspaceRecord } from './workspace-archive.js';
 import { workspaceArchiveList, workspaceArchiveDetail } from './workspace-archive-view.js';
@@ -31,6 +32,7 @@ const monthlyState = { selected: '', evidenceId: '' };
 const intentState = { pending: '', activeRequest: '', status: '', actions: [] };
 const dashboard = { view: 'dashboard', context: null, request: null, key: '', snapshot: null, status: 'signed-out', message: '', organizationMetric: 'actual' };
 const timeline = { request: null, key: '', basis: null, snapshot: null, status: 'signed-out', message: '', organizationId: '' };
+const requestCenter = { revision: 0, key: '', overview: null, selectedRequestId: '', draft: null, preview: null, result: null, status: 'idle', error: '', busy: false, request: null };
 const workflow = { revision: 0, key: '', context: null, previousContext: null, draft: null, preview: null, result: null, status: 'idle', error: '', busy: false, request: null };
 const workspace = { view: 'company', surface: 'dashboard', homeExpanded: false, homeRelation: 'company', homeOrganizationId: '', selectionKey: '', patchAppliedRunId: '', draft: initialWorkforceDraft(), result: null, previousResult: null, error: '', revision: 0, profitScenarioId: '', referenceScenarioId: '', profitContextInitialized: false, baselineContext: { status: 'idle', catalog: null, error: '' }, focus: 'overview', chatFocus: 'overview', notice: '', editor: null, eventId: '', selectedMonth: 0, composerMode: 'choose', composerEditor: null, composerOpen: false };
 let workforceBaselineRequest = null;
@@ -458,7 +460,7 @@ function openWorkspace(view, { preserveWorkforceScope = false } = {}) {
     caseRequest?.abort(); caseRequest = null;
     dashboard.context = snapshot ? { ...pnlHomeQuestion('workflow', snapshot, row), home: true, relation: 'workflow',
       organizationId: row?.organization.id, homeBasisId: String(snapshot.basis.id) } : null;
-    setWorkspaceSurface('dashboard'); renderDashboard(true); showWorkspace(); void loadWorkflow(); return;
+    setWorkspaceSurface('dashboard'); renderDashboard(true); showWorkspace(); void loadRequestCenter(); void loadWorkflow(); return;
   }
   if (!['company', 'control', 'organizations', 'explanations', 'workforce'].includes(view)) return;
   if (view === 'workforce' && !preserveWorkforceScope && dashboard.context?.home && currentPnlHomeSnapshot()) {
@@ -743,8 +745,8 @@ function currentPnlHomeSnapshot() {
  * Side Effects: 상세 요청·자동 질문을 해제하고 대화 기록을 보존한 채 관계도에 초점을 둔다.
  */
 function openPnlOverview() {
-  if (state.busy || state.run || (workflow.busy && workflow.preview)) return;
-  caseRequest?.abort(); caseRequest = null; invalidateWorkflow();
+  if (state.busy || state.run || (workflow.busy && workflow.preview) || (requestCenter.busy && requestCenter.preview)) return;
+  caseRequest?.abort(); caseRequest = null; invalidateWorkflow(); invalidateRequestCenter();
   workspace.view = 'company'; workspace.homeExpanded = false;
   workspace.homeRelation = 'company'; workspace.homeOrganizationId = ''; dashboard.context = null;
   setWorkspaceSurface('dashboard'); renderDashboard(true); showWorkspace();
@@ -758,8 +760,11 @@ function openPnlOverview() {
  * Side Effects: 복귀 버튼의 disabled만 갱신하며 로그인이나 자료 유무와 무관하게 제공한다.
  */
 function syncHomeNavigation() {
-  const locked = state.busy || Boolean(state.run) || Boolean(workflow.busy && workflow.preview);
+  const locked = state.busy || Boolean(state.run) || Boolean(workflow.busy && workflow.preview) || Boolean(requestCenter.busy && requestCenter.preview);
   for (const button of document.querySelectorAll('[data-pnl-overview]')) button.disabled = locked;
+  for (const id of ['basisSelect', 'yearSelect', 'refreshBasis']) if ($(id)) $(id).disabled = locked || !state.actor;
+  for (const id of ['accountBtn', 'historyBtn', 'newChat', 'intentInput', 'intentSubmit']) if ($(id)) $(id).disabled = locked;
+  for (const button of document.querySelectorAll('[data-pnl-relation],[data-pnl-organization],[data-workspace-view]')) button.disabled = locked || !currentPnlHomeSnapshot();
 }
 
 /**
@@ -769,10 +774,218 @@ function syncHomeNavigation() {
  */
 function workflowScope() {
   const snapshot = currentPnlHomeSnapshot();
-  const organization = snapshot?.monthly.organizations.find(row => row.organization.id === workspace.homeOrganizationId)?.organization;
+  const selectedRequest = requestCenter.key === requestCenterScope()?.key && requestCenter.overview?.selected?.request.id === requestCenter.selectedRequestId ? requestCenter.overview.selected : null;
+  if (requestCenter.selectedRequestId && !selectedRequest) return null;
+  const organization = selectedRequest ? selectedRequest.targets.find(row => row.selected && row.organization.id === workspace.homeOrganizationId)?.organization
+    : snapshot?.monthly.organizations.find(row => row.organization.id === workspace.homeOrganizationId)?.organization;
   if (!state.actor || workspace.view !== 'company' || !workspace.homeExpanded || workspace.homeRelation !== 'workflow' || !organization) return null;
-  const params = { year: snapshot.basis.year, masterId: String(snapshot.basis.id), organizationId: organization.id };
-  return { params, key: `${state.actor.id}:${params.year}:${params.masterId}:${params.organizationId}`, basis: snapshot.basis };
+  const params = { year: snapshot.basis.year, masterId: String(snapshot.basis.id), organizationId: organization.id, ...(selectedRequest ? { requestId: selectedRequest.request.id } : {}) };
+  return { params, key: `${state.actor.id}:${params.year}:${params.masterId}:${params.organizationId}:${params.requestId || ''}`, basis: snapshot.basis };
+}
+
+/**
+ * 조직 선택 없이 요청 목록의 로그인·확정본 범위를 확인한다.
+ * Args: 없음. Returns: 조회 조건과 키 또는 null. Raises: 없음.
+ * Side Effects: 없음.
+ */
+function requestCenterScope() {
+  const snapshot = currentPnlHomeSnapshot();
+  if (!state.actor || !snapshot || workspace.view !== 'company' || !workspace.homeExpanded || workspace.homeRelation !== 'workflow') return null;
+  const params = { year: snapshot.basis.year, masterId: String(snapshot.basis.id) };
+  return { params, key: `${state.actor.id}:${params.year}:${params.masterId}`, basis: snapshot.basis };
+}
+
+/**
+ * 다른 계정·기준으로 이동할 때 요청 목록과 발송 초안을 폐기한다.
+ * Args: 없음. Returns: 없음. Raises: 없음.
+ * Side Effects: 읽기 취소와 메모리 초기화. 이미 발송한 업무는 취소하지 않는다.
+ */
+function invalidateRequestCenter() {
+  requestCenter.request?.abort(); requestCenter.revision++;
+  Object.assign(requestCenter, { key: '', overview: null, selectedRequestId: '', draft: null, preview: null, result: null, status: 'idle', error: '', busy: false, request: null });
+}
+
+/**
+ * 월간·연간 요청과 선택 조직 상태를 실제 API에서 읽는다.
+ * Args: refresh(재조회), requestId(선택 요청). Returns: Promise<void>. Raises: 없음.
+ * Side Effects: GET·슬롯 갱신·선택한 요청 상세로 스크롤. 입력 초안은 같은 기준에서 보존하며 오래된 응답은 폐기한다.
+ */
+async function loadRequestCenter(refresh = false, requestId = requestCenter.selectedRequestId) {
+  const scope = requestCenterScope();
+  if (!scope) return;
+  if (requestCenter.key !== scope.key) { invalidateRequestCenter(); requestId = ''; }
+  if (!refresh && requestCenter.key === scope.key && (requestCenter.overview || requestCenter.busy)) return;
+  const focusDetail = requestId && requestId !== requestCenter.selectedRequestId && !requestCenter.draft;
+  requestCenter.request?.abort(); requestCenter.revision++;
+  Object.assign(requestCenter, { key: scope.key, selectedRequestId: requestId, status: 'loading', busy: true, error: '' });
+  const revision = requestCenter.revision, controller = new AbortController(); requestCenter.request = controller; renderWorkflow();
+  try {
+    const params = { ...scope.params, ...(requestId ? { requestId } : {}) };
+    const overview = await request(`/api/workflow/requests?${new URLSearchParams(params)}`, { signal: controller.signal });
+    if (revision !== requestCenter.revision || requestCenterScope()?.key !== scope.key) return;
+    if (String(overview?.basis?.id) !== scope.params.masterId || overview.basis.year !== scope.basis.year || overview.basis.month !== scope.basis.month
+      || (requestId && overview.selected?.request?.id !== requestId) || !Array.isArray(overview.requests) || !Array.isArray(overview.organizations)) {
+      throw new Error('선택한 기준과 다른 요청 목록입니다. 다시 조회해 주세요.');
+    }
+    requestCenter.overview = overview; requestCenter.status = 'ready';
+  } catch (error) {
+    if (revision !== requestCenter.revision || requestCenterScope()?.key !== scope.key) return;
+    if (error.status === 401) { clearAnalysisSession(); return; }
+    requestCenter.status = 'error'; requestCenter.error = error.message;
+  } finally {
+    if (revision === requestCenter.revision) {
+      requestCenter.busy = false; requestCenter.request = null; renderWorkflow();
+      if (focusDetail && requestCenter.status === 'ready' && requestCenterScope()?.key === scope.key) document.querySelector('.rc-detail')?.scrollIntoView?.({ behavior: 'auto', block: 'start' });
+    }
+  }
+}
+
+/**
+ * 요청 작성의 기간·대상·문구를 메모리 초안에 반영한다.
+ * Args: target(입력 요소). Returns: 처리 여부. Raises: 없음.
+ * Side Effects: 기간 변경 시 기존 요청 상세만 읽으며 입력 중 메시지 DOM은 보존한다.
+ */
+function handleRequestChange(target) {
+  if (!target.hasAttribute?.('data-request-field') && !target.hasAttribute?.('data-request-organization')) return false;
+  if (state.busy || state.run || workflow.busy || requestCenter.busy || requestCenter.preview || !requestCenter.draft || !requestCenterScope()) return true;
+  requestCenter.error = ''; requestCenter.result = null;
+  const draft = requestCenter.draft, field = target.dataset.requestField;
+  if (target.hasAttribute('data-request-organization')) {
+    const ids = new Set(draft.organizationIds), id = target.dataset.requestOrganization;
+    if (target.checked) ids.add(id); else ids.delete(id);
+    draft.organizationIds = [...ids]; renderWorkflow();
+    document.querySelector(`[data-request-organization="${id}"]`)?.focus?.({ preventScroll: true });
+  } else if (['type', 'month'].includes(field)) {
+    if (field === 'type' && ['MONTHLY_ACTUAL', 'ANNUAL_PLAN'].includes(target.value)) draft.type = target.value;
+    if (field === 'month' && /^([1-9]|1[0-2])$/.test(target.value)) draft.month = Number(target.value);
+    draft.organizationIds = [];
+    const existing = requestCenter.overview?.requests.find(row => row.type === draft.type && (draft.type === 'ANNUAL_PLAN' || row.month === draft.month));
+    workspace.homeOrganizationId = ''; invalidateWorkflow(); void loadRequestCenter(true, existing?.id || '');
+  } else if (['dueDate', 'message'].includes(field)) draft[field] = target.value;
+  return true;
+}
+
+/**
+ * 요청 목록·작성·검토 버튼을 실제 업무 흐름에 연결한다.
+ * Args: button(선택 버튼). Returns: 처리 여부. Raises: 없음.
+ * Side Effects: 선택/초안/조회 또는 명시적 확인 후 발송. 모델 자동 발송 없음.
+ */
+function handleRequestClick(button) {
+  if (!['open', 'review', 'new', 'cancel', 'refresh', 'preview', 'execute', 'edit', 'check'].some(key => button.hasAttribute(`data-request-${key}`))) return false;
+  if (!requestCenterScope() || requestCenter.busy || workflow.busy || state.busy || state.run) return true;
+  if (button.dataset.requestCheck && button.dataset.requestCheck === requestCenter.preview?.previewId) { void checkRequest(); return true; }
+  if (button.dataset.requestExecute && button.dataset.requestExecute === requestCenter.preview?.previewId) { void executeRequest(); return true; }
+  if (button.hasAttribute('data-request-refresh')) { void loadRequestCenter(true); if (workflowScope()) void loadWorkflow(true); return true; }
+  if (button.dataset.requestOpen) {
+    const id = button.dataset.requestOpen;
+    if (!requestCenter.overview?.requests.some(row => row.id === id) && requestCenter.result?.requestId !== id) return true;
+    requestCenter.draft = null; requestCenter.preview = null; requestCenter.result = null;
+    workspace.homeOrganizationId = ''; invalidateWorkflow(); void loadRequestCenter(true, id); return true;
+  }
+  if (button.dataset.requestReview) {
+    void openRequestOrganization(button.dataset.requestReview); return true;
+  }
+  if (button.hasAttribute('data-request-new')) {
+    if (requestCenter.overview?.role !== 'PLANNER') return true;
+    requestCenter.draft = initialRequestDraft(requestCenter.overview.basis); requestCenter.preview = null; requestCenter.result = null;
+    const existing = requestCenter.overview.requests.find(row => row.type === 'MONTHLY_ACTUAL' && row.month === requestCenter.draft.month);
+    workspace.homeOrganizationId = ''; invalidateWorkflow(); void loadRequestCenter(true, existing?.id || ''); return true;
+  }
+  if (button.hasAttribute('data-request-cancel')) { requestCenter.draft = null; requestCenter.preview = null; requestCenter.result = null; requestCenter.error = ''; renderWorkflow(); return true; }
+  if (button.hasAttribute('data-request-edit') && requestCenter.preview?.status === 'PREPARED' && !requestCenter.result) {
+    requestCenter.preview = null; requestCenter.error = ''; renderWorkflow(); return true;
+  }
+  if (button.hasAttribute('data-request-preview')) void previewRequest();
+  return true;
+}
+
+/**
+ * 선택 요청의 실제 대상 조직만 검토 상세로 열고 해당 위치로 이동한다.
+ * Args: organizationId(요청 대상 조직). Returns: Promise<void>. Raises: 없음.
+ * Side Effects: 선택 조직의 GET과 상세 스크롤. 과거 확정본에 없는 신규 대상도 요청 계약으로 검증한다.
+ */
+async function openRequestOrganization(organizationId) {
+  if (!requestCenterScope() || requestCenter.busy || workflow.busy || state.busy || state.run) return;
+  const selected = requestCenter.overview?.selected;
+  if (!selected || selected.request.id !== requestCenter.selectedRequestId
+    || !selected.targets.some(row => row.selected && row.organization.id === organizationId)) return;
+  workspace.homeOrganizationId = organizationId;
+  await loadWorkflow(true);
+  if (workspace.homeRelation === 'workflow' && workspace.homeOrganizationId === organizationId && requestCenter.selectedRequestId === selected.request.id) {
+    document.querySelector('.workflow-panel')?.scrollIntoView?.({ behavior: 'auto', block: 'start' });
+  }
+}
+
+/**
+ * 검증한 사용자 입력을 서버의 발송 미리보기로 고정한다.
+ * Args: 없음. Returns: Promise<void>. Raises: 없음.
+ * Side Effects: 미리보기 POST만. 원 서버 업무 쓰기 없음.
+ */
+async function previewRequest() {
+  const scope = requestCenterScope();
+  if (!scope || requestCenter.key !== scope.key || requestCenter.busy || workflow.busy || state.busy || state.run || requestCenter.preview) return;
+  const { payload, error } = requestPreviewPayload(requestCenter.overview, requestCenter.draft);
+  if (error) { requestCenter.error = error; renderWorkflow(); return; }
+  const revision = requestCenter.revision; requestCenter.busy = true; requestCenter.error = ''; renderWorkflow();
+  try {
+    const preview = await request('/api/workflow/requests/preview', { method: 'POST', body: payload });
+    if (revision !== requestCenter.revision || requestCenterScope()?.key !== scope.key) return;
+    requestCenter.preview = preview;
+  } catch (error) {
+    if (revision !== requestCenter.revision || requestCenterScope()?.key !== scope.key) return;
+    if (error.status === 401) { clearAnalysisSession(); return; }
+    requestCenter.error = error.message;
+  } finally {
+    if (revision === requestCenter.revision) { requestCenter.busy = false; renderWorkflow(); }
+  }
+}
+
+/**
+ * 사용자가 최종 확인한 제출 요청을 한 번 실행한다.
+ * Args: 없음. Returns: Promise<void>. Raises: 없음.
+ * Side Effects: 발송 API 한 번 호출. 실패 시 상태 조회로 전환하고 다시 보내지 않는다.
+ */
+async function executeRequest() {
+  const scope = requestCenterScope(), preview = requestCenter.preview;
+  if (!scope || requestCenter.key !== scope.key || !preview || preview.status !== 'PREPARED' || requestCenter.result || requestCenter.busy || workflow.busy || state.busy || state.run) return;
+  const revision = requestCenter.revision; requestCenter.busy = true; requestCenter.error = ''; renderWorkflow();
+  try {
+    const result = await request(`/api/workflow/requests/actions/${encodeURIComponent(preview.previewId)}/execute`, { method: 'POST', body: { confirm: true } });
+    if (revision !== requestCenter.revision || requestCenterScope()?.key !== scope.key) return;
+    requestCenter.result = result;
+  } catch (error) {
+    if (revision !== requestCenter.revision || requestCenterScope()?.key !== scope.key) return;
+    if (error.status === 401) { clearAnalysisSession(); return; }
+    requestCenter.error = error.message; requestCenter.result = { status: 'UNKNOWN', message: '발송 결과를 확인해 주세요.' };
+    await checkRequest(true);
+  } finally {
+    if (revision === requestCenter.revision) { requestCenter.busy = false; renderWorkflow(); }
+  }
+}
+
+/**
+ * 응답이 끊긴 요청의 서버 처리 상태를 재발송 없이 확인한다.
+ * Args: afterExecute(발송 오류 내부 호출). Returns: Promise<void>. Raises: 없음.
+ * Side Effects: 상태 GET과 화면 갱신만.
+ */
+async function checkRequest(afterExecute = false) {
+  const scope = requestCenterScope(), preview = requestCenter.preview;
+  if (!scope || requestCenter.key !== scope.key || !preview || (requestCenter.busy && !afterExecute)) return;
+  const revision = requestCenter.revision; requestCenter.busy = true; renderWorkflow();
+  try {
+    const status = await request(`/api/workflow/requests/actions/${encodeURIComponent(preview.previewId)}`);
+    if (revision !== requestCenter.revision || requestCenterScope()?.key !== scope.key) return;
+    requestCenter.preview = status;
+    requestCenter.result = status.status === 'COMPLETED' ? status.result : status.status === 'PREPARED' ? null
+      : { status: status.status, message: status.status === 'UNKNOWN' ? '처리 결과가 미확인입니다. 요청 목록을 확인해 주세요.' : '새 미리보기에서 다시 검토해 주세요.' };
+    requestCenter.error = '';
+  } catch (error) {
+    if (revision !== requestCenter.revision || requestCenterScope()?.key !== scope.key) return;
+    if (error.status === 401) { clearAnalysisSession(); return; }
+    requestCenter.error = error.message;
+  } finally {
+    if (revision === requestCenter.revision && !afterExecute) { requestCenter.busy = false; renderWorkflow(); }
+  }
 }
 
 /**
@@ -796,11 +1009,17 @@ function renderWorkflow() {
   if (!slot || workspace.homeRelation !== 'workflow') return;
   const scope = workflowScope(), current = scope && workflow.key === scope.key;
   const snapshot = currentPnlHomeSnapshot();
-  slot.innerHTML = workflowMarkup({ basis: snapshot?.basis, organizations: snapshot?.monthly.organizations.map(row => row.organization) || [],
+  const centerCurrent = requestCenter.key === requestCenterScope()?.key;
+  const selectedRequest = centerCurrent ? requestCenter.overview?.selected : null;
+  const organizations = new Map((selectedRequest ? selectedRequest.targets.filter(row => row.selected).map(row => row.organization)
+    : (snapshot?.monthly.organizations || []).map(row => row.organization)).map(row => [row.id, row]));
+  const center = requestCenterMarkup({ ...requestCenter, overview: centerCurrent ? requestCenter.overview : null, basis: snapshot?.basis, busy: state.busy || Boolean(state.run) || requestCenter.busy || workflow.busy });
+  const detail = workflowMarkup({ basis: snapshot?.basis, organizations: [...organizations.values()],
     organizationId: workspace.homeOrganizationId, context: current ? workflow.context : null, previousContext: current ? workflow.previousContext : null,
     status: current ? workflow.status : 'idle', draft: current ? workflow.draft : null,
     preview: current ? workflow.preview : null, result: current ? workflow.result : null,
-    error: current ? workflow.error : '', busy: state.busy || Boolean(state.run) || (current && workflow.busy) });
+    error: current ? workflow.error : '', busy: state.busy || Boolean(state.run) || requestCenter.busy || (current && workflow.busy) });
+  slot.innerHTML = center + (workspace.homeOrganizationId ? detail : '');
 }
 
 /**
@@ -816,14 +1035,16 @@ async function loadWorkflow(refresh = false) {
   try {
     workflow.previousContext = readWorkspaceRecords(archiveOwner(), globalThis.localStorage).find(item => item.type === 'WORKFLOW'
       && String(item.basis.id) === String(scope.basis.id) && item.basis.year === scope.basis.year && item.basis.month === scope.basis.month
-      && item.context.organization.id === scope.params.organizationId)?.context || null;
+      && item.context.organization.id === scope.params.organizationId
+      && (item.context.requestId || '') === (scope.params.requestId || ''))?.context || null;
   } catch { workflow.previousContext = null; }
   const revision = workflow.revision, controller = new AbortController(); workflow.request = controller; renderWorkflow();
   try {
     const context = await request(`/api/workflow/context?${new URLSearchParams(scope.params)}`, { signal: controller.signal });
     if (workflow.revision !== revision || workflowScope()?.key !== scope.key) return;
     if (String(context?.basis?.id) !== scope.params.masterId || context.basis.year !== scope.params.year
-      || context.basis.month !== scope.basis.month || String(context.organization?.id) !== scope.params.organizationId) {
+      || context.basis.month !== scope.basis.month || String(context.organization?.id) !== scope.params.organizationId
+      || (scope.params.requestId && context.requestId !== scope.params.requestId)) {
       throw new Error('선택한 월·조직과 다른 요청 대상이 반환됐습니다. 새로 조회해 주세요.');
     }
     workflow.context = context; workflow.draft = initialWorkflowDraft(context); workflow.status = 'ready';
@@ -846,8 +1067,12 @@ async function loadWorkflow(refresh = false) {
 function handleWorkflowChange(target) {
   const isWorkflow = ['data-workflow-organization', 'data-workflow-submission', 'data-workflow-item', 'data-workflow-field'].some(name => target.hasAttribute?.(name));
   if (!isWorkflow) return false;
-  if (workflow.busy || state.busy || state.run || workspace.homeRelation !== 'workflow') return true;
-  if (target.hasAttribute('data-workflow-organization')) { selectPnlHome('workflow', target.value); return true; }
+  if (workflow.busy || requestCenter.busy || state.busy || state.run || workspace.homeRelation !== 'workflow') return true;
+  if (target.hasAttribute('data-workflow-organization')) {
+    if (requestCenter.overview?.selected) void openRequestOrganization(target.value);
+    else selectPnlHome('workflow', target.value);
+    return true;
+  }
   if (!workflow.draft || workflow.key !== workflowScope()?.key || workflow.preview) return true;
   workflow.error = ''; workflow.result = null;
   if (target.hasAttribute('data-workflow-submission')) {
@@ -871,13 +1096,22 @@ function handleWorkflowChange(target) {
  * Side Effects: 명시적 실행 버튼에서만 전송 API를 호출한다.
  */
 function handleWorkflowClick(button) {
-  if (!['data-workflow-action', 'data-workflow-preview', 'data-workflow-execute', 'data-workflow-edit', 'data-workflow-refresh', 'data-workflow-check'].some(name => button.hasAttribute(name))) return false;
-  if (workflow.busy || state.busy || state.run || !workflowScope()) return true;
+  if (!['data-workflow-action', 'data-workflow-preview', 'data-workflow-execute', 'data-workflow-edit', 'data-workflow-refresh', 'data-workflow-check', 'data-workflow-select-submission'].some(name => button.hasAttribute(name))) return false;
+  if (workflow.busy || requestCenter.busy || state.busy || state.run || !workflowScope()) return true;
   if (button.hasAttribute('data-workflow-refresh')) { void loadWorkflow(true); return true; }
   if (workflow.key !== workflowScope()?.key) return true;
   if (button.dataset.workflowCheck && button.dataset.workflowCheck === workflow.preview?.previewId) { void checkWorkflow(); return true; }
-  if (button.dataset.workflowAction && ['REQUEST_EXPLANATION', 'REQUEST_RESUBMISSION'].includes(button.dataset.workflowAction)) {
-    workflow.draft = initialWorkflowDraft(workflow.context, button.dataset.workflowAction); workflow.preview = null; workflow.result = null; workflow.error = ''; renderWorkflow();
+  if (button.dataset.workflowSelectSubmission) {
+    const submission = workflow.context?.submissions.find(row => row.id === button.dataset.workflowSelectSubmission);
+    if (!submission || submission.id === workflow.draft?.submissionId) return true;
+    workflow.draft = { ...initialWorkflowDraft(workflow.context, workflow.draft?.action), submissionId: submission.id, reviewItemIds: [] };
+    workflow.preview = null; workflow.result = null; workflow.error = ''; renderWorkflow(); return true;
+  }
+  if (button.dataset.workflowAction && ['REQUEST_EXPLANATION', 'REQUEST_RESUBMISSION', 'SELECT_REVIEW_ITEMS', 'APPROVE_REVIEW_ITEMS', 'EXCLUDE_REVIEW_ITEMS', 'ACCEPT_EXPLANATION', 'REQUEST_EXPLANATION_AGAIN', 'APPROVE_SUBMISSION', 'REJECT_SUBMISSION'].includes(button.dataset.workflowAction)) {
+    if (button.dataset.workflowAction === workflow.draft?.action) return true;
+    const submissionId = workflow.draft?.submissionId;
+    workflow.draft = initialWorkflowDraft(workflow.context, button.dataset.workflowAction);
+    if (workflow.context.submissions.some(row => row.id === submissionId)) workflow.draft.submissionId = submissionId; workflow.preview = null; workflow.result = null; workflow.error = ''; renderWorkflow();
     document.querySelector(`[data-workflow-action="${button.dataset.workflowAction}"]`)?.focus?.({ preventScroll: true });
   } else if (button.hasAttribute('data-workflow-edit')) {
     workflow.preview = null; workflow.error = ''; renderWorkflow();
@@ -988,7 +1222,7 @@ function pnlHomeQuestion(relation, snapshot, row) {
  * Side Effects: DOM·질문 문맥 갱신. 입력창은 변경하지 않는다. workflow는 대상 조회만 연결하며 모델을 호출하지 않는다.
  */
 function selectPnlHome(relation, organizationId = workspace.homeOrganizationId, focusInput = false, restoring = false) {
-  if (state.busy && !restoring || state.run || workspace.view !== 'company' || !['company', 'organizations', 'gap', 'explanations', 'workforce', 'workflow'].includes(relation)) return false;
+  if (state.busy && !restoring || state.run || (workflow.busy && workflow.preview) || (requestCenter.busy && requestCenter.preview) || workspace.view !== 'company' || !['company', 'organizations', 'gap', 'explanations', 'workforce', 'workflow'].includes(relation)) return false;
   const snapshot = currentPnlHomeSnapshot();
   if (!snapshot) return false;
   const selectedId = relation === 'company' ? '' : organizationId;
@@ -1001,7 +1235,7 @@ function selectPnlHome(relation, organizationId = workspace.homeOrganizationId, 
   dashboard.context = { ...next, home: true, relation, organizationId: row?.organization.id, homeBasisId: String(snapshot.basis.id) };
   renderDashboard(true); showWorkspace();
   if (focusInput) setWorkspaceSurface('chat', true);
-  if (relation === 'workflow') void loadWorkflow();
+  if (relation === 'workflow') { void loadRequestCenter(); void loadWorkflow(); }
   return true;
 }
 
@@ -1301,7 +1535,7 @@ async function createQueryAnalysis() {
  * Side Effects: 폴링 무효화·분석 표시·선택 상세·다운로드 문맥 초기화. 서버 이력은 유지한다.
  */
 function clearBasisResult() {
-  invalidateWorkflow(); workspace.homeExpanded = false;
+  invalidateWorkflow(); invalidateRequestCenter(); workspace.homeExpanded = false;
   setWorkspaceSurface('dashboard');
   workspace.homeRelation = 'company'; workspace.homeOrganizationId = '';
   workspace.selectedMonth = 0;
@@ -1579,7 +1813,7 @@ async function login(email) {
 function clearAnalysisSession() {
   workforceAnswer = null;
   archive.error = ''; archive.selectedId = ''; text('historyBtn', '기록');
-  invalidateWorkflow(); workspace.homeExpanded = false;
+  invalidateWorkflow(); invalidateRequestCenter(); workspace.homeExpanded = false;
   setWorkspaceSurface('dashboard');
   const busy = state.busy;
   workforceBaselineRequest?.abort(); workforceBaselineRequest = null; workforceBaselineKey = '';
@@ -2503,6 +2737,7 @@ function handleClick(event) {
   if (button.hasAttribute('data-pnl-chat-toggle')) { setWorkspaceSurface(workspace.surface === 'chat' ? 'dashboard' : 'chat', true); return; }
   if (button.dataset.workspaceSurface) { setWorkspaceSurface(button.dataset.workspaceSurface, true); return; }
   if (button.hasAttribute('data-pnl-overview')) { openPnlOverview(); return; }
+  if (handleRequestClick(button)) return;
   if (handleWorkflowClick(button)) return;
   if (button.dataset.pnlRelation) {
     if (selectPnlHome(button.dataset.pnlRelation)) document.querySelector(`[data-pnl-relation="${workspace.homeRelation}"]`)?.focus?.({ preventScroll: true });
@@ -2743,6 +2978,7 @@ function handleClick(event) {
  * Side Effects: 페이지 이동을 막고 기존 채팅 API를 실행한다.
  */
 function handleSubmit(event) {
+  if (event.target.id === 'requestCenterForm') { event.preventDefault(); void previewRequest(); return; }
   if (event.target.id === 'workflowForm') { event.preventDefault(); void previewWorkflow(); return; }
   event.preventDefault();
   if (event.target.id === 'intentForm') void perform(submitIntent);
@@ -2765,6 +3001,7 @@ function handleChange(event) {
     if (!workspace.result.scenarios.some(item => item.id === target.value) || target.value === workspace.profitScenarioId) return;
     workspace.referenceScenarioId = target.value; renderDashboard(true); return;
   }
+  if (handleRequestChange(target)) return;
   if (handleWorkflowChange(target)) return;
   if (target.hasAttribute?.('data-workforce-compose-event')) {
     if (workspace.composerEditor?.dirty) {
@@ -2854,6 +3091,7 @@ function handleInput(event) {
   if (event.target.id === 'workforceReportNoteInput' && state.report?.kind === 'WORKFORCE_REPORT') {
     text('workforceReportMemo', event.target.value.trim() || '미작성'); text('workforceReportSaveStatus', ''); return;
   }
+  if (event.target.dataset.requestField) { handleRequestChange(event.target); return; }
   if (event.target.dataset.workflowField) { handleWorkflowChange(event.target); return; }
   if (event.target.dataset.workforceComposeField) {
     if (state.busy || state.run || workspace.view !== 'workforce' || !workspace.composerEditor) return;

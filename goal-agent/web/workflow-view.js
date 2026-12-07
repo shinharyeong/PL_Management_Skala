@@ -4,7 +4,9 @@ import { exactWon } from './monthly-pnl.js';
 /** @typedef {{action: string, submissionId: string, reviewItemIds: string[], message: string, dueDate: string, comment: string}} WorkflowDraft */
 /** @typedef {{payload: object|null, error: string}} WorkflowValidation */
 
-const ACTIONS = Object.freeze({ REQUEST_EXPLANATION: '소명 요청', REQUEST_RESUBMISSION: '재제출 요청' });
+const ACTIONS = Object.freeze({ SELECT_REVIEW_ITEMS: '검토 대상 선정', APPROVE_REVIEW_ITEMS: '소명 없이 승인', EXCLUDE_REVIEW_ITEMS: '소명 없이 승인', REQUEST_EXPLANATION: '소명 요청', ACCEPT_EXPLANATION: '소명 수락', REQUEST_EXPLANATION_AGAIN: '소명 보완 요청', APPROVE_SUBMISSION: '제출본 승인', REQUEST_RESUBMISSION: '재제출 요청', REJECT_SUBMISSION: '재제출 요청' });
+const ITEM_ACTIONS = new Set(['SELECT_REVIEW_ITEMS', 'APPROVE_REVIEW_ITEMS', 'EXCLUDE_REVIEW_ITEMS', 'REQUEST_EXPLANATION', 'ACCEPT_EXPLANATION', 'REQUEST_EXPLANATION_AGAIN']);
+const SINGLE_ITEM_ACTIONS = new Set(['ACCEPT_EXPLANATION', 'REQUEST_EXPLANATION_AGAIN']);
 const ITEM_STATUS = Object.freeze({ NEEDS_REVIEW: '검토 대기', SELECTED: '소명 대상', IN_PROGRESS: '회신 대기', RE_REVIEW: '회신 도착', ACCEPTED: '검토 수락', APPROVED: '승인됨', EXCLUDED: '제외됨' });
 const SUBMISSION_STATUS = Object.freeze({ PENDING: '검토 대기', APPROVED: '수락 완료', REJECTED: '재제출 요청됨', DRAFT: '작성 중' });
 const TRACKING_STATUS = Object.freeze({ WAITING_REPLY: '회신 대기', REPLY_RECEIVED: '회신 도착', ACCEPTED: '소명 수락', RE_REQUESTED: '소명 재요청', NOT_REQUESTED: '미요청', NO_EXPLANATION: '연결 소명 없음', UNAVAILABLE: '상세 조회 미확인', NOT_LOADED: '상세 미조회' });
@@ -103,9 +105,37 @@ function reviewItems(submission) {
  * Raises: 없음. Side Effects: 없음. 최종 권한·동시 변경 검증은 서버에서 다시 수행한다.
  */
 function canPrepare(context, submission, action) {
-  return context?.status === 'READY' && context.role === 'PLANNER' && submission?.status === 'PENDING'
-    && (action === 'REQUEST_EXPLANATION' ? submission.canRequestExplanation === true
-      : action === 'REQUEST_RESUBMISSION' && submission.canRequestResubmission === true);
+  if (context?.status !== 'READY' || context.role !== 'PLANNER' || submission?.status !== 'PENDING') return false;
+  if (Array.isArray(submission.allowedActions)) return submission.allowedActions.includes(action)
+    || action === 'REQUEST_RESUBMISSION' && submission.allowedActions.includes('REJECT_SUBMISSION');
+  return action === 'REQUEST_EXPLANATION' ? submission.canRequestExplanation === true
+    : ['REQUEST_RESUBMISSION', 'REJECT_SUBMISSION'].includes(action) && submission.canRequestResubmission === true;
+}
+
+/**
+ * 각 행에 대해 서버가 허용한 업무만 선택 가능하게 한다.
+ * Args: item(검토 항목), action(업무 종류). Returns: 현재 업무의 선택 대상 여부.
+ * Raises: 없음. Side Effects: 없음. 새 액션은 명시 권한이 없으면 허용하지 않는다.
+ */
+function canSelectItem(item, action) {
+  if (['REQUEST_RESUBMISSION', 'REJECT_SUBMISSION'].includes(action)) return true;
+  if (Array.isArray(item?.allowedActions)) return item.allowedActions.includes(action);
+  return action === 'REQUEST_EXPLANATION' && canRequestItem(item);
+}
+
+/**
+ * 사용할 수 없는 업무의 서버 사유와 제출본 상태를 설명한다.
+ * Args: context(업무 맥락), submission(제출본), action(업무 종류). Returns: 허용 시 빈 문자열 또는 제한 사유.
+ * Raises: 없음. Side Effects: 없음. 서버 권한을 화면 추측으로 확대하지 않는다.
+ */
+function unavailableReason(context, submission, action) {
+  if (canPrepare(context, submission, action)) return '';
+  const reason = submission?.actionUnavailableReasons?.[action];
+  if (typeof reason === 'string' && reason.trim()) return reason;
+  if (context?.role !== 'PLANNER') return '경영기획 담당자만 처리할 수 있습니다.';
+  if (submission?.status === 'APPROVED') return '수락 완료된 제출본은 검토가 종료되었습니다.';
+  if (submission?.status === 'REJECTED') return '재제출을 요청한 상태입니다. 새 제출본이 도착하면 검토할 수 있습니다.';
+  return context?.message || '현재 제출본에서 이 업무를 처리할 수 없습니다. 항목 상태를 확인해 주세요.';
 }
 
 /**
@@ -138,31 +168,31 @@ export function workflowPreviewPayload(context, draft) {
   if (context.status !== 'READY' || context.role !== 'PLANNER') return { payload: null, error: '현재 계정 또는 업무 상태에서는 요청할 수 없습니다.' };
   if (!draft || !Object.hasOwn(ACTIONS, draft.action)) return { payload: null, error: '요청 종류를 선택해 주세요.' };
   const submission = submissions(context).find(row => row.id === draft.submissionId);
-  if (!canPrepare(context, submission, draft.action)) return { payload: null, error: '요청 가능한 최신 검토 대기 제출본을 선택해 주세요.' };
+  if (!canPrepare(context, submission, draft.action)) return { payload: null, error: unavailableReason(context, submission, draft.action) };
   const ids = draft.reviewItemIds;
-  const limit = draft.action === 'REQUEST_EXPLANATION' ? 500 : 1000;
-  if (!Array.isArray(ids) || ids.length > limit || !ids.every(validId) || new Set(ids).size !== ids.length) return { payload: null, error: '선택 항목을 다시 확인해 주세요.' };
+  if (!Array.isArray(ids) || ids.length > 500 || !ids.every(validId) || new Set(ids).size !== ids.length) return { payload: null, error: '선택 항목을 다시 확인해 주세요.' };
   const items = reviewItems(submission);
-  if (!ids.every(id => items.some(item => item.id === id && (draft.action === 'REQUEST_RESUBMISSION' || canRequestItem(item))))) return { payload: null, error: '선택 항목의 상태가 변경되었습니다. 새로고침해 주세요.' };
-  const payload = { year: context.basis.year, masterId: context.basis.id, organizationId: context.organization.id, action: draft.action, submissionId: submission.id, reviewItemIds: [...ids] };
+  if (!ids.every(id => items.some(item => item.id === id && canSelectItem(item, draft.action)))) return { payload: null, error: '선택 항목의 상태가 변경되었습니다. 새로고침해 주세요.' };
+  if (ITEM_ACTIONS.has(draft.action) && !ids.length) return { payload: null, error: '처리할 검토 항목을 선택해 주세요.' };
+  if (SINGLE_ITEM_ACTIONS.has(draft.action) && ids.length !== 1) return { payload: null, error: '회신을 검토할 항목을 한 개 선택해 주세요.' };
+  if (draft.action === 'APPROVE_SUBMISSION' && ids.length) return { payload: null, error: '제출본 승인은 개별 항목 선택 없이 진행합니다.' };
+  const payload = { year: context.basis.year, masterId: context.basis.id, organizationId: context.organization.id, ...(validId(context.requestId) ? { requestId: context.requestId } : {}), action: draft.action, submissionId: submission.id, reviewItemIds: [...ids] };
   if (draft.action === 'REQUEST_EXPLANATION') {
     if (!ids.length) return { payload: null, error: '소명을 요청할 항목을 선택해 주세요.' };
     if (typeof draft.message !== 'string' || !draft.message.trim() || draft.message.length > 5000) return { payload: null, error: '요청 내용을 1~5,000자로 입력해 주세요.' };
     if (!validDate(draft.dueDate)) return { payload: null, error: '올바른 소명 기한을 선택해 주세요.' };
     return { payload: { ...payload, message: draft.message.trim(), dueAt: `${draft.dueDate}T23:59:59+09:00` }, error: '' };
   }
-  if (typeof draft.comment !== 'string' || !draft.comment.trim() || draft.comment.length > 4000) return { payload: null, error: '재제출 사유를 1~4,000자로 입력해 주세요.' };
-  return { payload: { ...payload, comment: draft.comment.trim() }, error: '' };
-}
-
-/**
- * 요청 종류를 구분하는 장식용 선 아이콘을 만든다.
- * Args: action(요청 종류). Returns: 접근성 트리에서 제외한 SVG.
- * Raises: 없음. Side Effects: 없음.
- */
-function actionIcon(action) {
-  const path = action === 'REQUEST_RESUBMISSION' ? '<path d="M4 8h10a6 6 0 0 1 0 12h-3M4 8l5-5M4 8l5 5"/>' : '<path d="M4 4h16v12H9l-5 4zM8 8h8M8 12h5"/>';
-  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+  if (['REQUEST_RESUBMISSION', 'REJECT_SUBMISSION', 'REQUEST_EXPLANATION_AGAIN'].includes(draft.action)) {
+    if (typeof draft.comment !== 'string' || !draft.comment.trim() || draft.comment.length > 4000) return { payload: null, error: `${draft.action === 'REQUEST_EXPLANATION_AGAIN' ? '보완 요청 내용' : '재제출 사유'}를 1~4,000자로 입력해 주세요.` };
+    if (draft.action === 'REQUEST_EXPLANATION_AGAIN' && draft.dueDate && !validDate(draft.dueDate)) return { payload: null, error: '올바른 보완 회신 기한을 선택해 주세요.' };
+    return { payload: { ...payload, comment: draft.comment.trim(), ...(draft.action === 'REQUEST_EXPLANATION_AGAIN' && draft.dueDate ? { dueAt: `${draft.dueDate}T23:59:59+09:00` } : {}) }, error: '' };
+  }
+  if (['ACCEPT_EXPLANATION', 'APPROVE_SUBMISSION'].includes(draft.action)) {
+    if (typeof draft.comment !== 'string' || draft.comment.length > 4000) return { payload: null, error: '검토 메모는 4,000자 이내로 입력해 주세요.' };
+    return { payload: { ...payload, ...(draft.comment.trim() ? { comment: draft.comment.trim() } : {}) }, error: '' };
+  }
+  return { payload, error: '' };
 }
 
 /**
@@ -179,27 +209,81 @@ function panelHeading(basis, context, organizations, organizationId, busy) {
   }
   if (validId(context?.organization?.id) && typeof context.organization.name === 'string') known.set(context.organization.id, context.organization);
   const selected = organizationId || context?.organization?.id || '';
-  return `<header class="workflow-heading"><div><span class="workflow-eyebrow">전사 손익 / 업무 요청</span><h3>소명·재제출 요청</h3></div><p class="workflow-basis">${validBasis(basis) ? `<strong>${basis.year}년 ${basis.month}월</strong>${esc(basis.label || '확정 손익')}` : '기준월 미선택'}</p></header>
+  return `<header class="workflow-heading"><div><h3>제출본 검토</h3><p>대상 항목과 회신을 확인하고 필요한 업무를 처리합니다.</p></div><p class="workflow-basis">${validBasis(basis) ? `<strong>${basis.year}년 ${basis.month}월</strong>${esc(basis.label || '확정 손익')}` : '기준월 미선택'}</p></header>
     <div class="workflow-scope"><label for="workflowOrganization">대상 조직<select id="workflowOrganization" name="organizationId" data-workflow-organization${busy ? ' disabled' : ''}><option value="">조직 선택</option>${[...known.values()].map(org => `<option value="${esc(org.id)}"${org.id === selected ? ' selected' : ''}>${esc(org.name)}</option>`).join('')}</select></label><button type="button" class="workflow-refresh" data-workflow-refresh${busy || !selected ? ' disabled' : ''}>새로고침</button></div>`;
 }
 
 /**
  * 선택 제출본의 실제 검토 항목과 서버가 제공한 차이 금액을 표시한다.
- * Args: submission(대상 제출본), draft(입력), locked(요청 불가 또는 처리 중).
+ * Args: submission(대상 제출본), draft(입력), locked(요청 불가 또는 처리 중), readOnly(선택 없는 상세 보기).
  * Returns: 제출본 범위 안에서만 선택 가능한 체크박스 묶음.
  * Raises: 없음. Side Effects: 없음. 금액·순위·선택을 계산하거나 바꾸지 않는다.
  */
-function itemChoices(submission, draft, locked) {
+function itemChoices(submission, draft, locked, readOnly = false) {
   const items = reviewItems(submission), ids = Array.isArray(draft.reviewItemIds) ? draft.reviewItemIds : [];
   const selectedCount = items.filter(item => ids.includes(item.id)).length;
   if (!items.length) return '<p class="workflow-note">이 제출본에 조회된 검토 항목이 없습니다.</p>';
-  return `<fieldset class="workflow-itemset"><legend>${draft.action === 'REQUEST_EXPLANATION' ? '소명 요청 항목' : '재제출 항목'}<span>${selectedCount}개 선택${draft.action === 'REQUEST_RESUBMISSION' ? ' · 선택 사항' : ''}</span></legend><div class="workflow-itemlist">${items.map(item => {
-    const permitted = draft.action === 'REQUEST_RESUBMISSION' || canRequestItem(item);
+  return `<fieldset class="workflow-itemset"><legend>${readOnly ? '검토 항목' : draft.action === 'REQUEST_EXPLANATION' ? '소명 요청 항목' : ['REQUEST_RESUBMISSION', 'REJECT_SUBMISSION'].includes(draft.action) ? '재제출 항목' : '검토 항목 선택'}<span>${readOnly ? `${items.length}개 항목 · 읽기 전용` : `${selectedCount}개 선택${['REQUEST_RESUBMISSION', 'REJECT_SUBMISSION'].includes(draft.action) ? ' · 선택 사항' : SINGLE_ITEM_ACTIONS.has(draft.action) ? ' · 한 개 선택' : ''}`}</span></legend><div class="workflow-table-scroll" role="region" aria-label="제출본 검토 항목" tabindex="0"><table class="workflow-table workflow-review-table"><thead><tr><th scope="col">선택</th><th scope="col">검토 항목</th><th scope="col">기간·구분</th><th scope="col" class="is-numeric">계획액</th><th scope="col" class="is-numeric">실적액</th><th scope="col" class="is-numeric">차이</th><th scope="col">상태</th></tr></thead><tbody>${items.map(item => {
+    const permitted = !readOnly && canSelectItem(item, draft.action);
     const gap = exactWon(item.gapWon, true);
     const month = Number.isInteger(item.month) && item.month >= 1 && item.month <= 12 ? `${item.month}월` : '월 미확인';
     const scenario = { ACTUAL: '실적', PLAN: '계획', FORECAST: '전망', ESTIMATE: '전망' }[item.scenario] || '구분 미확인';
-    return `<label class="workflow-item"><input type="checkbox" name="reviewItemIds" data-workflow-item="${esc(item.id)}" value="${esc(item.id)}"${ids.includes(item.id) ? ' checked' : ''}${locked || !permitted ? ' disabled' : ''}><span class="workflow-item-main"><strong>${esc(item.label || '항목명 미확인')}</strong><small>${month} · ${scenario}</small></span><span class="workflow-item-value"><span title="항목 차이">${gap === '—' ? '차이 미확인' : `${esc(gap)}원`}</span><span class="workflow-status${['NEEDS_REVIEW', 'SELECTED'].includes(item.tab) ? ' is-pending' : ''}">${esc(ITEM_STATUS[item.tab] || '상태 확인 필요')}</span></span></label>`;
-  }).join('')}</div></fieldset>`;
+    const reason = item.actionUnavailableReasons?.[draft.action];
+    return `<tr class="workflow-item${ids.includes(item.id) ? ' is-selected' : ''}"><td><input type="checkbox" name="reviewItemIds" data-workflow-item="${esc(item.id)}" value="${esc(item.id)}" aria-label="${esc(item.label || '검토 항목')} 선택"${ids.includes(item.id) ? ' checked' : ''}${locked || !permitted ? ' disabled' : ''}></td><th scope="row">${esc(item.label || '항목명 미확인')}${!readOnly && !permitted && typeof reason === 'string' && reason ? `<small>${esc(reason)}</small>` : ''}</th><td>${month} · ${scenario}</td><td class="is-numeric">${moneyCell(item.planWon)}</td><td class="is-numeric">${moneyCell(item.actualWon)}</td><td class="is-numeric" title="항목 차이">${gap === '—' ? '차이 미확인' : `${esc(gap)}원`}</td><td><span class="workflow-status${['NEEDS_REVIEW', 'SELECTED'].includes(item.tab) ? ' is-pending' : ''}">${esc(ITEM_STATUS[item.tab] || '상태 확인 필요')}</span></td></tr>`;
+  }).join('')}</tbody></table></div></fieldset>`;
+}
+
+/**
+ * 서버의 원 단위 값을 정밀도를 유지한 표 셀 내용으로 표시한다.
+ * Args: value(원 단위 문자열 또는 결측). Returns: 이스케이프한 원 금액 또는 미확인.
+ * Raises: 없음. Side Effects: 없음. 차이·합계·순위를 계산하거나 결측을 영으로 채우지 않는다.
+ */
+function moneyCell(value) {
+  const amount = exactWon(value);
+  return amount === '—' ? '<span class="workflow-missing">미확인</span>' : `${esc(amount)}원`;
+}
+
+/**
+ * 업무 실행이 바꾸는 범위를 짧은 문장으로 표시한다.
+ * Args: action(허용된 업무 종류). Returns: 실제 상태 변경 범위 또는 빈 문자열.
+ * Raises: 없음. Side Effects: 없음. 항목 승인과 제출본 승인·확정 손익 반영을 구분한다.
+ */
+function actionImpact(action) {
+  return { SELECT_REVIEW_ITEMS: '선택한 항목을 검토 대상으로 선정합니다. 소명 요청은 별도로 보냅니다.', APPROVE_REVIEW_ITEMS: '선택한 항목을 소명 없이 승인합니다. 제출본 승인은 별도입니다.', EXCLUDE_REVIEW_ITEMS: '선택한 항목을 소명 없이 승인합니다. 항목을 삭제하지 않습니다.', REQUEST_EXPLANATION: '선택한 항목의 소명을 조직 담당자에게 요청합니다.', ACCEPT_EXPLANATION: '선택한 항목의 최신 소명을 수락합니다. 제출본 승인은 별도입니다.', REQUEST_EXPLANATION_AGAIN: '선택한 항목의 최신 소명에 보완을 요청합니다.', APPROVE_SUBMISSION: '제출본을 승인하면 이 제출본의 소명 작성과 검토가 종료됩니다. 반영 범위는 다음 확인 화면에서 확인합니다.', REQUEST_RESUBMISSION: '사유를 전달하고 수정한 파일의 재제출을 요청합니다.', REJECT_SUBMISSION: '사유를 전달하고 수정한 파일의 재제출을 요청합니다.' }[action] || '';
+}
+
+/**
+ * 요청 원천에서 확인된 담당자·기한·수신일만 표시한다.
+ * Args: context(업무 응답), submission(선택 제출본). Returns: 메타데이터 정의 목록.
+ * Raises: 없음. Side Effects: 없음. 담당자·시각이 없으면 추정하지 않고 미확인으로 표시한다.
+ */
+function submissionMetadata(context, submission) {
+  const managers = (Array.isArray(submission?.managers) ? submission.managers : Array.isArray(context?.organization?.managers) ? context.organization.managers : []).filter(manager => typeof manager?.name === 'string' && manager.name.trim());
+  const request = (Array.isArray(context.requests) ? context.requests : []).find(row => row.id === submission?.requestId);
+  return `<dl class="workflow-metadata"><div><dt>담당자</dt><dd>${managers.length ? managers.map(manager => `${esc(manager.name)}${manager.email ? `<small>${esc(manager.email)}</small>` : ''}`).join('<br>') : '미확인'}</dd></div><div><dt>제출 기한</dt><dd>${esc(displayTime(submission?.dueAt || request?.dueAt))}</dd></div><div><dt>수신일</dt><dd>${esc(displayTime(submission?.submittedAt))}</dd></div></dl>`;
+}
+
+/**
+ * 검토 대상의 실제 소명 원문과 회차를 읽기 쉽게 표시한다.
+ * Args: explanation(서버가 검증한 최신 소명). Returns: 전체 원문 카드 또는 미확인 안내.
+ * Raises: 없음. Side Effects: 없음. 원문을 요약하거나 수락 상태로 바꾸지 않는다.
+ */
+function decisionExplanation(explanation) {
+  if (!validId(explanation?.id) || typeof explanation.answer !== 'string' || !explanation.answer.trim()) return '<p class="workflow-notice">검토할 소명 원문을 확인하지 못했습니다. 항목 상태를 새로 조회해 주세요.</p>';
+  return `<section class="workflow-decision-explanation" aria-label="검토할 소명 원문"><header><strong>조직 회신</strong><span>${Number.isInteger(explanation.round) && explanation.round > 0 ? `${explanation.round}차 소명` : '회차 미확인'} · ${esc(displayTime(explanation.answeredAt))}</span></header>${explanation.requestNote ? `<div><span>요청 내용</span><p>${esc(explanation.requestNote)}</p></div>` : ''}<div><span>회신 내용</span><p>${esc(explanation.answer)}</p></div></section>`;
+}
+
+/**
+ * 업무 종류에 필요한 필드만 표시하고 다른 업무의 입력을 전송하지 않게 구분한다.
+ * Args: draft(현재 초안), locked(편집 잠금). Returns: 내용·메모·기한 입력 HTML 또는 빈 문자열.
+ * Raises: 없음. Side Effects: 없음. 날짜의 최종 미래 검증은 서버가 수행한다.
+ */
+function actionFields(draft, locked) {
+  if (draft.action === 'REQUEST_EXPLANATION') return `<div class="workflow-fields"><label for="workflowMessage">요청 내용<textarea id="workflowMessage" name="message" data-workflow-field="message" maxlength="5000" rows="4" required placeholder="확인이 필요한 차이와 요청 내용을 입력하세요."${locked ? ' disabled' : ''}>${esc(draft.message)}</textarea></label><label for="workflowDueDate">소명 기한<input id="workflowDueDate" name="dueDate" data-workflow-field="dueDate" type="date" required value="${esc(draft.dueDate)}"${locked ? ' disabled' : ''}><span class="workflow-field-hint">선택일 23:59 · 한국 시간</span></label></div>`;
+  if (!['REQUEST_RESUBMISSION', 'REJECT_SUBMISSION', 'ACCEPT_EXPLANATION', 'REQUEST_EXPLANATION_AGAIN', 'APPROVE_SUBMISSION'].includes(draft.action)) return '';
+  const again = draft.action === 'REQUEST_EXPLANATION_AGAIN', required = again || ['REQUEST_RESUBMISSION', 'REJECT_SUBMISSION'].includes(draft.action);
+  const label = again ? '보완 요청 내용' : required ? '재제출 사유' : '검토 메모';
+  return `<div class="workflow-fields${again ? '' : ' is-resubmission'}"><label for="workflowComment">${label}${required ? '' : ' (선택)'}<textarea id="workflowComment" name="comment" data-workflow-field="comment" maxlength="4000" rows="4"${required ? ' required' : ''}${locked ? ' disabled' : ''}>${esc(draft.comment)}</textarea></label>${again ? `<label for="workflowDueDate">보완 회신 기한 (선택)<input id="workflowDueDate" name="dueDate" data-workflow-field="dueDate" type="date" value="${esc(draft.dueDate)}"${locked ? ' disabled' : ''}><span class="workflow-field-hint">선택일 23:59 · 한국 시간</span></label>` : ''}</div>`;
 }
 
 /**
@@ -211,12 +295,16 @@ function itemChoices(submission, draft, locked) {
 function requestForm(context, draft, busy) {
   const rows = submissions(context), submission = rows.find(row => row.id === draft.submissionId);
   const allowed = canPrepare(context, submission, draft.action), locked = busy || !allowed;
-  return `<div class="workflow-tabs" role="group" aria-label="요청 종류">${Object.entries(ACTIONS).map(([action, label]) => `<button type="button" data-workflow-action="${action}" aria-pressed="${draft.action === action}"${busy ? ' disabled' : ''}>${actionIcon(action)}${label}</button>`).join('')}</div>
+  const actions = Object.entries(ACTIONS).filter(([action]) => action !== 'REJECT_SUBMISSION'
+    && !(action === 'EXCLUDE_REVIEW_ITEMS' && canPrepare(context, submission, 'APPROVE_REVIEW_ITEMS'))
+    && (Array.isArray(submission?.allowedActions) || ['REQUEST_EXPLANATION', 'REQUEST_RESUBMISSION'].includes(action)));
+  return `<div class="workflow-tabs" role="group" aria-label="업무 종류">${actions.map(([action, label]) => `<button type="button" data-workflow-action="${action}" aria-pressed="${draft.action === action}" title="${esc(unavailableReason(context, submission, action) || actionImpact(action))}"${busy || !canPrepare(context, submission, action) ? ' disabled' : ''}>${label}</button>`).join('')}</div>
     <form id="workflowForm" class="workflow-form"><div class="workflow-target"><label for="workflowSubmission">요청 대상 제출본<select id="workflowSubmission" name="submissionId" data-workflow-submission${busy ? ' disabled' : ''}>${rows.map(row => `<option value="${esc(row.id)}"${row.id === draft.submissionId ? ' selected' : ''}>${esc(row.label || `제출본 ${row.id}`)} · ${esc(SUBMISSION_STATUS[row.status] || '상태 미확인')}</option>`).join('')}</select></label><p class="workflow-target-note"><span class="workflow-status${submission?.status === 'PENDING' ? ' is-pending' : ''}">${esc(SUBMISSION_STATUS[submission?.status] || '상태 미확인')}</span>${esc(submission?.requestTitle || '')}${submission?.period ? ` · ${esc(submission.period)}` : ''}</p><p class="workflow-note">확정 손익과 별도로 제출본을 검토합니다.</p></div>
-    ${!allowed ? '<p class="workflow-notice">현재 제출본은 이 요청을 보낼 수 없습니다. 최신 검토 대기 제출본과 항목 상태를 확인해 주세요.</p>' : ''}
-    ${itemChoices(submission, draft, locked)}
-    ${draft.action === 'REQUEST_EXPLANATION' ? `<div class="workflow-fields"><label for="workflowMessage">요청 내용<textarea id="workflowMessage" name="message" data-workflow-field="message" maxlength="5000" rows="4" required placeholder="확인이 필요한 차이와 요청 내용을 입력하세요."${locked ? ' disabled' : ''}>${esc(draft.message)}</textarea></label><label for="workflowDueDate">소명 기한<input id="workflowDueDate" name="dueDate" data-workflow-field="dueDate" type="date" required value="${esc(draft.dueDate)}"${locked ? ' disabled' : ''}><span class="workflow-field-hint">선택일 23:59 · 한국 시간</span></label></div>`
-      : `<div class="workflow-fields is-resubmission"><label for="workflowComment">재제출 사유<textarea id="workflowComment" name="comment" data-workflow-field="comment" maxlength="4000" rows="4" required placeholder="수정이 필요한 내용과 재제출 사유를 입력하세요."${locked ? ' disabled' : ''}>${esc(draft.comment)}</textarea></label></div>`}
+    ${submissionMetadata(context, submission)}
+    ${!allowed ? `<p class="workflow-notice">${esc(unavailableReason(context, submission, draft.action))}</p>` : `<p class="workflow-note">${esc(actionImpact(draft.action))}</p>`}
+    ${itemChoices(submission, draft, locked, draft.action === 'APPROVE_SUBMISSION')}
+    ${SINGLE_ITEM_ACTIONS.has(draft.action) ? Array.isArray(draft.reviewItemIds) && draft.reviewItemIds.length === 1 ? decisionExplanation(reviewItems(submission).find(item => item.id === draft.reviewItemIds[0])?.latestExplanation) : '<p class="workflow-note">회신을 검토할 항목을 한 개 선택해 주세요.</p>' : ''}
+    ${actionFields(draft, locked)}
     <footer class="workflow-footer"><p class="workflow-note">전송 전에 대상과 내용을 확인합니다.</p><button type="submit" class="workflow-primary" data-workflow-preview${locked ? ' disabled' : ''}>${busy ? '확인 중…' : '요청 내용 확인'}</button></footer></form>`;
 }
 
@@ -233,10 +321,22 @@ function matchingPreview(context, preview) {
     || typeof preview.organization?.name !== 'string' || !preview.organization.name.trim()
     || !Array.isArray(preview.items)) return false;
   if (preview.action === 'REQUEST_EXPLANATION' && (!preview.items.length || typeof preview.message !== 'string' || !preview.message.trim() || displayTime(preview.dueAt) === '미확인')) return false;
-  if (preview.action === 'REQUEST_RESUBMISSION' && (typeof preview.comment !== 'string' || !preview.comment.trim())) return false;
+  if (['REQUEST_RESUBMISSION', 'REJECT_SUBMISSION', 'REQUEST_EXPLANATION_AGAIN'].includes(preview.action) && (typeof preview.comment !== 'string' || !preview.comment.trim())) return false;
+  if (ITEM_ACTIONS.has(preview.action) && !preview.items.length || SINGLE_ITEM_ACTIONS.has(preview.action) && preview.items.length !== 1) return false;
+  if (preview.action === 'REQUEST_EXPLANATION_AGAIN' && preview.dueAt && displayTime(preview.dueAt) === '미확인') return false;
+  if (preview.action === 'APPROVE_SUBMISSION' && preview.items.length) return false;
+  if (validId(context.requestId) && preview.requestId !== context.requestId) return false;
+  if (context.requestType && preview.requestType !== context.requestType) return false;
+  if (!['REQUEST_EXPLANATION', 'REQUEST_RESUBMISSION', 'REJECT_SUBMISSION'].includes(preview.action) && (typeof preview.effect !== 'string' || !preview.effect.trim())) return false;
   const submission = submissions(context).find(row => row.id === preview.submission?.id);
-  if (!submission) return false;
+  if (!submission || submission.period !== preview.submission.period) return false;
   const items = reviewItems(submission);
+  if (SINGLE_ITEM_ACTIONS.has(preview.action)) {
+    const item = items.find(row => row.id === preview.items[0]?.id);
+    if (!validId(preview.explanation?.id) || preview.explanation.id !== item?.latestExplanationId
+      || typeof preview.explanation.answer !== 'string' || !preview.explanation.answer.trim()
+      || preview.explanation.answer !== item?.latestExplanation?.answer || preview.explanation.round !== item?.latestExplanation?.round) return false;
+  }
   return new Set(preview.items.map(item => item?.id)).size === preview.items.length
     && preview.items.every(item => validId(item?.id) && items.some(row => row.id === item.id));
 }
@@ -252,37 +352,53 @@ function requestPreview(context, preview, result, busy) {
   const resultMatches = !result || result.previewId === preview.previewId;
   const state = resultMatches ? result?.status || preview.status : 'INVALIDATED';
   const completed = state === 'COMPLETED', uncertain = ['UNKNOWN', 'EXECUTING'].includes(state), invalid = state === 'INVALIDATED';
-  const authorized = context.role === 'PLANNER' && context.status === 'READY';
+  const authorized = canPrepare(context, submissions(context).find(row => row.id === preview.submission.id), preview.action);
   const label = ACTIONS[preview.action];
+  const note = preview.action === 'REQUEST_EXPLANATION' ? preview.message : preview.comment;
+  const noteLabel = preview.action === 'REQUEST_EXPLANATION' ? '요청 내용' : preview.action === 'REQUEST_EXPLANATION_AGAIN' ? '보완 요청 내용' : ['REQUEST_RESUBMISSION', 'REJECT_SUBMISSION'].includes(preview.action) ? '재제출 사유' : '검토 메모';
+  const verb = ['REQUEST_EXPLANATION', 'REQUEST_RESUBMISSION', 'REJECT_SUBMISSION', 'REQUEST_EXPLANATION_AGAIN'].includes(preview.action) ? '보내기' : '실행';
   const notice = completed ? `<p class="workflow-notice is-complete" role="status">${esc(result?.message || preview.result?.message || `${label}이 처리되었습니다.`)}</p>`
     : uncertain ? `<p class="workflow-notice is-pending" role="status">${state === 'EXECUTING' ? '요청을 처리하고 있습니다. 처리 상태를 확인해 주세요.' : '전송 결과가 확인되지 않았습니다. 처리 상태와 최신 제출본을 확인해 주세요.'}</p>`
       : invalid ? '<p class="workflow-notice is-error" role="alert">요청 검토가 만료되었거나 대상 상태가 변경되었습니다. 새로고침해 주세요.</p>' : '';
-  return `${notice}<section class="workflow-preview" aria-label="최종 요청 내용"><header class="workflow-preview-heading"><h4>${label}</h4><span>${completed ? '처리 완료' : uncertain ? '결과 확인' : invalid ? '다시 확인 필요' : '전송 전 확인'}</span></header><div class="workflow-preview-body"><dl><div><dt>수신 조직</dt><dd>${esc(preview.organization.name)}<small>${preview.basis.year}년 ${preview.basis.month}월 기준</small></dd></div><div><dt>대상 제출본</dt><dd>${esc(preview.submission.label || `제출본 ${preview.submission.id}`)}<small>${esc(preview.submission.period || '')}</small></dd></div><div><dt>대상 항목</dt><dd>${preview.items.length ? `<ul>${preview.items.map(item => `<li>${esc(item.label || '항목명 미확인')}</li>`).join('')}</ul>` : '별도 항목 지정 없음'}</dd></div>${preview.action === 'REQUEST_EXPLANATION' ? `<div><dt>소명 기한</dt><dd>${esc(displayTime(preview.dueAt))} · 한국 시간</dd></div>` : ''}</dl><div class="workflow-preview-message"><strong>${preview.action === 'REQUEST_EXPLANATION' ? '요청 내용' : '재제출 사유'}</strong><p>${esc(preview.action === 'REQUEST_EXPLANATION' ? preview.message : preview.comment)}</p></div><footer class="workflow-footer"><p class="workflow-note">${completed ? '확정 손익은 그대로 유지됩니다.' : preview.expiresAt ? `검토 유효 기한 ${esc(displayTime(preview.expiresAt))}` : '표시된 대상으로 요청을 보냅니다.'}</p><div class="workflow-preview-controls">${completed || invalid ? `<button type="button" class="workflow-secondary" data-workflow-refresh${busy ? ' disabled' : ''}>최신 상태 보기</button>`
+  return `${notice}<section class="workflow-preview" aria-label="최종 요청 내용"><header class="workflow-preview-heading"><h4>${label}</h4><span>${completed ? '처리 완료' : uncertain ? '결과 확인' : invalid ? '다시 확인 필요' : '전송 전 확인'}</span></header><div class="workflow-preview-body"><dl><div><dt>수신 조직</dt><dd>${esc(preview.organization.name)}<small>손익 조회 기준 ${preview.basis.year}년 ${preview.basis.month}월</small></dd></div><div><dt>대상 제출본</dt><dd>${esc(preview.submission.label || `제출본 ${preview.submission.id}`)}<small>요청 대상 기간 ${esc(preview.submission.period || '미확인')}</small></dd></div><div><dt>대상 항목</dt><dd>${preview.items.length ? `<ul>${preview.items.map(item => `<li>${esc(item.label || '항목명 미확인')}</li>`).join('')}</ul>` : '별도 항목 지정 없음'}</dd></div>${preview.dueAt ? `<div><dt>${preview.action === 'REQUEST_EXPLANATION_AGAIN' ? '보완 회신 기한' : '소명 기한'}</dt><dd>${esc(displayTime(preview.dueAt))} · 한국 시간</dd></div>` : ''}</dl>${SINGLE_ITEM_ACTIONS.has(preview.action) ? decisionExplanation(preview.explanation) : ''}${typeof note === 'string' && note.trim() ? `<div class="workflow-preview-message"><strong>${noteLabel}</strong><p>${esc(note)}</p></div>` : ''}<p class="workflow-action-impact">${esc(preview.effect || actionImpact(preview.action))}</p>${preview.action === 'APPROVE_SUBMISSION' ? `<p class="workflow-note">승인 항목 기록 ${Number.isSafeInteger(preview.approvedItemCount) && preview.approvedItemCount >= 0 ? `${preview.approvedItemCount}건` : '미확인'} · 항목 조회 범위 ${{ AVAILABLE: '조회 완료', PARTIAL: '일부 조회', NOT_SUPPORTED: '항목별 조회 미지원', UNAVAILABLE: '조회 미확인' }[preview.reviewCoverage] || '미확인'}</p>` : ''}<footer class="workflow-footer"><p class="workflow-note">${completed ? '최신 상태를 다시 조회해 처리 결과를 확인할 수 있습니다.' : preview.expiresAt ? `검토 유효 기한 ${esc(displayTime(preview.expiresAt))}` : '표시된 대상으로 업무를 처리합니다.'}</p><div class="workflow-preview-controls">${completed || invalid ? `<button type="button" class="workflow-secondary" data-workflow-refresh${busy ? ' disabled' : ''}>최신 상태 보기</button>`
       : uncertain ? `<button type="button" class="workflow-secondary" data-workflow-check="${esc(preview.previewId)}"${busy ? ' disabled' : ''}>처리 상태 확인</button>`
-        : `<button type="button" class="workflow-secondary" data-workflow-edit${busy ? ' disabled' : ''}>수정</button><button type="button" class="workflow-primary" data-workflow-execute="${esc(preview.previewId)}"${busy || !authorized || state !== 'PREPARED' ? ' disabled' : ''}>${busy ? '처리 중…' : `${label} 보내기`}</button>`}</div></footer></div></section>`;
+        : `<button type="button" class="workflow-secondary" data-workflow-edit${busy ? ' disabled' : ''}>수정</button><button type="button" class="workflow-primary" data-workflow-execute="${esc(preview.previewId)}"${busy || !authorized || state !== 'PREPARED' ? ' disabled' : ''}>${busy ? '처리 중…' : `${label} ${verb}`}</button>`}</div></footer></div></section>`;
 }
 
 /**
  * 요청할 수 없는 경우에도 조회된 제출본의 기간과 처리 상태를 표시한다.
- * Args: context(현재 기준·조직의 업무 응답). Returns: 제출본 현황 목록 또는 빈 문자열.
+ * Args: context(현재 기준·조직의 업무 응답), selectedId(선택 제출본), busy(선택 잠금). Returns: 제출본 현황 표 또는 빈 문자열.
  * Raises: 없음. Side Effects: 없음. 서버의 제출본명·기간·상태를 그대로 사용한다.
  */
-function submissionList(context) {
+function submissionList(context, selectedId = '', busy = false) {
   const rows = submissions(context);
   if (!rows.length) return '';
-  return `<section class="workflow-submission-summary" aria-label="조회된 제출본 현황"><h4>제출본 현황</h4><ul class="workflow-readonly-list">${rows.map(row => `<li data-workflow-submission-record="${esc(row.id)}"><div><strong>${esc(row.label || `제출본 ${row.id}`)}</strong><small>${esc(row.period || '기간 미확인')}${row.requestTitle ? ` · ${esc(row.requestTitle)}` : ''}</small></div><span class="workflow-status${row.status === 'APPROVED' ? ' is-accepted' : row.status === 'PENDING' ? ' is-pending' : ''}">${esc(SUBMISSION_STATUS[row.status] || '상태 미확인')}</span></li>`).join('')}</ul></section>`;
+  return `<section class="workflow-submission-summary" aria-label="조회된 제출본 현황"><header class="workflow-section-heading"><h4>제출본 현황</h4><span>${rows.length}건</span></header><div class="workflow-table-scroll" role="region" aria-label="제출본 목록" tabindex="0"><table class="workflow-table"><thead><tr><th scope="col">제출본</th><th scope="col">대상 기간</th><th scope="col">담당자</th><th scope="col">제출 기한</th><th scope="col">처리 상태</th><th scope="col">검토 항목</th></tr></thead><tbody>${rows.map(row => {
+    const managers = Array.isArray(row.managers) ? row.managers.filter(manager => typeof manager?.name === 'string' && manager.name.trim()) : [];
+    return `<tr data-workflow-submission-record="${esc(row.id)}"${row.id === selectedId ? ' class="is-selected"' : ''}><th scope="row"><button type="button" class="workflow-row-button" data-workflow-select-submission="${esc(row.id)}" aria-pressed="${row.id === selectedId}"${busy ? ' disabled' : ''}>${esc(row.label || `제출본 ${row.id}`)}</button>${row.requestTitle ? `<small>${esc(row.requestTitle)}</small>` : ''}</th><td>${esc(row.period || '기간 미확인')}</td><td>${managers.length ? managers.map(manager => esc(manager.name)).join(', ') : '미확인'}</td><td>${esc(displayTime(row.dueAt))}</td><td><span class="workflow-status${row.status === 'APPROVED' ? ' is-accepted' : row.status === 'PENDING' ? ' is-pending' : ''}">${esc(SUBMISSION_STATUS[row.status] || '상태 미확인')}</span></td><td>${row.tracking?.detailStatus === 'NOT_SUPPORTED' ? '항목별 조회 미지원' : row.tracking?.detailStatus === 'UNAVAILABLE' ? '조회 미확인' : Array.isArray(row.reviewItems) && reviewItems(row).length === row.reviewItems.length ? `${row.reviewItems.length}개` : '조회 미확인'}</td></tr>`;
+  }).join('')}</tbody></table></div></section>`;
 }
 
 /**
- * 처리 이력이 같은 조직·기준월·제출본에 속하는지 확인한다.
+ * 처리 이력이 같은 조직·선택 요청 기간·제출본에 속하는지 확인한다.
  * Args: context(현재 공개 맥락), submission(조회된 제출본).
  * Returns: 추적 범위가 모두 같은 경우 true.
- * Raises: 없음. Side Effects: 없음. 다른 확정본의 이력을 연결하지 않는다.
+ * Raises: 없음. Side Effects: 없음. 요청 미지정은 확정월, 명시 요청은 검증된 이전월·연간 기간을 사용한다.
  */
 function matchingTracking(context, submission) {
   const scope = submission?.tracking?.scope;
+  let month = context?.basis?.month;
+  if (context?.requestId != null) {
+    if (!validId(context.requestId) || context.requestId !== submission?.requestId) return false;
+    if (context.requestType === 'ANNUAL_PLAN' && context.period === String(context.basis?.year)) month = null;
+    else {
+      const period = typeof context.period === 'string' ? /^(\d{4})\.(0[1-9]|1[0-2])$/.exec(context.period) : null;
+      if (context.requestType !== 'MONTHLY_ACTUAL' || !period || Number(period[1]) !== context.basis?.year) return false;
+      month = Number(period[2]);
+    }
+  }
   return validBasis(context?.basis) && scope?.masterId === context.basis.id
-    && scope.year === context.basis.year && scope.month === context.basis.month
+    && scope.year === context.basis.year && scope.month === month
     && scope.organizationId === context.organization?.id && scope.submissionId === submission.id
     && scope.requestId === submission.requestId;
 }
@@ -348,7 +464,7 @@ export function workflowTrackingMarkup(context, previousContext = null) {
   if (!validBasis(context?.basis) || !validId(context.organization?.id)) return '';
   const rows = submissions(context).filter(row => matchingTracking(context, row));
   const labels = { REQUESTED: '제출 요청', SUBMITTED: '실적 제출', RESUBMITTED: '재제출', RESUBMIT_REQUESTED: '재제출 요청', APPROVED: '제출본 수락' };
-  const pending = (Array.isArray(context.requests) ? context.requests : []).filter(request => validId(request?.id) && !rows.some(row => row.requestId === request.id));
+  const pending = (Array.isArray(context.requests) ? context.requests : []).filter(request => validId(request?.id) && !submissions(context).some(row => row.requestId === request.id));
   if (!rows.length && !pending.length) return '';
   return `<section class="workflow-tracking" aria-label="후속 조치 진행 및 이력"><header><h4>후속 조치 흐름</h4>${displayTime(context.checkedAt) !== '미확인' ? `<small>확인 ${esc(displayTime(context.checkedAt))}</small>` : ''}</header>${pending.map(request => `<article class="workflow-tracking-card"><strong>${esc(request.title || '월간 제출 요청')}</strong><p>요청 확인 · 제출본 미도착</p>${request.dueAt ? `<small>기한 ${esc(displayTime(request.dueAt))}</small>` : ''}</article>`).join('')}${rows.map(row => {
     const tracking = row.tracking;
@@ -384,14 +500,18 @@ export function workflowMarkup({ basis, context = null, status = 'idle', draft =
   else if (!selection) content = '<div class="workflow-empty"><strong>어느 조직에 요청할까요?</strong><p>조직을 선택하면 제출본과 검토 항목이 나타납니다.</p></div>';
   else if (!matching) content = `<p class="workflow-notice${error || status === 'error' ? ' is-error' : ''}" role="${error || status === 'error' ? 'alert' : 'status'}">${esc(error || (status === 'error' ? '업무 상태를 조회하지 못했습니다. 다시 확인해 주세요.' : '선택한 조직의 업무 상태를 확인해 주세요.'))}</p>`;
   else {
+    const selectedDraft = draft && Object.hasOwn(ACTIONS, draft.action) ? draft : initialWorkflowDraft(context);
+    const selectedSubmission = submissions(context).find(row => row.id === selectedDraft.submissionId);
     if (error) content += `<p class="workflow-notice is-error" role="alert">${esc(error)}</p>`;
-    content += workflowTrackingMarkup(context, previousContext);
+    content += submissionList(context, selectedDraft.submissionId, busy);
     if (context.role !== 'PLANNER' || context.status === 'READ_ONLY') {
-      content += `<p class="workflow-notice">요청 내역을 조회할 수 있습니다. 요청 전송은 경영기획 담당자에게 허용됩니다.</p>${submissionList(context)}`;
+      content += `<p class="workflow-notice">요청 내역을 조회할 수 있습니다. 요청 전송은 경영기획 담당자에게 허용됩니다.</p>${selectedSubmission ? submissionMetadata(context, selectedSubmission) + itemChoices(selectedSubmission, selectedDraft, true, true) : ''}`;
     } else if (context.status !== 'READY' || !submissions(context).length) {
-      content += `<div class="workflow-empty"><strong>${context.status === 'NO_PENDING' ? '검토 대기 제출본이 없습니다' : '요청 가능한 업무를 확인하지 못했습니다'}</strong><p>${esc(context.message || (context.status === 'NO_PENDING' ? '요청은 검토 대기 제출본에서 가능합니다.' : '조직과 기준월을 확인한 뒤 새로고침해 주세요.'))}</p></div>${submissionList(context)}`;
+      content += `<div class="workflow-empty"><strong>${context.status === 'NO_PENDING' ? '검토 대기 제출본이 없습니다' : '요청 가능한 업무를 확인하지 못했습니다'}</strong><p>${esc(context.message || (context.status === 'NO_PENDING' ? '요청은 검토 대기 제출본에서 가능합니다.' : '조직과 기준월을 확인한 뒤 새로고침해 주세요.'))}</p></div>${selectedSubmission ? submissionMetadata(context, selectedSubmission) + itemChoices(selectedSubmission, selectedDraft, true, true) : ''}`;
     } else if (preview) content += requestPreview(context, preview, result, busy);
-    else content += requestForm(context, draft && Object.hasOwn(ACTIONS, draft.action) ? draft : initialWorkflowDraft(context), busy);
+    else content += requestForm(context, selectedDraft, busy);
+    if (selectedSubmission?.tracking?.detailMessage) content += `<p class="workflow-notice">${esc(selectedSubmission.tracking.detailMessage)}</p>`;
+    content += workflowTrackingMarkup(selectedSubmission ? { ...context, submissions: [selectedSubmission], requests: (Array.isArray(context.requests) ? context.requests : []).filter(row => row.id === selectedSubmission.requestId) } : context, previousContext);
   }
   return `<section class="workflow-panel" data-workflow-state="${esc(status)}" aria-label="소명 및 재제출 업무 요청" aria-busy="${Boolean(busy || status === 'loading')}">${heading}<div class="workflow-content">${content}</div></section>`;
 }

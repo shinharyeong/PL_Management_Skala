@@ -71,7 +71,7 @@ test('조건이 일부만 있으면 우선안을 보류하고 명시된 0 조건
   for (const key of ['requiredAnnualManMonths', 'maxAdditionalCostWon']) {
     const result = comparisonFixture(); result.constraints[key] = null;
     const html = workforceComparisonMarkup({ result });
-    assert.match(html, /운영 조건을 먼저 정해 주세요/);
+    assert.match(html, /인건비 계산 완료 · 우선안 미선정/);
     assert.match(html, /data-workforce-chat="criteria">조건 설정/);
     assert.doesNotMatch(html, /<h4>분할 채용안<\/h4>|추가 인건비가 가장 낮습니다/);
   }

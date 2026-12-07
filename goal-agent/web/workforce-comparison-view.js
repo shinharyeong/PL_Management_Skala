@@ -102,7 +102,7 @@ function unmetReason(scenario) {
 function executiveBrief(result, scenarios, busy) {
   const preferred = preferredScenarios(result, scenarios), support = result.scenarioComparison?.decisionSupport;
   const complete = hasDecisionConditions(result), locked = busy ? ' disabled' : '';
-  let title = '운영 조건을 먼저 정해 주세요', explanation = '필요한 투입량과 추가 인건비 한도를 설정하면 검토 우선안을 비교합니다.', detail = '';
+  let title = '인건비 계산 완료 · 우선안 미선정', explanation = '필요 인력과 추가 인건비 한도를 정하면, 조건을 충족하는 운영안 중 비용이 가장 낮은 안을 표시합니다.', detail = '';
   if (preferred.length) {
     title = preferred.map(item => item.name).join(' · ');
     explanation = preferred.length > 1 ? '운영 조건을 충족하며 추가 인건비가 같은 안입니다. 시점과 운영 여건을 함께 검토하세요.'

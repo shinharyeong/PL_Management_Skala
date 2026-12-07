@@ -20,7 +20,7 @@ function resultFixture() {
 test('executive report retains assumptions and condition-required state without inventing recommendation', () => {
   const result = resultFixture(), before = JSON.stringify(result);
   const html = workforceExecutiveReportMarkup({ result, selectedScenarioId: 'a', createdAt: '2026-12-04T00:00:00.000Z' });
-  assert.match(html, /경영진 검토용/); assert.match(html, /운영 조건을 먼저 정해/);
+  assert.match(html, /경영진 검토용/); assert.match(html, /인건비 계산 완료/);
   assert.match(html, /목업 인력 기준/); assert.match(html, /생산성/); assert.match(html, /작성 의견/);
   assert.match(html, /&lt;script&gt;/); assert.doesNotMatch(html, /<script>/);
   assert.doesNotMatch(html, /<button\b|<select\b|id="workforceDecision"/);

@@ -5,6 +5,36 @@ LangGraph는 모델 → 도구 → 관찰 → 모델 루프이며 고정 순서 
 구현 계약과 API 스키마는 [decision-assistant.yaml](../api/decision-assistant.yaml)에 연결하며, 최종 검증 기록은 pnl-decision-agent.md에 유지한다.
 질문별 요구 항목·근거 연결 설명·미해결 질문은 [분석 응답 계약](agent-analysis-contract.md)을 따른다.
 
+## 독립 P&L Agent 업무 요청 계약 — 2026-12-07
+
+이 절은 `goal-agent/`의 `/api/workflow/*` 계약이다. 아래 기존 공용 `/api/v1/decision-agent/*`와 별도다. 자연어 `open_workspace(view="workflow")`는 목록 화면 선택만 수행한다. 요청 생성·소명 발송·판단은 모델 도구에 등록하지 않으며 모델은 미리보기나 화면 열기를 발송 완료로 표현할 수 없다.
+
+| 독립 앱 API | 입력·반환·업무 부작용 |
+| --- | --- |
+| `GET /api/workflow/requests` | `year, masterId, requestId?` → PLANNER에게 같은 연도의 연간·월간 요청, 활성 조직·실제 담당자, 선택 요청의 대상·기한·최신 제출 상태. 조직 선택 전 조회 가능. EXECUTIVE는 업무 원 서버 호출 없이 READ_ONLY와 권한 안내를 반환한다. |
+| `POST /api/workflow/requests/preview` | `year, masterId, type, month?, organizationIds, dueAt, message?` → 10분 미리보기. 서버가 기존 요청 유무로 `CREATE_REQUEST` 또는 `ADD_TARGETS`를 결정한다. 월간은 월 필수, 연간은 null. 기한은 시간대 포함 미래 시각, 대상은 1~500개 중복 없는 활성 조직. 발송 없음. |
+| `POST /api/workflow/requests/actions/{previewId}/execute` | `{confirm:true}`만 허용. 고정 명령·대상·담당자·요청 상태·계정·손익 기준을 재검증하고 플랫폼에 한 번 발송한다. |
+| `GET /api/workflow/requests/actions/{previewId}` | 현재 세션의 미리보기와 `PREPARED/EXECUTING/COMPLETED/INVALIDATED/UNKNOWN` 상태만 조회한다. 재발송 없음. |
+| `GET /api/workflow/context` | `year, masterId, organizationId, requestId?` → 최신 제출본·항목·이력·`allowedActions`·`actionUnavailableReasons`. requestId 생략 시 확정 기준월 월간 요청, 지정 시 같은 연도의 해당 요청 기간. 확정 손익과 요청 기간은 별도다. |
+| `POST /api/workflow/actions/preview` | 위 범위와 `action, submissionId, reviewItemIds, message?, dueAt?, comment?` → 불변 미리보기, 처리 효과, 소명 판단 시 검증한 현재 회차 원문. 원 서버 쓰기 없음. |
+| `POST /api/workflow/actions/{previewId}/execute` / `GET /api/workflow/actions/{previewId}` | 최종 `{confirm:true}`로 상태 재검증 후 한 번 실행하거나 보관 상태만 읽는다. 기준뿐 아니라 선택 requestId도 같아야 한다. |
+
+| action | 원 서버 명령·조건 |
+| --- | --- |
+| `SELECT_REVIEW_ITEMS` | `POST /review-items/actions`, `action=SELECT`. PENDING 제출본의 `NEEDS_REVIEW` 항목. |
+| `APPROVE_REVIEW_ITEMS` / `EXCLUDE_REVIEW_ITEMS` | 같은 경로의 `APPROVE` / `EXCLUDE`. `NEEDS_REVIEW` 또는 `SELECTED` 항목을 **소명 없이 승인**한다. EXCLUDE도 삭제·제외가 아니며 결과 탭은 ACCEPTED다. |
+| `REQUEST_EXPLANATION` | 같은 경로의 `REQUEST_EXPLANATION`. `NEEDS_REVIEW` 또는 `SELECTED`, 항목·요청문≤5,000자·미래 회신 기한 필수. |
+| `ACCEPT_EXPLANATION` | `POST /review-items/{id}/decisions`, `verdict=ACCEPT`. 검증된 최신 PENDING 회신 한 건만 수락한다. comment는 원 서버 note로 전달한다. |
+| `REQUEST_EXPLANATION_AGAIN` | 같은 경로의 `verdict=REQUEST_AGAIN`. 보완 사유≤4,000자 필수, 미래 회신 기한은 선택. 이전 회차를 거절하고 새 PENDING 회차를 연다. |
+| `APPROVE_SUBMISSION` | `POST /submissions/{id}/decisions`, `decision=APPROVE`. PENDING 제출본, 개별 항목 선택 없음. 당시 수락·직접 승인된 항목만 반영하고 모든 조직 승인 완료 시 새 확정본이 생성될 수 있다. |
+| `REQUEST_RESUBMISSION` / `REJECT_SUBMISSION` | 같은 경로의 `decision=REJECT`. 동일 기능의 별칭이며 재제출 사유≤4,000자 필수. 같은 제출본 항목 선택은 선택 사항. |
+
+요청 목록·상세 조회와 모든 변경은 PLANNER 전용이며 항목/제출본 `expectedStateToken`과 `Idempotency-Key`를 사용한다. EXECUTIVE의 확정 손익·수락 소명 조회 권한을 제출 요청 조회 권한으로 확대하지 않는다. 일반 소명 이력 상세는 최대 16개, `RE_REVIEW` 판단 대기 회신은 모두 확인하되 동시 4개·건당 3초로 읽는다. 원문 미확인·다른 월·다른 상태의 소명은 판단할 수 없다. 서버 전용 토큰은 공개 context에서 제거한다.
+
+신규 요청은 플랫폼 `POST /submission-requests`, 대상 추가는 `POST /submission-requests/{id}/targets`를 사용한다. 같은 기간 중복 요청은 불가하고 대상 추가는 OPEN 월간 요청의 미선택·미제외 활성 조직만 허용한다. 월간 신규 요청은 확정 연간 계획이 필요하며 서버의 해당 오류를 임의 데이터로 우회하지 않는다. 선택 확정본에 없는 조직은 같은 연도의 검증된 요청 대상일 때만 업무 검토에 연결하며 `organizationSource=REQUEST_TARGET`을 반환한다. 연간 요청의 항목별 검토는 미지원 상태를 표시하고 제출본 승인·재제출만 연결한다.
+
+최종 전송 이후 timeout·잘못된 성공 본문은 `UNKNOWN`, 원 서버가 명시적으로 거절한 4xx는 `INVALIDATED`로 남긴다. 상태 조회는 같은 명령을 다시 보내지 않는다. 검증은 `MockTransport` 통합 회귀 46개이며 실제 업무 발송·승인은 수행하지 않았다. UI·서비스 참고 출처와 최신 검증 범위는 [구현 기록](pnl-decision-agent.md)에 적었다.
+
 ## 공개 요청
 
 `POST /api/v1/decision-agent/assistant`, PLANNER 인증, 업무 데이터 저장 없는 조회·초안·임시 보고서 준비.
