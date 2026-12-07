@@ -5,7 +5,7 @@ import { useAppStore } from './live-store.js'
 import { applyChanges, archiveQuery, asksHow, conditionText, contextFor, DESTINATIONS, followUpFrom, hitPath, hitRound, hitTarget, isLeadingFollowUp, matchDestination, matchPage, needsInterpretation, parseExplanationQuery, looksLikeExplanationSearch, statusKind } from './helper-guide.js'
 import { requestHelperTarget } from './helper-target.js'
 import { helperScreenContext } from './helper-context.js'
-import { helperActions, helperFrequentQuestions, helperScope, helperScopeKey, helperScopeLabel, helperIntent, helperQuestionScope, helperExplanationScope, helperErrorMessage } from './helper-assistance.js'
+import { helperActions, helperFrequentQuestions, helperScope, helperScopeKey, helperScopeLabel, helperIntent, helperReadBase, helperQuestionScope, helperExplanationScope, helperErrorMessage } from './helper-assistance.js'
 import { readHelperPnl, readHelperProgress } from './helper-data.js'
 import './helper.css'
 import './helper-theme.css'
@@ -22,7 +22,7 @@ const shortcuts = computed(() => helperActions(String(route.name || '')))
 const frequentQuestions = computed(() => helperFrequentQuestions(String(route.name || '')))
 const suggestionsOpen = ref(true)
 const busyVisible = ref(false), lastRead = ref(null), contextChanged = ref(false)
-let activeTurn = null
+let activeTurn = null, scopeRevision = 0
 watch(busy, (value, previous, onCleanup) => {
   busyVisible.value = false
   if (!value) return
@@ -35,9 +35,10 @@ let nextId = 1, generation = 0
 watch(() => store.actor?.id, () => { generation++; memory.value = null; lastRead.value = null; log.value = []; suggestionsOpen.value = true })
 watch(scopeKey, (next, previous) => {
   if (next === previous) return
+  scopeRevision++
   memory.value = null; lastRead.value = null
   contextChanged.value = log.value.length > 0
-})
+}, { flush: 'sync' })
 onBeforeUnmount(() => { generation++; document.removeEventListener('keydown', onEscape) })
 // 헬퍼가 열려 있는 동안은 포커스가 본문에 있어도 Esc로 닫는다.
 function onEscape(event) { if (event.key === 'Escape' && open.value) hide() }
@@ -47,7 +48,7 @@ onMounted(() => document.addEventListener('keydown', onEscape))
 /** 요청 시작 시점의 사용자·화면 기준이 유지되는지 확인한다.
  * Args: 없음. Returns: 현재 요청이면 true. Raises: 없음. Side Effects: 없음. */
 function turnCurrent() {
-  return !activeTurn || (activeTurn.key === scopeKey.value && activeTurn.actor === store.actor?.id)
+  return !activeTurn || (activeTurn.revision === scopeRevision && activeTurn.key === scopeKey.value && activeTurn.actor === store.actor?.id)
 }
 
 /** 대화 한 줄을 추가하고 아래로 내린다. 기준 변경 뒤 늦은 응답은 버린다.
@@ -163,8 +164,10 @@ async function statusReply(kind, text = '영업이익 알려줘') {
 /** 질문 조건을 고정해 기존 조회 API의 결과를 업무 카드로 추가한다.
  * Args: kind pnl/progress, text 원문, base 직전 또는 현재 화면 기준.
  * Returns: Promise<void>. Raises: API 오류. Side Effects: GET 호출·대화와 직전 조회 갱신. */
-async function readData(kind, text, base = scope.value) {
-  const selected = helperQuestionScope(text, base, await organizations())
+async function readData(kind, text, base = null) {
+  const orgs = await organizations()
+  base = base || helperReadBase(text, scope.value, lastRead.value?.scope, orgs)
+  const selected = helperQuestionScope(text, base, orgs)
   if (!turnCurrent()) return
   if (base.loading) return push({ kind: 'text', text: '화면의 기준 자료를 불러온 뒤 다시 선택해 주세요.' })
   if (!selected.year || (!(kind === 'progress' && selected.requestType === 'ANNUAL_PLAN') && !selected.month)) {
@@ -174,6 +177,7 @@ async function readData(kind, text, base = scope.value) {
       { label: '연간 계획', dest: { page: 'annual', id: 'page' } },
     ] })
   }
+  if (activeTurn) activeTurn.readScope = { ...selected }
   const result = kind === 'progress'
     ? await readHelperProgress(store.api.bind(store), selected, { pendingOnly: !/진행|현황|상태/.test(text) || /미제출|안\s*(냈|낸|내)/.test(text) })
     : await readHelperPnl(store.api.bind(store), selected)
@@ -300,13 +304,13 @@ async function runRequest(work, userText, retry = userText) {
   if (busy.value) return
   busy.value = true
   if (userText) suggestionsOpen.value = false
-  activeTurn = { key: scopeKey.value, actor: store.actor?.id, scope: { ...scope.value } }
+  activeTurn = { key: scopeKey.value, actor: store.actor?.id, scope: { ...scope.value }, revision: scopeRevision }
   contextChanged.value = false
   try {
     if (userText) await push({ kind: 'user', text: userText })
     await work()
   } catch (cause) {
-    await push({ kind: 'error', text: helperErrorMessage(cause), retry, basis: helperScopeLabel(activeTurn.scope) })
+    await push({ kind: 'error', text: helperErrorMessage(cause), retry, basis: helperScopeLabel(activeTurn.readScope || activeTurn.scope) })
   } finally { activeTurn = null; busy.value = false }
 }
 
@@ -335,19 +339,17 @@ async function answer(raw) {
     if (intent === 'unsupported-metric') return push({ kind: 'places', text: '이 항목은 관련 화면에서 확인해 주세요.', buttons: [
       { label: '손익 참고자료', dest: destById('reports-pnl') }, { label: '사업부별 손익', dest: destById('home-divisions') },
     ] })
-    if (intent === 'pnl' || intent === 'progress') {
+    if (intent === 'pnl' || intent === 'progress' || intent === 'followup') {
       if (intent === 'pnl' && /(가장|순위|어느\s*조직|조직별|사업부별)/.test(text)) return push({ kind: 'places', text: '사업부별 계획 대비 차이를 확인하세요.', buttons: [{ label: '사업부별 손익', dest: destById('home-divisions') }] })
+      const kind = intent === 'followup' ? lastRead.value.kind : intent
+      const base = helperReadBase(text, scope.value, lastRead.value?.scope, orgs)
       const named = parseExplanationQuery(text, orgs).orgs
-      if (named.length > 1) return push({ kind: 'readchoice', text: '먼저 확인할 조직을 선택해 주세요.', orgs: named, queryKind: intent, question: text, queryScope: { ...scope.value } })
-      return readData(intent, text)
-    }
-    if (intent === 'followup') {
-      const current = /이번\s*(달|기준월)/.test(text) ? scope.value : lastRead.value.scope
-      return readData(lastRead.value.kind, text, current)
+      const otherOrg = !named.length && /다른\s*(조직|사업부|부문)/.test(text)
+      if (named.length > 1 || otherOrg) return push({ kind: 'readchoice', text: '확인할 조직을 선택해 주세요.', orgs: otherOrg ? orgs : named, queryKind: kind, question: text, queryScope: base })
+      return readData(kind, text, base)
     }
     if (intent === 'explanation') {
-      const related = /이\s*조직|그\s*조직|해당|관련|소명도|그럼/.test(text)
-      const base = related && lastRead.value ? lastRead.value.scope : scope.value
+      const base = helperReadBase(text, scope.value, lastRead.value?.scope, orgs)
       const next = memory.value && /그럼|그러면|도\s*보여/.test(text) ? followUpFrom(text.replace(/소명(?:도)?/g, ''), orgs, memory.value) : null
       return next ? runFollowUp(next, text) : findExplanation(helperExplanationScope(text, base, orgs), text)
     }
@@ -355,7 +357,7 @@ async function answer(raw) {
     const dest = matchDestination(text)
     if (dest && !searchLike) return destinationOrProcedure(dest, text)
     if (lastRead.value && !/소명/.test(text) && followUpFrom(text, orgs, { orgs: [], year: lastRead.value.scope.year, month: lastRead.value.scope.month, keywords: [] })) {
-      return readData(lastRead.value.kind, text, lastRead.value.scope)
+      return readData(lastRead.value.kind, text)
     }
     const follow = followUpFrom(text, orgs, memory.value)
     if (follow) return await runFollowUp(follow, text)
@@ -478,7 +480,7 @@ function submit() { if (busy.value || !input.value.trim()) return; const text = 
         <div v-else-if="item.kind === 'text'" class="hp-bubble">{{ item.text }}</div>
         <div v-else-if="item.kind === 'basis'" class="hp-bubble helper-result"><b class="helper-result-title">{{ item.title }}</b><p>{{ item.text }}</p></div>
         <div v-else-if="item.kind === 'help'" class="hp-bubble">{{ item.text }}<div class="helper-empty-actions"><button v-for="action in item.actions" :key="action.label" class="hp-quick" type="button" :disabled="busy" @click="answer(action.question)">{{ action.label }}</button></div></div>
-        <div v-else-if="item.kind === 'error'" class="hp-bubble helper-result" data-state="error"><p>{{ item.text }}</p><small v-if="item.basis" class="helper-result-basis">{{ item.basis }}</small><div v-if="item.retry" class="helper-empty-actions"><button class="hp-go" type="button" :disabled="busy" @click="answer(item.retry)">현재 기준으로 다시 시도</button></div></div>
+        <div v-else-if="item.kind === 'error'" class="hp-bubble helper-result" data-state="error"><p>{{ item.text }}</p><small v-if="item.basis" class="helper-result-basis">{{ item.basis }}</small><div v-if="item.retry" class="helper-empty-actions"><button class="hp-go" type="button" :disabled="busy" @click="answer(item.retry)">다시 시도</button></div></div>
         <div v-else-if="item.kind === 'data'" class="hp-bubble helper-result">
           <b class="helper-result-title">{{ item.title }}</b>
           <small class="helper-result-basis">{{ item.basis }}</small>

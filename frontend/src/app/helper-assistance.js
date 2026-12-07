@@ -1,4 +1,4 @@
-import { parseExplanationQuery, asksHow } from './helper-guide.js'
+import { parseExplanationQuery, asksHow, followUpFrom, isLeadingFollowUp } from './helper-guide.js'
 
 /** 화면에서 명시적으로 선택한 업무 기준만 헬퍼에 전달한다.
  * Args: route 현재 라우트, store 업무 스토어, published 화면이 발행한 기준.
@@ -80,15 +80,33 @@ export function helperFrequentQuestions(page) {
  */
 export function helperIntent(text, lastKind = null) {
   const value = String(text).replace(/\s/g, '')
-  if (/(현재|지금|선택|기준).*(기준|버전|확정본)|무슨버전|어떤버전/.test(value)) return 'basis'
+  const pnlQuestion = /(영업이익|매출|영업비용|손익|실적|계획)/.test(value) && /(얼마|비교|차이|알려|보여|어때|대비|미달|금액|[은는도]\?)/.test(value)
   if (/(반영|정상화)/.test(value) && !/어디|위치/.test(value)) return 'reflection'
   if (/어디|위치/.test(value) || asksHow(text)) return null
   if (/영업이익률|인건비|순이익|현금|부채|자산/.test(value)) return 'unsupported-metric'
   if (/미제출|안(냈|낸|내|올)|제출.*(진행|현황|상태)|진행현황|제출대기/.test(value)) return 'progress'
   if (/소명/.test(value)) return /(요청|재제출|보완)/.test(value) ? null : 'explanation'
-  if (/(영업이익|매출|영업비용|손익|실적|계획)/.test(value) && /(얼마|비교|차이|알려|보여|어때|대비|미달|금액|[은는도]\?)/.test(value)) return 'pnl'
-  if (lastKind && /^(그럼|그러면|지난달|전월|이번달|이번기준월|\d{1,2}월|\d{4}년|전사|전체)/.test(value)) return 'followup'
+  if (pnlQuestion) return 'pnl'
+  if (/(현재|지금|선택|기준).*(기준|버전|확정본)|무슨버전|어떤버전/.test(value)) return 'basis'
+  if (lastKind && /^(그럼|그러면|그렇다면|이어서|같은기준|다른조직|다른사업부|다른부문|지난달|전월|이번달|이번기준월|\d{1,2}월|\d{4}년|전사|전체)/.test(value)) return 'followup'
   return null
+}
+
+/** 질문 분류와 별개로 이어 묻기의 기준을 선택한다. 화면 복귀 표현을 우선한다.
+ * Args: text 질문, screen 현재 화면 기준, previous 직전 성공 조회 기준 또는 null, organizations 조직 목록.
+ * Returns: 화면 또는 직전 조회 기준의 복사본. 명시한 조건은 helperQuestionScope에서 적용한다.
+ * Raises: 없음. Side Effects: 없음; 달력의 현재 월을 추정하지 않는다.
+ */
+export function helperReadBase(text, screen, previous, organizations = []) {
+  const value = String(text).replace(/\s/g, '')
+  if (!previous) return { ...screen }
+  if (/이번(달|기준월)|(?:현재|지금|선택한|선택된)?화면(?:의)?기준|현재선택(?:한|된)?기준/.test(value)) return { metric: previous.metric, ...screen }
+  const continuing = isLeadingFollowUp(text)
+    || /^(이어서|같은기준|그기준|이기준|해당기준|이조직|그조직|해당조직|관련소명|소명도|다른조직|다른사업부|다른부문|지난달|전월|전사|전체)/.test(value)
+    || (/소명/.test(value) && /이조직|그조직|해당|관련|소명도/.test(value))
+    || /(영업이익|매출|영업비용|손익|실적|계획)[은는도][?？]*$/.test(value)
+    || followUpFrom(text, organizations, { orgs: [], year: previous.year, month: previous.month, keywords: [] })
+  return { ...(continuing ? previous : screen) }
 }
 
 /** 질문에 명시한 조건만 덮어쓰고 기간이 달라지면 이전 확정본 ID를 해제한다.
@@ -110,8 +128,9 @@ export function helperQuestionScope(text, scope, organizations = []) {
     next.month = next.month === 1 ? 12 : next.month - 1
   }
   if (next.year !== scope.year || next.month !== scope.month) {
-    delete next.masterId; delete next.versionLabel; delete next.requestId
+    delete next.masterId; delete next.versionLabel; delete next.requestId; delete next.submissionId
   }
+  if (next.year !== scope.year) delete next.annualMasterId
   if (/연간|올해|올\s*해/.test(text) && !/연간\s*계획.*(제출|요청)/.test(text)) next.period = 'YEAR'
   if (/월별|이번\s*달|이번\s*기준월|전월|지난\s*달/.test(text) || parsed.month) next.period = 'MONTH'
   if (/연간\s*계획.*(제출|요청)|연간.*미제출/.test(text)) next.requestType = 'ANNUAL_PLAN'
@@ -130,7 +149,10 @@ export function helperQuestionScope(text, scope, organizations = []) {
  * Returns: 기존 소명 검색 계약. Raises: 없음. Side Effects: 없음.
  */
 export function helperExplanationScope(text, scope, organizations = []) {
-  const cleaned = text.replace(/이번\s*(기준월|달)|지난\s*달|전월|전사|전체\s*(조직|사업부)?|현재|지금|선택한|이\s*조직|그\s*조직|해당\s*조직|보여\s*줘|보여주세요|찾아주세요|확인해\s*줘|알려주세요/g, ' ')
+  const cleaned = text
+    .replace(/(?:현재|지금|선택한|선택된)?\s*화면(?:의)?\s*기준(?:으로)?|현재\s*선택(?:한|된)?\s*기준(?:으로)?/g, ' ')
+    .replace(/이어서|(?:같은|그|이|해당)\s*기준(?:으로)?|해당(?=\s*소명)|소명(?:도|은|는)(?=\s|[?？.!]|$)/g, ' ')
+    .replace(/이번\s*(기준월|달)|지난\s*달|전월|전사|전체\s*(조직|사업부)?|현재|지금|선택한|이\s*조직|그\s*조직|해당\s*조직|보여\s*줘|보여주세요|찾아주세요|확인해\s*줘|알려주세요/g, ' ')
   const parsed = parseExplanationQuery(cleaned, organizations)
   const next = helperQuestionScope(text, scope, organizations)
   const scoped = organizations.find(org => String(org.id) === String(next.organizationId))

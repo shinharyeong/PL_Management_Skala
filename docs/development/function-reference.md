@@ -31,16 +31,19 @@
 | `helper-assistance.js helperScope / helperScopeKey / helperScopeLabel` | 현재 라우트·사용자와 일치하는 화면 조건 → 조회 범위·변경 감지 키·표시 기준. 월간 조직 상세 외에는 store의 기본 첫 조직을 쓰지 않는다. 오류·부작용 없음. |
 | `helperActions / helperIntent` | 화면 이름/질문·직전 조회 종류 → 추천 동작 세 개/조회·검색·안내 유형. 반영 질문과 지원하지 않는 지표를 구분한다. 오류·부작용 없음. |
 | `helperFrequentQuestions` | 화면 이름 → 바로 실행하는 질문 카드 여섯 개의 제목·설명·문장·SVG 경로. 연간 화면에서 요청 종류를 맞춘다. 오류·외부 부작용 없음. 목록을 열면 대화 영역을 숨기되 기록은 보존하고, 질문 선택·대화 복귀 버튼으로 다시 표시한다. |
-| `helperQuestionScope / helperExplanationScope` | 질문·기준·조직 목록 → 명시한 조건만 반영한 조회/검색 범위. 월 변경 시 기존 master/request ID를 해제하고 범위 표현을 검색어에서 제외한다. 잘못된 월은 입력 오류, 부작용 없음. |
+| `helperReadBase` | 질문·현재 화면·직전 성공 조회·조직 목록 → 이어 묻기는 직전 기준, 화면 복귀 표현은 현재 선택 조건의 복사본. 질문 종류와 기준 선택을 분리하고 `helperQuestionScope`에서 명시한 조건만 적용한다. 오류·부작용 없음. |
+| `helperQuestionScope / helperExplanationScope` | 질문·기준·조직 목록 → 명시한 조건만 반영한 조회/검색 범위. 연월 변경 시 기존 master/request/submission ID, 연도 변경 시 annualMasterId를 해제하고 범위 표현을 검색어에서 제외한다. 잘못된 월은 입력 오류, 부작용 없음. |
 | `helperErrorMessage` | API 오류 → 권한·로그인·자료 없음·재시도 안내. 내부 오류/비밀값을 출력하지 않는다. 오류·부작용 없음. |
 | `helper-data.js readHelperPnl / checkedScope` | 인증 GET 함수·scope → 선택 확정본의 손익 카드와 `resolvedScope`. `/home/status` 후 `/home/pnl`, `/home/divisions`, `/home/division-pnl` 호출. 조건·API·응답 오류는 전파, GET 외 부작용 없음. |
 | `pnlCard / pnlBasis / emptyCard / money / differenceTone` | 서버 십진 금액·기준·자료 상태 → 핵심 수치·비교 행·빈 상태. 기존 `formatMoney/subtract/compare` 사용. 영업손실과 계획 대비 개선을 별도 설명하고 비용의 유불리 방향을 반영한다. 오류·외부 부작용 없음. |
 | `readHelperProgress / requestRows / submitted / progressRow` | 요청 종류·기간·조직 → 요청 대상의 미제출/전체 상태 카드. 최대 20페이지·반복 커서 검사 후 요청 상세 조회, 기존 상태·날짜 포맷 재사용. 불완전 목록·기준 불일치는 오류. GET 외 부작용 없음. |
-| `HelperWidget.vue runRequest / turnCurrent / push` | 사용자 질문·작업 → 현재 사용자·화면에 유효한 대화. 기준 변경 후 늦은 결과 폐기, 오류 카드 변환. 대화·스크롤·로딩 메모리만 갱신. |
+| `HelperWidget.vue runRequest / turnCurrent / push` | 사용자 질문·작업 → 현재 사용자·화면에 유효한 대화. 화면 변경 세대를 고정해 다른 기준을 거쳐 돌아온 뒤의 늦은 결과도 폐기하고 오류를 카드로 변환한다. 대화·스크롤·로딩 메모리만 갱신. |
 | `answer / readData / statusReply / interpretWithAi` | 질문 → 규칙 분류/기존 AI 의도 해석 → 기존 조회 → 카드 또는 기능 선택. 숫자 질문은 조직명 때문에 소명 검색으로 분류하지 않는다. API 오류는 runRequest에서 처리, 읽기·대화 갱신. |
 | `findExplanation / noResult / runFollowUp / relatedExplanations` | 화면/직전 결과 조건 → 승인본 소명 검색·후보·원문 버튼. 마지막 조회 종류를 분리하고 빈 결과에 조건 변경 버튼을 제공한다. 조회 오류 전파, GET·기존 해석 API·검색 기억 갱신. |
 | `chooseOrg / chooseYear / chooseMonth / chooseCandidate / chooseReadOrganization / changeSearch / submit` | 입력·선택 → 부족한 조건을 확정해 조회. 처리 중 입력을 지우지 않는다. 오류는 runRequest에서 변환, 읽기·메모리 상태 변경. |
 | `taskHelp / progressDestination / go / findTarget / focusTarget` | 질문·조직 행/등록 목적지 → 사용 안내 및 기존 화면 이동·행 열기. 월간 기간을 맞춘 뒤 조회하고 한 영역만 강조한다. 라우트/DOM 오류 가능, 업무 변경 없음. |
+| `helper-widget.test.js node / removeNode / insertNode / sibling / patchProperty / setElementText / setText / parentNode / textNode / commentNode / elementNode` | Vue 렌더러 호출 → 메모리 트리·속성·입력 리스너. 실제 브라우저·파일·네트워크 부작용 없이 컴포넌트 입력을 재현한다. |
+| `findAll / content / settle / mountHelper` 및 내부 `api / ask / click / screen / texts / lastRead` | 실제 SFC·테스트 조건 → 독립 Pinia·라우터에서 질문·선택·화면 변경·지연/실패 응답을 검증한다. 알 수 없는 API와 assertion 실패는 오류, 모든 상태는 메모리 안에 유지하고 종료 시 복원한다. |
 | 월간·연간 `openHelperOrganization / isCurrent / expand` | 유효한 helperTarget → 같은 기간의 조직 행 펼침. 연간 helper-period는 연도만 맞춘다. 기존 revealOrganization/toggleOrganization/openRow 재사용. 조회 오류는 알림, 사용자·기간 변경 후 이전 이동 무효화. |
 
 ## 2026-12-07 독립 Agent 제출 요청 허브와 검토 동작
