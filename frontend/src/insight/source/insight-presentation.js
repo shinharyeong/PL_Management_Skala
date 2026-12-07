@@ -28,6 +28,10 @@ export function isInsightExcluded(item) {
   return item?.decision?.action === 'EXCLUDE'
 }
 
+/** 담당자 처리 기록에 보이는 결정 이름. 결정 종류마다 실제로 한 일을 그대로 쓴다(모르는 값은 값 자체). */
+export const INSIGHT_DECISION_LABEL = { EXCLUDE: '추적 제외', RESUME: '추적 재개', TRACK: '계속 추적', REVIEW: '확인 필요로 이동', COMPLETE: '확인 완료' }
+export function insightDecisionLabel(action) { return INSIGHT_DECISION_LABEL[action] || String(action || '') }
+
 /** 담당자가 직접 "확인 완료"로 처리한 건인지(가장 최근 결정이 COMPLETE). 다시 열면(RESUME) 아니다. 추적 제외와 다르다. */
 export function isInsightCompleted(item) {
   return item?.decision?.action === 'COMPLETE'

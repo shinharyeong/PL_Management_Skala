@@ -124,6 +124,14 @@ export function shiftMonth(base, offset) {
   return { year: Math.floor(total / 12), month: (total % 12) + 1 }
 }
 
+/** 블록이 실제로 읽을 연·월(기준 월을 따르면 기준 월, 이동·고정이면 그 월). 4단계의 소명 선택은 기준 월 소명이라 다른 달을 읽는 블록에는 쓰지 않는다. */
+export function blockYearMonth(block, base) {
+  const p = block?.period
+  if (p?.rule === 'fixed' && Number.isInteger(p.year) && Number.isInteger(p.month)) return { year: p.year, month: p.month }
+  if (p?.rule === 'base_offset') return shiftMonth(base, p.offset)
+  return { year: Number(base.year), month: Number(base.month) }
+}
+
 /** 블록이 실제로 읽을 기간: 기준 월을 따르면 그 월('2026년 10월'), 이동하면 옮긴 월('2026년 8월 · 기준 월 −2개월'). 다른 규칙은 periodText 그대로. */
 export function periodWhen(block, base) {
   const p = block?.period

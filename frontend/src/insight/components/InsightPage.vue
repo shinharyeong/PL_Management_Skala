@@ -7,7 +7,7 @@ import { helperTarget, helperTargetFresh, settleHelperTarget } from '../../app/h
 import { reasonChipClass } from '../format.js'
 import {
   INSIGHT_STAGE as STAGE, amountState, filteredInsightSignals, insightAmount as amount, insightAmountTitle as amountTitle, insightCardAmount, insightCategory as category,
-  insightArchiveQuery, insightEvidenceList, insightEvidenceRole, insightMonthPeriod, insightNextAction, insightListOf, insightMonthState, insightPeriodLine, insightReason, isInsightExcluded as excluded, isInsightCompleted as completed,
+  insightArchiveQuery, insightEvidenceList, insightEvidenceRole, insightMonthPeriod, insightNextAction, insightListOf, insightMonthState, insightPeriodLine, insightReason, isInsightExcluded as excluded, isInsightCompleted as completed, insightDecisionLabel as decisionLabel,
   parseSignalSummary, readableMonths, selectedInsightSignal,
 } from '../source/insight-presentation.js'
 import InsightTrackingSummary from './InsightTrackingSummary.vue'
@@ -418,7 +418,7 @@ onBeforeUnmount(dispose)
           <div v-if="track" class="insight-open"><button type="button" class="ai-link" @click="emit('navigate', 'monthly')">월간 시트에서 열기</button></div>
 
           <details v-if="detail.decisions?.length" class="insight-decisions"><summary>담당자 처리 기록 {{ detail.decisions.length }}건</summary>
-            <ol><li v-for="(d, i) in detail.decisions" :key="i">{{ when(d.decidedAt) }} · {{ d.decidedBy }} · {{ d.action === 'EXCLUDE' ? '추적 제외' : '추적 재개' }}<template v-if="d.memo"> · {{ d.memo }}</template></li></ol></details>
+            <ol><li v-for="(d, i) in detail.decisions" :key="i">{{ when(d.decidedAt) }} · {{ d.decidedBy }} · {{ decisionLabel(d.action) }}<template v-if="d.memo"> · {{ d.memo }}</template></li></ol></details>
         </template>
       </article>
     </div>

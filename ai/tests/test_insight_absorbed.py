@@ -23,3 +23,25 @@ def test_an_earlier_track_is_never_dropped_by_a_later_one():
     early = _t(1, "2026-05", [1])
     late = _t(2, "2026-07", [2, 1])                    # 뒤 건의 근거에 앞 건의 시작 소명이 있어도 앞 건은 남는다
     assert drop_absorbed([early, late]) == [early, late]
+
+
+def test_absorbing_a_chain_keeps_the_newest_followups_of_the_absorbed_track():
+    """A 가 B 를 같은 건으로 연결했고 B 가 새로운 C 를 참조하면, B 를 따로 판정하지 않는 대신 C 가 A 의 후속 근거로 합쳐진다."""
+    from app.insight.tracking import absorb_chains
+    def same(i, month):
+        return {"explanationId": i, "result": "same", "verified": True, "month": month}
+    a = {"orgId": 2, "reportItemId": 10, "originExplanationId": 1, "claim": {"baseMonth": "2026-05"}, "evidenceIds": [1], "followups": []}
+    b = {"orgId": 2, "reportItemId": 10, "originExplanationId": 2, "claim": {"baseMonth": "2026-07"}, "evidenceIds": [2], "followups": [same(3, "2026-08")]}
+    other = {"orgId": 2, "reportItemId": 11, "originExplanationId": 9, "claim": {"baseMonth": "2026-09"}, "evidenceIds": [9], "followups": []}
+    fresh = {"a": [same(2, "2026-07")], "b": [same(4, "2026-09")], "other": []}
+    got = absorb_chains({"a": a, "b": b, "other": other}, fresh)
+    assert got == {"b"}                                                         # 다른 항목의 추적은 건드리지 않는다
+    assert [f["explanationId"] for f in fresh["a"]] == [2, 3, 4]                # B 의 이전 후속(3)과 이번 후속(4)이 A 의 후속으로 합쳐짐
+    assert a["evidenceIds"] == [1, 2]
+
+
+def test_unlinked_later_track_is_not_absorbed():
+    from app.insight.tracking import absorb_chains
+    a = {"orgId": 2, "reportItemId": 10, "originExplanationId": 1, "claim": {"baseMonth": "2026-05"}, "evidenceIds": [1], "followups": []}
+    b = {"orgId": 2, "reportItemId": 10, "originExplanationId": 2, "claim": {"baseMonth": "2026-07"}, "evidenceIds": [2], "followups": []}
+    assert absorb_chains({"a": a, "b": b}, {"a": [{"explanationId": 2, "result": "different", "verified": True}], "b": []}) == set()

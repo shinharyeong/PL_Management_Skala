@@ -144,6 +144,13 @@ def resolve(base: dict, blocks: list[dict]) -> dict:
 BASIS_LABEL = {"PLAN": "계획 대비", "PREVIOUS": "직전 추정 대비"}
 
 
+def op_effect(diff, kind):
+    """항목 차이가 영업이익에 미치는 값: 매출 차이는 그대로, 영업비용 차이는 부호를 뒤집는다(비용이 늘면 이익은 준다). 구분을 모르면 그대로."""
+    if diff is None:
+        return None
+    return -diff if kind == "영업비용" else diff
+
+
 @amount_precision()
 def gaps(year: int, month: int) -> dict:
     """백엔드 ITEM_GAP과 수락 소명을 보고서 화면용 카드로 읽는다.
@@ -186,12 +193,20 @@ def gaps(year: int, month: int) -> dict:
                 latest = explanations[0] if explanations else None
                 accepted = latest if latest and latest["status"] == "수락" and latest["answer"] and row["explanation_status"] == "수락" else None
                 cards.append({"gap_id": row["gap_id"], "org_code": row["org_code"], "org_name": row["org_name"], "item": row["item"],
-                              "diff_won": row["diff_won"], "summary": accepted["answer"] if accepted else None,
+                              "diff_won": row["diff_won"], "op_won": row["diff_won"], "summary": accepted["answer"] if accepted else None,
                               "items": [row["item"]], "explained": accepted is not None, "explanation_count": len(explanations),
                               "carried_over": False, "status": row["status"]})
             groups.append({"scenario": key["scenario"], "basis": key["basis"], "year": key["year"], "month": key["month"],
                            "basis_label": BASIS_LABEL.get(key["basis"], key["basis"]),
                            "total_won": sum(row["diff_won"] for row in rows), "cards": cards})
+        try:                                                                                                 # 항목 이름 → 매출/영업비용: 영업이익에 미치는 값(op_won)은 비용 차이의 부호를 뒤집는다. 구분을 못 읽으면 부호를 바꾸지 않는다
+            kinds = {r["item"]: r["k"] for r in con.execute("SELECT item, MIN(kind) AS k FROM fact WHERE version=? GROUP BY item", (ver,)).fetchall()}
+        except Exception:  # noqa: BLE001
+            kinds = {}
+        for g in groups:
+            for c in g["cards"]:
+                c["op_won"] = op_effect(c["diff_won"], kinds.get(c["item"]))
+            g["op_total_won"] = sum(c["op_won"] for c in g["cards"])
         return {"db_ready": True, "version": ver, "state": current["state"], "year": year, "month": month, "groups": groups}
     finally:
         con.close()
@@ -559,10 +574,12 @@ def fill_report(base: dict, blocks: list[dict], orig: tuple[int, int] | None = N
                 res["cards"], res["missing"] = _numbercards(con, info, bmeta, b.get("cards") or [], metrics)
             elif kind == "explist":
                 res["rows"], res["missing"] = _explist(geff)
-            elif kind == "list":                                              # PDF 의 소명 요약 목록(가./나. · 1./2.): 기준 월의 수락 소명을 분류별로 채운다
+            elif kind == "list" and _is_explanation_list(b, blocks):          # PDF 의 소명 요약 목록(가./나. · 1./2.): 기준 월의 수락 소명을 분류별로 채운다
                 res["list"], res["missing"], why = _fill_list(con, info, bmeta, b, geff, orgs)
                 if why:
                     res["why"] = [why]
+            elif kind == "list":                                              # 소명과 상관없는 일반 목록(채용 계획 등): 원문을 그대로 두고 숫자 자리만 '[값]'으로
+                res["list"] = _static_list(b.get("items") or [], bmeta, orig)
             elif kind == "query":
                 r = query_exec(b.get("qspec") or {}, bmeta)
                 res["text"], res["table"], res["missing"] = r["text"], r.get("table"), "데이터 없음" in r["text"]
@@ -775,11 +792,11 @@ def _fill_text(con, info, base, txt, metrics, gset, orgs):
         txt = _GAP_TOTAL.sub(lambda m: f"{m.group(1)}{cnt}건", txt, count=1).replace("건건", "건")
     g_first = gset["groups"][0] if gset.get("groups") else None
     if g_first and "{수치}" in txt and "OP Gap" in txt:                                                     # '(OP Gap {수치})' : 그 월 계획 대비 Gap 합계(소명 대상 Gap 건수와 같은 묶음)
-        txt = re.sub(r"(OP Gap\s*)\{수치\}", lambda m: m.group(1) + eok(g_first["total_won"], diff=True) + "억", txt, count=1)
+        txt = re.sub(r"(OP Gap\s*)\{수치\}", lambda m: m.group(1) + eok(g_first.get("op_total_won", g_first["total_won"]), diff=True) + "억", txt, count=1)
     if "{수치}" in txt and "Gap" in txt and "구성" in txt and txt.count("{수치}") == 1:
         g0 = gset["groups"][0] if gset.get("groups") else None
         if g0:
-            return txt.replace("{수치}", eok(g0["total_won"], diff=True) + "억"), False
+            return txt.replace("{수치}", eok(g0.get("op_total_won", g0["total_won"]), diff=True) + "억"), False       # 매출 차이는 그대로, 비용 차이는 부호를 뒤집은 영업이익 기여 합계
     if "{수치}" in txt:
         return _fill_sentence(con, info, base, txt, metrics)
     return txt, False
@@ -2292,21 +2309,50 @@ def _list_rows(con, info: dict, block: dict, year: int, month: int, geff: dict) 
                 continue
             eid = str(item["id"])
             r = con.execute(
-                "SELECT e.org_code, g.org_name, e.answer, g.diff_won FROM explanation e JOIN gap g ON g.version=e.version AND g.gap_id LIKE e.gap_key || '-%' "
+                "SELECT e.org_code, g.org_name, e.answer, g.diff_won, (SELECT MIN(f.kind) FROM fact f WHERE f.version=e.version AND f.item=g.item) AS k FROM explanation e JOIN gap g ON g.version=e.version AND g.gap_id LIKE e.gap_key || '-%' "
                 "AND g.gap_type='ITEM_GAP' AND g.basis='PLAN' AND g.scenario='ACTUAL' AND g.year=e.year AND g.month=e.month "
                 "WHERE e.version=? AND (e.explanation_id=? OR e.explanation_id=?) AND e.status='수락' AND e.year=? AND e.month=? AND e.scenario='ACTUAL' "
                 "AND g.explanation_status='수락' LIMIT 1", (ver, eid, f"EX-{eid}", year, month)).fetchone()       # 프런트가 보낸 분류 이름만 믿고 값·조직·원문은 모두 DB 에서 다시 읽는다
             if r and r["answer"]:
                 cat = str(item.get("category") or "").strip()[:40] or None
                 rank = item.get("rank") if isinstance(item.get("rank"), int) else 99
-                rows.append({"org_code": r["org_code"], "org_name": r["org_name"], "answer": r["answer"], "diff_won": r["diff_won"], "category": cat, "rank": rank})
+                try:
+                    kind = r["k"]
+                except (KeyError, IndexError):
+                    kind = None
+                rows.append({"org_code": r["org_code"], "org_name": r["org_name"], "answer": r["answer"], "diff_won": op_effect(r["diff_won"], kind), "category": cat, "rank": rank})
         return rows
     for group in geff.get("groups", []):
         if (group["scenario"], group["basis"], group["year"], group["month"]) != ("ACTUAL", "PLAN", year, month):
             continue
-        rows += [{"org_code": c["org_code"], "org_name": c["org_name"], "answer": c["summary"], "diff_won": c["diff_won"], "category": None, "rank": 99}
+        rows += [{"org_code": c["org_code"], "org_name": c["org_name"], "answer": c["summary"], "diff_won": c.get("op_won", c["diff_won"]), "category": None, "rank": 99}
                  for c in group["cards"] if c["summary"]]
     return rows
+
+
+_EXPL_WORDS = re.compile(r"소명|원인|사유|Gap|이연|일시적|비경상|월정액|정정|과추정|변동 요인")
+
+
+def _is_explanation_list(b: dict, blocks: list[dict]) -> bool:
+    """소명 요약 목록인지: 2단계 자료 조건이 소명을 쓴다고 했거나(data_spec.needs_explanation), 목록 제목·위쪽 제목·분류 이름이 소명 말(원인·Gap·이연…)을 담고 있을 때.
+    그렇지 않은 일반 목록('다음 분기 채용 확대')은 소명으로 바꾸지 않는다."""
+    if (b.get("data_spec") or {}).get("needs_explanation") is True:
+        return True
+    heads = [str(b.get("title") or ""), _title_above(b, blocks, ("title", "paragraph"))] + [str(it.get("text") or "") for it in (b.get("items") or []) if it.get("level", 0) == 0]
+    return bool(_EXPL_WORDS.search(" ".join(heads)))
+
+
+def _static_list(items: list, base: dict, orig) -> list[dict]:
+    """원본 목록을 번호·계층 그대로 평평하게 펼친다(날짜는 기준 월로 바꾸고 가려진 숫자는 [값])."""
+    out: list[dict] = []
+
+    def walk(nodes, level):
+        for it in nodes:
+            txt = retime(str(it.get("text") or ""), orig, base).replace("{수치}", "[값]")
+            out.append({"marker": str(it.get("marker") or "•"), "text": txt, "level": level})
+            walk(it.get("children") or [], level + 1)
+    walk(items, 0)
+    return out
 
 
 def _fill_list(con, info: dict, base: dict, block: dict, geff: dict, orgs: list) -> tuple[list[dict], bool, str | None]:

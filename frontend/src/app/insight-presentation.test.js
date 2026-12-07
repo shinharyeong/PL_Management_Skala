@@ -208,3 +208,9 @@ test('확인 완료 결정은 추적 제외와 따로 처리 이력의 확인 �
   assert.equal(insightCategory({ ...open, decision: { action: 'RESUME' } }), 'REVIEW')      // 다시 열면 원래 판정 목록으로
   assert.deepEqual(insightListOf({ ...open, decision: { action: 'COMPLETE' } }), { mode: 'history', filter: 'DONE' })
 })
+
+test('담당자 처리 기록은 결정 종류마다 실제로 한 일을 보여 준다', async () => {
+  const { insightDecisionLabel } = await import('../insight/source/insight-presentation.js')
+  assert.deepEqual(['EXCLUDE', 'RESUME', 'TRACK', 'REVIEW', 'COMPLETE'].map(insightDecisionLabel), ['추적 제외', '추적 재개', '계속 추적', '확인 필요로 이동', '확인 완료'])
+  assert.equal(insightDecisionLabel('NEW'), 'NEW')
+})

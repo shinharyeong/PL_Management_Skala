@@ -15,7 +15,7 @@ import ReportDataSelect from '../components/ReportDataSelect.vue'
 import ReportClassify from '../components/ReportClassify.vue'
 import ReportStudio from '../components/ReportStudio.vue'
 import { numberBlocks, pageSizes } from '../lib/structure-review.js'
-import { STEP_LABELS, isTextual } from '../lib/report-studio.js'
+import { STEP_LABELS, blockYearMonth, isTextual } from '../lib/report-studio.js'
 import '../styles/report-studio.css'
 
 const store = useAppStore()
@@ -355,7 +355,11 @@ async function fill() {
   const catOf = new Map(categories.value.map((c, i) => [String(c.id), { name: c.name, rank: i }]))     // 4단계에서 정한 분류 이름·순서(목록이 분류별로 묶이게). 값·조직·원문은 서버가 DB 에서 다시 읽는다
   const confirmed = (explanations.value?.items || []).map(item => { const c = catOf.get(String(item.categoryId ?? '')); return { id: item.explanationId, included: !excludedExplanations.value.has(item.explanationId), ...(c ? { category: c.name, rank: c.rank } : {}) } })
   const value = reportDefinition(definition.value)
-  for (const block of value.blocks) if (['table', 'spec_table', 'explist', 'list', 'title', 'paragraph', 'footnote'].includes(block.kind)) block.explanations = confirmed   // 표의 원인 칸뿐 아니라 소명 목록·문장도 같은 포함/제외를 쓰게(서버가 다시 검증)
+  for (const block of value.blocks) if (['table', 'spec_table', 'explist', 'list', 'title', 'paragraph', 'footnote'].includes(block.kind)) {
+    const own = blockYearMonth(block, base.value)
+    if (own.year === Number(base.value.year) && own.month === Number(base.value.month)) block.explanations = confirmed       // 다른 달을 읽는 블록에는 기준 월 소명 ID 를 보내지 않는다(서버가 그 달 조건으로 검사해 모두 탈락시키므로). 보내지 않으면 서버가 그 달의 수락 소명을 자동으로 쓴다
+    else delete block.explanations
+  }   // 표의 원인 칸뿐 아니라 소명 목록·문장도 같은 포함/제외를 쓰게(서버가 다시 검증)
   results.value = await reportRequest(api, 'data', { base: { ...base.value }, blocks: value.blocks })
   for (const block of definition.value.blocks) {
     const result = results.value.blocks?.find(item => item.id === block.id)

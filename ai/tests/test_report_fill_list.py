@@ -67,3 +67,38 @@ def test_company_default_list_may_be_narrowed_to_chosen_orgs_without_a_violation
     import pytest
     with pytest.raises(D.OrgSpecViolation):                                               # 숫자 카드처럼 조직을 고를 일이 없는 전사 블록은 여전히 거부한다
         D.apply_org_spec({"id": "b3", "kind": "numbercard", "scope_org": "F12", "data_spec": {"org": {"mode": "company"}}})
+
+
+def test_operating_profit_effect_flips_cost_differences_instead_of_adding_them():
+    """매출 +100억, 비용 +80억이면 영업이익 차이는 +20억이다(+180억이 아니다)."""
+    assert D.op_effect(Decimal("100"), "매출") + D.op_effect(Decimal("80"), "영업비용") == Decimal("20")
+    assert D.op_effect(Decimal("5"), None) == Decimal("5") and D.op_effect(None, "영업비용") is None
+
+
+def test_list_heading_total_uses_the_operating_profit_effect():
+    db = {"1": ("A", "가사업부", "매출 계약 반영", Decimal("10000000000"), "매출"), "2": ("A", "가사업부", "외주비 증가", Decimal("8000000000"), "영업비용")}
+
+    class C:
+        def execute(self, sql, args=()):
+            eid = next((a for a in args if isinstance(a, str) and a in db), None)
+
+            class R:
+                def fetchone(self_):
+                    if eid is None:
+                        return None
+                    code, name, answer, diff, kind = db[eid]
+                    return {"org_code": code, "org_name": name, "answer": answer, "diff_won": diff, "k": kind}
+            return R()
+    sel = [{"id": 1, "included": True, "category": "계약 변동", "rank": 1}, {"id": 2, "included": True, "category": "계약 변동", "rank": 1}]
+    out, _, _ = D._fill_list(C(), INFO, BASE, _block(sel), {"groups": []}, [])
+    assert out[0]["text"].startswith("계약 변동 +20.0억") or "+20.0" in out[0]["text"]
+
+
+def test_plain_lists_are_not_replaced_by_explanations():
+    plan = {"id": "b7", "kind": "list", "items": [{"marker": "1.", "text": "다음 분기 채용 확대", "level": 0, "children": []}]}
+    assert D._is_explanation_list(plan, [plan]) is False
+    assert D._is_explanation_list({**plan, "title": "III. 주요 변동 원인 (소명 기준)"}, [plan]) is True
+    assert D._is_explanation_list({**plan, "data_spec": {"needs_explanation": True}}, [plan]) is True
+    assert D._is_explanation_list({"id": "b8", "kind": "list", "items": [{"marker": "가.", "text": "이연 효과 {수치}", "level": 0, "children": []}]}, []) is True
+    kept = D._static_list(plan["items"] + [{"marker": "2.", "text": "예산 {수치}", "level": 0, "children": [{"marker": "–", "text": "세부", "level": 1}]}], BASE, None)
+    assert [(x["marker"], x["text"], x["level"]) for x in kept] == [("1.", "다음 분기 채용 확대", 0), ("2.", "예산 [값]", 0), ("–", "세부", 1)]

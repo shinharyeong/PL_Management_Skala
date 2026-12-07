@@ -242,3 +242,12 @@ test('이 블록만 고정한 기간은 목록에 연·월로 보인다', async 
   const { periodLabel } = await import('./report-studio.js')
   assert.equal(periodLabel({ kind: 'chart', period: { rule: 'fixed', year: 2026, month: 5 } }), '2026년 5월 · 이 블록만')
 })
+
+test('블록이 실제로 읽는 달: 기준 월 따라가기·이동·고정', async () => {
+  const { blockYearMonth } = await import('./report-studio.js')
+  const base = { year: 2026, month: 10 }
+  assert.deepEqual(blockYearMonth({ kind: 'list' }, base), { year: 2026, month: 10 })
+  assert.deepEqual(blockYearMonth({ period: { rule: 'base_offset', offset: -1 } }, base), { year: 2026, month: 9 })
+  assert.deepEqual(blockYearMonth({ period: { rule: 'fixed', year: 2025, month: 12 } }, base), { year: 2025, month: 12 })
+  assert.deepEqual(blockYearMonth({ period: { rule: 'base_offset', offset: -10 } }, base), { year: 2025, month: 12 })
+})
