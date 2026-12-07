@@ -117,7 +117,14 @@ const cart = computed(() => store.carts[store.activeOrg] || [])
 const detailItems = computed(() => detailSource.value === 'recent' && store.recentCellTarget?.organizationId === store.activeOrg ? [store.recentCellTarget.item, ...cart.value.filter(item => String(item.id) !== String(store.recentCellTarget.id))] : cart.value)
 // 조직 목록을 받기 전에는 currentOrg가 id 없는 안내용 값이라 조회하지 않는다(organizationId=undefined 400 방지)
 const ai = useMonthlyMarks(() => (store.currentOrg?.id ? { ...store.currentOrg, requestId: store.monthlyRequest?.request?.id } : null))   // AI 표시(칩·카드·질문 초안·안내 줄)
-const detail = computed(() => detailItems.value.find(i => (i.key || i.id) === activeCell.value) || detailItems.value[0])
+// 셀 화면 왼쪽 목록은 일괄 소명 요청 대상만 보인다. 소명 대기·회신 도착 항목은 Gap 표에서 눌렀을 때 상세로만 연다
+const requestItems = computed(() => detailItems.value.filter(canSelectForReview))
+const detail = computed(() => detailItems.value.find(i => (i.key || i.id) === activeCell.value) || requestItems.value[0] || detailItems.value[0])
+// 표에서 소명 대기·회신 도착 항목을 열면 같은 조직의 같은 단계 항목만 모아 보인다
+const followUpLists = { '소명 진행중': '소명 대기', '재검토 필요': '회신 도착' }
+const detailList = computed(() => followUpLists[detail.value?.status]
+  ? { label: followUpLists[detail.value.status], copyKey: undefined, items: detailItems.value.filter(i => i.status === detail.value.status) }
+  : { label: copy.monthly.reviewItems, copyKey: 'monthly.reviewItems', items: requestItems.value })
 const sameCartContext = computed(() => new Set(cart.value.map(i => JSON.stringify(i.conditions))).size <= 1)
 const detailConditions = computed(() => detail.value?.conditions || applied.value || draft.value)
 const requestCount = computed(() => cart.value.filter(canSelectForReview).length)
@@ -280,6 +287,7 @@ function downloadMonthlySubmission(org) { return store.run(() => store.downloadS
       <section class="card calculator-settings">
       <div class="field">
         <div class="gap-controls calculator-condition-row">
+      <div class="calculator-org"><button type="button" class="back-link calculator-org-title" title="월간 관리로 돌아가기" @click="emit('navigate','monthly')"><span>{{ currentOrg.name }}</span><span class="back-link-hint">, 월간 관리로 돌아가기</span></button></div>
       <div v-if="sentGapCriteriaLabel" class="calculator-sent-criteria">
         <span class="calculator-sent-label"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>요청 시 기준</span>
         <strong>{{sentGapCriteriaLabel}}</strong>
@@ -317,9 +325,9 @@ function downloadMonthlySubmission(org) { return store.run(() => store.downloadS
     <template v-if="page === 'cell'">
 
       <div v-if="!detail" class="empty-state"><span data-copy-key="monthlyText.text069">{{ copy.monthlyText.text069 }}</span></div>
-      <div v-else class="cell-layout"><aside class="answer-list"><h2><span data-copy-key="monthly.reviewItems">{{ copy.monthly.reviewItems }}</span></h2><button v-for="item in detailItems" :key="item.id" class="answer-card" :class="{active:activeCell===item.id}" @click="activeCell=item.id"><strong>{{ item.name }}</strong><small>{{ item.group }} / {{ item.category }}</small></button></aside><LiveReviewDetail :id="detail.id" @back="emit('navigate','calculator')" /></div>
+      <div v-else class="cell-layout" :class="{'no-answer-list':!detailList.items.length}"><aside v-if="detailList.items.length" class="answer-list"><h2><span :data-copy-key="detailList.copyKey">{{ detailList.label }}</span> <small class="answer-group-count">{{ detailList.items.length }}</small></h2><button v-for="item in detailList.items" :key="item.id" class="answer-card" :class="{active:detail?.id===item.id}" @click="activeCell=item.id"><strong>{{ item.name }}</strong><small>{{ item.group }} / {{ item.category }}</small></button></aside><LiveReviewDetail :id="detail.id" @back="emit('navigate','calculator')" /></div>
       <AiGapStrip v-if="detail && ai.markOf(detail)?.gapNote" :note="ai.markOf(detail).gapNote" />
-      <div v-if="requestCount" class="selection-bar"><p><span data-copy-key="monthlyText.text070">{{ copy.monthlyText.text070 }}</span> {{ requestCount }}<span data-copy-key="monthlyText.text071">{{ copy.monthlyText.text071 }}</span></p><button class="btn primary" @click="dockOpen = !dockOpen"><span data-copy-key="monthly.requestExplanation">{{ copy.monthly.requestExplanation }}</span></button></div>
+      <div v-if="requestCount && detail && canSelectForReview(detail)" class="selection-bar"><p><span data-copy-key="monthlyText.text070">{{ copy.monthlyText.text070 }}</span> {{ requestCount }}<span data-copy-key="monthlyText.text071">{{ copy.monthlyText.text071 }}</span></p><button class="btn primary" @click="dockOpen = !dockOpen"><span data-copy-key="monthly.requestExplanation">{{ copy.monthly.requestExplanation }}</span></button></div>
     </template>
     <aside v-if="dockOpen" class="message-dock" role="region" aria-labelledby="request-dock-title"><header class="row-between"><div><h2 id="request-dock-title">{{ currentOrg.name }} <span data-copy-key="monthlyText.text073">{{ copy.monthlyText.text073 }}</span></h2><small class="muted"><span data-copy-key="monthlyText.text061">{{ copy.monthlyText.text061 }}</span> {{ requestCount }}개</small></div><button class="btn text" aria-label="요청 작성 닫기" @click="dockOpen = false"><span data-copy-key="monthly.close">{{ copy.monthly.close }}</span></button></header><label class="field"><span data-copy-key="monthly.replyDeadline">{{ copy.monthly.replyDeadline }}</span><input v-model="requestDue" type="datetime-local" required /></label><label class="field"><span data-copy-key="monthly.requestMessage">{{ copy.monthly.requestMessage }}</span><textarea v-model="requestMessage" rows="3" required /></label><p v-if="requestError" class="error" role="alert">{{ requestError }}</p><div class="row-between"><small class="muted"><span data-copy-key="monthlyText.text075">{{ copy.monthlyText.text075 }}</span></small><button class="btn primary" :disabled="store.busy" @click="sendRequest">{{ requestCount }}<span data-copy-key="monthlyText.text076">{{ copy.monthlyText.text076 }}</span></button></div></aside>
   </div>

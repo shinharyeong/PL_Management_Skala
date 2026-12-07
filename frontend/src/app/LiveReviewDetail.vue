@@ -47,9 +47,8 @@ watch(()=>[detail.value,store.versions,store.evidence],async()=>{
       <p v-else class="muted">조직 회신을 기다리고 있습니다. 회신 기한 {{ date(latest.dueAt) }}</p>
       <form v-if="latest.answer && latest.verdict === 'PENDING'" class="request-fields" @submit.prevent="decide('ACCEPT')">
         <label class="field"><span data-copy-key="reviewText.text031">{{ copy.reviewText.text031 }}</span><textarea v-model="note" rows="3" maxlength="4000" placeholder="보완을 요청할 때는 무엇을 더 확인할지 적어 주세요." /></label>
-        <label class="field">보완 회신 기한<input v-model="againDue" type="datetime-local" aria-describedby="again-due-help" /><small id="again-due-help" class="muted caption">보완을 요청할 때만 씁니다. 조직 담당자에게 메모와 함께 전달됩니다.</small></label>
+        <label class="field">보완 회신 기한<input v-model="againDue" type="datetime-local" /></label>
         <div class="actions"><button type="button" class="btn" :disabled="store.busy || !note.trim() || !againDue" @click="decide('REQUEST_AGAIN')"><span data-copy-key="reviewText.text032">{{ copy.reviewText.text032 }}</span></button><button class="btn primary" :disabled="store.busy"><span data-copy-key="reviewText.text033">{{ copy.reviewText.text033 }}</span></button></div>
-        <p class="muted caption"><span data-copy-key="reviewText.text034">{{ copy.reviewText.text034 }}</span></p>
       </form>
       <p v-else-if="latest.verdict === 'ACCEPTED'" class="muted">수락한 소명입니다.</p>
       <p v-if="decided" role="status">{{ decided }}</p>

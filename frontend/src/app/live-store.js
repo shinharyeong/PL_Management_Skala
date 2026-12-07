@@ -8,7 +8,7 @@ import { createApiClient, comparisons, flattenGapTree, status, saveFile } from '
 import { useSession } from '../stores/session.js'
 import { annualProgressRows } from './review-status.js'
 import { monthlyProgress } from './monthly-progress.js'
-import {syncWorkspace,needsProcessing} from './workspace-items.js'
+import {syncWorkspace} from './workspace-items.js'
 import {canSelectForReview} from './calculator-stages.js'
 import {reviewActionBody} from '../lib/review-api.js'
 import {monthlyReviewItems,monthlyExplanationStatus} from './monthly-review-progress.js'
@@ -37,7 +37,7 @@ export const useAppStore = defineStore('connected-frontend', {
     recentCells:[], recentCellTarget:null, monthlyLoaded:false, activeOrg:'', activeRequest:'', monthlyRequest:null, annualRequest:null, requestOptions:[], orgReasons:{},
     notificationPage:null, notificationTarget:null, monthlyPeriod:null, monthlyShown:null, annualRows:[], activeReviewId:null, reviewDetail:null, evidence:null, versions:null, currentSubmission:null }),
   getters:{ unread:s=>s.unreadCount, currentOrg:s=>s.organizations.find(o=>o.id===s.activeOrg)||{ name:'조직을 선택해 주세요',code:'—' },
-    workspaces:s=>Object.entries(s.carts).map(([org,rows])=>({org,name:s.organizations.find(o=>o.id===org)?.name||org,count:rows.filter(needsProcessing).length})).filter(work=>work.count>0).sort((a,b)=>s.organizations.findIndex(org=>org.id===a.org)-s.organizations.findIndex(org=>org.id===b.org)),
+    workspaces:s=>Object.entries(s.carts).map(([org,rows])=>({org,name:s.organizations.find(o=>o.id===org)?.name||org,count:rows.filter(canSelectForReview).length})).filter(work=>work.count>0).sort((a,b)=>s.organizations.findIndex(org=>org.id===a.org)-s.organizations.findIndex(org=>org.id===b.org)),
     visibleOrgRequests:s=>s.orgRequests, activeOrgRequest:s=>s.orgRequests.find(r=>r.id===s.activeRequest)||null,
     explanationItems:s=>s.items[s.actor?.orgId]||[] },
   actions:{

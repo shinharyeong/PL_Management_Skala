@@ -154,7 +154,6 @@ async function template(){await store.run(async()=>{const blob=await store.api('
 </script>
 <template>
 <section class="org-panel org-live" :data-page="page">
-  <p v-if="loading" class="muted" role="status"><span data-copy-key="organizationText.text001">{{ copy.organizationText.text001 }}</span></p>
   <template v-if="page==='org-requests'">
     <h1>{{ copy.pages['org-requests'] }}</h1>
     <section class="card org-card" aria-labelledby="org-open-title">
