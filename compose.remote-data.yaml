@@ -1,0 +1,20 @@
+# compose.yaml과 함께 사용하며 frontend·goal-agent만 --no-deps로 실행한다.
+# 로컬 DB·백엔드·데이터 볼륨을 유지하며 AI 모델은 아래 값으로 명시한다.
+services:
+  ai:
+    environment:
+      OPENAI_MODEL: gpt-5.6-sol
+      AI_REASONING_EFFORT: none
+  frontend:
+    volumes:
+      - type: bind
+        source: ./frontend/nginx.remote.conf
+        target: /etc/nginx/nginx.conf
+        read_only: true
+        bind:
+          create_host_path: false
+  goal-agent:
+    environment:
+      GOAL_BUSINESS_URL: https://p1-2.skala-ai.com
+      OPENAI_MODEL: gpt-5.6-sol
+      OPENAI_REASONING_EFFORT: low

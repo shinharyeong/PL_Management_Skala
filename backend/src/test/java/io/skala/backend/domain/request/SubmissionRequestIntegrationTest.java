@@ -163,6 +163,8 @@ class SubmissionRequestIntegrationTest extends PostgresIntegrationTest {
         assertThat(cards(inboxA, id)).hasSize(1);
         assertThat(cards(inboxA, id).getFirst().get("action").asText()).isEqualTo("START_SUBMISSION");
         assertThat(cards(inboxA, id).getFirst().at("/link/path").asText()).isEqualTo("/requests/" + id + "/upload");
+        // 처음 받은 요청의 수신 시각은 발송(요청) 시각
+        assertThat(cards(inboxA, id).getFirst().get("receivedAt").asText()).isNotBlank();
         assertThat(cards(read(mvc.perform(auth(get("/api/v1/inbox"), managerB))), id)).isEmpty();
 
         long initialDraft = insertSubmission(Long.parseLong(id), orgA, "PENDING", 1);
@@ -171,7 +173,12 @@ class SubmissionRequestIntegrationTest extends PostgresIntegrationTest {
         assertThat(cards(inboxA, id).getFirst().get("draftSubmissionId").asText()).isEqualTo(String.valueOf(initialDraft));
 
         long rejected = insertSubmission(Long.parseLong(id), orgA, "REJECTED", 1);
+        OffsetDateTime rejectedAt = OffsetDateTime.parse("2026-11-20T09:30:00Z");
+        jdbc.update("update submission set reviewed_at=? where id=?", rejectedAt, rejected);
         inboxA = read(mvc.perform(auth(get("/api/v1/inbox"), managerA)));
+        // 재제출 요청의 수신 시각은 반려된 시각
+        assertThat(OffsetDateTime.parse(cards(inboxA, id).getFirst().get("receivedAt").asText()).toInstant())
+                .isEqualTo(rejectedAt.toInstant());
         assertThat(cards(inboxA, id).getFirst().get("title").asText()).endsWith("재제출");
         assertThat(cards(inboxA, id).getFirst().at("/link/path").asText()).isEqualTo("/submissions/" + rejected);
         assertThat(cards(inboxA, id).getFirst().get("draftSubmissionId").isNull()).isTrue();

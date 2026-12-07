@@ -23,7 +23,7 @@ spec:
             - { name: GOAL_COOKIE_PATH, value: "/pl-agent" }
             - { name: GOAL_DEV_LOGIN, value: "false" }
             - { name: GOAL_ENV_FILE, value: "/nonexistent" }               # 이미지 안 .env를 읽지 않는다
-            - { name: OPENAI_MODEL, value: "gpt-6-luna" }
+            - { name: OPENAI_MODEL, value: "gpt-5.6-sol" }
             - { name: OPENAI_REASONING_EFFORT, value: "low" }
             # app-secrets 전체를 넣지 않고 모델 키만 넣는다(초기 비밀번호·내부 토큰 노출 방지)
             - name: OPENAI_API_KEY

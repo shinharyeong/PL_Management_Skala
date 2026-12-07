@@ -17,6 +17,8 @@ import {revealOrganization} from './reveal-organization.js'
 import {calculatorConditionsSnapshot,calculatorConditionsError,convertMinimumUnit} from './calculator-conditions.js'
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useAppStore } from './live-store.js'
+import { useHelperScreenContext } from './helper-context.js'
+import { helperTarget, helperTargetFresh, settleHelperTarget } from './helper-target.js'
 import { valuesFor, seoulPeriod, seoulDeadline } from './domain.js'
 import { samePeriod } from './monthly-period.js'
 import { formatMoney } from '../lib/decimal-display.js'
@@ -260,6 +262,54 @@ function selectRecipients(checked) { recipientIds.value = checked ? requestRecip
 function downloadMonthlySubmission(org) { return store.run(() => store.downloadSubmission(org.submission.id, org.fileName)) }
 
 
+/** 월간 화면의 처리 기간과 명시적으로 선택한 조직을 헬퍼에 공유한다.
+ * Args: 없음. Returns: 기준 연월·업무 요청·선택 조직·조회 상태.
+ * Raises: 없음. Side Effects: 없음.
+ */
+function helperContext() {
+  const organizationId = ['calculator', 'cell', 'workspace'].includes(props.page) ? store.activeOrg : expandedOrg.value
+  const organization = store.organizations.find(item => String(item.id) === String(organizationId))
+  return {
+    actorId: store.actor?.id, year: shown.value.year, month: shown.value.month, period: 'MONTH',
+    requestId: store.monthlyRequest?.request?.id || null, requestType: 'MONTHLY_ACTUAL',
+    organizationId: organization?.id || null, organizationName: organization?.name || null,
+    loading: !store.monthlyLoaded,
+  }
+}
+useHelperScreenContext(() => props.page, helperContext)
+let helperNavigation = 0
+
+/** 헬퍼에서 고른 월간 조직을 같은 요청 기간에서 펼친다.
+ * Args: 없음. Returns: Promise<void>. Raises: 없음; 조회 오류는 화면 알림에 표시한다.
+ * Side Effects: 헬퍼 목적지를 소비하고 기존 조직 상세 조회·행 강조를 실행한다. 업무 변경은 없다.
+ */
+async function openHelperOrganization() {
+  const target = helperTarget.value
+  if (props.page !== 'monthly' || target?.page !== 'monthly' || target.id !== 'helper-organization' || !helperTargetFresh(target) || !store.monthlyLoaded) return
+  const navigation = ++helperNavigation
+  settleHelperTarget(target)
+  if (!samePeriod(target, shown.value)) {
+    store.notify('요청 기간이 달라졌습니다. 현재 기간에서 조직을 다시 선택해 주세요.', 'info')
+    return
+  }
+  const organization = store.organizations.find(item => String(item.id) === String(target.organizationId))
+  if (!organization) {
+    store.notify('현재 요청에서 해당 조직을 찾지 못했습니다.', 'info')
+    return
+  }
+  const actorId = store.actor?.id
+  /** 이동 중에도 사용자와 조회 기간이 동일한지 확인한다.
+   * Args: 없음. Returns: 현재 목적지의 유효 여부. Raises: 없음. Side Effects: 없음.
+   */
+  function isCurrent() { return navigation === helperNavigation && props.page === 'monthly' && store.actor?.id === actorId && samePeriod(target, shown.value) }
+  /** 현재 행이 닫혀 있을 때만 기존 펼치기 처리를 호출한다.
+   * Args: 없음. Returns: Promise<void>. Raises: 없음. Side Effects: 조직 상세 조회·행 상태 변경.
+   */
+  async function expand() { if (isCurrent() && expandedOrg.value !== organization.id) await toggleOrganization(organization) }
+  try { await revealOrganization('monthly-org-' + organization.id, isCurrent, expand) }
+  catch (error) { if (isCurrent()) store.notify(error.message || '조직 상세를 불러오지 못했습니다.', 'error') }
+}
+watch([helperTarget, () => props.page, () => store.monthlyLoaded], openHelperOrganization, { immediate: true, flush: 'post' })
 </script>
 
 <template>

@@ -379,3 +379,109 @@
     #app .main-content .live-management[data-page="annual-request"]) :is(.organization-progress, .mg-request-form) thead th {
   font-weight:500;
 }
+
+/* 조직 제출 화면 · 변경 항목·소명: 왼쪽 항목 목록과 오른쪽 금액 비교 표를 컨셉(흰 카드·연회색 머리·초록 선택)에 맞춘다. */
+#app .main-content:not(.home-overview) .current-reviews .review-list { padding: 10px; gap: 4px; border: 1px solid var(--lp-line); border-radius: var(--lp-radius-sm); background: var(--lp-soft); }
+#app .main-content:not(.home-overview) .current-reviews :is(.review-group, .review-period) > summary { display: flex; align-items: center; gap: 6px; list-style: none; cursor: pointer; border-radius: 8px; transition: background-color .15s ease-out; }
+#app .main-content:not(.home-overview) .current-reviews :is(.review-group, .review-period) > summary::-webkit-details-marker { display: none; }
+#app .main-content:not(.home-overview) .current-reviews :is(.review-group, .review-period) > summary::before { content: ""; flex: 0 0 auto; width: 6px; height: 6px; margin: 0 4px 0 2px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(-45deg); transition: transform .15s ease-out; opacity: .7; }
+#app .main-content:not(.home-overview) .current-reviews :is(.review-group, .review-period)[open] > summary::before { transform: rotate(45deg); }
+#app .main-content:not(.home-overview) .current-reviews :is(.review-group, .review-period) > summary small { margin-left: auto; float: none; font-size: 12px; font-weight: 500; color: var(--lp-ink-3); }
+#app .main-content:not(.home-overview) .current-reviews .review-group > summary { padding: 8px 8px; background: transparent; color: var(--lp-ink); font-size: 14px; font-weight: 800; }
+#app .main-content:not(.home-overview) .current-reviews .review-group + .review-group { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--lp-line); }
+#app .main-content:not(.home-overview) .current-reviews .review-period { margin: 2px 0 6px; padding-left: 0; border-left: 0; }
+#app .main-content:not(.home-overview) .current-reviews .review-period > summary { margin-bottom: 6px; padding: 5px 8px; background: transparent; color: var(--lp-ink-2); font-size: 12px; font-weight: 700; }
+#app .main-content:not(.home-overview) .current-reviews :is(.review-group, .review-period) > summary:hover { background: #eef1ef; }
+#app .main-content:not(.home-overview) .current-reviews :is(.review-group, .review-period) > summary:focus-visible { outline: 2px solid var(--lp-green); outline-offset: 1px; }
+#app .main-content:not(.home-overview) .current-reviews .review-item { margin-bottom: 6px; padding: 10px 12px; border: 1px solid var(--lp-line); border-radius: 10px; background: #ffffff; color: var(--lp-ink); box-shadow: none; transition: border-color .15s ease-out, background-color .15s ease-out; }
+#app .main-content:not(.home-overview) .current-reviews .p-button.review-item:hover:not(:disabled):not(.active) { border-color: #c9dfd2; background: #f6faf7; color: var(--lp-ink); }
+#app .main-content:not(.home-overview) .current-reviews .p-button.review-item:not(.p-button-secondary):not(.p-button-text):not(.p-button-outlined).active, #app .main-content:not(.home-overview) .current-reviews .p-button.review-item:not(.p-button-secondary):not(.p-button-text):not(.p-button-outlined).active:hover:not(:disabled) { border-color: #c9dfd2; background: var(--lp-green-tint); color: var(--lp-ink); box-shadow: inset 3px 0 0 var(--lp-green); }
+#app .main-content:not(.home-overview) .current-reviews .review-item:focus-visible { outline: 2px solid var(--lp-green); outline-offset: 2px; }
+#app .main-content:not(.home-overview) .current-reviews .review-item-content { gap: 3px; }
+#app .main-content:not(.home-overview) .current-reviews .review-item-content strong { font-size: 13px; font-weight: 700; }
+#app .main-content:not(.home-overview) .current-reviews .review-item-content small { font-size: 12px; color: var(--lp-ink-3); opacity: 1; font-variant-numeric: tabular-nums; }
+#app .main-content:not(.home-overview) .current-reviews .answer-state { margin-top: 3px; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #fff4e5; color: #9a4f00; }
+#app .main-content:not(.home-overview) .current-reviews .answer-state:is(.WRITTEN, .INHERITED) { background: #e3f3ea; color: #0b6b32; }
+#app .main-content:not(.home-overview) .current-reviews .answer-state.NOT_REQUIRED { background: #eef1ef; color: var(--lp-ink-2); }
+#app .main-content:not(.home-overview) .current-reviews .review-detail { border: 1px solid var(--lp-line); border-radius: var(--lp-radius-sm); background: #ffffff; }
+#app .main-content:not(.home-overview) .current-reviews .review-detail > h3 { font-size: 16px; font-weight: 800; color: var(--lp-ink); border-bottom-color: var(--lp-line); }
+#app .main-content:not(.home-overview) .current-reviews .review-detail .p-datatable { border: 1px solid var(--lp-line); border-radius: 10px; overflow: hidden; }
+#app .main-content:not(.home-overview) .current-reviews .review-detail .p-datatable :is(th, td) { padding: 10px 12px; border: 0; border-bottom: 1px solid #f0f2f1; font-size: 13px; }
+#app .main-content:not(.home-overview) .current-reviews .review-detail .p-datatable th { background: var(--lp-soft); color: var(--lp-ink-3); font-size: 12px; font-weight: 600; border-bottom-color: var(--lp-line); }
+#app .main-content:not(.home-overview) .current-reviews .review-detail .p-datatable td { background: #ffffff; color: var(--lp-ink); }
+#app .main-content:not(.home-overview) .current-reviews .review-detail .p-datatable tbody tr:last-child td { border-bottom: 0; }
+#app .main-content:not(.home-overview) .current-reviews .review-detail .p-datatable tbody tr:hover td { background: #fafbfa; }
+#app .main-content:not(.home-overview) .current-reviews .review-detail .p-datatable td.number { text-align: right; font-variant-numeric: tabular-nums; }
+#app .main-content:not(.home-overview) .current-reviews .review-detail .p-datatable td:first-child { color: var(--lp-ink-2); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { #app .main-content:not(.home-overview) .current-reviews :is(.review-item, summary, summary::before) { transition: none; } }
+#app .main-content:not(.home-overview) .current-reviews .review-detail .p-datatable th.number .p-datatable-column-header-content { justify-content: flex-end; }
+#app .main-content:not(.home-overview) .current-reviews .review-detail .p-datatable th.number { text-align: right; }
+/* 조직 제출 이력: 월간·연간 표처럼 줄 전체를 눌러 펼친다. 펼친 줄은 옅은 초록 띠 + 왼쪽 초록 선, 내용은 흰 카드 */
+#app .main-content:not(.home-overview) .org-history-row { cursor: pointer; }
+#app .main-content:not(.home-overview) .org-history-table tbody > tr.org-history-row:hover:not(.open) > td { background: var(--lp-soft); }
+#app .main-content:not(.home-overview) .org-history-row.open > td { background: var(--lp-green-tint); }
+#app .main-content:not(.home-overview) .org-history-row.open > td:first-child { box-shadow: inset 3px 0 0 var(--lp-green); }
+#app .main-content:not(.home-overview) .org-history-toggle { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--lp-ink); text-align: left; cursor: pointer; transition: color .15s ease-out; }
+#app .main-content:not(.home-overview) .org-history-toggle:hover { color: var(--lp-green); }
+#app .main-content:not(.home-overview) .org-history-toggle:focus-visible { outline: 2px solid var(--lp-green); outline-offset: 2px; border-radius: 4px; }
+#app .main-content:not(.home-overview) .org-history-expanded > td.org-history-detail { padding: 12px; background: var(--lp-green-tint); }
+#app .main-content:not(.home-overview) .org-history-card { display: flex; flex-direction: column; gap: 8px; padding: 16px; background: #ffffff; border: 1px solid var(--lp-line); border-radius: var(--lp-radius-sm); box-shadow: var(--lp-shadow); }
+@media (prefers-reduced-motion: reduce) { #app .main-content:not(.home-overview) .org-history-toggle { transition: none; } }
+
+/* 조직 제출 이력 필터: 대상 연월은 아카이브와 같은 회색 알약 두 개(연도·월), 초기화는 걸린 필터가 있을 때만 초록 글자 */
+#app .main-content:not(.home-overview) .org-history-period { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 12px; color: var(--lp-ink-2); white-space: nowrap; }
+#app .main-content:not(.home-overview) .org-history-period .mg-month-toggle { min-width: 86px; height: 32px; border: 0; box-shadow: none; }
+#app .main-content:not(.home-overview) .org-history-period .mg-year-toggle { min-width: 104px; }
+#app .main-content:not(.home-overview) .org-history-period .org-status-toggle { min-width: 116px; }
+#app .main-content:not(.home-overview) .org-history-period .mg-month-toggle .p-select-label { padding: 6px 4px 6px 12px; font-size: 12px; font-weight: 600; color: var(--lp-ink); }
+#app .main-content:not(.home-overview) .org-history-period .mg-month-toggle .p-select-dropdown { width: 26px; color: var(--lp-ink-3); }
+#app .main-content:not(.home-overview) .org-history-period .mg-month-toggle.p-focus { outline: 2px solid var(--lp-green); outline-offset: 2px; }
+#app .main-content:not(.home-overview) .org-history-reset { flex: none; min-height: 32px; padding: 4px 2px; border: 0; background: none; color: var(--lp-green); font: inherit; font-size: 12px; font-weight: 700; white-space: nowrap; cursor: pointer; transition: color .15s ease-out; }
+#app .main-content:not(.home-overview) .org-history-reset:hover:not(:disabled) { color: #0b6b32; }
+#app .main-content:not(.home-overview) .org-history-reset:focus-visible { outline: 2px solid var(--lp-green); outline-offset: 2px; border-radius: 4px; }
+#app .main-content:not(.home-overview) .org-history-reset:disabled { color: var(--lp-ink-3); font-weight: 600; cursor: default; }
+
+/* 제출 이력 펼침 안의 소명 목록: 항목마다 옅은 회색 카드로 나눈다 */
+#app .main-content:not(.home-overview) .submission-history .p-panel-content > article { padding: 12px 14px; border: 1px solid var(--lp-line); border-radius: var(--lp-radius-sm); background: var(--lp-soft); }
+#app .main-content:not(.home-overview) .submission-history .p-panel-content > article + article { margin-top: 8px; }
+#app .main-content:not(.home-overview) .submission-history .p-panel-content > article > strong { display: block; font-size: 13px; font-weight: 700; color: var(--lp-ink); }
+#app .main-content:not(.home-overview) .submission-history .p-panel-content > article > p { margin: 6px 0 0; font-size: 13px; line-height: 1.6; color: var(--lp-ink-2); }
+@media (prefers-reduced-motion: reduce) { #app .main-content:not(.home-overview) .org-history-reset { transition: none; } }
+
+/* 요청함 카드 머리 줄을 제출 이력 도구 줄과 같은 높이로(제목 위치·구분선이 두 화면에서 같게) */
+#app .main-content:not(.home-overview) .org-section-heading:has(#org-open-title) { box-sizing: border-box; min-height: 53px; padding: 2px 0 12px; align-items: center; }
+
+/* 요청함 카드: 알림 모아보기 카드와 같은 문법. 흰 카드 + 종류 색의 옅은 테두리, 종류는 색 글자,
+   수신 시각·회신 기한은 아래 구분선 뒤 오른쪽. 제출=초록, 소명=파랑, 재제출=빨강(알림의 제출·소명 도착·기한 경과와 같은 색) */
+#app .main-content:not(.home-overview) .org-live .task-request-grid .org-request-card {
+  --request-color: #0e8448; --request-tint: #eef8f2;
+  padding: 16px; gap: 14px; background: #ffffff;
+  border: 1px solid color-mix(in srgb, var(--request-color) 65%, white); border-radius: var(--lp-radius);
+  box-shadow: 0 1px 3px rgba(16, 24, 20, .05), 0 3px 10px rgba(16, 24, 20, .025) !important;
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+#app .main-content:not(.home-overview) .org-live .task-request-grid .org-request-card.org-request-kind-explanation { --request-color: #245eae; --request-tint: #edf3fc; }
+#app .main-content:not(.home-overview) .org-live .task-request-grid .org-request-card.org-request-kind-resubmit { --request-color: #d12c38; --request-tint: #fff1f2; }
+@media (hover: hover) {
+  #app .main-content:not(.home-overview) .org-live .task-request-grid .org-request-card:hover {
+    border-color: color-mix(in srgb, var(--request-color) 85%, white); background: #ffffff;
+    box-shadow: 0 2px 6px rgba(16, 24, 20, .07), 0 6px 16px rgba(16, 24, 20, .045) !important;
+  }
+}
+#app .main-content:not(.home-overview) .org-live .org-request-type { font-size: 12px; font-weight: 700; line-height: 1.4; color: var(--request-color); }
+#app .main-content:not(.home-overview) .org-live .task-request-grid .org-live-request-content { gap: 8px; }
+#app .main-content:not(.home-overview) .org-live .task-request-grid .org-live-request-content h3 { font-size: 15px; font-weight: 600; line-height: 1.5; color: var(--lp-ink); }
+#app .main-content:not(.home-overview) .org-live .task-request-grid .org-request-message { color: var(--lp-ink-2); }
+#app .main-content:not(.home-overview) .org-live .task-request-grid .org-request-message strong { color: var(--lp-ink); font-weight: 600; }
+#app .main-content:not(.home-overview) .org-live .task-request-grid .org-rerequest-comment { padding: 10px 12px; border: 0; border-radius: var(--lp-radius-sm); background: var(--request-tint); color: var(--lp-ink); font-size: 12px; line-height: 1.6; }
+#app .main-content:not(.home-overview) .org-live .task-request-grid .org-rerequest-comment strong { color: var(--request-color); font-weight: 700; }
+#app .main-content:not(.home-overview) .org-live .task-request-grid .org-rerequest-comment p { margin: 4px 0 0; }
+#app .main-content:not(.home-overview) .org-live .org-request-times { display: grid; gap: 4px; width: 100%; margin: auto 0 0; padding-top: 10px; border-top: 1px solid var(--lp-line); }
+#app .main-content:not(.home-overview) .org-live .org-request-time { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0; font-size: 12px; color: var(--lp-ink-3); }
+#app .main-content:not(.home-overview) .org-live .org-request-time time { font-weight: 600; color: var(--lp-ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#app .main-content:not(.home-overview) .org-live .org-request-due.overdue,
+#app .main-content:not(.home-overview) .org-live .org-request-due.overdue time { color: #d12c38; }
+@media (prefers-reduced-motion: reduce) { #app .main-content:not(.home-overview) .org-live .task-request-grid .org-request-card { transition: none; } }
+
+/* 요청함 카드 문구: 한글도 낱말(띄어쓰기) 단위로 줄을 바꾸고, 줄 끝을 고르게. 아주 긴 낱말만 칸 안에서 끊는다 */
+#app .main-content:not(.home-overview) .org-live .task-request-grid :is(.org-live-request-content h3, .org-request-message, .org-rerequest-comment) { word-break: keep-all; overflow-wrap: break-word; text-wrap: pretty; }

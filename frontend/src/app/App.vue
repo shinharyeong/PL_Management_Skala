@@ -274,7 +274,7 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
 .topbar .top-ai-trigger.active{background:#6946a2;color:#fff;border-color:#6946a2;box-shadow:0 2px 8px #6946a22b}
 .top-ai-trigger:focus-visible{outline:2px solid #8d66c4;outline-offset:3px}
 .top-ai-menu.p-menu{min-width:230px;padding:6px;border:1px solid #dfd4ef;border-radius:12px;box-shadow:0 10px 32px #30204226;background:#fff}
-.top-ai-menu .p-menu-item-link{padding:11px 13px;font-size:13px;color:#49355e;gap:8px}
+.top-ai-menu .p-menu-item-link{padding:11px 13px;font-size:13px;color:#49355e;gap:8px;text-decoration:none}
 .top-ai-menu .p-menu-item-content{border-radius:7px}
 .top-user-menu.p-menu{min-width:220px;padding:6px;border:1px solid #e1e8e4;border-radius:12px;box-shadow:0 10px 32px #18211c1f;background:#fff}
 .top-user-menu-head{display:flex;flex-direction:column;gap:2px;padding:10px 12px 8px;border-bottom:1px solid #edf1ef;margin-bottom:4px;line-height:1.35}

@@ -66,9 +66,6 @@ body.chat-first.dashboard-view {
 .chat-first.dashboard-view .topbar button:focus-visible { outline-color: #85e0d3; }
 .workspace-surface-nav { display: none; }
 .graph-chat-open { display: none; }
-.chat-first.dashboard-view.pnl-graph-overview .graph-chat-open { display: inline-flex; align-items: center; padding: 8px 16px; border: 1px solid #6a8c9a; border-radius: 100px; background: #214b4c55; }
-.chat-first.dashboard-view.pnl-graph-overview[data-workspace-surface="dashboard"] .workspace-views { grid-template-columns: minmax(0, 1fr); }
-.chat-first.dashboard-view.pnl-graph-overview[data-workspace-surface="dashboard"] #workGrid { display: none; }
 
 .erp-dashboard {
   --erp-ink: var(--ui-ink, #102d3d);
