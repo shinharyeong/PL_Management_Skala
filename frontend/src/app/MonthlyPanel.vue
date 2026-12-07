@@ -117,14 +117,9 @@ const cart = computed(() => store.carts[store.activeOrg] || [])
 const detailItems = computed(() => detailSource.value === 'recent' && store.recentCellTarget?.organizationId === store.activeOrg ? [store.recentCellTarget.item, ...cart.value.filter(item => String(item.id) !== String(store.recentCellTarget.id))] : cart.value)
 // 조직 목록을 받기 전에는 currentOrg가 id 없는 안내용 값이라 조회하지 않는다(organizationId=undefined 400 방지)
 const ai = useMonthlyMarks(() => (store.currentOrg?.id ? { ...store.currentOrg, requestId: store.monthlyRequest?.request?.id } : null))   // AI 표시(칩·카드·질문 초안·안내 줄)
-// 셀 화면 왼쪽 목록: 일괄 소명 요청에 들어가는 항목을 '검토 항목'으로, 이미 요청한 항목은 진행 단계별로 아래에 나눈다
-const detailGroupLabel = item => canSelectForReview(item) ? copy.monthly.reviewItems : item.status === '재검토 필요' ? '회신 도착' : calculatorStage(item.status)
-const detailGroups = computed(() => {
-  const order = [copy.monthly.reviewItems, '소명 대기', '회신 도착'], groups = new Map(order.map(label => [label, []]))
-  for (const item of detailItems.value) { const label = detailGroupLabel(item); if (!groups.has(label)) groups.set(label, []); groups.get(label).push(item) }
-  return [...groups].map(([label, items]) => ({ label, items })).filter(group => group.items.length)
-})
-const detail = computed(() => detailItems.value.find(i => (i.key || i.id) === activeCell.value) || detailGroups.value[0]?.items[0])
+// 셀 화면 왼쪽 목록은 일괄 소명 요청 대상만 보인다. 소명 대기·회신 도착 항목은 Gap 표에서 눌렀을 때 상세로만 연다
+const requestItems = computed(() => detailItems.value.filter(canSelectForReview))
+const detail = computed(() => detailItems.value.find(i => (i.key || i.id) === activeCell.value) || requestItems.value[0] || detailItems.value[0])
 const sameCartContext = computed(() => new Set(cart.value.map(i => JSON.stringify(i.conditions))).size <= 1)
 const detailConditions = computed(() => detail.value?.conditions || applied.value || draft.value)
 const requestCount = computed(() => cart.value.filter(canSelectForReview).length)
@@ -324,9 +319,9 @@ function downloadMonthlySubmission(org) { return store.run(() => store.downloadS
     <template v-if="page === 'cell'">
 
       <div v-if="!detail" class="empty-state"><span data-copy-key="monthlyText.text069">{{ copy.monthlyText.text069 }}</span></div>
-      <div v-else class="cell-layout"><aside class="answer-list"><template v-for="(group,index) in detailGroups" :key="group.label"><h2 :class="{'answer-group-title':index>0}">{{ group.label }} <small class="answer-group-count">{{ group.items.length }}</small></h2><button v-for="item in group.items" :key="item.id" class="answer-card" :class="{active:detail?.id===item.id}" @click="activeCell=item.id"><strong>{{ item.name }}</strong><small>{{ item.group }} / {{ item.category }}</small></button></template></aside><LiveReviewDetail :id="detail.id" @back="emit('navigate','calculator')" /></div>
+      <div v-else class="cell-layout" :class="{'no-answer-list':!requestItems.length}"><aside v-if="requestItems.length" class="answer-list"><h2><span data-copy-key="monthly.reviewItems">{{ copy.monthly.reviewItems }}</span> <small class="answer-group-count">{{ requestItems.length }}</small></h2><button v-for="item in requestItems" :key="item.id" class="answer-card" :class="{active:detail?.id===item.id}" @click="activeCell=item.id"><strong>{{ item.name }}</strong><small>{{ item.group }} / {{ item.category }}</small></button></aside><LiveReviewDetail :id="detail.id" @back="emit('navigate','calculator')" /></div>
       <AiGapStrip v-if="detail && ai.markOf(detail)?.gapNote" :note="ai.markOf(detail).gapNote" />
-      <div v-if="requestCount" class="selection-bar"><p><span data-copy-key="monthlyText.text070">{{ copy.monthlyText.text070 }}</span> {{ requestCount }}<span data-copy-key="monthlyText.text071">{{ copy.monthlyText.text071 }}</span></p><button class="btn primary" @click="dockOpen = !dockOpen"><span data-copy-key="monthly.requestExplanation">{{ copy.monthly.requestExplanation }}</span></button></div>
+      <div v-if="requestCount && detail && canSelectForReview(detail)" class="selection-bar"><p><span data-copy-key="monthlyText.text070">{{ copy.monthlyText.text070 }}</span> {{ requestCount }}<span data-copy-key="monthlyText.text071">{{ copy.monthlyText.text071 }}</span></p><button class="btn primary" @click="dockOpen = !dockOpen"><span data-copy-key="monthly.requestExplanation">{{ copy.monthly.requestExplanation }}</span></button></div>
     </template>
     <aside v-if="dockOpen" class="message-dock" role="region" aria-labelledby="request-dock-title"><header class="row-between"><div><h2 id="request-dock-title">{{ currentOrg.name }} <span data-copy-key="monthlyText.text073">{{ copy.monthlyText.text073 }}</span></h2><small class="muted"><span data-copy-key="monthlyText.text061">{{ copy.monthlyText.text061 }}</span> {{ requestCount }}개</small></div><button class="btn text" aria-label="요청 작성 닫기" @click="dockOpen = false"><span data-copy-key="monthly.close">{{ copy.monthly.close }}</span></button></header><label class="field"><span data-copy-key="monthly.replyDeadline">{{ copy.monthly.replyDeadline }}</span><input v-model="requestDue" type="datetime-local" required /></label><label class="field"><span data-copy-key="monthly.requestMessage">{{ copy.monthly.requestMessage }}</span><textarea v-model="requestMessage" rows="3" required /></label><p v-if="requestError" class="error" role="alert">{{ requestError }}</p><div class="row-between"><small class="muted"><span data-copy-key="monthlyText.text075">{{ copy.monthlyText.text075 }}</span></small><button class="btn primary" :disabled="store.busy" @click="sendRequest">{{ requestCount }}<span data-copy-key="monthlyText.text076">{{ copy.monthlyText.text076 }}</span></button></div></aside>
   </div>

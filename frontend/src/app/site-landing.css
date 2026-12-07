@@ -135,7 +135,7 @@
 /* 셀 상세: 왼쪽 검토 항목 목록 */
 #app .main-content:not(.home-overview) .answer-card { border-radius: var(--lp-radius-sm); border-color: var(--lp-line); }
 #app .main-content:not(.home-overview) .answer-card:hover { background: var(--lp-soft); }
-#app .main-content:not(.home-overview) .answer-list .answer-group-title { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--lp-line); }
+#app .main-content:not(.home-overview) .cell-layout.no-answer-list { grid-template-columns: minmax(0, 1fr); }
 #app .main-content:not(.home-overview) .answer-list .answer-group-count { margin-left: 4px; color: var(--lp-ink-3); font-size: 13px; font-weight: 600; }
 #app .main-content:not(.home-overview) .answer-card.active { background: var(--lp-green-tint); border-color: var(--lp-green); box-shadow: inset 3px 0 0 var(--lp-green); }
 
