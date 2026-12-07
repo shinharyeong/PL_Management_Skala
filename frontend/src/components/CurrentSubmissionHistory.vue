@@ -65,9 +65,11 @@ onBeforeUnmount(dispose)
     <PMessage v-if="loading" severity="info" :closable="false">제출본 이력을 불러오는 중입니다.</PMessage>
     <PMessage v-if="error" severity="error" :closable="false">{{ error }}</PMessage>
     <template v-if="detail">
-      <p v-if="detail.baseline">비교 기준 · {{ baselineLabel(detail.baseline) }}</p>
       <PMessage v-if="detail.reviewComment" severity="warn" :closable="false" class="preserve-lines">경영기획 코멘트 · {{ detail.reviewComment }}</PMessage>
-      <PButton :label="detail.originalFilename" :aria-label="`${detail.originalFilename} 다운로드`" icon="pi pi-download" icon-pos="right" severity="secondary" outlined :loading="downloading" :disabled="downloading" class="history-download" @click="download" />
+      <div class="history-file-row">
+        <p v-if="detail.baseline" class="history-baseline">비교 기준 · {{ baselineLabel(detail.baseline) }}</p>
+        <PButton :label="detail.originalFilename" :aria-label="`${detail.originalFilename} 다운로드`" icon="pi pi-download" icon-pos="right" severity="secondary" outlined :loading="downloading" :disabled="downloading" class="history-download" @click="download" />
+      </div>
       <PPanel header="작성한 소명" toggleable>
         <article v-for="item in detail.explanations" :key="item.reviewItemId"><strong>{{ item.item }} · {{ item.month }}월</strong><p class="preserve-lines">{{ item.answer }}</p></article>
         <p v-if="!detail.explanations.length" class="muted">이 제출본에서 작성한 소명이 없습니다.</p>
@@ -97,6 +99,8 @@ onBeforeUnmount(dispose)
 .submission-history { display:grid; gap:12px; text-align:left; min-width:0; }
 .submission-history article + article { margin-top:16px; }
 .submission-history p { white-space:pre-wrap; overflow-wrap:anywhere; }
-.history-download { justify-self:start; max-width:100%; }
+.history-file-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; min-width:0; }
+.history-file-row .history-baseline { margin:0; }
+.history-download { max-width:100%; }
 .history-download :deep(.p-button-label) { overflow-wrap:anywhere; }
 </style>
