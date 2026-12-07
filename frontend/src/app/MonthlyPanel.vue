@@ -287,6 +287,7 @@ function downloadMonthlySubmission(org) { return store.run(() => store.downloadS
       <section class="card calculator-settings">
       <div class="field">
         <div class="gap-controls calculator-condition-row">
+      <div class="calculator-org"><button type="button" class="back-link calculator-org-title" title="월간 관리로 돌아가기" @click="emit('navigate','monthly')"><span>{{ currentOrg.name }}</span><span class="back-link-hint">, 월간 관리로 돌아가기</span></button><small class="calculator-org-code">{{ currentOrg.code }}</small><span class="badge organization-status" :data-status="monthlyOrganizationStatus(currentOrg)">{{ monthlyOrganizationStatus(currentOrg) }}</span></div>
       <div v-if="sentGapCriteriaLabel" class="calculator-sent-criteria">
         <span class="calculator-sent-label"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>요청 시 기준</span>
         <strong>{{sentGapCriteriaLabel}}</strong>
