@@ -94,7 +94,7 @@ def test_real_org_names_totals_and_single_rows_are_never_rebound():
 
 def test_fill_table_shows_loaded_org_names_values_and_a_note(monkeypatch):
     monkeypatch.setattr(D, "_calc", lambda con, info, base, cache, col, metric, org: (f"{org}-값", False, 100))
-    b = {"rows": _table("사업부1", "사업부2", "사업부9"), "header_rows": 1}
+    b = {"rows": _table("사업부1", "사업부2", "사업부9"), "header_rows": 1, "_gset": {"groups": [{"scenario": "ACTUAL", "basis_label": "계획 대비", "cards": []}]}}      # 판정 열은 gap 뷰를 근거로 한다(Gap 없음 → 'Gap 기준 미만')
     out, missing = D._fill_table(None, {}, BASE, b, ["영업이익"], ORGS, {}, None)
     assert [row[0]["text"] for row in out[1:]] == ["MNO사업부", "미디어사업부", "B2B사업부"]
     assert out[1][1]["text"] == "F10-값" and not missing
@@ -121,7 +121,7 @@ def test_unresolved_rows_cause_column_never_echoes_the_original_pdf_example_text
 def test_scope_orgs_wider_than_the_original_pdf_rows_expands_the_table_instead_of_capping_it(monkeypatch):
     """3단계에서 원본(2행)보다 많은 조직을 범위로 고르면, 원본 행 수로 자르지 않고 그만큼 행을 늘려 보여준다."""
     monkeypatch.setattr(D, "_calc", lambda con, info, base, cache, col, metric, org: (f"{org}-값", False, 100))
-    b = {"rows": _table("사업부1", "사업부2"), "header_rows": 1}
+    b = {"rows": _table("사업부1", "사업부2"), "header_rows": 1, "_gset": {"groups": [{"scenario": "ACTUAL", "basis_label": "계획 대비", "cards": []}]}}
     scoped = D.SCOPE_ORGS.set(["F10", "F12", "F13"])                         # 원본은 2행인데 조직 3개를 범위로 골랐다
     try:
         out, missing = D._fill_table(None, {}, BASE, b, ["영업이익"], ORGS, {}, None)
@@ -129,7 +129,7 @@ def test_scope_orgs_wider_than_the_original_pdf_rows_expands_the_table_instead_o
         D.SCOPE_ORGS.reset(scoped)
     assert [row[0]["text"] for row in out[1:]] == ["MNO사업부", "미디어사업부", "B2B사업부"]       # 3행으로 늘어남(2행으로 안 잘림)
     assert out[3][1]["text"] == "F13-값" and not missing
-    assert "3곳" in b["_org_note"]
+    assert "3개 조직" in b["_org_note"]
 
 
 def test_headline_with_a_single_slot_after_the_compare_word_fills_the_difference_not_the_current_value(monkeypatch):
@@ -182,3 +182,81 @@ def test_deferral_keyword_uses_synonyms_in_text(monkeypatch):
     assert "넘어가" in D._SYNONYMS and "이월" in D._SYNONYMS
     assert not D._only_negated("OTT 정산 20억원이 6월로 넘어가 5월에는 인식하지 않았습니다.", list(D._SYNONYMS))
     assert D._only_negated("일시적 이연이 아니라 이어지는 차이라서 반영했습니다.", list(D._SYNONYMS))
+
+
+# ---- 명시 조직 선택이 표의 행을 정한다 (12/7 오전 QA 재현)
+_ORGS5 = [{"code": c, "name": n} for c, n in (("F10", "MNO사업부"), ("F12", "미디어사업부"), ("F13", "B2B사업부"), ("F16", "엔터프라이즈사업부"), ("F20", "플랫폼사업부"), ("F25", "AI사업부"), ("F37", "마케팅부문"))]
+
+
+def _t(*labels):
+    txt = lambda t: {"type": "text", "text": t}
+    num = lambda: {"type": "number"}
+    return [[txt("조직"), txt("계획"), txt("실적"), txt("Gap"), txt("주요 원인")]] + [[txt(label), num(), num(), num(), txt("예시 원인")] for label in labels]
+
+
+_PDF_ROWS = ("사업부1 (F10)", "사업부17 (F37)", "사업부15 (F66)", "사업부9 (F25)", "사업부10 (F43)", "사업부2 (F12)")        # 데이터1 원본: 괄호 안 코드가 실제 다른 조직 코드와 우연히 같다
+
+
+def _fill(selected, monkeypatch, rank=False, gap=None):
+    monkeypatch.setattr(D, "_calc", lambda con, info, base, cache, col, metric, org: (f"{org}-값", False, 100))
+    if gap:
+        monkeypatch.setattr(D, "_gap_of", lambda con, info, base, code: gap.get(code))
+    b = {"rows": _t(*_PDF_ROWS), "header_rows": 1, "_rank": rank, "_scope_requested": len(selected)}
+    tok = D.SCOPE_ORGS.set(list(selected))
+    try:
+        out, missing = D._fill_table(None, {}, BASE, b, ["영업이익"], _ORGS5, {}, None)
+    finally:
+        D.SCOPE_ORGS.reset(tok)
+    return out, missing, b
+
+
+def test_selected_five_orgs_each_appear_once_even_when_pdf_codes_collide_with_real_orgs(monkeypatch):
+    out, _, b = _fill(["F12", "F13", "F16", "F20", "F25"], monkeypatch)
+    names = [r[0]["text"] for r in out[1:]]
+    assert names == ["미디어사업부", "B2B사업부", "엔터프라이즈사업부", "플랫폼사업부", "AI사업부"]            # 고른 5곳이 한 번씩. PDF의 '(F25)'·'(F10)'은 조직을 정하지 않는다
+    assert all("사업부1" not in n and "F66" not in n for n in names)
+    assert [r[1]["text"] for r in out[1:]] == ["F12-값", "F13-값", "F16-값", "F20-값", "F25-값"] and "5개 조직" in b["_org_note"]
+
+
+def test_ranking_table_orders_the_selected_orgs_by_absolute_gap_and_keeps_missing_ones(monkeypatch):
+    gap = {"F12": 16_000_000_000, "F13": 7_000_000_000, "F16": 179_000_000_000, "F20": 60_000_000_000, "F25": None}
+    out, _, _ = _fill(["F12", "F13", "F16", "F20", "F25"], monkeypatch, rank=True, gap=gap)
+    assert [r[0]["text"] for r in out[1:]] == ["엔터프라이즈사업부", "플랫폼사업부", "미디어사업부", "B2B사업부", "AI사업부"]   # 고른 집합 안에서 |Gap| 큰 순, 값 없는 조직은 맨 뒤에 남긴다
+
+
+def test_unknown_selected_codes_are_reported_not_silently_dropped(monkeypatch):
+    monkeypatch.setattr(D, "_calc", lambda con, info, base, cache, col, metric, org: ("v", False, 1))
+    b = {"rows": _t(*_PDF_ROWS), "header_rows": 1, "_scope_requested": 3}
+    tok = D.SCOPE_ORGS.set(["F12", "F13"])                                                                  # 화면이 고른 3곳 중 1곳은 조회 DB 에 없는 코드
+    try:
+        D._fill_table(None, {}, BASE, b, ["영업이익"], _ORGS5, {}, None)
+    finally:
+        D.SCOPE_ORGS.reset(tok)
+    assert "3곳 중 1곳" in b["_org_note"]
+
+
+def test_verdict_text_links_gap_evidence_and_separates_missing_from_below_threshold():
+    gset = {"groups": [{"scenario": "ACTUAL", "basis_label": "계획 대비", "cards": [{"org_code": "F10", "explained": True}, {"org_code": "F12", "explained": False}]}]}
+    assert D._verdict_text(gset, "F10") == ("계획 대비 Gap · 소명 수락", False)
+    assert D._verdict_text(gset, "F12") == ("계획 대비 Gap · 소명 검토 중", False)
+    assert D._verdict_text(gset, "F13") == ("Gap 기준 미만", False)                        # 값은 있는데 gap 뷰에 올라오지 않은 조직
+    assert D._verdict_text(gset, "F13", has_data=False) == ("데이터 없음", True)             # 계획·실적 결측은 별도
+    assert D._verdict_text({"groups": []}, "F10") == ("판정 근거 없음", True)               # gap 뷰 자체가 없으면 근거 없음(인쇄된 예시 문구를 쓰지 않는다)
+    assert D._classify("판정", False, False) == {"t": "verdict"}
+
+
+def test_explanation_list_follows_its_own_org_scope_and_defaults_to_the_whole_month():
+    gset = {"groups": [{"basis_label": "계획 대비", "cards": [
+        {"org_code": "F10", "org_name": "MNO사업부", "diff_won": -21 * 10**8, "summary": "요금제", "explained": True},
+        {"org_code": "F12", "org_name": "미디어사업부", "diff_won": 13 * 10**8, "summary": "OTT", "explained": True},
+        {"org_code": "F25", "org_name": "AI사업부", "diff_won": -7 * 10**8, "summary": "전환율", "explained": True}]}]}
+    rows, _ = D._explist(gset)
+    assert [r[0]["text"] for r in rows[1:]] == ["MNO사업부", "미디어사업부", "AI사업부"]                   # 범위를 안 고르면 전체
+    tok = D.SCOPE_ORGS.set(["F25", "F12"])
+    try:
+        rows, missing = D._explist(gset)
+        none_rows, none_missing = D._explist({**gset, "groups": [{**gset["groups"][0], "cards": [gset["groups"][0]["cards"][0]]}]})
+    finally:
+        D.SCOPE_ORGS.reset(tok)
+    assert [r[0]["text"] for r in rows[1:]] == ["미디어사업부", "AI사업부"] and not missing                      # 고른 조직의 Gap·소명만
+    assert len(none_rows) == 1 and none_missing                                                           # 고른 조직에 Gap 이 없으면 빈 목록 + 데이터 없음(다른 조직으로 채우지 않는다)

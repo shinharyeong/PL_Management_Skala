@@ -1168,7 +1168,7 @@ def test_header_grid_fills_colspan_and_rowspan():
 def test_derive_spec_gives_each_column_its_metric_and_total_rows():
     from app.pdf_structure import data_select as D
     sp = D.derive_spec(_MERGED_ROWS, 2, ["매출", "영업비용", "영업이익"], _ORGS, _SPANS)
-    assert [(c["t"], c.get("metric")) for c in sp["cols"]] == [("cmpval", "매출"), ("current", "매출"), ("gap", "매출"), ("cmpval", "영업이익"), ("current", "영업이익"), ("gap", "영업이익"), ("unknown", None)]
+    assert [(c["t"], c.get("metric")) for c in sp["cols"]] == [("cmpval", "매출"), ("current", "매출"), ("gap", "매출"), ("cmpval", "영업이익"), ("current", "영업이익"), ("gap", "영업이익"), ("verdict", None)]
     assert [r["t"] for r in sp["rows"]] == ["org", "org", "subtotal", "total"] and D._row_kind("계획 대비") is None and D._row_kind("계") == "total" and D._row_kind("합 계") == "total"
 
 
@@ -1401,3 +1401,24 @@ def test_chart_metric_is_read_from_text_never_defaulted_and_month_axis_uses_thos
     cats = ["6월", "7월", "8월"]
     ms = [int(m.group(1)) for m in (_re.fullmatch(r"\s*(\d{1,2})월\s*", c) for c in cats) if m]
     assert ms == [6, 7, 8]
+
+
+def test_confirmed_explanation_ids_match_the_report_db_ex_prefix(monkeypatch):
+    """화면(4단계)이 보내는 소명 ID(5587)와 보고서용 DB 의 ID(EX-5587) 표기가 달라도 같은 소명으로 읽는다 — 안 그러면 모든 조직의 원인이 '—'가 된다."""
+    monkeypatch.setenv("AI_PDF_DEV", "1")
+    from tests import db_support as db
+    con = db.open_writer()
+    with con:
+        con.executemany("INSERT INTO dim_org VALUES(?,?)", [("A1", "사업부1")])
+        con.execute("INSERT INTO dim_version(version, kind, label, year, month, loaded_at, source, row_count, is_latest) VALUES('m','master','확정',2036,4,'t','t',0,0)")
+        con.execute("INSERT INTO fact VALUES('m','A1','사업부1','매출','분류',NULL,'i',NULL,NULL,NULL,'s',2036,4,'ACTUAL',1000000000)")
+        con.execute("INSERT INTO gap(version,gap_id,gap_type,org_code,org_name,item,year,month,scenario,basis,previous_won,current_won,diff_won,rate_percent,status,explanation_status) "
+                    "VALUES('m','k9-PLAN','ITEM_GAP','A1','사업부1','매출',2036,4,'ACTUAL','PLAN',0,0,10,'0','ACCEPTED','수락')")
+        con.execute("INSERT INTO explanation(version,explanation_id,gap_key,gap_id,org_code,org_name,kind,item,year,month,scenario,link_type,status,verdict,rounds,answer,src) "
+                    "VALUES('m','EX-5587','k9','k9-PLAN','A1','사업부1','매출','항목1',2036,4,'ACTUAL','GAP','수락','v',1,'승인된 사유 EX 표기',null)")
+        db.mark_latest(con)
+    con.close()
+    block = {"id": "t", "kind": "table", "header_rows": 1, "explanations": [{"id": "5587"}],
+             "rows": [[{"type": "text", "text": "조직"}, {"type": "text", "text": "매출"}, {"type": "text", "text": "주요 원인"}], [{"type": "text", "text": "사업부1"}, {"type": "number"}, {"type": "number"}]]}
+    j = client.post("/v1/dev/report-data/fill", json={"base": {"year": 2036, "month": 4}, "blocks": [block]}).json()
+    assert j["blocks"][0]["rows"][1][2]["text"] == "승인된 사유 EX 표기"

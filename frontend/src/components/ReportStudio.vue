@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import ReportDataTable from './ReportDataTable.vue'
 import ReportChart from './ReportChart.vue'
 import { reportCell, reportRows } from '../app/report-api.js'
-import { highlightParts, isTextual, layoutWidth, reorder, styleCss, withStyle } from '../lib/report-studio.js'
+import { applyShownEdit, highlightParts, isTextual, layoutWidth, reorder, styleCss, withStyle } from '../lib/report-studio.js'
 
 /** 보고서 만들기 5단계(생성·편집): 서식 바 · 문서 캔버스(끌어서 순서 바꾸기, 모서리로 크기, 나란히 배치, 더블클릭으로 글자 고치기) · AI 대화.
  * 서버 호출은 하지 않는다. 데이터 채우기·AI 편집·저장·내보내기는 이벤트로 부모(LiveReportPanel)에 맡긴다.
@@ -20,7 +20,7 @@ const props = defineProps({
   saved: { type: Object, default: null },
   dirty: { type: Boolean, default: false },
 })
-const emit = defineEmits(['back', 'fill', 'undo', 'png', 'print', 'save', 'xlsx', 'reorder', 'remove', 'add', 'edit', 'accept', 'dismiss', 'edited'])
+const emit = defineEmits(['back', 'fill', 'undo', 'png', 'print', 'save', 'xlsx', 'reorder', 'remove', 'add', 'edit', 'accept', 'dismiss', 'edited', 'textsave'])
 
 const selected = ref(null), editing = ref(null), highlight = ref(true)
 const dragId = ref(null), dropMark = ref(null), docEl = ref(null), message = ref('')
@@ -35,7 +35,9 @@ const style = computed(() => current.value?.style || {})
 const statusText = computed(() => ({ CONFIRMED: '확정 자료', PROVISIONAL: '잠정 자료', NONE: '조회할 데이터 없음' }[props.results?.dataStatus] || props.results?.dataStatus || ''))
 
 const dataOf = block => props.results?.blocks?.find(item => item.id === block.id) || null
-const titleOf = block => (block.kind === 'title' ? (dataOf(block)?.text ?? block.text ?? '') : (block.title || ''))
+/** 제목에는 가려 둔 숫자 자리({수치})가 화면에 새지 않게 한다(차트·표 제목 등). 본문 제목 블록의 값은 서버가 채운 글을 우선한다. */
+const noSlot = text => String(text ?? '').replace(/\{수치\}\s*/g, '').replace(/\s{2,}/g, ' ').trim()
+const titleOf = block => (block.kind === 'title' ? (dataOf(block)?.text ?? block.text ?? '') : noSlot(block.title))
 const textOf = block => { const data = dataOf(block); return data?.text ?? block.text ?? '' }
 const widthCss = block => (layoutWidth(block) >= 100 ? { width: 'calc(100% - 8px)' } : { width: `calc(${layoutWidth(block)}% - 8px)` })
 const boxCss = block => ({ ...widthCss(block), ...styleCss(block) })
@@ -45,10 +47,41 @@ function setStyle(patch) { if (current.value) current.value.style = withStyle(cu
 const toggle = key => setStyle({ [key]: !style.value[key] })
 
 function pick(block) { selected.value = block.id }
+/* 블록 편집: 연필 버튼(또는 글 블록 더블클릭)으로 편집기를 열고 '저장'을 눌러야 반영한다. 취소하면 저장 전 내용으로 돌아간다.
+ * 글 블록은 지금 보이는 글을 고치고(숫자·날짜는 계속 DB 값으로 이어진다), 표·차트·카드 등은 제목을 고친다. DB 계산 금액은 고칠 수 없다. */
+/* AI 대화 패널: 기본을 넓게 두고, 왼쪽 가장자리를 끌어 너비를 바꾸거나 확대·복원할 수 있다(너비는 브라우저에 기억). */
+const chatW = ref(420), chatBig = ref(false), inputBox = ref(null)
+try { const saved = Number(localStorage.getItem('rs-chat-w')); if (saved >= 320 && saved <= 760) chatW.value = saved } catch { /* 저장소를 못 쓰면 기본 너비 */ }
+const chatStyle = computed(() => ({ '--rs-chat-w': `${chatBig.value ? Math.max(chatW.value, 640) : chatW.value}px` }))
+function chatResizeStart(event) {
+  const startX = event.clientX, start = chatW.value, target = event.currentTarget
+  target.setPointerCapture?.(event.pointerId)
+  const move = e => { chatW.value = Math.max(320, Math.min(760, Math.round(start + (startX - e.clientX)))); chatBig.value = false }
+  const up = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); try { localStorage.setItem('rs-chat-w', String(chatW.value)) } catch { /* 무시 */ } }
+  target.addEventListener('pointermove', move); target.addEventListener('pointerup', up)
+}
+/** 여러 줄 입력: 입력 줄 수에 맞춰 높이를 늘린다(최대 약 5줄). Enter 로 보내고 Shift+Enter 로 줄을 바꾼다. */
+function growInput() { const el = inputBox.value; if (!el) return; el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 130)}px` }
+
+const draft = ref(''), shownBefore = ref('')
+const fieldOf = block => (isTextual(block) ? 'text' : 'title')
+const fieldLabel = block => (isTextual(block) ? '문장' : '제목')
+const shownText = block => (fieldOf(block) === 'text' ? textOf(block) : String(block.title ?? ''))
 async function startEdit(block) {
-  if (!isTextual(block) || props.busy) return
+  if (props.busy) return
   editing.value = block.id; selected.value = block.id
+  draft.value = shownBefore.value = shownText(block)
   await nextTick(); docEl.value?.querySelector('.rs-ed')?.focus()
+}
+function cancelEdit() { editing.value = null }
+function saveEdit(block) {
+  const next = draft.value
+  if (next === shownBefore.value) { editing.value = null; return }
+  if (fieldOf(block) === 'text') {
+    const out = applyShownEdit(block.text, shownBefore.value, next)
+    emit('textsave', { id: block.id, field: 'text', text: out.text, rendered: next, linked: out.linked })
+  } else emit('textsave', { id: block.id, field: 'title', text: next, rendered: next, linked: true })
+  editing.value = null
 }
 
 /* 끌어서 순서 바꾸기: 앞/뒤 표시는 마우스 위치(나란히 배치된 블록은 가로, 아니면 세로)로 정한다. */
@@ -119,7 +152,6 @@ function send(text) {
       <div class="rs-bar-acts">
         <button type="button" class="back-link" :disabled="busy" @click="emit('back')">소명 분류</button>
         <button v-if="canUndo" type="button" class="rs-btn ghost" :disabled="busy" @click="emit('undo')">되돌리기</button>
-        <button type="button" class="rs-btn" :disabled="busy || !definition.blocks.length" @click="emit('fill')">최신 자료 다시 조회</button>
         <button type="button" class="rs-btn ghost" :disabled="busy || !results" @click="emit('png')">전체 PNG</button>
         <button type="button" class="rs-btn ghost" :disabled="busy || !results" @click="emit('print')">인쇄 · PDF</button>
         <button type="button" class="rs-btn ghost" :disabled="busy || !dirty" @click="emit('save')">{{ saved ? '새 버전 저장' : '틀 저장' }}</button>
@@ -140,7 +172,7 @@ function send(text) {
       <button type="button" class="rs-btn ghost" style="height:34px" :disabled="!current || busy" @click="current.style = undefined; delete current.style">서식 지우기</button>
     </div>
 
-    <div class="rs-rep">
+    <div class="rs-rep" :style="chatStyle">
       <div>
         <div class="rs-hl-legend"><span><span class="sw" style="background:rgba(86,116,79,.25)"></span>파랑 = 데이터에서 가져온 값</span><span><span class="sw" style="background:var(--rs-warn-chip)"></span>노랑 = 아직 채우지 못한 값</span>
           <label><input v-model="highlight" type="checkbox" /> 값 표시</label>
@@ -150,10 +182,15 @@ function send(text) {
           <article v-for="block in definition.blocks" :key="block.id" :data-bid="block.id" class="rs-rb" :class="[{ sel: selected === block.id, dragging: dragId === block.id, side: layoutWidth(block) < 100 }, markClass(block)]" :style="boxCss(block)"
             @click.stop="pick(block)" @dblclick.stop="startEdit(block)" @dragover.prevent="dragOver($event, block)" @drop.prevent="drop" @dragend="dragId = null; dropMark = null">
             <span class="hd" draggable="true" title="끌어서 순서 바꾸기" aria-hidden="true" @dragstart="dragStart($event, block)">⋮⋮</span>
-            <span class="bt"><button type="button" :disabled="busy" :aria-label="`${block.id} 빼기`" title="빼기" @click.stop="emit('remove', block.id)">✕</button></span>
+            <span class="bt"><button type="button" class="rs-pencil" :disabled="busy" :aria-label="`${fieldLabel(block)} 편집`" :title="`${fieldLabel(block)} 편집`" @click.stop="startEdit(block)">✎ 편집</button><button type="button" :disabled="busy" :aria-label="`${block.id} 빼기`" title="빼기" @click.stop="emit('remove', block.id)">✕</button></span>
             <span class="rz" role="separator" title="끌어서 너비 조절" @pointerdown.stop.prevent="resizeStart($event, block)"></span>
 
-            <textarea v-if="editing === block.id" v-model="block.text" class="rs-ed" rows="3" @input="emit('edited')" @blur="editing = null" @keydown.esc="editing = null"></textarea>
+            <div v-if="editing === block.id" class="rs-editor" @click.stop @dblclick.stop>
+              <label class="rs-editor-l" :for="`ed-${block.id}`">{{ fieldLabel(block) }} 편집</label>
+              <textarea :id="`ed-${block.id}`" v-model="draft" class="rs-ed" rows="3" @keydown.esc="cancelEdit" @keydown.meta.enter="saveEdit(block)" @keydown.ctrl.enter="saveEdit(block)"></textarea>
+              <div class="rs-editor-a"><button type="button" class="rs-btn" style="height:32px" :disabled="busy" @click="saveEdit(block)">저장</button><button type="button" class="rs-btn ghost" style="height:32px" @click="cancelEdit">취소</button>
+                <small v-if="fieldOf(block) === 'text'">숫자·날짜는 계속 최신 데이터로 채워져요. 숫자를 직접 고치면 그 자리는 고정돼요.</small></div>
+            </div>
             <template v-else>
               <h3 v-if="block.kind === 'title'"><template v-for="(part, i) in highlightParts(titleOf(block))" :key="i"><span v-if="part.kind !== 'plain' && results" :class="part.kind === 'val' ? 'rs-dv' : 'rs-mv'">{{ part.text }}</span><template v-else>{{ part.text }}</template></template></h3>
               <p v-else-if="isTextual(block)"><template v-for="(part, i) in highlightParts(textOf(block))" :key="i"><span v-if="part.kind !== 'plain' && results" :class="part.kind === 'val' ? 'rs-dv' : 'rs-mv'">{{ part.text }}</span><template v-else>{{ part.text }}</template></template><span v-if="!textOf(block)" class="rs-cap">(빈 문장 — 더블클릭해서 입력)</span></p>
@@ -165,9 +202,11 @@ function send(text) {
                   <ReportDataTable v-if="reportRows(dataOf(block)).length" :data="dataOf(block)" />
                   <div v-if="dataOf(block).cards" class="rs-ncards"><div v-for="(card, i) in dataOf(block).cards" :key="i" class="rs-ncard"><div class="rs-cap">{{ card.label }}</div><div class="nv" :class="{ miss: card.value == null }">{{ card.value ?? '데이터 없음' }}<small v-if="card.value != null"> {{ card.unit }}</small></div><small class="rs-cap">{{ card.delta }}</small></div></div>
                   <ReportChart v-if="block.kind === 'chart' && Array.isArray(dataOf(block).rows)" :block="{ ...block, ...dataOf(block) }" />
+                  <div v-if="block.kind === 'image'" class="rs-empty5">이미지 · 원본 영역을 그대로 두고 자료를 채우지 않아요.</div>
+                  <div v-else-if="block.kind === 'other'" class="rs-empty5">기타 · 종류를 정하기 전에는 자료를 채우지 않아요.</div>
                   <ul v-if="dataOf(block).items"><li v-for="(item, i) in dataOf(block).items" :key="i">{{ reportCell(item) }}</li></ul>
                 </template>
-                <div v-else class="rs-empty5">{{ block.kind === 'chart' ? '차트' : block.kind === 'numbercard' ? '숫자 카드' : '표' }} · 잠시 후 자동으로 채워집니다. 그대로면 “최신 자료 다시 조회”를 눌러 주세요.</div>
+                <div v-else class="rs-empty5">{{ block.kind === 'chart' ? '차트' : block.kind === 'numbercard' ? '숫자 카드' : '표' }} · 자료를 채우는 중이에요. 잠시만 기다려 주세요.</div>
               </template>
             </template>
           </article>
@@ -179,7 +218,8 @@ function send(text) {
       </div>
 
       <aside class="rs-panel rs-ai rs-chat" aria-label="AI 편집 대화">
-        <header class="rs-chat-head"><span class="rs-avatar" aria-hidden="true">AI</span><b>AI 어시스턴트</b><span class="rs-online"><i aria-hidden="true"></i>온라인</span></header>
+        <span class="rs-chat-grip" role="separator" aria-orientation="vertical" aria-label="대화 창 너비 조절" title="끌어서 너비 조절" @pointerdown.prevent="chatResizeStart"></span>
+        <header class="rs-chat-head"><span class="rs-avatar" aria-hidden="true">AI</span><b>AI 어시스턴트</b><span class="rs-online"><i aria-hidden="true"></i>온라인</span><button type="button" class="rs-chat-big" :aria-pressed="chatBig" :title="chatBig ? '원래 크기로' : '크게 보기'" :aria-label="chatBig ? '대화 창 원래 크기로' : '대화 창 크게 보기'" @click="chatBig = !chatBig">{{ chatBig ? '⤡' : '⤢' }}</button></header>
         <div ref="threadBox" class="rs-aimsgs" aria-live="polite">
           <div class="rs-datesep">{{ today }}</div>
           <div class="rs-row bot">
@@ -220,7 +260,7 @@ function send(text) {
             <div class="rs-col"><div class="rs-aibox rs-typing"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div></div>
           </div>
         </div>
-        <form class="rs-aiin" @submit.prevent="send()"><input v-model="message" maxlength="1000" placeholder="질문을 입력하세요." aria-label="AI 편집 요청" :disabled="busy" autocomplete="off" /><button type="submit" aria-label="보내기" :disabled="busy || !message.trim()"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6l.1 6.5L15 12 3.5 13.9z" fill="currentColor"/></svg></button></form>
+        <form class="rs-aiin" @submit.prevent="send(); $nextTick(growInput)"><textarea ref="inputBox" v-model="message" rows="1" maxlength="1000" placeholder="질문을 입력하세요. (Shift+Enter로 줄 바꿈)" aria-label="AI 편집 요청" :disabled="busy" autocomplete="off" @input="growInput" @keydown.enter.exact.prevent="send(); $nextTick(growInput)"></textarea><button type="submit" aria-label="보내기" :disabled="busy || !message.trim()"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6l.1 6.5L15 12 3.5 13.9z" fill="currentColor"/></svg></button></form>
       </aside>
     </div>
   </div>

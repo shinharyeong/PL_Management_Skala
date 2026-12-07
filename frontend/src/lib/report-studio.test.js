@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { titleAbove, circled, compareOf, eok, highlightParts, isTextual, layoutWidth, monthCell, needsCompare, nextCompare, nextScope, orgMode, orgSpecIssue, periodLabel, periodText, reorder, scopeNeeded, scopeOf, styleCss, withStyle, blockLabel, blockSummary, detectOriginalMonth, periodWhen, shiftMonth } from './report-studio.js'
+import { stepsLikeChart, applyShownEdit, titleAbove, circled, compareOf, eok, highlightParts, isTextual, layoutWidth, monthCell, needsCompare, nextCompare, nextScope, orgMode, orgSpecIssue, periodLabel, periodText, reorder, scopeNeeded, scopeOf, styleCss, withStyle, blockLabel, blockSummary, detectOriginalMonth, periodWhen, shiftMonth } from './report-studio.js'
 
 test('amounts are shown in 억원 with one decimal and a sign when asked', () => {
   assert.equal(eok('53780000000'), '537.8억')
@@ -177,4 +177,46 @@ test('두 시점 비교가 필요한 차트는 자료 A/B를 임의로 고를 �
   const second = nextCompare(withCompare, 'a', { month: 10 }, base)
   assert.deepEqual(second.a, { year: 2026, month: 10, scenario: 'ACTUAL' })
   assert.deepEqual(second.b, { year: 2026, month: 4, scenario: 'ACTUAL' })          // b 쪽은 안 바꿨으니 그대로
+})
+
+test('분석이 조직 제약을 못 정한 차트도 범주가 조직 이름이면 조직을 고를 수 있다', () => {
+  assert.equal(scopeNeeded({ kind: 'chart', categories: ['사업부17', '사업부15', '사업부1', '사업부4'] }), true)
+  assert.equal(scopeNeeded({ kind: 'chart', categories: ['미디어사업부', 'B2B사업부', '경영지원부문'] }), true)
+  assert.equal(scopeNeeded({ kind: 'chart', chart_type: 'waterfall', categories: ['전년 동월 실적', '매출 효과', '비용 효과', '당월 실적'] }), false)   // 워터폴 단계 이름은 조직이 아니다
+  assert.equal(scopeNeeded({ kind: 'chart', categories: ['1월', '2월', '3월'] }), false)
+  assert.equal(scopeNeeded({ kind: 'table', data_spec: { org: { mode: 'multi' } } }), true)
+})
+
+test('보이는 글을 고쳐도 숫자 자리({수치})와의 연결이 유지된다', () => {
+  const template = "경영기획팀 이상민입니다. 1차 마감 기준 '26.11월 전사 영업이익은 {수치}으로 계획 {수치}, 전월 {수치}입니다."
+  const shown = "경영기획팀 이상민입니다. 1차 마감 기준 '26.10월 전사 영업이익은 1,559.0억으로 계획 +16.2억, 전월 +96.1억입니다."
+  const edited = shown.replace('이상민', '신하령')
+  const out = applyShownEdit(template, shown, edited)
+  assert.equal(out.linked, true)
+  assert.equal(out.text, template.replace('이상민', '신하령'))                          // 이름만 바뀌고 {수치}·'26.11월(원본 기준 월)은 그대로
+  assert.ok(out.text.includes('{수치}') && out.text.includes("'26.11월"))
+})
+
+test('숫자를 직접 고쳤거나 위치를 정할 수 없으면 고친 글을 그대로 저장한다', () => {
+  const template = '영업이익은 {수치}입니다. 영업이익은 {수치}입니다.'
+  const shown = '영업이익은 10억입니다. 영업이익은 10억입니다.'
+  assert.deepEqual(applyShownEdit(template, shown, '영업이익은 11억입니다. 영업이익은 10억입니다.'), { text: '영업이익은 11억입니다. 영업이익은 10억입니다.', linked: false })
+  assert.equal(applyShownEdit('같은 말 같은 말 {수치}', '같은 말 같은 말 5억', '다른 말 같은 말 5억').linked, true)   // 앞뒤 글자를 늘려 한 곳을 찾는다
+  assert.deepEqual(applyShownEdit('가', '가', '가'), { text: '가', linked: true })
+})
+
+test('사업부별 원인을 늘어놓는 목록도 조직 범위를 고를 수 있고, 블록 이름에 {수치} 가 새지 않는다', () => {
+  const list = { kind: 'list', title: '11월 계획 Gap {수치} 구성', items: [{ text: '신규 회선 계약·재제출 반영 (F10 +0.4, F37 +0.5)' }] }
+  assert.equal(scopeNeeded(list), true)
+  assert.equal(scopeNeeded({ kind: 'list', items: [{ text: '일반 설명 문장' }] }), false)
+  assert.equal(blockLabel({ ...list, title: '' , items: [{ text: '11월 계획 Gap {수치} 구성' }] }, [], '목록'), '목록 · 11월 계획 Gap 구성')
+})
+
+test('두 시점 비교 차트와 단계 이름이 남은 막대는 조직 선택과 블록 자신의 달 선택을 연다', () => {
+  const trend = { kind: 'chart', chart_type: 'line', categories: ['1월', '2월'], data_spec: { period: { mode: 'trend' } } }
+  assert.equal(scopeNeeded(trend), true); assert.equal(needsCompare(trend), true)
+  const bar = { kind: 'chart', chart_type: 'bar', categories: ['전년 동월 실적', '매출 효과', '비용 효과', '당월 실적'] }
+  assert.equal(stepsLikeChart(bar), true); assert.equal(needsCompare(bar), true); assert.equal(scopeNeeded(bar), true)
+  assert.equal(stepsLikeChart({ ...bar, chart_type: 'waterfall' }), false)          // 워터폴이면 단계 그대로
+  assert.equal(needsCompare({ kind: 'chart', chart_type: 'bar', categories: ['매출', '영업비용'] }), false)
 })

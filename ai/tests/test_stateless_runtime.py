@@ -336,11 +336,11 @@ class ReportViewSemanticsTests(unittest.TestCase):
                    if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "DDL" for t in node.targets))
         self.raw.executescript(ddl.replace("CREATE OR REPLACE VIEW", "CREATE VIEW"))
         source = ast.parse((AI_ROOT / "app/pdf_structure/data_select.py").read_text())
-        functions = {"months", "gaps", "q_explanation_count", "_unlinked", "_best_version", "_tbl", "_accepted_causes"}
+        functions = {"months", "gaps", "q_explanation_count", "_unlinked", "_best_version", "_tbl", "_accepted_causes", "_qorg_sql", "_qorg_note"}
         selected = [ast.ImportFrom(module="__future__", names=[ast.alias(name="annotations")], level=0)]
         selected.extend(node for node in source.body if isinstance(node, ast.FunctionDef) and node.name in functions)
         self.scope = {"amount_precision": NUMERIC.amount_precision, "_con": lambda: BorrowedConnection(self.raw), "STATE_LABEL": {"master": "확정", "provisional": "잠정"},
-                      "DERIVED": {"영업이익": "v_op"}, "BASIS_LABEL": {"PLAN": "계획 대비", "PREVIOUS": "직전 추정 대비"}}
+                      "QUERY_ORGS": __import__("contextvars").ContextVar("q", default=[]), "DERIVED": {"영업이익": "v_op"}, "BASIS_LABEL": {"PLAN": "계획 대비", "PREVIOUS": "직전 추정 대비"}}
         exec(compile(ast.fix_missing_locations(ast.Module(body=selected, type_ignores=[])), "data_select_test", "exec"), self.scope)
         self.raw.executemany("INSERT INTO dim_version VALUES(?,?,?,?,?,?,?,?,?)", [
             ("m", "master", "확정", 2030, 6, "t", "backend", 0, 1),

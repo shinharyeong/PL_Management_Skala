@@ -34,8 +34,30 @@ public class ReportTemplateController {
 
     @GetMapping("/templates")
     public PageResponse<TemplateResponse> list(@RequestParam(required = false) String cursor,
-                                               @RequestParam(required = false) Integer limit) {
-        return reportTemplateService.list(currentUser.get(), cursor, limit);
+                                               @RequestParam(required = false) Integer limit,
+                                               @RequestParam(required = false) String state) {
+        return reportTemplateService.list(currentUser.get(), cursor, limit, state);
+    }
+
+    /** 틀을 보관함으로 옮긴다(내용은 그대로, 복원 가능). */
+    @PostMapping("/templates/{templateId}/archive")
+    public ResponseEntity<Void> archive(@PathVariable long templateId) {
+        reportTemplateService.archive(currentUser.get(), templateId);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** 보관한 틀을 목록으로 되돌린다. */
+    @PostMapping("/templates/{templateId}/restore")
+    public ResponseEntity<Void> restore(@PathVariable long templateId) {
+        reportTemplateService.restore(currentUser.get(), templateId);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** 보관한 틀을 완전히 지운다(보관하지 않은 틀은 400). */
+    @org.springframework.web.bind.annotation.DeleteMapping("/templates/{templateId}")
+    public ResponseEntity<Void> delete(@PathVariable long templateId) {
+        reportTemplateService.delete(currentUser.get(), templateId);
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/templates")
