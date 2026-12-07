@@ -416,3 +416,14 @@
 @media (prefers-reduced-motion: reduce) { #app .main-content:not(.home-overview) .current-reviews :is(.review-item, summary, summary::before) { transition: none; } }
 #app .main-content:not(.home-overview) .current-reviews .review-detail .p-datatable th.number .p-datatable-column-header-content { justify-content: flex-end; }
 #app .main-content:not(.home-overview) .current-reviews .review-detail .p-datatable th.number { text-align: right; }
+/* 조직 제출 이력: 월간·연간 표처럼 줄 전체를 눌러 펼친다. 펼친 줄은 옅은 초록 띠 + 왼쪽 초록 선, 내용은 흰 카드 */
+#app .main-content:not(.home-overview) .org-history-row { cursor: pointer; }
+#app .main-content:not(.home-overview) .org-history-table tbody > tr.org-history-row:hover:not(.open) > td { background: var(--lp-soft); }
+#app .main-content:not(.home-overview) .org-history-row.open > td { background: var(--lp-green-tint); }
+#app .main-content:not(.home-overview) .org-history-row.open > td:first-child { box-shadow: inset 3px 0 0 var(--lp-green); }
+#app .main-content:not(.home-overview) .org-history-toggle { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--lp-ink); text-align: left; cursor: pointer; transition: color .15s ease-out; }
+#app .main-content:not(.home-overview) .org-history-toggle:hover { color: var(--lp-green); }
+#app .main-content:not(.home-overview) .org-history-toggle:focus-visible { outline: 2px solid var(--lp-green); outline-offset: 2px; border-radius: 4px; }
+#app .main-content:not(.home-overview) .org-history-expanded > td.org-history-detail { padding: 12px; background: var(--lp-green-tint); }
+#app .main-content:not(.home-overview) .org-history-card { display: flex; flex-direction: column; gap: 8px; padding: 16px; background: #ffffff; border: 1px solid var(--lp-line); border-radius: var(--lp-radius-sm); box-shadow: var(--lp-shadow); }
+@media (prefers-reduced-motion: reduce) { #app .main-content:not(.home-overview) .org-history-toggle { transition: none; } }
