@@ -205,11 +205,12 @@ watch(() => [props.submissionId, props.fileUrl], load, { immediate: true })
 
 /** 잘리는 글자 열을 넓힐 때의 최대 폭(px). 이보다 긴 글은 칸 안에서 줄바꿈한다. */
 const TEXT_MAX = 480
-/** 글자 폭 어림값(px): 한글 등 넓은 글자 13px, 나머지 8px, 칸 안쪽 여백 12px. */
+/** 글자 폭 어림값(px, 화면 글꼴 약 14.7px 기준): 한글 등 넓은 글자 13.5, 대문자·숫자 9.5, 나머지 8, 칸 여백·테두리 14.
+ *  모자라게 어림하면 칸이 잘리므로 실제보다 조금 넉넉하게 잡는다. */
 function textPixels(text) {
-  let width = 12
-  for (const ch of text) width += ch.charCodeAt(0) > 0x2e7f ? 13 : 8
-  return width
+  let width = 14
+  for (const ch of text) width += ch.charCodeAt(0) > 0x2e7f ? 13.5 : /[A-Z0-9]/.test(ch) ? 9.5 : 8
+  return Math.ceil(width)
 }
 /** 엑셀에 보이는 글자(표시 형식이 적용된 cell.w: 천 단위 쉼표·△ 음수·'-' 0)를 그대로 쓴다. 형식 글자가 없을 때만 직접 쉼표를 넣는다. */
 function cellText(cell) {
