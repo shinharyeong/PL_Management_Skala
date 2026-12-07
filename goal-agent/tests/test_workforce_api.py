@@ -1,5 +1,6 @@
 """직접 입력 인력 시뮬레이션의 인증·정밀 결과·무조회 API 경계를 검증한다."""
 from copy import deepcopy
+import time
 import unittest
 
 from fastapi.testclient import TestClient
@@ -102,7 +103,7 @@ class WorkforceApiTests(unittest.TestCase):
             self.login(client)
             self.business.planner_role = "ORG"
             for session in self.app.state.sessions.values():
-                session["checked"] = 0
+                session["checked"] = time.monotonic() - 31
             before = len(self.business.requests)
             response = client.post("/api/workforce/simulate", json=self.payload)
             self.assertEqual(response.status_code, 403, response.text)
