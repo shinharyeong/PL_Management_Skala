@@ -24,17 +24,18 @@ import { installPanelFocus } from './panel-focus.js';
 import { readWorkspaceRecords, saveWorkspaceRecord, annotateWorkspaceRecord, removeWorkspaceRecord } from './workspace-archive.js';
 import { workspaceArchiveList, workspaceArchiveDetail } from './workspace-archive-view.js';
 import { workforceExecutiveReportMarkup } from './workforce-executive-report.js';
+import { chatExamples, chatExamplesMarkup } from './chat-examples.js';
 
 const state = { config: null, actor: null, bases: [], year: null, analysis: null, busy: false, run: null, epoch: 0, report: null, draft: '', draftRevision: null, draftEvidenceId: null, followup: null, history: [], templates: [], templateCursor: null, templatePreview: null, reportModePreference: 'decision', templateChoice: null, templateSuggestionKey: '', pendingTemplateSelection: null };
 let toastTimer;
 let pollTimer;
 const monthlyState = { selected: '', evidenceId: '' };
-const intentState = { pending: '', activeRequest: '', status: '', actions: [] };
+const intentState = { pending: '', activeRequest: '', status: '', actions: [], examplesOpen: false };
 const dashboard = { view: 'dashboard', context: null, request: null, key: '', snapshot: null, status: 'signed-out', message: '', organizationMetric: 'actual' };
 const timeline = { request: null, key: '', basis: null, snapshot: null, status: 'signed-out', message: '', organizationId: '' };
 const requestCenter = { revision: 0, key: '', overview: null, selectedRequestId: '', draft: null, preview: null, result: null, status: 'idle', error: '', busy: false, request: null };
 const workflow = { revision: 0, key: '', context: null, previousContext: null, draft: null, preview: null, result: null, status: 'idle', error: '', busy: false, request: null };
-const workspace = { view: 'company', surface: 'dashboard', homeExpanded: false, homeRelation: 'company', homeOrganizationId: '', selectionKey: '', patchAppliedRunId: '', draft: initialWorkforceDraft(), result: null, previousResult: null, error: '', revision: 0, profitScenarioId: '', referenceScenarioId: '', profitContextInitialized: false, baselineContext: { status: 'idle', catalog: null, error: '' }, focus: 'overview', chatFocus: 'overview', notice: '', editor: null, eventId: '', selectedMonth: 0, composerMode: 'choose', composerEditor: null, composerOpen: false };
+const workspace = { view: 'company', surface: 'chat', homeExpanded: false, homeRelation: 'company', homeOrganizationId: '', selectionKey: '', patchAppliedRunId: '', draft: initialWorkforceDraft(), result: null, previousResult: null, error: '', revision: 0, profitScenarioId: '', referenceScenarioId: '', profitContextInitialized: false, baselineContext: { status: 'idle', catalog: null, error: '' }, focus: 'overview', chatFocus: 'overview', notice: '', editor: null, eventId: '', selectedMonth: 0, composerMode: 'choose', composerEditor: null, composerOpen: false };
 let workforceBaselineRequest = null;
 let workforceBaselineKey = '';
 let caseRequest = null;
@@ -93,6 +94,7 @@ function text(id, value) { const node = $(id); if (node) node.textContent = valu
 function renderDashboard(force = false) {
   panelFocus?.close(false);
   syncWorkforceAnswer();
+  renderChatExamples();
   const focusBasis = state.bases.find(item => String(item.id) === $('basisSelect').value);
   text('panelFocusBasis', focusBasis ? `현재 선택 · ${focusBasis.year}년 ${focusBasis.month}월 · ${focusBasis.label}` : '');
   document.body.classList.toggle('workforce-mode', workspace.view === 'workforce');
@@ -463,6 +465,10 @@ function openWorkspace(view, { preserveWorkforceScope = false } = {}) {
     setWorkspaceSurface('dashboard'); renderDashboard(true); showWorkspace(); void loadRequestCenter(); void loadWorkflow(); return;
   }
   if (!['company', 'control', 'organizations', 'explanations', 'workforce'].includes(view)) return;
+  if (view === 'control' && dashboard.context) {
+    const selected = dashboard.context.organizationId || workspace.homeOrganizationId;
+    timeline.organizationId = currentPnlHomeSnapshot()?.monthly.organizations.some(row => row.organization.id === selected) ? selected : '';
+  }
   if (view === 'workforce' && !preserveWorkforceScope && dashboard.context?.home && currentPnlHomeSnapshot()) {
     const snapshot = currentPnlHomeSnapshot(), target = workspace.homeOrganizationId || 'company';
     if (target === 'company' || snapshot.monthly.organizations.some(row => row.organization?.id === target)) {
@@ -1429,8 +1435,7 @@ function renderIntentWorkspace() {
   const hasContextActions = Boolean(context?.question && workspace.view !== 'workforce' && context.relation !== 'workflow');
   contextActions.hidden = !hasContextActions;
   contextActions.innerHTML = hasContextActions ? `<button type="button" data-context-action="analyze"${locked ? ' disabled' : ''}>${context.explanation ? '소명 분석' : context.relation === 'workforce' ? '인력 비교' : '선택 항목 분석'}</button>${context.organizationId && !context.explanation && context.relation !== 'explanations' && context.relation !== 'workforce' ? `<button type="button" data-context-action="explanations"${locked ? ' disabled' : ''}>관련 소명 확인</button>` : ''}` : '';
-  $('chatWelcome').hidden = !showWelcome;
-  for (const button of document.querySelectorAll('[data-pnl-starter]')) button.disabled = locked || workspace.view !== 'company' || !currentPnlHomeSnapshot();
+  renderChatExamples();
   document.body.classList.toggle('has-analysis', Boolean(state.analysis));
   document.body.classList.toggle('has-conversation', hasConversation);
   $('intentTitle').hidden = showWelcome || hasConversation || (dashboard.view === 'dashboard' && Boolean(dashboard.context));
@@ -1440,6 +1445,68 @@ function renderIntentWorkspace() {
   const labels = { OPEN_REPORT: '월간 보고 보기', OPEN_DRAFT: '확인 요청·조치 초안', OPEN_EVIDENCE: '판단 근거 확인' };
   $('decisionActions').innerHTML = intentState.actions.filter(action => Object.hasOwn(labels, action)).map(action => `<button type="button" class="btn outline" data-agent-action="${action}"${locked ? ' disabled' : ''}>${labels[action]}</button>`).join('');
   $('decisionActions').hidden = !intentState.actions.length;
+}
+
+/**
+ * 현재 화면의 검증된 조직과 역할로 실행할 예시를 고른다.
+ * Args: 없음. Returns: 업무 질문 목록. Raises: 없음.
+ * Side Effects: 현재 선택과 이미 조회한 조직 목록을 읽는다. 업무 조회·가정 변경 없음.
+ */
+function currentChatExamples() {
+  const organizationId = workspace.view === 'workforce' ? workspace.draft.profitTarget
+    : dashboard.context?.organizationId || (workspace.view === 'company' ? workspace.homeOrganizationId : timeline.organizationId);
+  const row = currentPnlHomeSnapshot()?.monthly?.organizations?.find(item => String(item.organization.id) === String(organizationId));
+  return chatExamples({ view: workspace.view, relation: dashboard.context?.relation || workspace.homeRelation,
+    organizationName: row?.organization.name || '', hasExplanation: Boolean(dashboard.context?.explanation), role: state.actor?.role });
+}
+
+/**
+ * 업무 예시와 이전 대화 중 하나를 표시하고 현재 기준을 함께 알린다.
+ * Args: 없음. Returns: 없음. Raises: 없음.
+ * Side Effects: 예시 DOM·가시성·접근성 속성 갱신. 이전 대화와 입력 초안은 보존한다.
+ */
+function renderChatExamples() {
+  const node = $('chatExamples'), toggle = $('chatExamplesToggle');
+  const hasConversation = Boolean($('extraMessages').childElementCount || !$('restoredAnswer').hidden);
+  const open = intentState.examplesOpen === true;
+  const basis = state.bases.find(item => String(item.id) === $('basisSelect').value);
+  const disabled = state.busy || Boolean(state.run) || !state.actor || !state.config?.modelConfigured || !basis;
+  const basisLabel = basis ? `${basis.year}.${String(basis.month).padStart(2, '0')} · ${basis.label}`
+    : state.actor ? '확정 기준본을 선택해 주세요.' : '계정을 연결하면 시작할 수 있습니다.';
+  node.hidden = !open;
+  node.innerHTML = chatExamplesMarkup({ examples: currentChatExamples(), basisLabel, disabled });
+  $('chatEmpty').hidden = hasConversation || Boolean(state.run);
+  for (const button of document.querySelectorAll('[data-chat-quick]')) button.disabled = disabled;
+  $('workGrid').dataset.chatExamplesOpen = String(open);
+  $('chatLog').setAttribute('aria-live', open ? 'off' : 'polite');
+  toggle.setAttribute('aria-expanded', String(open));
+  toggle.textContent = open ? '대화로 돌아가기' : '업무 예시';
+  toggle.disabled = state.busy || Boolean(state.run);
+}
+
+/**
+ * 업무 예시를 열거나 현재 대화로 돌아간다.
+ * Args: 없음. Returns: 없음. Raises: 없음.
+ * Side Effects: 예시 가시성만 변경한다. 입력과 대화 이력은 지우지 않는다.
+ */
+function toggleChatExamples() {
+  if (state.busy || state.run) return;
+  intentState.examplesOpen = $('chatExamples').hidden;
+  renderIntentWorkspace();
+}
+
+/**
+ * 선택 시점의 예시 질문을 기존 Agent 도구 실행에 연결한다.
+ * Args: id(현재 목록의 예시 ID). Returns: Promise<void>. Raises: 기존 조회·모델 실행 오류.
+ * Side Effects: 읽기 Agent 실행과 대화 표시. 입력 초안·업무 상태는 변경하지 않는다.
+ */
+async function runChatExample(id) {
+  if (state.run) return;
+  const example = currentChatExamples().find(item => item.id === id);
+  if (!example) return;
+  intentState.examplesOpen = false;
+  const useSelectedExplanation = id === 'explanations' || id === 'checkup' && workspace.view !== 'workforce';
+  await runContextAction(example.question, example.question, { preserveWorkspace: false, useSelectedExplanation });
 }
 
 /**
@@ -1477,11 +1544,11 @@ function contextualQuestion(question, context) {
 
 /**
  * 명시적으로 선택한 분석 버튼을 입력창에 쓰지 않고 바로 조회한다.
- * Args: question(버튼의 실제 요청), label(대화 기록의 짧은 동작명; 기본 요청 원문).
+ * Args: question(버튼의 실제 요청), label(대화 기록; 기본 요청 원문), options(선택 화면 유지·소명 선택 연결 여부).
  * Returns: Promise<void>. Raises: 로그인·모델·기준·실행 API 오류는 perform에서 표시한다.
  * Side Effects: 필요한 분석 세션과 읽기 Agent 실행만 생성한다. 기존 입력 초안은 보존하며 쓰기 요청은 실행하지 않는다.
  */
-async function runContextAction(question, label = question) {
+async function runContextAction(question, label = question, options = {}) {
   if (state.run || typeof question !== 'string' || !question.trim()) return;
   if (question.length > 2000) throw new Error('요청은 2,000자 이내로 선택해 주세요.');
   setWorkspaceSurface('chat');
@@ -1490,7 +1557,8 @@ async function runContextAction(question, label = question) {
   const basis = state.bases.find(item => String(item.id) === $('basisSelect').value);
   if (!basis) throw new Error('확정 기준본을 선택해 주세요.');
   const context = dashboard.view === 'dashboard' ? dashboard.context : null;
-  if (context?.explanation && (caseRequest || context.caseError || !currentCaseContext(context, state.epoch, state.actor.id))) {
+  const useSelectedExplanation = options.useSelectedExplanation !== false && Boolean(context?.explanation);
+  if (useSelectedExplanation && (caseRequest || context.caseError || !currentCaseContext(context, state.epoch, state.actor.id))) {
     throw new Error('같은 기준의 수락 원문을 재확인한 뒤 후속 검토를 요청해 주세요.');
   }
   const actorId = state.actor.id, masterId = String(basis.id), year = basis.year;
@@ -1504,9 +1572,10 @@ async function runContextAction(question, label = question) {
   if (!state.analysis || String(state.analysis.basis.id) !== masterId || state.analysis.basis.year !== year
     || state.analysis.basis.month !== basis.month) throw new Error('선택한 기준의 조회를 준비하지 못했습니다. 다시 선택해 주세요.');
   intentState.activeRequest = label; intentState.status = ''; intentState.actions = [];
-  const selectedExplanation = context?.explanation ? { organizationId: context.organizationId, explanationId: context.explanation.explanationId } : null;
-  const preserveWorkspace = workspace.view !== 'workforce' && context?.relation !== 'workforce';
-  await sendPrompt(contextualQuestion(question.trim(), context), null, label, selectedExplanation, { preserveWorkspace });
+  const selectedExplanation = useSelectedExplanation ? { organizationId: context.organizationId, explanationId: context.explanation.explanationId } : null;
+  const questionContext = context && !useSelectedExplanation ? { ...context, explanation: null } : context;
+  const preserveWorkspace = options.preserveWorkspace ?? (workspace.view !== 'workforce' && context?.relation !== 'workforce');
+  await sendPrompt(contextualQuestion(question.trim(), questionContext), null, label, selectedExplanation, { preserveWorkspace });
 }
 
 /**
@@ -1536,7 +1605,7 @@ async function createQueryAnalysis() {
  */
 function clearBasisResult() {
   invalidateWorkflow(); invalidateRequestCenter(); workspace.homeExpanded = false;
-  setWorkspaceSurface('dashboard');
+  setWorkspaceSurface(workspace.surface);
   workspace.homeRelation = 'company'; workspace.homeOrganizationId = '';
   workspace.selectedMonth = 0;
   invalidateWorkforceResult();
@@ -1582,6 +1651,7 @@ function renderMonthlyPnl() {
  * Side Effects: 대화 DOM을 초기화하고 최근 응답을 표시한다. 이전 질문을 합성하지 않는다.
  */
 function restoreConversation(analysis) {
+  intentState.examplesOpen = false;
   workforceAnswer = null;
   const monthly = monthlyPnlReport(analysis);
   const answerReport = pnlAnswerReport(analysis);
@@ -1814,7 +1884,7 @@ function clearAnalysisSession() {
   workforceAnswer = null;
   archive.error = ''; archive.selectedId = ''; text('historyBtn', '기록');
   invalidateWorkflow(); invalidateRequestCenter(); workspace.homeExpanded = false;
-  setWorkspaceSurface('dashboard');
+  setWorkspaceSurface('chat');
   const busy = state.busy;
   workforceBaselineRequest?.abort(); workforceBaselineRequest = null; workforceBaselineKey = '';
   workspace.baselineContext = { status: 'idle', catalog: null, error: '' };
@@ -1988,7 +2058,7 @@ function addMessage(role, content, actions = [], evidenceIds = [], summary = '',
       actorId: state.actor?.id, analysisId: state.analysis?.id, resultRef: workforceResponse.status === 'ready' ? workspace.result : null };
     syncWorkforceAnswer();
   }
-  $('chatLog').scrollTop = $('chatLog').scrollHeight; return block;
+  $('chatContent').scrollTop = $('chatContent').scrollHeight; return block;
 }
 
 /**
@@ -2036,6 +2106,8 @@ async function sendPrompt(message, focusSignalId = null, displayMessage = null, 
   const context = focusSignalId || selectedExplanation ? null : workforceChatContext(workspace, workforceProfitContext());
   const run = await startReview(state.analysis, message.trim(), request, { focusSignalId, selectedExplanation, workforceContext: context, preserveWorkspace });
   if (state.epoch !== epoch || state.actor?.id !== actorId || state.analysis?.id !== analysisId || state.analysis.revision !== revision) return false;
+  intentState.examplesOpen = false;
+  setWorkspaceSurface('chat');
   addMessage('user', displayMessage ?? message.trim());
   adoptRun({ ...run, question: displayMessage ?? message.trim(), contextual: dashboard.view === 'dashboard' && Boolean(dashboard.context), preserveWorkspace, workforceRequest: Boolean(context) });
   return true;
@@ -2114,6 +2186,8 @@ async function pollRun() {
     const answerSources = [...new Set([...(result.citations || []), ...(answerReport ? [answerReport.evidenceId] : [])])];
     if (answer || workforceResponse) addMessage('agent', answer || '', result.actions, answerSources, summary, answerReport, explanationReport, workforceResponse);
     else addMessage('agent', readable(result.error) || '답변을 완료하지 못했습니다. 다시 질문해 주세요.');
+    intentState.examplesOpen = false;
+    setWorkspaceSurface('chat');
     const receipt = workforceResponse ? workforceAnswer : null;
     if (result.analysis?.answer && ['COMPLETED', 'PARTIAL'].includes(result.status)) {
       rememberWorkspace({ type: 'ANALYSIS', id: `answer:${run.id}`, basis: result.analysis.basis,
@@ -2734,6 +2808,8 @@ function handleClick(event) {
     catch (error) { text('archiveStatus', error.message); }
     return;
   }
+  if (button.id === 'chatExamplesToggle') { toggleChatExamples(); return; }
+  if (button.dataset.chatExample) { if (!state.busy && !state.run) void perform(runChatExample, button.dataset.chatExample); return; }
   if (button.hasAttribute('data-pnl-chat-toggle')) { setWorkspaceSurface(workspace.surface === 'chat' ? 'dashboard' : 'chat', true); return; }
   if (button.dataset.workspaceSurface) { setWorkspaceSurface(button.dataset.workspaceSurface, true); return; }
   if (button.hasAttribute('data-pnl-overview')) { openPnlOverview(); return; }

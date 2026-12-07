@@ -178,8 +178,9 @@ export function asksHow(text) {
   return /(하려면|하는\s*법|하는\s*방법|방법|어떻게|절차|해야|하나요|할\s*수)/.test(String(text ?? ''))
 }
 
-/** 질문이 수치나 반영 여부를 묻는지. 'reflection'(반영·정상화), 'numbers'(매출·이익·금액 등), 아니면 null.
- * 헬퍼는 값을 계산하거나 판정하지 않고 해당 화면으로만 안내한다. */
+/** 질문이 수치나 반영 여부를 묻는지 분류한다.
+ * Args: text 질문. Returns: reflection/numbers 또는 null. Raises: 없음. Side Effects: 없음.
+ * 조회 가능한 수치는 HelperWidget의 기존 API 조회로, 반영 판정은 근거 화면으로 연결한다. */
 export function statusKind(text) {
   const term = compact(text)
   if (/(반영|정상화)/.test(term)) return 'reflection'

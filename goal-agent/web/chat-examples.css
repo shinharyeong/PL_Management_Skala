@@ -1,0 +1,113 @@
+.chat-examples {
+  container-type: inline-size;
+  min-width: 0;
+  min-height: 0;
+  overflow: visible;
+  padding: 4px 0 16px;
+  color: var(--ep-ink, #1d3026);
+}
+.chat-examples[hidden], .chat-examples [hidden] { display: none !important; }
+#workGrid[data-chat-examples-open="true"] :is(#dashboardCaseSource, #dashboardFollowups, #chatLog, #agentAnswerDetails, #agentRun, #decisionActions, #workforceChat, #contextActions) { display: none !important; }
+#workGrid .chat-example-toolbar { display: flex; align-items: center; justify-content: flex-end; flex: 0 0 auto; min-height: 34px; padding: 0 0 7px; }
+#workGrid .chat-example-toolbar button { min-height: 32px; padding: 5px 9px; border: 1px solid var(--ep-line, #dce4de); border-radius: 6px; background: #fff; color: var(--ep-accent-dark, #16643c); font: inherit; font-size: 12px; cursor: pointer; }
+#workGrid .chat-example-toolbar button:hover:not(:disabled) { background: var(--ep-selected, #edf6f0); border-color: #a2cbb2; }
+#workGrid .chat-example-toolbar button:focus-visible { outline: 2px solid var(--ep-accent, #0e8448); outline-offset: 3px; }
+.chat-examples .chat-examples-heading { display: grid; gap: 4px; margin: 0 0 12px; }
+.chat-examples .chat-examples-heading h3 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.02em; }
+.chat-examples .chat-examples-heading p { margin: 0; color: var(--ep-muted, #657369); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.chat-examples .chat-examples-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }
+.chat-examples .chat-example {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 7px;
+  padding: 13px 14px;
+  border: 1px solid var(--ep-line, #dce4de);
+  border-radius: 9px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+.chat-examples .chat-example-primary { border-color: #b0d3bd; background: #f2f8f4; }
+.chat-examples .chat-example:hover:not(:disabled) { border-color: #75ad8c; background: #edf6f0; box-shadow: 0 2px 8px #173b2410; }
+.chat-examples .chat-example:focus-visible { outline: 2px solid var(--ep-accent, #0e8448); outline-offset: 3px; }
+.chat-examples .chat-example:active:not(:disabled) { background: #e4f1e9; box-shadow: none; }
+.chat-examples .chat-example:disabled { cursor: default; opacity: .55; }
+.chat-examples .chat-example-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.chat-examples .chat-example-heading strong { font-size: 14px; font-weight: 650; line-height: 1.4; }
+.chat-examples .chat-example-arrow { color: var(--ep-accent, #0e8448); font-size: 17px; line-height: 1; }
+.chat-examples .chat-example-question { color: #526359; font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; word-break: keep-all; }
+.chat-examples .chat-example-outputs { display: flex; flex-wrap: wrap; gap: 5px; }
+.chat-examples .chat-example-outputs > span { padding: 2px 6px; border-radius: 4px; background: #f0f3f1; color: #5d6b62; font-size: 10px; font-weight: 500; line-height: 1.5; }
+.chat-examples .chat-example-primary .chat-example-outputs > span { background: #e5efe8; color: #3c674d; }
+@container (min-width: 530px) {
+  .chat-examples .chat-examples-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chat-examples .chat-example-primary { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-examples .chat-example { transition: none; }
+}
+
+/* 대화 본문만 스크롤하고 입력창은 패널의 고정된 마지막 행에 둔다. */
+.chat-first.dashboard-view #workGrid > .agent {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 112px);
+  min-height: 0;
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
+}
+.chat-first.dashboard-view .agent .dashboard-chat-context { flex: 0 0 auto; }
+.chat-first.dashboard-view .agent #chatContent {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #bdcbc2 transparent;
+  padding: 0 4px 12px 0;
+}
+.chat-first.dashboard-view .agent #chatLog {
+  flex: none;
+  min-height: 0;
+  max-height: none;
+  padding: 0;
+  overflow: visible;
+}
+.chat-first.dashboard-view .agent :is(#agentAnswerDetails, #agentRun)[open],
+.chat-first.dashboard-view .agent #workforceChat { max-height: none; overflow: visible; }
+.chat-first.dashboard-view .agent #intentWorkspace {
+  flex: 0 0 auto;
+  position: static;
+  bottom: auto;
+  margin-top: 0;
+  padding: 12px 0 0;
+  background: #fff;
+}
+.chat-first.dashboard-view .agent #intentInput {
+  min-height: 72px;
+  max-height: 120px;
+  resize: vertical;
+  overflow-y: auto;
+  color: var(--ep-ink, #1a231e);
+  font-size: 16px;
+  line-height: 1.6;
+}
+.chat-first.dashboard-view .agent .chat-empty { padding: 18px 2px 12px; color: var(--ep-ink, #1a231e); }
+.chat-first.dashboard-view .agent .chat-empty[hidden] { display: none !important; }
+.chat-first.dashboard-view .agent .chat-empty h3 { margin: 0 0 8px; font-size: 20px; font-weight: 650; line-height: 1.4; letter-spacing: -.02em; }
+.chat-first.dashboard-view .agent .chat-empty p { margin: 0 0 18px; color: var(--ep-muted, #657369); font-size: 16px; line-height: 1.65; }
+.chat-first.dashboard-view .agent .chat-empty-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.chat-first.dashboard-view .agent .chat-empty-actions button { min-height: 42px; padding: 9px 12px; border: 1px solid var(--ep-line, #dce4de); border-radius: 7px; background: #fff; color: var(--ep-accent-dark, #16643c); font: inherit; font-size: 14px; line-height: 1.45; text-align: left; cursor: pointer; }
+.chat-first.dashboard-view .agent .chat-empty-actions button:hover:not(:disabled) { border-color: #9fc8af; background: var(--ep-selected, #edf6f0); }
+.chat-first.dashboard-view .agent .chat-empty-actions button:focus-visible { outline: 2px solid var(--ep-accent, #0e8448); outline-offset: 3px; }
+.chat-first.dashboard-view .agent .chat-empty-actions button:disabled { opacity: .55; cursor: default; }
+@media (max-width: 1000px) {
+  .chat-first.dashboard-view #workGrid > .agent { height: calc(100dvh - 96px); max-height: calc(100dvh - 96px); min-height: 0; }
+  .chat-first.dashboard-view .agent #intentWorkspace { padding-top: 10px; padding-bottom: env(safe-area-inset-bottom, 0px); }
+}

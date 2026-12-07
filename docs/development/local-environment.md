@@ -1,6 +1,6 @@
 # 로컬 Docker 실행 환경 (dev)
 
-개발·기능 테스트는 로컬 Docker Compose(dev)에서 하고, 클러스터(`k8s/`, `https://p1-2.skala-ai.com`)는 시연·운영(prod)에만 쓴다(2026-11-24 결정). 로컬에서 만든 요청·업로드·승인 데이터는 로컬 DB 볼륨에만 남고 운영 DB에는 들어가지 않는다.
+기본 개발·기능 테스트는 로컬 Docker Compose(dev)에서 하고, 클러스터(`k8s/`, `https://p1-2.skala-ai.com`)는 시연·운영(prod)에 쓴다(2026-11-24 결정). 기본 구성에서 만든 요청·업로드·승인 데이터는 로컬 DB 볼륨에만 남는다. 사용자가 배포 데이터를 지정한 경우에는 아래의 별도 배포 데이터 연결 구성을 사용한다.
 
 저장소 루트의 [compose.yaml](../../compose.yaml)은 `skala-local` 프로젝트로 PostgreSQL, Spring Boot 백엔드(파서를 자식 프로세스로 실행), 보고서 AI(FastAPI), Vue 프론트를 띄운다. 이미지는 클러스터와 같은 Dockerfile을 쓴다.
 
@@ -40,6 +40,23 @@ bash scripts/dev-up.sh
 ```bash
 bash scripts/dev-down.sh
 ```
+
+## 배포 데이터로 최신 로컬 화면 실행
+
+배포 플랫폼의 공용 자료를 사용하도록 지정한 경우에는 최신 소스의 프런트·P&L Agent만 다음 구성으로 실행한다. 기존 `.env`를 사용하며 다른 경로의 설정 파일을 쓰면 각 명령에 `--env-file <기존 설정 경로>`를 추가한다.
+
+```bash
+docker compose -f compose.yaml -f compose.remote-data.yaml build frontend goal-agent
+docker compose -f compose.yaml -f compose.remote-data.yaml up --no-deps --detach --wait frontend goal-agent
+```
+
+주소는 `http://127.0.0.1:5173/`이다. [배포 연결 overlay](../../compose.remote-data.yaml)는 [별도 nginx 설정](../../frontend/nginx.remote.conf)을 읽기 전용으로 연결한다. `/api`는 인증서를 검증한 `https://p1-2.skala-ai.com`으로 전달하고, `/pl-agent/`는 로컬 Agent를 사용하되 Agent의 업무 API도 같은 배포 주소를 사용한다. `/healthz`는 로컬 프런트 상태이며 `/actuator`는 중계하지 않는다. 배포 플랫폼에 접속 가능한 캠퍼스 네트워크가 필요하다.
+
+손익·확정본·업로드 원본·플랫폼 챗봇은 배포 API의 자료를 사용한다. 화면에서 발송·수정·업로드·승인 등을 실행하면 공용 플랫폼에 반영된다. 로컬 백엔드를 원격 DB에 직접 연결하거나 로컬 DB를 덮어쓰는 구성이 아니며, 원격 조회 실패를 로컬 자료로 대체하지 않는다. 플랫폼의 Bearer 토큰은 서버별 세션이므로 기존 로컬 로그인은 종료하고 배포 계정으로 다시 로그인한다.
+
+2026-12-07 모델 선택은 `gpt-5.6-sol`이다. overlay는 로컬 `ai`에 `OPENAI_MODEL=gpt-5.6-sol`·`AI_REASONING_EFFORT=none`, 로컬 `goal-agent`에 같은 모델·`OPENAI_REASONING_EFFORT=low`를 전달한다. 모델 변경은 해당 컨테이너를 다시 만들어야 적용된다. 로컬 AI 설정은 `/api`가 연결된 공용 플랫폼 헬퍼의 모델을 바꾸지 않는다.
+
+공용 헬퍼는 배포 backend → `ai` 서비스를 사용한다. `k8s/ai.yaml`의 모델 값은 해당 서비스의 보고서·인사이트에도 공통으로 적용된다. 2026-12-07 사용자의 모델 변경 요청에 따라 팀 전용 `p1-2.yaml`의 `skala-pg/p1-2`에서 공용 `ai`·`goal-agent`의 실행 모델을 `gpt-5.6-sol`로 변경했다. AI는 `AI_REASONING_EFFORT=none`, Agent는 `OPENAI_REASONING_EFFORT=low`를 사용한다. 업무 API·DB 연결은 유지한다. 실행 환경변수와 매니페스트를 같은 값으로 유지한다. 이후 배포에서도 유지하려면 이 매니페스트 변경이 배포 브랜치에 포함되어야 한다. 기본 kube context는 폐기된 클러스터일 수 있으므로 팀 전용 설정의 대상을 확인한다.
 
 ## 로그인(체험 계정)
 

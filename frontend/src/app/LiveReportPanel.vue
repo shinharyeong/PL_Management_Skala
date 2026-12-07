@@ -3,6 +3,7 @@ import vTableViewport from './table-viewport.js'
 import {confirmBusinessAction} from './business-confirm.js'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useAppStore } from './live-store.js'
+import { useHelperScreenContext } from './helper-context.js'
 import { saveFile } from './live-api.js'
 import { seoulPeriod } from './domain.js'
 import { applyReportProposals, reportDefinition, reportRequest } from './report-api.js'
@@ -504,6 +505,17 @@ function goto(next) {
   if (next === 3 && !explanations.value) run(loadExplanations)   // 소명 분류 단계에 처음 들어오면 쌓인 승인 소명을 불러온다
   if (next === 4 && !results.value && validBase.value) run(fill)  // 위 단계 탭으로 바로 5단계에 와도(4단계 '보고서 생성'을 거치지 않아도) 빈 화면 대신 바로 채운다
 }
+/** 보고서에서 고른 기준 연월을 공유한다. 개별 블록의 조직 조건을 전사 범위로 추정하지 않는다.
+ * Args: 없음. Returns: 현재 기준 연월·유효 여부·조회 상태.
+ * Raises: 없음. Side Effects: 없음.
+ */
+function helperContext() {
+  return {
+    actorId: store.actor?.id, year: base.value.year, month: base.value.month, period: 'MONTH',
+    loading: busy.value || !periods.value, dataStatus: validBase.value ? periods.value.months.find(item => item.month === base.value.month)?.state : 'NONE',
+  }
+}
+useHelperScreenContext('reports', helperContext)
 </script>
 
 

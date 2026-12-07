@@ -5,6 +5,7 @@ import {useRoute,useRouter} from 'vue-router'
 import {helperTarget,helperTargetFresh,settleHelperTarget} from './helper-target.js'
 import {archiveTargetFromQuery} from './helper-guide.js'
 import {useAppStore} from './live-store.js'
+import {useHelperScreenContext} from './helper-context.js'
 import {seoulPeriod,seoulDeadline} from './domain.js'
 import {saveFile} from './live-api.js'
 import {versionLabel,dateTime as tableDateTime} from './presentation.js'
@@ -75,6 +76,7 @@ function annualHistory(target,detail){
  return items.filter(i=>i.at).sort((a,b)=>new Date(a.at)-new Date(b.at))
 }
 const annualLoading=ref(false)
+const annualDataYear=ref(null)
 let masterGeneration=0,generation=0,archiveGeneration=0,replyGeneration=0,changeGeneration=0,disposed=false
 onBeforeUnmount(()=>{disposed=true;masterGeneration++;generation++;archiveGeneration++;replyGeneration++;changeGeneration++})
 /** 선택 화면·유효 연도의 연간 계획 또는 조직 목록을 조회한다.
@@ -88,7 +90,7 @@ async function load(){
  try{
   if(props.page.startsWith('annual')){
    annualLoading.value=true
-   try{await store.loadAnnual(year.value)}finally{if(g===generation)annualLoading.value=false}
+   try{await store.loadAnnual(year.value);if(g===generation)annualDataYear.value=year.value}finally{if(g===generation)annualLoading.value=false}
    if(g!==generation)return
    recipients.value=store.organizations.map(o=>o.id)
    const target=store.notificationTarget
@@ -256,6 +258,73 @@ function annualExpansion(){return expanded.value?{[expanded.value]:true}:{}}
  * Raises: 없음. Side Effects: 없음. 원본 항목·소명 값은 수정하지 않는다.
  */
 function flattenArchiveChanges(){return (changeHistory.value?.dates||[]).flatMap(date=>date.items.map(item=>({...item,changedAt:date.changedAt})))}
+/** 연간 업무·아카이브의 실제 선택 조건을 공유한다. 조직 승인본과 전사 확정본 ID는 구분한다.
+ * Args: 없음. Returns: 화면별 기준 연월·조직·확정본 또는 null.
+ * Raises: 없음. Side Effects: 없음.
+ */
+function helperContext() {
+  if (props.page.startsWith('annual')) {
+    const organization = store.organizations.find(item => String(item.id) === String(expanded.value))
+    return {
+      actorId: store.actor?.id, year: year.value, month: null, period: 'YEAR',
+      requestId: store.annualRequest?.request?.id || null, requestType: 'ANNUAL_PLAN',
+      organizationId: organization?.id || null, organizationName: organization?.name || null,
+      loading: annualLoading.value || annualDataYear.value !== year.value,
+    }
+  }
+  if (props.page !== 'organizations') return null
+  const organizationView = archiveView.value === 'organization'
+  const monthlyMaster = archiveView.value === 'monthly-master' ? masters.value.find(item => item.id && String(item.id) === String(openMaster.value)) : null
+  const annualMaster = archiveView.value === 'annual-master' ? annualMasters.value?.items?.find(item => String(item.id) === String(openAnnual.value)) : null
+  const submission = organizationView ? archive.value?.history?.find(item => String(item.submissionId) === String(selectedVersion.value)) : null
+  return {
+    actorId: store.actor?.id, year: archiveYear.value,
+    month: archiveView.value === 'annual-master' ? null : month.value,
+    period: archiveView.value === 'annual-master' ? 'YEAR' : 'MONTH',
+    organizationId: organizationView ? selectedOrg.value?.id || null : null,
+    organizationName: organizationView ? selectedOrg.value?.name || null : null,
+    masterId: monthlyMaster?.id || null,
+    versionLabel: monthlyMaster?.label || annualMaster?.label || submission?.label || null,
+    submissionId: submission?.submissionId || null,
+    annualMasterId: annualMaster?.id || null,
+    loading: organizationView ? archiveLoading.value : masterLoading.value,
+  }
+}
+useHelperScreenContext(() => props.page, helperContext)
+let helperNavigation = 0
+
+/** 헬퍼에서 고른 연간 기간을 조회하고 조직이 지정된 경우에만 행을 펼친다.
+ * Args: 없음. Returns: Promise<void>. Raises: 없음; 조회 오류는 화면 알림으로 표시한다.
+ * Side Effects: 필요 시 화면 연도를 변경해 기존 조회를 실행하고 조직 상세를 연다. 업무 변경은 없다.
+ */
+async function openHelperOrganization() {
+  const target = helperTarget.value
+  if (props.page !== 'annual' || target?.page !== 'annual' || !['helper-organization', 'helper-period'].includes(target.id) || !helperTargetFresh(target)) return
+  const targetYear = Number(target.year)
+  if (!validYear(targetYear)) { settleHelperTarget(target); return }
+  if (year.value !== targetYear) { year.value = targetYear; return }
+  if (annualLoading.value || annualDataYear.value !== targetYear) return
+  const navigation = ++helperNavigation
+  settleHelperTarget(target)
+  if (target.id === 'helper-period') return
+  const row = store.annualRows.find(item => String(item.organization.id) === String(target.organizationId))
+  if (!row) {
+    store.notify('현재 연간 요청에서 해당 조직을 찾지 못했습니다.', 'info')
+    return
+  }
+  const actorId = store.actor?.id
+  /** 선택한 연도와 사용자가 이동 도중 유지되는지 확인한다.
+   * Args: 없음. Returns: 목적지 유효 여부. Raises: 없음. Side Effects: 없음.
+   */
+  function isCurrent() { return navigation === helperNavigation && !disposed && props.page === 'annual' && year.value === targetYear && store.actor?.id === actorId }
+  /** 이미 열린 행은 유지하고 닫힌 조직 행만 조회한다.
+   * Args: 없음. Returns: Promise<void>. Raises: HTTP 조회 오류. Side Effects: 기존 조직 상세 조회·행 상태 갱신.
+   */
+  async function expand() { if (isCurrent() && expanded.value !== row.organization.id) await openRow(row) }
+  try { await revealOrganization('annual-org-' + row.organization.id, isCurrent, expand) }
+  catch (error) { if (isCurrent()) store.notify(error.message || '조직 상세를 불러오지 못했습니다.', 'error') }
+}
+watch([helperTarget, () => props.page, annualLoading, annualDataYear], openHelperOrganization, { immediate: true, flush: 'post' })
 </script>
 
 <template>

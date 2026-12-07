@@ -26,8 +26,9 @@
 <link rel="stylesheet" href="panel-focus.css">
 <link rel="stylesheet" href="enterprise-workspace.css">
 <link rel="stylesheet" href="request-center-view.css">
+<link rel="stylesheet" href="chat-examples.css">
 </head>
-<body class="chat-first dashboard-view dashboard-chat-open enterprise-workspace" data-workspace-surface="dashboard" data-scene-motion="paused">
+<body class="chat-first dashboard-view dashboard-chat-open enterprise-workspace" data-workspace-surface="chat" data-scene-motion="paused">
 <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
 <symbol id="play" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8 5 3-5 3V8ZM8 21h8M12 18v3"/></symbol>
 <symbol id="spark" viewBox="0 0 24 24"><path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3Z"/><path d="m20 2 .5 1.5L22 4l-1.5.5L20 6l-.5-1.5L18 4l1.5-.5Z"/></symbol>
@@ -69,8 +70,8 @@
 <section class="connection-panel" id="connectionPanel" aria-labelledby="connectionTitle"><div><h2 id="connectionTitle">업무 데이터 연결</h2><p id="connectionMessage">확정 기준본의 손익과 연결된 업무를 확인하세요.</p></div><div class="connection-actions"><button class="btn dark small" id="connectBtn">계정 연결</button><button class="btn outline small" id="retryConnection" hidden>서버 다시 연결</button><button class="btn outline small" id="retryRun" hidden>진행 상태 다시 연결</button><button class="text-btn" id="refreshAnalysis" hidden>최신 분석 불러오기</button></div></section>
 
   <nav class="workspace-surface-nav" aria-label="작업 화면">
-   <button type="button" data-workspace-surface="dashboard" aria-pressed="true" aria-controls="dashboardView"><svg class="icon" aria-hidden="true"><use href="#chart"/></svg>대시보드</button>
-   <button type="button" data-workspace-surface="chat" aria-pressed="false" aria-controls="workGrid"><svg class="icon" aria-hidden="true"><use href="#spark"/></svg>대화</button>
+   <button type="button" data-workspace-surface="dashboard" aria-pressed="false" aria-controls="dashboardView"><svg class="icon" aria-hidden="true"><use href="#chart"/></svg>대시보드</button>
+   <button type="button" data-workspace-surface="chat" aria-pressed="true" aria-controls="workGrid"><svg class="icon" aria-hidden="true"><use href="#spark"/></svg>대화</button>
   </nav>
   <main id="workspaceViews" class="workspace-views">
    <section id="dashboardView" tabindex="-1" aria-label="관리자 손익 대시보드"></section>
@@ -80,6 +81,9 @@
      <div><span class="sr-only" id="dashboardChatType">P&amp;L Agent</span><h2 id="dashboardChatTitle">전사 영업이익</h2><p id="dashboardChatBasis"></p></div>
      <button class="text-btn" id="closeDashboardChat" type="button" aria-label="선택 항목 해제" hidden>선택 해제</button>
     </div>
+    <div class="chat-example-toolbar"><button id="chatExamplesToggle" type="button" aria-controls="chatExamples" aria-expanded="false">업무 예시</button></div>
+    <div id="chatContent" class="chat-content">
+    <section id="chatExamples" class="chat-examples" aria-label="업무 예시" hidden></section>
     <details class="dashboard-case-source" id="dashboardCaseSource" data-focus-panel="selected-explanation" data-focus-title="수락 소명 원문" hidden>
      <summary>수락된 소명 사유</summary>
      <h3 id="dashboardCaseItem"></h3>
@@ -96,11 +100,13 @@
      <button type="button" class="btn outline small" data-followup-prompt="action">조치·담당·기한 정리</button>
     </div>
     <div class="agent-scroll" id="chatLog" role="log" aria-label="대화" aria-live="polite">
-     <div class="chat-welcome" id="chatWelcome" hidden>
-      <div class="chat-welcome-prompts" aria-label="바로 조회">
-       <button type="button" data-pnl-ask="gap" data-pnl-starter disabled>미달 조직 찾기</button>
-       <button type="button" data-pnl-ask="explanations" data-pnl-starter disabled>소명 확인</button>
-       <button type="button" data-pnl-ask="workforce" data-pnl-starter disabled>인력 비교</button>
+     <div id="chatEmpty" class="chat-empty">
+      <h3>무엇을 확인할까요?</h3>
+      <p>현재 기준으로 손익과 소명을 확인합니다.</p>
+      <div class="chat-empty-actions" aria-label="바로 질문하기">
+       <button type="button" data-chat-example="checkup" data-chat-quick disabled>이번 달 점검</button>
+       <button type="button" data-chat-example="gap" data-chat-quick disabled>미달 조직 찾기</button>
+       <button type="button" data-chat-example="trend" data-chat-quick disabled>월별 흐름</button>
       </div>
      </div>
      <div class="message-block" id="restoredAnswer" hidden>
@@ -120,6 +126,7 @@
     </details>
     <div id="decisionActions" class="report-actions" hidden></div>
     <div id="workforceChat" hidden></div>
+    </div>
     <section id="intentWorkspace" class="intent-workspace" aria-labelledby="intentTitle">
      <div id="contextActions" class="context-actions" aria-label="선택 항목 분석" hidden></div>
      <h2 class="sr-only" id="intentTitle">질문 입력</h2>
