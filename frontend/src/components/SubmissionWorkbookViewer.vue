@@ -23,7 +23,7 @@ const store = useAppStore()
 const loading = ref(false), error = ref(''), workbook = ref(null), review = ref(null), details = ref(new Map()), active = ref('')
 const tip = ref(null), tipEl = ref(null), scroller = ref(null)
 // 소명 원문 표: 고른 칸('시트!셀'), 그 칸에 연결된 원문 행 키(특정 못 하면 null), 복사 안내 글.
-const picked = ref(''), pickedRow = ref(null), copyNote = ref(''), historyTable = ref(null), focusLocation = ref('')
+const picked = ref(''), pickedRow = ref(null), historyTable = ref(null), focusLocation = ref('')
 let XLSX = null, generation = 0
 onBeforeUnmount(() => generation++)
 
@@ -117,6 +117,18 @@ const grid = computed(() => {
     .map(r => textPixels(cellText(ws[XLSX.utils.encode_cell({ r, c })])) + 6)))
   const cols = shownCols.map(c => ({ index: c, letter: XLSX.utils.encode_col(c),
     width: colInfo[c]?.width || colInfo[c]?.wch || colInfo[c]?.wpx ? columnPixels(colInfo[c]) : fit(c) }))
+  // 오른쪽 칸이 차 있어 옆으로 이어 보일 수 없는 글자(산출근거 등)가 잘리지 않게, 그 열을 글 길이만큼(최대 TEXT_MAX) 넓힌다.
+  // 상한을 넘는 글은 아래 칸 그리기에서 줄바꿈한다. 빈 오른쪽 칸으로 이어지는 제목 줄은 넓히지 않는다.
+  cols.forEach((col, i) => {
+    const next = cols[i + 1]
+    const needed = Math.max(0, ...shownRows.map(r => {
+      const key = `${r},${col.index}`, cell = ws[col.letter + (r + 1)], text = cellText(cell)
+      if (!text || cell?.t === 'n' || text.includes('\n') || spans.has(key) || covered.has(key)) return 0
+      if (next && !cellText(ws[next.letter + (r + 1)]) && !changes.value.has(`${active.value}!${next.letter}${r + 1}`)) return 0
+      return textPixels(text)
+    }))
+    if (needed > col.width) col.width = Math.min(TEXT_MAX, needed)
+  })
   // 항목명 열 고정: 첫 숫자 열 앞의 글자 열들을 왼쪽에 붙여 둔다(너무 넓으면 고정하지 않는다).
   const firstNumber = answer?.kind === 'answer' ? 0 : cols.findIndex(col => shownRows.some(r => ws[col.letter + (r + 1)]?.t === 'n'))
   let pin = firstNumber > 0 ? firstNumber : 0, left = 36
@@ -140,7 +152,9 @@ const grid = computed(() => {
           room += next.width; colspan++
         }
       }
+      const room = cols.slice(i, i + colspan).reduce((sum, item) => sum + item.width, 0)
       cells.push({ addr, text, numeric: cell?.t === 'n', rowspan: span?.rowspan || 1, colspan, merged: !!span, change,
+        wrap: !span && cell?.t !== 'n' && !text.includes('\n') && textPixels(text) > room,
         left: col.left, edge: i < pin && i + colspan >= pin })
       i += colspan - 1
     }
@@ -189,11 +203,14 @@ async function load() {
 }
 watch(() => [props.submissionId, props.fileUrl], load, { immediate: true })
 
-/** 글자 폭 어림값(px): 한글 등 넓은 글자 13px, 나머지 8px, 칸 안쪽 여백 12px. */
+/** 잘리는 글자 열을 넓힐 때의 최대 폭(px). 이보다 긴 글은 칸 안에서 줄바꿈한다. */
+const TEXT_MAX = 480
+/** 글자 폭 어림값(px, 화면 글꼴 약 14.7px 기준): 한글 등 넓은 글자 13.5, 대문자·숫자 9.5, 나머지 8, 칸 여백·테두리 14.
+ *  모자라게 어림하면 칸이 잘리므로 실제보다 조금 넉넉하게 잡는다. */
 function textPixels(text) {
-  let width = 12
-  for (const ch of text) width += ch.charCodeAt(0) > 0x2e7f ? 13 : 8
-  return width
+  let width = 14
+  for (const ch of text) width += ch.charCodeAt(0) > 0x2e7f ? 13.5 : /[A-Z0-9]/.test(ch) ? 9.5 : 8
+  return Math.ceil(width)
 }
 /** 엑셀에 보이는 글자(표시 형식이 적용된 cell.w: 천 단위 쉼표·△ 음수·'-' 0)를 그대로 쓴다. 형식 글자가 없을 때만 직접 쉼표를 넣는다. */
 function cellText(cell) {
@@ -227,7 +244,7 @@ watch(() => [active.value, part.value, workbook.value], async () => {
 /** 소명 원문 표는 이 제출본의 변경 이력 전체(시트·묶음과 무관)를 서버 순서대로 보여 준다. 조직 제출본에만 쓴다. */
 const explanations = computed(() => props.submissionId ? explanationRows(props.changeHistory) : [])
 const showDate = value => (value ? (props.formatDate ? props.formatDate(value) : String(value)) : '—')
-function clearPick() { picked.value = ''; pickedRow.value = null; copyNote.value = ''; focusLocation.value = '' }
+function clearPick() { picked.value = ''; pickedRow.value = null; focusLocation.value = '' }
 // 같은 뷰어에서 이력이 바뀌면(다시 불러옴) 이전 선택을 지운다.
 watch(() => props.changeHistory, clearPick)
 
@@ -299,7 +316,8 @@ async function copyExplanations() {
     const selection = window.getSelection()
     selection?.removeAllRanges(); selection?.addRange(range)
   }
-  copyNote.value = copied ? '소명 원문 표를 복사했어요. 엑셀에 붙여넣으면 3열로 들어갑니다.' : '복사하지 못했어요. 표를 선택해 두었으니 Ctrl+C(⌘C)로 복사해 주세요.'
+  // 결과 안내는 화면 공통 토스트로 띄운다(표 위에 글이 끼어들어 자리가 밀리지 않게).
+  store.notify(copied ? '소명 원문 표를 복사했어요. 엑셀에 붙여넣으면 3열로 들어갑니다.' : '복사하지 못했어요. 표를 선택해 두었으니 Ctrl+C(⌘C)로 복사해 주세요.', copied ? 'info' : 'error')
 }
 
 /** 바뀐 칸 위에서만 말풍선을 띄운다(이벤트 위임). */
@@ -331,7 +349,7 @@ function placeTip(cx, cy) {
   <section class="card wb-viewer" aria-label="제출본 엑셀 보기">
     <div class="wb-head">
       <h3>{{ fileName || '제출 원본' }}</h3>
-      <span class="muted wb-legend"><template v-if="unit">단위 {{ unit }}</template><template v-else-if="loading">단위 억원</template><template v-if="submissionId"><span><i class="wb-key wb-key-answer"></i>소명 칸</span><span><i class="wb-key wb-key-source"></i>근거 칸</span><span>칸에 마우스를 올리면 사유가 보이고, 누르면 아래 소명 원문이 강조됩니다</span></template></span>
+      <span v-if="submissionId" class="muted wb-legend"><span><i class="wb-key wb-key-answer"></i>소명 칸</span><span><i class="wb-key wb-key-source"></i>근거 칸</span><span class="wb-help"><button type="button" class="wb-help-btn" aria-label="보는 법" aria-describedby="wb-help-text"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 7.2v3.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="4.9" r=".9" fill="currentColor"/></svg></button><span id="wb-help-text" role="tooltip" class="wb-help-tip">칸에 마우스를 올리면 사유가 보이고, 누르면 아래 소명 원문이 강조됩니다</span></span></span>
     </div>
     <template v-if="loading"><p class="sr-only" role="status">엑셀을 여는 중입니다…</p>
       <!-- 실제 엑셀 표와 같은 틀(시트 탭·행 번호·격자·고정 머리행)에 값 자리만 반짝이는 막대로 채운다. -->
@@ -357,18 +375,22 @@ function placeTip(cx, cy) {
           {{ name }}<b v-if="counts[name]?.answer" title="소명이 붙은 칸">{{ counts[name].answer }}</b><em v-if="counts[name]?.source" title="근거로 바뀐 세부 칸">{{ counts[name].source }}</em>
         </button>
       </div>
-      <div v-if="bothParts" class="wb-parts" role="group" aria-label="계획·실적 구분">
-        <button v-for="p in PARTS" :key="p.key" type="button" :aria-pressed="part === p.key" :class="{ on: part === p.key }" @click="part = p.key; tip = null">
-          {{ p.label }}<b v-if="partCounts[p.key]">{{ partCounts[p.key] }}</b>
-        </button>
+      <!-- 표 바로 위 줄: 왼쪽 계획·실적 구분, 오른쪽 이 시트의 금액 단위 -->
+      <div v-if="bothParts || unit" class="wb-bar">
+        <div v-if="bothParts" class="wb-parts" role="group" aria-label="계획·실적 구분">
+          <button v-for="p in PARTS" :key="p.key" type="button" :aria-pressed="part === p.key" :class="{ on: part === p.key }" @click="part = p.key; tip = null">
+            {{ p.label }}<b v-if="partCounts[p.key]">{{ partCounts[p.key] }}</b>
+          </button>
+        </div>
+        <span v-if="unit" class="muted wb-unit">단위 {{ unit }}</span>
       </div>
-      <div ref="scroller" class="wb-scroll" tabindex="0" @mousemove="hover" @mouseleave="tip = null" @click="pick" @keydown.enter="pick" @keydown.space="pick">
+      <div ref="scroller" v-overlay-scroll class="wb-scroll" tabindex="0" @mousemove="hover" @mouseleave="tip = null" @click="pick" @keydown.enter="pick" @keydown.space="pick">
         <table class="wb-grid" :style="{ width: grid.width + 'px' }">
           <colgroup><col style="width:36px"><col v-if="grid.labelWidth" :style="{ width: grid.labelWidth + 'px' }"><col v-for="col in grid.cols" :key="col.letter" :style="{ width: col.width + 'px' }"></colgroup>
           <tbody>
             <tr v-for="row in grid.rows" :key="row.no" :class="{ 'wb-row-changed': row.changed, 'wb-frozen': row.top !== undefined }" :style="{ height: row.height + 'px', '--top': row.top !== undefined ? row.top + 'px' : undefined }">
               <th>{{ row.no }}</th>
-              <td v-for="cell in row.cells" :key="cell.addr" :rowspan="cell.rowspan > 1 ? cell.rowspan : undefined" :colspan="cell.colspan > 1 ? cell.colspan : undefined" :title="!cell.change && cell.text.length > 12 ? cell.text : undefined" :data-addr="cell.change ? cell.addr : undefined" :tabindex="cell.change && submissionId ? 0 : undefined" :style="cell.left !== undefined ? { '--left': cell.left + 'px', paddingLeft: cell.label ? 6 + cell.depth * 10 + 'px' : undefined } : undefined" :class="{ 'wb-label': cell.label, 'wb-pin': cell.left !== undefined, 'wb-pin-edge': cell.edge, 'wb-num': cell.numeric, 'wb-merged': cell.merged, 'wb-wide': cell.merged && cell.colspan > 3, 'wb-multiline': cell.text.includes('\n'), 'wb-changed': cell.change && cell.change.kind !== 'source', 'wb-source': cell.change?.kind === 'source', 'wb-unanswered': cell.change && cell.change.kind !== 'source' && cell.change.answerState === 'UNANSWERED', 'wb-picked': cell.change && picked === `${active}!${cell.addr}` }" :aria-label="cell.change ? `${cell.addr} 바뀐 칸, ${cell.change.name}` : undefined">{{ cell.text }}</td>
+              <td v-for="cell in row.cells" :key="cell.addr" :rowspan="cell.rowspan > 1 ? cell.rowspan : undefined" :colspan="cell.colspan > 1 ? cell.colspan : undefined" :title="!cell.change && cell.text.length > 12 ? cell.text : undefined" :data-addr="cell.change ? cell.addr : undefined" :tabindex="cell.change && submissionId ? 0 : undefined" :style="cell.left !== undefined ? { '--left': cell.left + 'px', paddingLeft: cell.label ? 6 + cell.depth * 10 + 'px' : undefined } : undefined" :class="{ 'wb-label': cell.label, 'wb-pin': cell.left !== undefined, 'wb-pin-edge': cell.edge, 'wb-num': cell.numeric, 'wb-merged': cell.merged, 'wb-wide': cell.merged && cell.colspan > 3, 'wb-multiline': cell.text.includes('\n'), 'wb-wrap': cell.wrap, 'wb-changed': cell.change && cell.change.kind !== 'source', 'wb-source': cell.change?.kind === 'source', 'wb-unanswered': cell.change && cell.change.kind !== 'source' && cell.change.answerState === 'UNANSWERED', 'wb-picked': cell.change && picked === `${active}!${cell.addr}` }" :aria-label="cell.change ? `${cell.addr} 바뀐 칸, ${cell.change.name}` : undefined">{{ cell.text }}</td>
             </tr>
           </tbody>
         </table>
@@ -380,10 +402,9 @@ function placeTip(cx, cy) {
         <div><h4 id="wb-history-title">소명 원문</h4><span v-if="changeHistory" class="muted">이 제출본 {{ explanations.length }}건</span><span v-if="focusLocation" class="muted wb-focus-place"> · 소명 위치 {{ focusLocation }}</span></div>
         <button type="button" class="wb-copy" :disabled="!explanations.length" @click="copyExplanations">원문 표 복사</button>
       </div>
-      <p v-if="copyNote" class="muted wb-copy-note" role="status">{{ copyNote }}</p>
       <p v-if="!changeHistory" class="muted" role="status">소명 원문을 불러오는 중입니다…</p>
       <p v-else-if="!explanations.length" class="muted">이 제출본에 작성된 소명이 없습니다.</p>
-      <div v-else class="wb-history-scroll">
+      <div v-else v-overlay-scroll class="wb-history-scroll">
         <table ref="historyTable" class="wb-history-table">
           <thead><tr><th scope="col">변경 일자</th><th scope="col">변경 항목</th><th scope="col">소명 사유</th></tr></thead>
           <tbody>
@@ -408,6 +429,13 @@ function placeTip(cx, cy) {
 .wb-head { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
 .wb-head h3 { margin:0; font-size:15px; }
 .wb-legend { display:flex; gap:12px; flex-wrap:wrap; font-size:12px; }
+.wb-help { position:relative; display:inline-flex; align-items:center; }
+.wb-help-btn { display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; margin:-5px 0; padding:0; border:0; border-radius:999px; background:transparent; color:inherit; cursor:help; }
+.wb-help-btn:hover { background:#eef2f0; color:#18211d; }
+.wb-help-btn:focus-visible { outline:2px solid #0e8448; outline-offset:1px; }
+.wb-help-tip { position:absolute; z-index:20; left:50%; top:calc(100% + 8px); width:max-content; max-width:280px; padding:8px 10px; border-radius:8px; background:#18211d; color:#fff; font-size:12px; line-height:1.5; box-shadow:0 8px 24px #0003; opacity:0; visibility:hidden; transform:translate(-50%, -4px); transition:opacity .16s ease-out, transform .16s ease-out, visibility 0s linear .16s; pointer-events:none; }
+.wb-help:hover .wb-help-tip, .wb-help-btn:focus-visible + .wb-help-tip { opacity:1; visibility:visible; transform:translate(-50%, 0); transition-delay:0s; }
+@media (prefers-reduced-motion: reduce) { .wb-help-tip { transition:none; transform:translate(-50%, 0); } }
 .wb-tabs { display:flex; gap:4px; overflow-x:auto; border-bottom:1px solid var(--line); }
 .wb-tabs button { border:1px solid var(--line); border-bottom:0; background:var(--canvas); border-radius:6px 6px 0 0; padding:5px 10px; font-size:12px; white-space:nowrap; display:flex; gap:6px; align-items:center; }
 .wb-tabs button.on { background:#fff; font-weight:600; box-shadow:inset 0 2px 0 var(--accent); }
@@ -416,19 +444,16 @@ function placeTip(cx, cy) {
 .wb-key { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px; }
 .wb-key-answer { background:#d22030; outline:1px solid #d22030; }
 .wb-key-source { background:#f7b4b9; outline:1px solid #d22030; }
-.wb-scroll { overflow:scroll; max-height:65vh; border:1px solid var(--line); border-radius:6px; background:#fff; }
+.wb-scroll { overflow:auto; max-height:65vh; border:1px solid var(--line); border-radius:6px; background:#fff; }
 /* 엑셀처럼 가로·세로 이동 막대를 늘 보이게 한다(맥은 기본적으로 숨김). 표를 누른 뒤 방향키로도 움직인다. */
-.wb-scroll::-webkit-scrollbar { width:14px; height:14px; }
-.wb-scroll::-webkit-scrollbar-track { background:#f1f5f3; }
-.wb-scroll::-webkit-scrollbar-thumb { background:#95a69d; border-radius:7px; border:3px solid #f1f5f3; }
-.wb-scroll::-webkit-scrollbar-thumb:hover { background:#61756a; }
-.wb-scroll::-webkit-scrollbar-corner { background:#f1f5f3; }
 .wb-grid { border-collapse:separate; border-spacing:0; table-layout:fixed; font-size:12px; line-height:1.3; font-variant-numeric:tabular-nums; }
 .wb-grid th { position:sticky; left:0; z-index:1; background:#f5f8f6; color:#95a69d; font-weight:400; font-size:10px; text-align:right; padding:0 6px 0 0; border-right:1px solid #e2e9e5; }
 .wb-grid td { border-right:1px solid #eff3f0; border-bottom:1px solid #eff3f0; background:#fff; padding:0 5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .wb-grid tr.wb-frozen td, .wb-grid tr.wb-frozen th { position:sticky; top:var(--top); z-index:2; background:#f9fafa; color:#344054; font-weight:600; }
 .wb-grid tr.wb-frozen th { z-index:3; }
 .wb-grid td.wb-label { color:#344054; }
+.wb-bar { display:flex; align-items:flex-end; gap:12px; }
+.wb-unit { margin-left:auto; font-size:12px; white-space:nowrap; }
 .wb-parts { display:inline-flex; align-self:flex-start; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
 .wb-parts button { border:0; background:#fff; padding:5px 14px; font-size:12px; display:flex; gap:6px; align-items:center; }
 .wb-parts button + button { border-left:1px solid var(--line); }
@@ -443,6 +468,8 @@ function placeTip(cx, cy) {
 .wb-grid td.wb-merged.wb-wide { text-align:left; }
 /* 엑셀에서 Alt+Enter로 줄을 나눈 글자(산출근거 등)는 엑셀처럼 여러 줄로 보여 준다. */
 .wb-grid td.wb-multiline { white-space:pre-line; vertical-align:top; padding-top:2px; padding-bottom:2px; }
+/* 넓혀도 다 안 들어가는 긴 글은 칸 안에서 줄을 나눠 끝까지 보여 준다. */
+.wb-grid td.wb-wrap { white-space:normal; overflow-wrap:anywhere; text-overflow:clip; vertical-align:top; padding-top:2px; padding-bottom:2px; }
 /* 바뀐 줄은 옅게 칠하고 행 번호에 표시해, 넓은 시트에서도 어느 줄인지 먼저 보이게 한다. */
 .wb-grid tr.wb-row-changed td { background:#ffeeee; }
 .wb-grid tr.wb-row-changed th { background:#d22030; color:#fff; font-weight:700; }
@@ -458,7 +485,6 @@ function placeTip(cx, cy) {
 .wb-history-head h4 { margin:0; font-size:14px; }
 .wb-history-head span { font-size:12px; }
 .wb-copy { border:1px solid var(--line); background:#fff; border-radius:6px; padding:4px 10px; font-size:12px; }
-.wb-copy-note { margin:0; font-size:12px; }
 .wb-history-scroll { overflow:auto; max-height:320px; border:1px solid var(--line); border-radius:6px; }
 .wb-history-table { width:100%; min-width:520px; border-collapse:collapse; font-size:12px; text-align:left; }
 .wb-history-table th, .wb-history-table td { padding:6px 10px; border-bottom:1px solid var(--line); vertical-align:top; }

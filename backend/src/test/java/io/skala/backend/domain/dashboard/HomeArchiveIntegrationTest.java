@@ -139,9 +139,15 @@ class HomeArchiveIntegrationTest extends PostgresIntegrationTest {
         JsonNode a = read(mvc.perform(auth(get("/api/v1/organizations/" + orgA + "/versions")
                 .param("year", String.valueOf(year)).param("month", "10"), planner)));
         assertThat(a.at("/months/0/finalLabel").isNull()).isTrue();
-        assertThat(a.get("history")).hasSize(1);
-        assertThat(a.at("/history/0/label").asText()).isEqualTo(year + "-10-01");
-        assertThat(a.at("/history/0/file/url").asText()).isEqualTo("/api/v1/submissions/" + subA + "/file");
+        // 아카이브 버전 이력은 승인본만 쌓는다. 검토 대기인 홈A 제출본은 보이지 않는다.
+        assertThat(a.get("history")).isEmpty();
+
+        JsonNode approved = read(mvc.perform(auth(get("/api/v1/organizations/" + orgB + "/versions")
+                .param("year", String.valueOf(year)).param("month", "10"), planner)));
+        assertThat(approved.get("history")).hasSize(1);
+        assertThat(approved.at("/history/0/label").asText()).isEqualTo(year + "-10-01");
+        assertThat(approved.at("/history/0/status").asText()).isEqualTo("APPROVED");
+        assertThat(approved.at("/history/0/file/url").asText()).isEqualTo("/api/v1/submissions/" + subB + "/file");
 
         jdbc.update("UPDATE review_explanation SET answer = '재소명 답', answered_by = ?, answered_at = now() WHERE review_item_id = ? AND round = 2",
                 plannerId, itemRequested);

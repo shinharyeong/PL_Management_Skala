@@ -3486,7 +3486,7 @@ paths:
       - $ref: '#/components/parameters/OrganizationId'
       - $ref: '#/components/parameters/Year'
       - $ref: '#/components/parameters/Month'
-        description: 지정하면 그 달 버전 이력을 함께 내려줌
+        description: 지정하면 그 달 버전 이력(승인된 제출본만, 승인 순번으로 ver월.01부터)을 함께 내려줌
       responses:
         '200':
           description: OK
