@@ -85,10 +85,9 @@
 #app .main-content:not(.home-overview) .gap-amount-units button { border-radius: 999px; }
 #app .main-content:not(.home-overview) .gap-amount-units button[aria-pressed="true"] { background: var(--lp-green); border-color: var(--lp-green); color: #ffffff; }
 #app .main-content:not(.home-overview) .calculator-sent-criteria { border-radius: 999px; background: var(--lp-soft); }
-/* calculator 조건 카드 왼쪽: 지금 보고 있는 조직(← 누르면 월간 관리) */
+/* calculator 조건 카드 왼쪽: 지금 보고 있는 사업부 이름(← 누르면 월간 관리) */
 #app .main-content:not(.home-overview) .calculator-org { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; white-space: nowrap; }
 #app .main-content:not(.home-overview) .calculator-org-title { font-size: 18px; }
-#app .main-content:not(.home-overview) .calculator-org-code { color: var(--lp-ink-3); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 #app .main-content:not(.home-overview) .status-tabs button {
   border-radius: 999px;

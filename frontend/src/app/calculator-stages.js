@@ -18,5 +18,3 @@ export function calculatorStageCounts(items) {
 }
 // Received replies are reviewed in detail; direct approval applies before requesting an explanation.
 export const canSelectForReview = item => ['검토 필요', '검토 완료'].includes(item.status)
-// 검토 항목으로 담을 수 있는 항목: 소명 요청 전 + 회신 도착(재검토 필요). 회신 도착은 일괄 요청·승인 대상은 아니다
-export const canOpenForReview = item => ['검토 필요', '검토 완료', '재검토 필요'].includes(item.status)

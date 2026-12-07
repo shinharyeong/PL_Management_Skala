@@ -1,7 +1,7 @@
 <script setup>
 import copy from './copy-text.js'
 import {hierarchyTableRows,expandedGapItems} from './hierarchy-table-rows.js'
-import { calculatorStage, calculatorStages, canOpenForReview } from './calculator-stages.js'
+import { calculatorStage, calculatorStages, canSelectForReview } from './calculator-stages.js'
 import { computed, ref, onMounted, onBeforeUnmount, useId } from 'vue'
 import { gapColumnMinimums, resizeGapColumn, fitGapColumns } from './resizable-columns.js'
 import { compare } from './exact-money.js'
@@ -76,7 +76,7 @@ const signed = value => value == null ? '비교값 없음' : `${compare(value,'0
 const gapDirection = value => value == null || compare(value, '0') === 0 ? 'is-neutral' : compare(value, '0') > 0 ? 'is-increase' : 'is-decrease'
 const signedRate = value => value == null ? '산정 불가' : `${compare(value,'0')>0?'+':''}${value}%`
 const tone = status => props.groupedStatuses ? calculatorStages.find(stage => stage.label === calculatorStage(status))?.tone || 'excluded' : statusTones[statuses.indexOf(status)] || 'excluded'
-const selectable = row => props.editable && canOpenForReview(row)
+const selectable = row => props.editable && canSelectForReview(row)
 const selectableRows = computed(() => groupedRows.value.filter(row=>row.id).filter(selectable))
 const allSelected = computed(() => selectableRows.value.length > 0 && selectableRows.value.every(row => props.selected.includes(row.id)))
 // Each gutter spans its descendants and closing row. Every data row keeps the
