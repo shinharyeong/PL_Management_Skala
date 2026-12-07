@@ -314,22 +314,28 @@ class AppIntegrationTests(unittest.TestCase):
             self.assertEqual(monthly["organizations"][0]["gapWon"], "-520000000")
             self.assertEqual(monthly["organizations"][0]["planWon"], "1050000000")
             scope = monthly["explanationScope"]
-            self.assertEqual((scope["acceptedCount"], scope["reviewingCount"], scope["previewLimitPerStatus"]), (4, 4, 3))
+            self.assertEqual((scope["acceptedCount"], scope["reviewingCount"], scope["previewLimitPerStatus"]), (4, 4, None))
+            self.assertEqual((scope["caseCoverage"], scope["returnedAcceptedCount"], scope["returnedReviewingCount"]), ("COMPLETE", 4, 4))
+            self.assertIs(scope["planSubmissionVerified"], False)
+            self.assertEqual(scope["relationship"], "SAME_ORGANIZATION_MONTH_COMPARISON")
+            self.assertTrue(scope["message"])
             accepted, reviewing = [row["explanationCases"] for row in monthly["organizations"]]
-            self.assertEqual([case["explanationId"] for case in accepted], ["10", "11", "12"])
+            self.assertEqual([case["explanationId"] for case in accepted], ["10", "11", "12", "13"])
             self.assertEqual(accepted[0], {
                 "id": "accepted:10", "explanationId": "10", "status": "ACCEPTED", "item": "상품 0",
-                "gapWon": "-300000000", "reason": reason[:220], "reasonTruncated": True, "year": 2026, "month": 11,
+                "gapWon": "-300000000", "reason": reason, "reasonTruncated": False, "year": 2026, "month": 11,
+                "masterId": "1", "organizationId": "20", "comparisonKey": "1:2026:11:ACTUAL_VS_PLAN:20",
                 "comparison": "ACTUAL_VS_PLAN",
             })
-            self.assertEqual(len(reviewing), 3)
+            self.assertEqual(len(reviewing), 4)
             self.assertEqual(reviewing[0], {
                 "id": "reviewing:1", "explanationId": None, "status": "REVIEWING", "item": "비용 0",
                 "gapWon": "20000000", "reason": None, "reasonTruncated": False, "year": 2026, "month": 11,
+                "masterId": "1", "organizationId": "30", "comparisonKey": "1:2026:11:ACTUAL_VS_PLAN:30",
                 "comparison": "ACTUAL_VS_PLAN",
             })
             self.assertEqual(overview["annual"], {"status": "AVAILABLE", "profitWon": "92000000000"})
-            self.assertNotIn("길이를 넘긴 상세 원문", response.text)
+            self.assertIn("길이를 넘긴 상세 원문", response.text)
             self.assertNotIn("내부 검토 원문", response.text)
             self.assertNotIn("수락 전 원문", response.text)
             self.assertEqual(client.get("/api/analyses").json(), {"items": []})
@@ -356,6 +362,8 @@ class AppIntegrationTests(unittest.TestCase):
             self.assertEqual(overview["monthly"]["status"], "AVAILABLE")
             self.assertEqual(overview["annual"], {"status": "UNAVAILABLE", "profitWon": None})
             self.assertIsNone(overview["monthly"]["explanationScope"]["acceptedCount"])
+            self.assertEqual(overview["monthly"]["explanationScope"]["caseCoverage"], "UNAVAILABLE")
+            self.assertIsNone(overview["monthly"]["explanationScope"]["returnedAcceptedCount"])
             self.assertTrue(all(not row["explanationCases"] for row in overview["monthly"]["organizations"]))
 
             self.business.pnl_errors = {"MONTH": 503}

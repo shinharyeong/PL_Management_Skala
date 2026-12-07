@@ -3,14 +3,15 @@ from copy import deepcopy
 from decimal import Decimal, ROUND_HALF_UP, localcontext
 import re
 
-from .workforce import MAX_HEADCOUNT, _cost, _decimal_text, _integer, _pay_rate
+from .workforce import HIRE_TYPES, MAX_ANNUAL_MAN_MONTHS, MAX_HEADCOUNT, _budget_cost, _cost, _event_cost, _decimal_text, _integer, _pay_rate
 from .workforce_baseline import load_workforce_baselines
 
 
 VIEWS = {"company", "control", "organizations", "explanations", "workforce"}
-FOCUSES = {"overview", "settings", "cost", "headcount", "profit"}
+FOCUSES = {"overview", "settings", "cost", "headcount", "profit", "drivers", "decision"}
 PATCH_FIELDS = {"settings", "scenarioUpdates", "replaceScenarios", "focus", "autoCalculate"}
-SETTING_FIELDS = {"year", "baselineMode", "profitTarget", "baselineHeadcount", "annualCostPerPersonWon", "annualTotalCostWon"}
+SETTING_FIELDS = {"year", "baselineMode", "profitTarget", "baselineHeadcount", "annualCostPerPersonWon", "annualTotalCostWon",
+                  "requiredAnnualManMonths", "maxAdditionalCostWon"}
 
 
 def _text(value: object, label: str, maximum: int, *, empty: bool = False) -> str:
@@ -71,6 +72,27 @@ def _draft_id(value: object, label: str) -> str:
     return value
 
 
+def _draft_constraints(value: object) -> dict:
+    """입력 중인 연간 필요량과 표시 단위 금액을 추정 없이 대화 문맥에 보존한다.
+
+    Args: value 선택적인 조건 초안 객체. 값은 문자열이며 빈 입력을 허용한다.
+    Returns: 지정된 키와 검증한 문자열만 담은 독립 객체.
+    Raises: ValueError 미허용 키·타입·길이·필요량 범위·금액 문자 오류.
+    Side Effects: 없음. 표시 단위 금액을 계산하거나 비어 있는 조건을 채우지 않는다.
+    """
+    if not isinstance(value, dict) or set(value) - {"requiredAnnualManMonths", "maxAdditionalCostWon"}:
+        raise ValueError("인력 조건 문맥에는 연간 총 필요 M/M과 연간 추가 인건비 한도만 전달해 주세요.")
+    result = {}
+    if "requiredAnnualManMonths" in value:
+        required = value["requiredAnnualManMonths"]
+        if not isinstance(required, str):
+            raise ValueError("필요 M/M 초안은 정수 문자열이나 빈 값이어야 합니다.")
+        result["requiredAnnualManMonths"] = _draft_integer(required, "연간 총 필요 M/M", 0, MAX_ANNUAL_MAN_MONTHS)
+    if "maxAdditionalCostWon" in value:
+        result["maxAdditionalCostWon"] = _draft_money(value["maxAdditionalCostWon"])
+    return result
+
+
 def _target(value: object, organization_ids: set[str]) -> str:
     """화면에서 확인된 조직 또는 전사·미연결 범위만 허용한다.
 
@@ -87,13 +109,13 @@ def _target(value: object, organization_ids: set[str]) -> str:
 def validate_workforce_context(value: object) -> dict:
     """대화에 필요한 화면 초안만 복사하고 토큰·결과 등 미허용 필드를 거부한다.
 
-    Args: value 채팅의 선택적 workforceContext 객체.
+    Args: value 채팅의 선택적 workforceContext 객체. 조건 초안과 selectedMonth는 선택 사항이다.
     Returns: 정해진 필드·타입·개수·길이를 만족하는 독립 문맥 객체.
     Raises: ValueError 누락·추가 필드·타입·한도·조직·선택 식별자 오류.
     Side Effects: 없음. 모델·ERP·파일 접근과 계산을 하지 않는다.
     """
     fields = {"revision", "view", "draft", "organizations", "selectedScenarioId"}
-    if not isinstance(value, dict) or set(value) != fields:
+    if not isinstance(value, dict) or not fields.issubset(value) or set(value) - fields - {"selectedMonth"}:
         raise ValueError("인력 대화에는 현재 초안·선택 조직·화면 revision만 전달해 주세요.")
     revision = _integer(value["revision"], "인력 화면 revision", 0, 2_147_483_647)
     if not isinstance(value["view"], str) or value["view"] not in VIEWS:
@@ -111,7 +133,7 @@ def validate_workforce_context(value: object) -> dict:
         sanitized_organizations.append({"id": organization["id"], "name": _text(organization["name"], "조직명", 80)})
     draft = value["draft"]
     draft_fields = {"year", "moneyUnit", "baselineMode", "profitTarget", "baselineHeadcount", "annualCostPerPersonWon", "scenarios"}
-    if not isinstance(draft, dict) or set(draft) != draft_fields:
+    if not isinstance(draft, dict) or not draft_fields.issubset(draft) or set(draft) - draft_fields - {"constraints"}:
         raise ValueError("인력 초안에는 기준 설정과 시나리오만 전달해 주세요.")
     if draft["moneyUnit"] not in ("won", "manwon", "eok") or draft["baselineMode"] not in ("mock", "manual"):
         raise ValueError("인력 초안의 금액 단위와 기준 모드를 확인해 주세요.")
@@ -120,6 +142,8 @@ def validate_workforce_context(value: object) -> dict:
         "profitTarget": _target(draft["profitTarget"], organization_ids),
         "baselineHeadcount": _draft_integer(draft["baselineHeadcount"], "기준 인원", 0, MAX_HEADCOUNT),
         "annualCostPerPersonWon": _draft_money(draft["annualCostPerPersonWon"]), "scenarios": []}
+    if "constraints" in draft:
+        normalized["constraints"] = _draft_constraints(draft["constraints"])
     scenarios = draft["scenarios"]
     if not isinstance(scenarios, list) or len(scenarios) > 4:
         raise ValueError("인력 초안 시나리오는 네 개 이내여야 합니다.")
@@ -134,7 +158,8 @@ def validate_workforce_context(value: object) -> dict:
         scenario_ids.add(identifier)
         item = {"id": identifier, "name": _text(scenario["name"], "시나리오 이름", 40, empty=True), "events": []}
         for event in scenario["events"]:
-            if not isinstance(event, dict) or set(event) != {"id", "type", "count", "month", "annualCostPerPersonWon"} \
+            required_event = {"id", "type", "count", "month", "annualCostPerPersonWon"}
+            if not isinstance(event, dict) or not required_event.issubset(event) or set(event) - required_event - {"oneTimeCostPerPersonWon", "hireType"} \
                     or event["type"] not in ("HIRE", "EXIT"):
                 raise ValueError("입퇴사 초안 필드를 확인해 주세요.")
             event_id = _draft_id(event["id"], "입퇴사")
@@ -145,6 +170,12 @@ def validate_workforce_context(value: object) -> dict:
                 "count": _draft_integer(event["count"], "입퇴사 인원", 1, MAX_HEADCOUNT),
                 "month": _draft_integer(event["month"], "입퇴사 월", 1, 12),
                 "annualCostPerPersonWon": _draft_money(event["annualCostPerPersonWon"])})
+            if "oneTimeCostPerPersonWon" in event:
+                item["events"][-1]["oneTimeCostPerPersonWon"] = _draft_money(event["oneTimeCostPerPersonWon"])
+            if "hireType" in event:
+                if event["type"] != "HIRE" or not isinstance(event["hireType"], str) or event["hireType"] not in HIRE_TYPES:
+                    raise ValueError("채용 유형을 확인해 주세요.")
+                item["events"][-1]["hireType"] = event["hireType"]
         if "payAdjustment" in scenario:
             adjustment = scenario["payAdjustment"]
             if adjustment is None:
@@ -159,8 +190,11 @@ def validate_workforce_context(value: object) -> dict:
     selected_id = value["selectedScenarioId"]
     if not isinstance(selected_id, str) or (selected_id and selected_id not in scenario_ids):
         raise ValueError("선택한 인력 시나리오가 현재 초안에 없습니다.")
-    return {"revision": revision, "view": value["view"], "draft": normalized,
-            "organizations": sanitized_organizations, "selectedScenarioId": selected_id}
+    result = {"revision": revision, "view": value["view"], "draft": normalized,
+              "organizations": sanitized_organizations, "selectedScenarioId": selected_id}
+    if "selectedMonth" in value:
+        result["selectedMonth"] = _integer(value["selectedMonth"], "인력 보기 월", 0, 12)
+    return result
 
 
 def _annual_total(value: object) -> Decimal:
@@ -206,8 +240,8 @@ def _baseline_count(context: dict, settings: dict) -> int:
 def _settings_patch(value: object, context: dict) -> tuple[dict, list[str]]:
     """요청한 설정만 검사하고 전체 총액의 단가를 서버에서 정밀하게 도출한다.
 
-    Args: value 도구 설정 변경, context 검증된 현재 초안 문맥.
-    Returns: 정규화한 변경 설정과 총액 파생 시 반올림 안내.
+    Args: value 도구 설정 변경과 선택적 연간 판단 조건, context 검증된 현재 초안 문맥.
+    Returns: 정규화한 변경 설정과 총액 파생 시 반올림 안내. 조건의 null은 명시적 해제다.
     Raises: ValueError 필드·범위·상충 설정·미확인 조직·분모 오류. BusinessError 없는 목업 기준.
     Side Effects: 총액 파생 시 필요한 목업 JSON 읽기 외 부작용 없음.
     """
@@ -226,6 +260,11 @@ def _settings_patch(value: object, context: dict) -> tuple[dict, list[str]]:
         settings["baselineHeadcount"] = _integer(value["baselineHeadcount"], "기준 인원", 0, MAX_HEADCOUNT)
     if "annualCostPerPersonWon" in value:
         settings["annualCostPerPersonWon"] = _decimal_text(_cost(value["annualCostPerPersonWon"], "기준 연간 일인당 비용"))
+    if "requiredAnnualManMonths" in value:
+        settings["requiredAnnualManMonths"] = None if value["requiredAnnualManMonths"] is None else _integer(
+            value["requiredAnnualManMonths"], "연간 총 필요 M/M", 0, MAX_ANNUAL_MAN_MONTHS)
+    if "maxAdditionalCostWon" in value:
+        settings["maxAdditionalCostWon"] = None if value["maxAdditionalCostWon"] is None else _decimal_text(_budget_cost(value["maxAdditionalCostWon"]))
     if "annualTotalCostWon" in value:
         if "annualCostPerPersonWon" in value:
             raise ValueError("연간 총인건비와 일인당 비용 중 사용자가 지정한 한 가지 기준만 전달해 주세요.")
@@ -269,9 +308,9 @@ def _scenario_patch(value: object, existing_ids: set[str], replace: bool) -> dic
             raise ValueError("시나리오의 입퇴사 변경은 스물네 개 이내로 지정해 주세요.")
         events = []
         for event in value["events"]:
-            if not isinstance(event, dict) or set(event) - {"type", "count", "month", "annualCostPerPersonWon"} \
+            if not isinstance(event, dict) or set(event) - {"type", "count", "month", "annualCostPerPersonWon", "oneTimeCostPerPersonWon", "hireType"} \
                     or not {"type", "count", "month"}.issubset(event) or event["type"] not in ("HIRE", "EXIT"):
-                raise ValueError("입퇴사 변경에는 구분·인원·월과 선택적 채용 단가만 지정해 주세요.")
+                raise ValueError("입퇴사 변경에는 구분·인원·월과 선택적 채용 유형·단가·일회성 비용만 지정해 주세요.")
             normalized = {"type": event["type"],
                 "count": None if event["count"] is None else _integer(event["count"], "입퇴사 인원", 1, MAX_HEADCOUNT),
                 "month": None if event["month"] is None else _integer(event["month"], "입퇴사 월", 1, 12)}
@@ -279,6 +318,12 @@ def _scenario_patch(value: object, existing_ids: set[str], replace: bool) -> dic
                 if event["type"] == "EXIT":
                     raise ValueError("퇴직에는 기준 인력 비용을 사용하므로 별도 단가를 지정하지 않습니다.")
                 normalized["annualCostPerPersonWon"] = _decimal_text(_cost(event["annualCostPerPersonWon"], "채용자 연간 일인당 비용"))
+            if "oneTimeCostPerPersonWon" in event:
+                normalized["oneTimeCostPerPersonWon"] = _decimal_text(_event_cost(event["oneTimeCostPerPersonWon"]))
+            if "hireType" in event:
+                if event["type"] != "HIRE" or not isinstance(event["hireType"], str) or event["hireType"] not in HIRE_TYPES:
+                    raise ValueError("채용 유형은 입사 항목의 일반·신입·경력·계약 중에서 지정해 주세요.")
+                normalized["hireType"] = event["hireType"]
             events.append(normalized)
         result["events"] = events
     if "payAdjustment" in value:
@@ -299,12 +344,12 @@ def _scenario_patch(value: object, existing_ids: set[str], replace: bool) -> dic
 def prepare_workforce_preview(args: object, context: dict, run_id: str) -> tuple[dict, list[str]]:
     """도구가 선택한 인력 변경을 현재 화면 revision에 묶인 적용 요청으로 만든다.
 
-    Args: args 도구 변경 인자, context 검증한 현재 초안, run_id 서버 실행 ID.
-    Returns: workspaceSelection 객체와 필요한 단가 반올림 안내.
+    Args: args 도구 변경 인자와 선택적 보기 월 selectedMonth, context 검증한 현재 초안, run_id 서버 실행 ID.
+    Returns: workspaceSelection 객체와 필요한 단가 반올림 안내. 생략한 조건·보기 월은 patch에 넣지 않는다.
     Raises: ValueError 잘못된 변경 구조·중복 ID·개수·타입. BusinessError 없는 목업 기준.
     Side Effects: 총액 변환에 필요한 고정 목업 JSON만 읽는다. 계산 실행·ERP 쓰기·파일 생성 없음.
     """
-    if not isinstance(args, dict) or set(args) != PATCH_FIELDS:
+    if not isinstance(args, dict) or not PATCH_FIELDS.issubset(args) or set(args) - PATCH_FIELDS - {"selectedMonth"}:
         raise ValueError("설정·시나리오 변경·전체 교체 여부·보기·계산 요청을 모두 지정해 주세요.")
     if type(args["replaceScenarios"]) is not bool or type(args["autoCalculate"]) is not bool \
             or not isinstance(args["focus"], str) or args["focus"] not in FOCUSES:
@@ -320,6 +365,8 @@ def prepare_workforce_preview(args: object, context: dict, run_id: str) -> tuple
         raise ValueError("시나리오 변경 ID가 중복되었거나 전체 시나리오가 네 개를 넘습니다.")
     patch = {"settings": settings, "scenarioUpdates": updates, "replaceScenarios": args["replaceScenarios"],
              "focus": args["focus"], "autoCalculate": args["autoCalculate"]}
+    if "selectedMonth" in args:
+        patch["selectedMonth"] = _integer(args["selectedMonth"], "인력 보기 월", 0, 12)
     return {"view": "workforce", "selectedRunId": run_id, "expectedWorkforceRevision": context["revision"],
             "workforcePatch": patch}, warnings
 
@@ -337,10 +384,14 @@ def workforce_preview_facts(observation: dict) -> list[dict]:
     prefix = "/selection/workforcePatch"
     labels = {"year": ("가정 연도", "YEAR", "년"), "baselineHeadcount": ("기준 인원 가정", "COUNT", "명"),
               "annualCostPerPersonWon": ("일인당 연간 인건비 가정", "WON", "원"),
-              "annualTotalCostWon": ("전체 연간 인건비 입력 가정", "WON", "원")}
+              "annualTotalCostWon": ("전체 연간 인건비 입력 가정", "WON", "원"),
+              "requiredAnnualManMonths": ("연간 총 필요 M/M 가정", "MAN_MONTH", "M/M"),
+              "maxAdditionalCostWon": ("연간 추가 인건비 한도 가정", "WON", "원")}
     for key, value in patch.get("settings", {}).items():
-        if key in labels:
+        if key in labels and value is not None:
             values.append((f"{prefix}/settings/{key}", "인력 기준", *labels[key], value))
+    if patch.get("selectedMonth", 0) > 0:
+        values.append((f"{prefix}/selectedMonth", "인력 보기", "선택한 보기 월", "MONTH", "월", patch["selectedMonth"]))
     for index, item in enumerate(patch.get("scenarioUpdates", [])):
         base = f"{prefix}/scenarioUpdates/{index}"
         subject = item.get("name") or "선택 시나리오"
@@ -353,6 +404,8 @@ def workforce_preview_facts(observation: dict) -> list[dict]:
                 values.append((f"{path}/month", subject, f"{kind} 반영 월 가정", "MONTH", "월", event["month"]))
             if "annualCostPerPersonWon" in event:
                 values.append((f"{path}/annualCostPerPersonWon", subject, "채용자 연간 일인당 비용 가정", "WON", "원", event["annualCostPerPersonWon"]))
+            if "oneTimeCostPerPersonWon" in event:
+                values.append((f"{path}/oneTimeCostPerPersonWon", subject, f"{kind} 일인당 일회성 비용 가정", "WON", "원", event["oneTimeCostPerPersonWon"]))
         adjustment = item.get("payAdjustment")
         if adjustment:
             values.append((f"{base}/payAdjustment/ratePercent", subject, "전체 인건비 증감률 가정", "PERCENT", "%", adjustment["ratePercent"]))

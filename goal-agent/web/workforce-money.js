@@ -92,6 +92,29 @@ function boundedMoney(amount) {
 }
 
 /**
+ * 추가 인건비 한도의 영 값과 전체 조직 예산 상한을 확인한다.
+ * Args: amount(BigInt 마이크로 원). Returns: 같은 정수.
+ * Raises: Error 음수 또는 10의 18승 원 초과. Side Effects: 없음.
+ */
+function boundedBudget(amount) {
+  if (amount < 0n || amount > 1000000000000000000n * MICRO_WON) throw new Error('추가 인건비 한도는 0원 이상, 10의 18승 원 이하로 입력해 주세요.');
+  return amount;
+}
+
+/**
+ * 공통 금액 문법을 반올림 없이 읽고 개별 비용과 예산 검증에서 재사용한다.
+ * Args: value(숫자·한국 단위 문자열), unit(선택 단위). Returns: BigInt 마이크로 원.
+ * Raises: Error 단위·입력 문법·정밀도 오류. Side Effects: 없음.
+ */
+function moneyMicros(value, unit) {
+  const power = unitPower(unit);
+  if (typeof value !== 'string' || value.length > 160 || !value.trim()) throw new Error(INPUT_ERROR);
+  const raw = value.trim(), explicitWon = raw.endsWith('원');
+  const amount = explicitWon ? raw.slice(0, -1).trim() : raw;
+  return /[억만천백십]/.test(amount) ? koreanMicroWon(amount) : decimalMicroWon(amount, explicitWon ? 0 : power);
+}
+
+/**
  * 고정 자릿수 정수를 불필요한 소수 영이 없는 십진 문자열로 표시한다.
  * Args: amount(양수 BigInt), places(소수 자릿수).
  * Returns: 지수 표기·쉼표 없는 정확한 십진 문자열. Raises: 없음.
@@ -112,13 +135,27 @@ function decimalText(amount, places) {
  * Side Effects: 없음. 원본·파일·네트워크를 변경하지 않고 반올림하지 않는다.
  */
 export function parseWorkforceMoney(value, unit = 'won') {
+  return decimalText(boundedMoney(moneyMicros(value, unit)), 6);
+}
+
+/**
+ * 영 예산을 미입력과 구분하며 추가 인건비 한도를 정확한 원 문자열로 변환한다.
+ * Args: value(예산 입력), unit(단위 없는 숫자의 선택 단위).
+ * Returns: 0 이상인 원 문자열. Raises: Error 문법·정밀도·범위 오류. Side Effects: 없음.
+ */
+export function parseWorkforceBudget(value, unit = 'won') {
+  return decimalText(boundedBudget(moneyMicros(value, unit)), 6);
+}
+
+/**
+ * 원 단위 예산을 공통 표시 단위로 환산하며 큰 금액과 영 값을 보존한다.
+ * Args: won(원 단위 숫자 문자열), unit(선택 단위).
+ * Returns: 정확한 표시 단위 문자열. Raises: Error 문법·단위·범위 오류. Side Effects: 없음.
+ */
+export function formatWorkforceBudget(won, unit = 'won') {
   const power = unitPower(unit);
-  if (typeof value !== 'string' || value.length > 160 || !value.trim()) throw new Error(INPUT_ERROR);
-  const raw = value.trim();
-  const explicitWon = raw.endsWith('원');
-  const amount = explicitWon ? raw.slice(0, -1).trim() : raw;
-  const micros = /[억만천백십]/.test(amount) ? koreanMicroWon(amount) : decimalMicroWon(amount, explicitWon ? 0 : power);
-  return decimalText(boundedMoney(micros), 6);
+  if (typeof won !== 'string' || won.length > 160) throw new Error(INPUT_ERROR);
+  return decimalText(boundedBudget(decimalMicroWon(won.trim(), 0)), power + 6);
 }
 
 /**

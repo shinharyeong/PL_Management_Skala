@@ -45,6 +45,26 @@ def patch(**changes: object) -> dict:
 class WorkforceChatValidationTests(unittest.TestCase):
     """모델 입력에 필요한 초안만 전달하고 설정 변경의 범위를 검증한다."""
 
+    def test_event_type_and_one_time_cost_survive_context_and_tool_facts(self) -> None:
+        """연속 대화에 명시 단위의 비용을 보존하고 도구 변경은 원 금액으로 검증한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 문맥·단위·근거 손실.
+        Side Effects: 메모리 도구 변경 검증만 수행한다.
+        """
+        context = workforce_context()
+        context["draft"]["scenarios"][0]["events"][0].update(hireType="EXPERIENCED", oneTimeCostPerPersonWon="150만원")
+        clean = validate_workforce_context(context)
+        self.assertEqual(clean["draft"]["scenarios"][0]["events"][0]["oneTimeCostPerPersonWon"], "150만원")
+        selected, _ = prepare_workforce_preview(patch(scenarioUpdates=[{"id": "scenario-a", "events": [
+            {"type": "HIRE", "count": 100, "month": 7, "hireType": "EXPERIENCED", "oneTimeCostPerPersonWon": "1500000"}]}]), clean, "run")
+        event = selected["workforcePatch"]["scenarioUpdates"][0]["events"][0]
+        self.assertEqual(event["oneTimeCostPerPersonWon"], "1500000")
+        self.assertEqual(event["hireType"], "EXPERIENCED")
+        facts = fact_catalog({"id": "event-cost", "tool": "update_workforce_preview", "label": "조건 변경", "data": {"selection": selected}})
+        self.assertTrue(any(item["path"].endswith("/oneTimeCostPerPersonWon") and item["value"] == "1500000" for item in facts))
+        with self.assertRaises(ValueError):
+            prepare_workforce_preview(patch(scenarioUpdates=[{"id": "scenario-a", "events": [{"type": "EXIT", "count": 1, "month": 7, "hireType": "NEW_GRAD"}]}]), clean, "run")
+
     def test_context_preserves_draft_values_and_is_independent(self) -> None:
         """입력 중인 문자열과 빈 월을 보존하며 결과와 원본이 객체를 공유하지 않는다.
 
@@ -77,6 +97,102 @@ class WorkforceChatValidationTests(unittest.TestCase):
         for value in cases:
             with self.subTest(keys=list(value)), self.assertRaises(ValueError):
                 validate_workforce_context(value)
+
+    def test_constraint_and_selected_month_context_preserves_units_without_inference(self) -> None:
+        """조건 초안과 보기 월은 입력 단위를 유지하고 빈 값·연간·영을 구분한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 빈 값 추정·단위 변환·문맥 경계 오류.
+        Side Effects: 메모리 입력 검증만 수행한다.
+        """
+        context = workforce_context()
+        context["selectedMonth"] = 0
+        context["draft"]["constraints"] = {"requiredAnnualManMonths": "", "maxAdditionalCostWon": "3천만원"}
+        self.assertEqual(validate_workforce_context(context), context)
+        context["selectedMonth"] = 7
+        context["draft"]["constraints"] = {"requiredAnnualManMonths": "0", "maxAdditionalCostWon": "0"}
+        self.assertEqual(validate_workforce_context(context), context)
+        invalid = [None, {"requiredAnnualManMonths": 0}, {"requiredAnnualManMonths": None},
+                   {"requiredAnnualManMonths": "12000001"}, {"requiredAnnualManMonths": "1.5"},
+                   {"maxAdditionalCostWon": 100}, {"maxAdditionalCostWon": "NaN"}, {"actualWon": "1"}]
+        for constraints in invalid:
+            candidate = deepcopy(context)
+            candidate["draft"]["constraints"] = constraints
+            with self.subTest(constraints=constraints), self.assertRaises(ValueError):
+                validate_workforce_context(candidate)
+        for month in (None, "7", True, -1, 13, 7.5):
+            with self.subTest(month=month), self.assertRaises(ValueError):
+                validate_workforce_context({**context, "selectedMonth": month})
+
+    def test_constraint_patch_accepts_zero_clears_and_does_not_override_mock_baseline(self) -> None:
+        """연간 판단 조건만 바꾸면 기준 모드를 바꾸지 않고 null 해제를 그대로 전달한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 기준 전환·범위 복사·조건 정규화 오류.
+        Side Effects: 메모리 부분 변경 생성만 수행한다.
+        """
+        context = workforce_context()
+        context["draft"]["constraints"] = {"requiredAnnualManMonths": "48600", "maxAdditionalCostWon": "500000"}
+        for settings in ({"requiredAnnualManMonths": 0, "maxAdditionalCostWon": "0"},
+                         {"requiredAnnualManMonths": None, "maxAdditionalCostWon": None},
+                         {"profitTarget": "8"}, {"year": 2027},
+                         {"profitTarget": "8", "requiredAnnualManMonths": 4200}):
+            with self.subTest(settings=settings):
+                selected, warnings = prepare_workforce_preview(patch(settings=settings, focus="decision"), context, "run")
+                self.assertEqual(selected["workforcePatch"]["settings"], settings)
+                self.assertNotIn("baselineMode", selected["workforcePatch"]["settings"])
+                self.assertEqual(warnings, [])
+        selected, _ = prepare_workforce_preview(patch(settings={"maxAdditionalCostWon": "0000.250000"}), context, "run")
+        self.assertEqual(selected["workforcePatch"]["settings"], {"maxAdditionalCostWon": "0.25"})
+        for settings in ({"requiredAnnualManMonths": "100"}, {"requiredAnnualManMonths": True},
+                         {"requiredAnnualManMonths": 12000001}, {"maxAdditionalCostWon": ""},
+                         {"maxAdditionalCostWon": "-1"}, {"maxAdditionalCostWon": "0.0000001"}):
+            with self.subTest(settings=settings), self.assertRaises(ValueError):
+                prepare_workforce_preview(patch(settings=settings), context, "run")
+
+    def test_new_views_and_month_selection_stay_optional_in_tool_contract(self) -> None:
+        """원인·조건 보기와 월 선택은 기존 시나리오를 수정하지 않고 별도 선택만 전달한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 보기 선택·스키마 호환성 오류.
+        Side Effects: 메모리 계약 확인만 수행한다.
+        """
+        context = workforce_context()
+        for focus, month in (("drivers", 7), ("decision", 0), ("cost", 12)):
+            args = patch(focus=focus, selectedMonth=month, autoCalculate=False)
+            selection, _ = prepare_workforce_preview(args, context, "run")
+            self.assertEqual(selection["workforcePatch"], args)
+        legacy, _ = prepare_workforce_preview(patch(), context, "run")
+        self.assertNotIn("selectedMonth", legacy["workforcePatch"])
+        tool = next(tool for tool in TOOLS if tool["name"] == "update_workforce_preview")
+        self.assertNotIn("selectedMonth", tool["parameters"]["required"])
+        settings = tool["parameters"]["properties"]["settings"]
+        self.assertNotIn("requiredAnnualManMonths", settings.get("required", []))
+        self.assertNotIn("maxAdditionalCostWon", settings.get("required", []))
+        for month in (None, True, "7", -1, 13):
+            with self.subTest(month=month), self.assertRaises(ValueError):
+                prepare_workforce_preview(patch(selectedMonth=month), context, "run")
+
+    def test_constraint_facts_distinguish_assumptions_and_ignore_cleared_values(self) -> None:
+        """조건 도구 근거는 필요량·한도 가정만 표시하고 충족 판정이나 해제 숫자를 만들지 않는다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 단위·미근거 판정·null 변환 오류.
+        Side Effects: 분석·관찰 메모리만 변경한다.
+        """
+        for settings, expected in (({"requiredAnnualManMonths": 48600, "maxAdditionalCostWon": "5000000000"},
+                                    {("MAN_MONTH", "48600M/M"), ("WON", "5000000000원"), ("MONTH", "7월")}),
+                                   ({"requiredAnnualManMonths": None, "maxAdditionalCostWon": None}, {("MONTH", "7월")})):
+            analysis, run, business = fixture()
+            run["workforceContext"] = workforce_context()
+            observation = Agent(Config(), business, analysis, run).update_workforce_preview(
+                patch(settings=settings, focus="decision", selectedMonth=7))
+            facts = fact_catalog(observation)
+            self.assertEqual({(fact["unit"], fact["display"]) for fact in facts}, expected)
+            self.assertNotIn("decision", observation["data"])
+            self.assertEqual(observation["data"]["calculationStatus"], "NOT_RUN")
+            if "requiredAnnualManMonths" in settings and settings["requiredAnnualManMonths"] is not None:
+                mm = next(fact for fact in facts if fact["unit"] == "MAN_MONTH")
+                answer, used = render_answer(f"필요량은 [[{mm['id']}]] 가정입니다.", [observation], [observation["id"]])
+                self.assertIn("48600M/M", answer)
+                self.assertEqual(used, [mm])
+            business.query.assert_not_awaited()
 
     def test_partial_scenario_change_keeps_id_and_does_not_reset_other_fields(self) -> None:
         """인원·월·전체 인건비 변경은 지정한 안의 지정 필드만 반환한다.
@@ -222,11 +338,16 @@ class WorkforceGraphTests(unittest.IsolatedAsyncioTestCase):
         """
         analysis, _, business = fixture()
         context = workforce_context()
+        context["draft"]["moneyUnit"] = "won"
         requests = [
             ("200명으로 바꿔", patch(scenarioUpdates=[{"id": "scenario-a", "events": [{"type": "HIRE", "count": 200, "month": 7}]}])),
             ("전체 인건비 5% 올려", patch(scenarioUpdates=[{"id": "scenario-a", "payAdjustment": {"month": None, "ratePercent": "5"}}], focus="cost")),
             ("8월부터", patch(scenarioUpdates=[{"id": "scenario-a", "payAdjustment": {"month": 8, "ratePercent": "5"}}], focus="cost")),
             ("인건비 증감 보여줘", patch(focus="cost", autoCalculate=False)),
+            ("연간 필요량 48600 MM과 추가 인건비 한도 50억으로 비교해줘", patch(
+                settings={"requiredAnnualManMonths": 48600, "maxAdditionalCostWon": "5000000000"}, focus="decision")),
+            ("7월 인건비 원인 보여줘", patch(focus="drivers", selectedMonth=7, autoCalculate=False)),
+            ("추가 인건비 한도 해제해줘", patch(settings={"maxAdditionalCostWon": None}, focus="decision")),
         ]
         for index, (message, args) in enumerate(requests):
             run = {"id": f"run-{index}", "trace": [], "usage": {"inputTokens": 0, "outputTokens": 0}, "workforceContext": deepcopy(context)}
@@ -245,6 +366,11 @@ class WorkforceGraphTests(unittest.IsolatedAsyncioTestCase):
                     scenario["events"] = [{"id": "event-a", "annualCostPerPersonWon": "", **event} for event in update["events"]]
                 if "payAdjustment" in update:
                     scenario["payAdjustment"] = deepcopy(update["payAdjustment"])
+            for key in ("requiredAnnualManMonths", "maxAdditionalCostWon"):
+                if key in args["settings"]:
+                    context["draft"].setdefault("constraints", {})[key] = "" if args["settings"][key] is None else str(args["settings"][key])
+            if "selectedMonth" in args:
+                context["selectedMonth"] = args["selectedMonth"]
             context["revision"] += 1
             analysis["revision"] += 1
         self.assertEqual(context["draft"]["scenarios"][1], {"id": "scenario-b", "name": "현행 유지", "events": []})

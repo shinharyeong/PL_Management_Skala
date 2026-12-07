@@ -4,14 +4,25 @@ import { displayFactText } from './display-numbers.js';
 import { startReview, sameRevision, templateSelectionUpdate } from './review-flow.js';
 import { templatePreviewMarkup } from './template-preview.js';
 import { exactWon, monthlyPnlReport, monthlyPnlMarkup, monthlyPnlAnswer } from './monthly-pnl.js';
+import { pnlAnswerReport } from './pnl-answer-data.js';
+import { explanationAnswerReport } from './explanation-answer-data.js';
+import { pnlResponseMarkup } from './pnl-answer-view.js';
 import { dashboardMarkup, dashboardQuestion } from './dashboard-view.js';
 import { followupMarkup, followupPlanText, updateFollowupAction } from './followup-view.js';
 import { monthlyReportMarkup } from './monthly-report-view.js';
 import { initialWorkforceDraft, workforceMarkup, workforceLinkMarkup, workforceBaselineMarkup } from './workforce-view.js';
-import { currentWorkspaceSelection, presetWorkforceDraft, updateWorkforceField, editWorkforceRows, workforcePayload, workforceProfitRequest, selectedWorkforceBaseline, workforceChatContext, applyWorkforcePatch, createWorkforceEditor, applyWorkforceInlineField } from './workforce-state.js';
-import { workforceMoneyHint } from './workforce-money.js';
+import { currentWorkspaceSelection, presetWorkforceDraft, updateWorkforceField, editWorkforceRows, workforcePayload, workforceProfitRequest, selectedWorkforceBaseline, workforceChatContext, applyWorkforcePatch, createWorkforceEditor, applyWorkforceInlineField, createWorkforceComposer, applyWorkforceComposer, duplicateWorkforceScenario } from './workforce-state.js';
+import { workforceMoneyHint, parseWorkforceBudget } from './workforce-money.js';
 import { workforceProfitMarkup } from './workforce-profit-view.js';
 import { workforceChatMarkup, agentAnswerMarkup } from './workforce-chat-view.js';
+import { workforceAnswerMarkup } from './workforce-answer-view.js';
+import { workforceScenarioStudioMarkup } from './workforce-scenario-view.js';
+import { installPnlSceneMotion } from './pnl-scene-motion.js';
+import { workflowMarkup, initialWorkflowDraft, workflowPreviewPayload } from './workflow-view.js';
+import { installPanelFocus } from './panel-focus.js';
+import { readWorkspaceRecords, saveWorkspaceRecord, annotateWorkspaceRecord, removeWorkspaceRecord } from './workspace-archive.js';
+import { workspaceArchiveList, workspaceArchiveDetail } from './workspace-archive-view.js';
+import { workforceExecutiveReportMarkup } from './workforce-executive-report.js';
 
 const state = { config: null, actor: null, bases: [], year: null, analysis: null, busy: false, run: null, epoch: 0, report: null, draft: '', draftRevision: null, draftEvidenceId: null, followup: null, history: [], templates: [], templateCursor: null, templatePreview: null, reportModePreference: 'decision', templateChoice: null, templateSuggestionKey: '', pendingTemplateSelection: null };
 let toastTimer;
@@ -20,11 +31,43 @@ const monthlyState = { selected: '', evidenceId: '' };
 const intentState = { pending: '', activeRequest: '', status: '', actions: [] };
 const dashboard = { view: 'dashboard', context: null, request: null, key: '', snapshot: null, status: 'signed-out', message: '', organizationMetric: 'actual' };
 const timeline = { request: null, key: '', basis: null, snapshot: null, status: 'signed-out', message: '', organizationId: '' };
-const workspace = { view: 'company', selectionKey: '', patchAppliedRunId: '', draft: initialWorkforceDraft(), result: null, previousResult: null, error: '', revision: 0, profitScenarioId: '', profitContextInitialized: false, baselineContext: { status: 'idle', catalog: null, error: '' }, focus: 'overview', chatFocus: 'overview', notice: '', editor: null, eventId: '' };
+const workflow = { revision: 0, key: '', context: null, previousContext: null, draft: null, preview: null, result: null, status: 'idle', error: '', busy: false, request: null };
+const workspace = { view: 'company', surface: 'dashboard', homeExpanded: false, homeRelation: 'company', homeOrganizationId: '', selectionKey: '', patchAppliedRunId: '', draft: initialWorkforceDraft(), result: null, previousResult: null, error: '', revision: 0, profitScenarioId: '', referenceScenarioId: '', profitContextInitialized: false, baselineContext: { status: 'idle', catalog: null, error: '' }, focus: 'overview', chatFocus: 'overview', notice: '', editor: null, eventId: '', selectedMonth: 0, composerMode: 'choose', composerEditor: null, composerOpen: false };
 let workforceBaselineRequest = null;
 let workforceBaselineKey = '';
 let caseRequest = null;
 let sourceEvidenceIds = null;
+let panelFocus = null;
+const archive = { error: '', selectedId: '' };
+let workforceAnswer = null;
+const workforceEditingLocks = new WeakMap();
+
+/**
+ * 현재 업무 서버와 로그인 ID로 브라우저 보관 범위를 지정한다.
+ * Args: 없음. Returns: 계정별 범위 문자열. Raises: Error 로그인 없음.
+ * Side Effects: 없음. 인증 토큰·비밀번호를 보관 키에 쓰지 않는다.
+ */
+function archiveOwner() {
+  if (!state.actor?.id) throw new Error('계정을 연결한 뒤 기록을 열어 주세요.');
+  return `${state.config?.businessUrl || 'business'}|${state.actor.id}`;
+}
+
+/**
+ * 완료한 결과를 계정별로 보관하고 저장 실패는 현재 결과를 보존한 채 알린다.
+ * Args: input(검증을 마친 결과와 기준·유형·선택적 ID).
+ * Returns: 저장 기록 또는 null. Raises: 없음.
+ * Side Effects: 브라우저의 해당 계정 보관 키만 기록한다. ERP·업무 요청은 변경하지 않는다.
+ */
+function rememberWorkspace(input) {
+  if (!state.actor) return null;
+  try {
+    const record = saveWorkspaceRecord(archiveOwner(), { createdAt: new Date().toISOString(),
+      id: `${input.type}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`, ...input }, globalThis.localStorage);
+    archive.error = ''; text('historyBtn', '기록'); return record;
+  } catch (error) {
+    archive.error = error.message; text('historyBtn', '기록 · 저장 확인'); return null;
+  }
+}
 
 /**
  * 고정된 화면 ID의 요소를 찾는다.
@@ -46,6 +89,13 @@ function text(id, value) { const node = $(id); if (node) node.textContent = valu
  * Side Effects: 대시보드 DOM만 갱신한다.
  */
 function renderDashboard(force = false) {
+  panelFocus?.close(false);
+  syncWorkforceAnswer();
+  const focusBasis = state.bases.find(item => String(item.id) === $('basisSelect').value);
+  text('panelFocusBasis', focusBasis ? `현재 선택 · ${focusBasis.year}년 ${focusBasis.month}월 · ${focusBasis.label}` : '');
+  document.body.classList.toggle('workforce-mode', workspace.view === 'workforce');
+  document.body.classList.toggle('pnl-home-mode', workspace.view === 'company');
+  document.body.classList.toggle('pnl-graph-overview', workspace.view === 'company' && !workspace.homeExpanded);
   renderWorkforceChat();
   if (workspace.view === 'workforce') {
     if (!force && $('workforceForm')) {
@@ -55,23 +105,26 @@ function renderDashboard(force = false) {
         baselineContext: workspace.baselineContext, busy: state.busy || Boolean(state.run) });
       return;
     }
-    $('dashboardView').innerHTML = `<button type="button" class="text-btn workspace-back" data-workspace-view="company">← 전사 영업이익</button>${workforceMarkup({ draft: workspace.draft, result: workspace.result || workspace.previousResult, previewPending: Boolean(workspace.previousResult), busy: state.busy || Boolean(state.run), error: workspace.error, profitScenarioId: workspace.profitScenarioId, profitContext: workforceProfitContext(), baselineContext: workspace.baselineContext, focus: workspace.focus })}`;
+    $('dashboardView').innerHTML = `<button type="button" class="text-btn workspace-back" data-workspace-view="company">전사 영업이익</button>${workforceMarkup({ draft: workspace.draft, result: workspace.result || workspace.previousResult, previewPending: Boolean(workspace.previousResult), busy: state.busy || Boolean(state.run), error: workspace.error, profitScenarioId: workspace.profitScenarioId, referenceScenarioId: workspace.referenceScenarioId, profitContext: workforceProfitContext(), baselineContext: workspace.baselineContext, focus: workspace.focus, selectedMonth: workspace.selectedMonth, composerMode: workspace.composerMode, composerEditor: workspace.composerEditor, composerOpen: workspace.composerOpen })}`;
+    syncWorkforceEditingLocks();
     return;
   }
   const basis = state.bases.find(item => String(item.id) === $('basisSelect').value);
   const comparison = workspace.result?.profitComparison;
   const matching = comparison && basis && ['company', 'organizations'].includes(workspace.view)
+    && (workspace.view !== 'company' || (workspace.homeExpanded && workspace.homeRelation === 'company'))
     && comparison.basis.id === basis.id && comparison.basis.year === basis.year && comparison.basis.month === basis.month
     && (workspace.view === 'company' ? comparison.scope.type === 'COMPANY' : comparison.scope.type === 'ORGANIZATION');
   const overlay = matching ? workforceProfitMarkup({ result: workspace.result, selectedScenarioId: workspace.profitScenarioId,
     embedded: true, busy: state.busy || Boolean(state.run) }) : '';
   $('dashboardView').innerHTML = overlay + (matching && workspace.view === 'company' ? '' : dashboardMarkup({
-    displayMode: workspace.view,
+    displayMode: workspace.view, expanded: workspace.homeExpanded, relation: workspace.homeRelation, relationOrganizationId: workspace.homeOrganizationId,
     basis, snapshot: dashboard.snapshot, status: dashboard.status, message: dashboard.message,
     busy: state.busy || Boolean(state.run), organizationMetric: dashboard.organizationMetric,
     timeline: timeline.snapshot, timelineBasis: timeline.basis || basis, timelineStatus: timeline.status,
     timelineMessage: timeline.message, timelineOrganizationId: timeline.organizationId
   }));
+  renderWorkflow();
 }
 
 /**
@@ -93,6 +146,153 @@ function renderWorkforceChat() {
     baselineContext: workspace.baselineContext, focus: workspace.chatFocus, busy: state.busy || Boolean(state.run),
     error: workspace.error, notice: workspace.notice, editor: workspace.editor,
     selectedScenarioId: workspace.profitScenarioId || workspace.draft.scenarios[0]?.id || '', selectedEventId: workspace.eventId });
+  syncWorkforceEditingLocks();
+  syncWorkforceAnswer();
+}
+
+/**
+ * 보고서를 유지한 채 선택 중인 시나리오 구상 영역만 갱신한다.
+ * Args: 없음. Returns: 없음. Raises: 없음.
+ * Side Effects: 스튜디오 콘텐츠와 펼침 상태를 갱신한다. 계산·공유 초안 변경은 하지 않는다.
+ */
+function renderWorkforceComposer() {
+  const node = $('workforceScenarioStudioContent');
+  if (!node || workspace.view !== 'workforce') return;
+  node.innerHTML = workforceScenarioStudioMarkup({ draft: workspace.draft, selectedScenarioId: workspace.profitScenarioId,
+    selectedEventId: workspace.composerEditor?.eventId || '', mode: workspace.composerMode,
+    editor: workspace.composerEditor, busy: state.busy || Boolean(state.run) });
+  if (workspace.composerOpen && $('workforceScenarioStudio')) $('workforceScenarioStudio').open = true;
+  syncWorkforceEditingLocks();
+}
+
+/**
+ * 미적용 조건을 다른 입력 경로가 덮어쓰지 않도록 현재 편집기 밖의 제어만 잠근다.
+ * Args: 없음. Returns: 없음. Raises: 없음.
+ * Side Effects: disabled 상태만 갱신하며 취소·적용 뒤 기존 비활성 조건을 복원한다. 입력 포커스·값·DOM은 보존한다.
+ */
+function syncWorkforceEditingLocks() {
+  const composer = Boolean(workspace.composerEditor?.dirty), inline = Boolean(workspace.editor?.dirty);
+  const shared = '#yearSelect,#basisSelect,#refreshBasis,[data-workforce-field],[data-workforce-action],[data-workforce-chat],[data-workforce-edit-setting],[data-workforce-clear-constraint],[data-workforce-clear-profit],[data-workforce-select-scenario],[data-workforce-duplicate-scenario],[data-workforce-reference-scenario],[data-workforce-inline-scenario],[data-workforce-inline-event],[data-workforce-preview-scenario],[data-workforce-profit-scenario],#workforceForm button[type="submit"]';
+  const inlineControls = '[data-workforce-inline-field],[data-workforce-inline-step],[data-workforce-inline-value]';
+  const composerControls = '[data-workforce-compose-mode],[data-workforce-compose-scenario],[data-workforce-compose-event],[data-workforce-compose-field],[data-workforce-compose-value],[data-workforce-compose-apply]';
+  const groups = [[shared, composer || inline], [inlineControls, composer], [composerControls, inline]];
+  for (const [selector, locked] of groups) for (const node of document.querySelectorAll(selector)) {
+    if (locked) {
+      if (!workforceEditingLocks.has(node)) workforceEditingLocks.set(node, node.disabled);
+      node.disabled = true;
+    } else if (workforceEditingLocks.has(node)) {
+      node.disabled = state.busy || Boolean(state.run) || workforceEditingLocks.get(node);
+      workforceEditingLocks.delete(node);
+    }
+  }
+}
+
+/**
+ * 별도 편집 경로에 미적용 입력이 있으면 변경을 막고 적용·취소 방법을 알린다.
+ * Args: allowed(현재 계속 편집할 composer 또는 inline, 공통 설정은 빈 문자열).
+ * Returns: 다른 경로가 잠겨 있는지 여부. Raises: 없음.
+ * Side Effects: 잠긴 경우 안내만 표시하며 초안과 편집 값을 보존한다.
+ */
+function hasPendingWorkforceEdit(allowed = '') {
+  const pending = allowed !== 'composer' && workspace.composerEditor?.dirty || allowed !== 'inline' && workspace.editor?.dirty;
+  if (pending) toast('작성 중인 조건을 적용하거나 편집 취소 후 변경해 주세요.');
+  return Boolean(pending);
+}
+
+/**
+ * 조건 입력 중 포커스를 보존하면서 계산 버튼·누락 안내·금액 단위 확인을 갱신한다.
+ * Args: 없음. Returns: 없음. Raises: 없음.
+ * Side Effects: 구상 편집기의 버튼과 도움말 DOM만 갱신한다. 초안·계산값은 변경하지 않는다.
+ */
+function refreshWorkforceComposerControls() {
+  const editor = workspace.composerEditor, values = editor?.values || {}, mode = workspace.composerMode;
+  const monthMissing = !/^(?:[1-9]|1[0-2])$/.test(String(values.month ?? ''));
+  const missing = ['hire', 'exit'].includes(mode) ? !String(values.count ?? '').trim() || monthMissing
+    : mode === 'pay' ? !String(values.ratePercent ?? '').trim() || monthMissing : false;
+  const button = document.querySelector('[data-workforce-compose-apply]');
+  if (button) button.disabled = state.busy || Boolean(state.run) || !editor || editor.revision !== workspace.revision || missing;
+  const hint = document.querySelector('[data-workforce-compose-hint]');
+  if (hint) hint.textContent = missing ? mode === 'pay' ? '조정률과 적용월을 선택하세요.' : '인원과 적용월을 선택하세요.'
+    : '선택한 조건으로 인건비와 영업이익 영향을 다시 계산합니다.';
+  for (const node of document.querySelectorAll('[data-workforce-compose-money-hint]')) {
+    const field = node.dataset.workforceComposeMoneyHint, raw = String(values[field] ?? '').trim();
+    const unit = values.moneyUnit || workspace.draft.moneyUnit || 'won';
+    let zeroOneTimeCost = false;
+    try { zeroOneTimeCost = field === 'oneTimeCostPerPersonWon' && raw && parseWorkforceBudget(raw, unit) === '0'; } catch {}
+    node.textContent = zeroOneTimeCost ? '0원 · 별도 일회성 비용 없음' : raw ? workforceMoneyHint(raw, unit) || '금액과 단위를 확인하세요.'
+      : field === 'annualCostPerPersonWon' ? '현재 기준의 1인당 연간 인건비를 사용합니다.' : '미입력 시 별도 일회성 비용은 없습니다.';
+  }
+}
+
+/**
+ * 선택한 방향·운영안의 현재 조건을 독립 편집기로 펼친다.
+ * Args: mode(허용 운영 방향), scenarioId(선택안), eventId(선택 입퇴사 또는 생략).
+ * Returns: 없음. Raises: 없음. 잘못된 대상은 현재 입력에 오류로 표시한다.
+ * Side Effects: 편집 스냅샷·선택·DOM만 갱신하고 초안과 기존 보고서는 유지한다.
+ */
+function selectWorkforceComposer(mode, scenarioId = workspace.profitScenarioId, eventId = '') {
+  if (state.busy || state.run || workspace.view !== 'workforce') return;
+  if (hasPendingWorkforceEdit('composer')) return;
+  if (workspace.composerEditor?.dirty) { toast('작성 중인 조건을 반영하거나 편집 취소 후 전환해 주세요.'); return; }
+  try {
+    const editor = createWorkforceComposer(workspace.draft, mode, scenarioId, eventId);
+    workspace.composerMode = mode; workspace.composerEditor = { ...editor, revision: workspace.revision };
+    workspace.composerOpen = true; workspace.profitScenarioId = editor.scenarioId;
+    renderWorkforceComposer();
+  } catch (error) {
+    if (workspace.composerEditor) workspace.composerEditor.error = error.message;
+    renderWorkforceComposer();
+  }
+}
+
+/**
+ * 현재 운영안을 복제하고 조건이 완성된 경우 서버 비교를 다시 계산한다.
+ * Args: sourceId(복제할 운영안 ID). Returns: Promise<void>. Raises: 없음.
+ * Side Effects: 독립 ID의 초안 추가·순수 계산·화면 갱신. 기존 조건과 미적용 편집은 보존한다.
+ */
+async function duplicateWorkforceComparison(sourceId) {
+  if (state.busy || state.run || workspace.view !== 'workforce') return;
+  if (hasPendingWorkforceEdit('composer')) return;
+  if (workspace.composerEditor?.dirty) { toast('작성 중인 조건을 반영하거나 편집 취소 후 복제해 주세요.'); return; }
+  try {
+    const copied = duplicateWorkforceScenario(workspace.draft, sourceId), previous = workspace.result;
+    workspace.draft = copied.draft; invalidateWorkforceResult(); workspace.profitScenarioId = copied.scenarioId;
+    workspace.referenceScenarioId = sourceId; workspace.composerMode = 'choose'; workspace.composerEditor = null;
+    workspace.composerOpen = true; workspace.focus = 'overview';
+    workforcePayload(workspace.draft, workspace.baselineContext);
+    workforceProfitRequest(workspace.draft, workforceProfitContext());
+    workspace.previousResult = previous;
+    await perform(calculateWorkforce);
+  } catch (error) { workspace.error = error.message; renderDashboard(true); }
+}
+
+/**
+ * 선택 카드에서 완성한 조건을 한 번에 반영하고 기존 API로 보고서를 갱신한다.
+ * Args: 없음. Returns: 비동기 완료. Raises: 없음. 오류는 편집기 또는 기존 결과 안내에 표시한다.
+ * Side Effects: 검증 후 초안·revision·결과 갱신. 오래된 편집기·잘못된 입력은 이전 초안과 보고서를 보존한다.
+ */
+async function commitWorkforceComposer() {
+  if (state.busy || state.run || workspace.view !== 'workforce' || !workspace.composerEditor) return;
+  const editor = workspace.composerEditor;
+  try {
+    if (editor.revision !== workspace.revision) throw new Error('조건이 바뀌었습니다. 운영 방향을 다시 선택해 주세요.');
+    const next = applyWorkforceComposer(workspace.draft, editor);
+    if (JSON.stringify(next) === JSON.stringify(workspace.draft) && workspace.result) {
+      workspace.composerOpen = false; workspace.composerMode = 'choose'; workspace.composerEditor = null; renderDashboard(true); return;
+    }
+    const previous = workspace.result;
+    workspace.draft = next; invalidateWorkforceResult();
+    workspace.profitScenarioId = editor.scenarioId; workspace.eventId = editor.eventId;
+    workspace.profitContextInitialized = true; workspace.focus = 'overview';
+    try { workforcePayload(next, workspace.baselineContext); workforceProfitRequest(next, workforceProfitContext()); }
+    catch (missing) {
+      workspace.error = missing.message; workspace.composerOpen = true; renderDashboard(true); return;
+    }
+    workspace.previousResult = previous;
+    await perform(calculateWorkforce);
+  } catch (error) {
+    editor.error = error.message; workspace.composerEditor = editor; workspace.composerOpen = true; renderWorkforceComposer();
+  }
 }
 
 /**
@@ -103,6 +303,7 @@ function renderWorkforceChat() {
 async function commitWorkforceInlineField(field, value) {
   const editor = workspace.editor;
   if (!editor || state.busy || state.run || workspace.view !== 'workforce') return;
+  if (hasPendingWorkforceEdit('inline')) return;
   try {
     const next = applyWorkforceInlineField(workspace.draft, editor, field, value, workspace.baselineContext);
     const changed = JSON.stringify(next) !== JSON.stringify(workspace.draft);
@@ -132,7 +333,7 @@ async function commitWorkforceInlineField(field, value) {
  * Side Effects: 해당 설정을 펼치고 화면 스크롤만 변경한다.
  */
 function focusWorkforcePreview() {
-  const ids = { settings: 'workforceSettings', cost: 'workforceCost', headcount: 'workforceHeadcount', profit: 'workforceProfit' };
+  const ids = { settings: 'workforceBasis', cost: 'workforceCost', headcount: 'workforceHeadcount', profit: 'workforceProfit', drivers: 'workforceDrivers', decision: 'workforceDecision' };
   const target = $(ids[workspace.focus]);
   if (target && workspace.focus === 'settings') target.open = true;
   target?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
@@ -153,11 +354,12 @@ function workforceProfitContext() {
 
 /**
  * 선택 연도의 고정 목업 인력 기준을 조회하고 늦게 도착한 이전 요청은 버린다.
- * Args: refresh(같은 연도도 다시 읽을지). Returns: 없음. Raises: 없음. 오류는 기준 영역에 표시한다.
+ * Args: refresh(같은 연도도 다시 읽을지), requestedYear(현재 또는 적용 예정 연도).
+ * Returns: 없음. Raises: 없음. 오류는 기준 영역에 표시한다.
  * Side Effects: 읽기 전용 기준 API 호출·메모리·표시 갱신. 시나리오 입력·ERP 데이터는 변경하지 않는다.
  */
-async function loadWorkforceBaselines(refresh = false) {
-  const year = String(workspace.draft.year), epoch = state.epoch;
+async function loadWorkforceBaselines(refresh = false, requestedYear = workspace.draft.year) {
+  const year = String(requestedYear), epoch = state.epoch;
   const key = state.actor && workspace.draft.baselineMode === 'mock' ? `${state.actor.id}:${year}` : '';
   if (!refresh && key && key === workforceBaselineKey
     && (workforceBaselineRequest || workspace.baselineContext.status === 'ready')) return;
@@ -202,9 +404,15 @@ async function applyWorkspaceSelection(selection, runId) {
       renderWorkforceChat(); return false;
     }
     try {
-      if (workspace.draft.baselineMode === 'mock' && workspace.baselineContext.status !== 'ready') await loadWorkforceBaselines(true);
+      const home = dashboard.context?.home ? currentPnlHomeSnapshot() : null;
+      const inheritHome = home && !Object.hasOwn(patch.settings, 'profitTarget') && !Object.hasOwn(patch.settings, 'year');
+      const effectivePatch = inheritHome ? { ...patch, settings: { year: home.basis.year,
+        profitTarget: workspace.homeOrganizationId || 'company', ...patch.settings } } : patch;
+      const nextYear = effectivePatch.settings.year ?? Number(workspace.draft.year);
+      if (workspace.draft.baselineMode === 'mock' && (workspace.baselineContext.status !== 'ready'
+        || workspace.baselineContext.catalog?.year !== nextYear)) await loadWorkforceBaselines(true, nextYear);
       if (revision !== workspace.revision || epoch !== state.epoch) return false;
-      const next = applyWorkforcePatch(workspace.draft, patch, workspace.baselineContext, workforceProfitContext());
+      const next = applyWorkforcePatch(workspace.draft, effectivePatch, workspace.baselineContext, workforceProfitContext());
       const changed = JSON.stringify(next) !== JSON.stringify(workspace.draft);
       const preferredScenario = patch.scenarioUpdates.find(item => item.id)?.id || workspace.profitScenarioId;
       const previous = workspace.result;
@@ -213,11 +421,12 @@ async function applyWorkspaceSelection(selection, runId) {
         if (patch.autoCalculate === true) workspace.previousResult = previous;
       }
       if (next.scenarios.some(item => item.id === preferredScenario)) workspace.profitScenarioId = preferredScenario;
-      workspace.focus = ['overview', 'settings', 'cost', 'headcount', 'profit'].includes(patch.focus) ? patch.focus : 'overview';
+      workspace.focus = ['overview', 'settings', 'cost', 'headcount', 'profit', 'drivers', 'decision'].includes(patch.focus) ? patch.focus : 'overview';
+      if (Number.isInteger(patch.selectedMonth) && patch.selectedMonth >= 0 && patch.selectedMonth <= 12) workspace.selectedMonth = patch.selectedMonth;
       workspace.chatFocus = workspace.focus;
       workspace.notice = changed ? '요청한 조건을 미리보기에 반영했습니다.' : '';
       workspace.profitContextInitialized = true;
-      openWorkspace('workforce');
+      openWorkspace('workforce', { preserveWorkforceScope: true });
       if (workspace.draft.baselineMode === 'mock' && workspace.baselineContext.catalog?.year !== Number(workspace.draft.year)) await loadWorkforceBaselines(true);
       if (revision + Number(changed) !== workspace.revision || epoch !== state.epoch) return false;
       workspace.patchAppliedRunId = runId;
@@ -238,11 +447,30 @@ async function applyWorkspaceSelection(selection, runId) {
 
 /**
  * 확인된 업무 화면을 열고 이전 소명 선택 문맥을 해제한다.
- * Args: view(허용한 업무 화면).
+ * Args: view(허용한 업무 화면), preserveWorkforceScope(자연어에서 명시한 범위를 홈 선택보다 우선할지).
  * Returns: 없음. Raises: 없음. Side Effects: 화면 전환과 해당 DOM 갱신.
  */
-function openWorkspace(view) {
+function openWorkspace(view, { preserveWorkforceScope = false } = {}) {
+  if (view === 'workflow') {
+    const snapshot = currentPnlHomeSnapshot(), selected = workspace.homeOrganizationId || dashboard.context?.organizationId || timeline.organizationId;
+    const row = snapshot?.monthly.organizations.find(item => item.organization.id === selected);
+    workspace.view = 'company'; workspace.homeExpanded = true; workspace.homeRelation = 'workflow'; workspace.homeOrganizationId = row?.organization.id || '';
+    caseRequest?.abort(); caseRequest = null;
+    dashboard.context = snapshot ? { ...pnlHomeQuestion('workflow', snapshot, row), home: true, relation: 'workflow',
+      organizationId: row?.organization.id, homeBasisId: String(snapshot.basis.id) } : null;
+    setWorkspaceSurface('dashboard'); renderDashboard(true); showWorkspace(); void loadWorkflow(); return;
+  }
   if (!['company', 'control', 'organizations', 'explanations', 'workforce'].includes(view)) return;
+  if (view === 'workforce' && !preserveWorkforceScope && dashboard.context?.home && currentPnlHomeSnapshot()) {
+    const snapshot = currentPnlHomeSnapshot(), target = workspace.homeOrganizationId || 'company';
+    if (target === 'company' || snapshot.monthly.organizations.some(row => row.organization?.id === target)) {
+      const changed = String(workspace.draft.year) !== String(snapshot.basis.year) || workspace.draft.profitTarget !== target;
+      updateWorkforceField(workspace.draft, { workforceField: 'year' }, snapshot.basis.year);
+      updateWorkforceField(workspace.draft, { workforceField: 'profitTarget' }, target);
+      if (changed) invalidateWorkforceResult();
+      workspace.profitContextInitialized = true;
+    }
+  }
   if (view === 'workforce' && !workspace.profitContextInitialized) {
     const context = workforceProfitContext();
     const selected = dashboard.context?.organizationId || timeline.organizationId;
@@ -251,8 +479,10 @@ function openWorkspace(view) {
     workspace.profitContextInitialized = true;
   }
   workspace.view = view;
+  setWorkspaceSurface('dashboard');
+  if (view === 'company') { workspace.homeExpanded = true; workspace.homeRelation = 'company'; workspace.homeOrganizationId = ''; }
   caseRequest?.abort(); caseRequest = null; dashboard.context = null;
-  renderDashboard(true); showWorkspace();
+  renderDashboard(true); showWorkspace(); setWorkspaceSurface('dashboard', true);
   if (view === 'workforce') void loadWorkforceBaselines();
 }
 
@@ -262,11 +492,13 @@ function openWorkspace(view) {
  * Side Effects: 결과·오류 초기화와 변경 번호 증가. 입력 포커스는 유지한다.
  */
 function invalidateWorkforceResult() {
+  workspace.composerMode = 'choose'; workspace.composerEditor = null; workspace.composerOpen = false;
   workspace.revision++; workspace.result = null; workspace.previousResult = null; workspace.error = ''; workspace.profitScenarioId = '';
   workspace.notice = '';
   workspace.editor = null;
   if ($('workforceResults')) $('workforceResults').hidden = true;
   if ($('workforceError')) { text('workforceError', ''); $('workforceError').hidden = true; }
+  syncWorkforceAnswer();
 }
 
 /**
@@ -302,6 +534,10 @@ async function calculateWorkforce() {
     const result = await request('/api/workforce/simulate', { method: 'POST', body, timeoutMs: 60000 });
     if (revision !== workspace.revision || epoch !== state.epoch || workspace.view !== 'workforce') return;
     if (result?.kind !== 'WORKFORCE_SIMULATION') throw new Error('인력 계산 결과를 확인하지 못했습니다.');
+    for (const field of ['requiredAnnualManMonths', 'maxAdditionalCostWon']) {
+      if (result.constraints?.[field] !== body.constraints?.[field]) throw new Error('입력한 운영 기준과 계산 결과가 다릅니다. 다시 계산해 주세요.');
+    }
+    if (body.constraints && (result.constraints?.period !== 'YEAR' || result.constraints.year !== body.year)) throw new Error('운영 기준의 연도를 확인하지 못했습니다. 다시 계산해 주세요.');
     if (baseline && (result.source !== 'MOCK_BASELINE' || result.baselineSource?.source !== 'MOCK'
       || result.baselineSource.datasetId !== body.baselineRef.datasetId
       || result.baselineSource.organizationId !== body.baselineRef.organizationId
@@ -315,6 +551,8 @@ async function calculateWorkforce() {
     workspace.result = result;
     if (!result.scenarios.some(item => item.id === workspace.profitScenarioId)) workspace.profitScenarioId = result.scenarios[0]?.id || '';
     workspace.notice = '';
+    rememberWorkspace({ type: 'WORKFORCE', basis: result.profitComparison?.basis || { year: result.inputs.year },
+      draft: workspace.draft, result, title: result.scenarios.map(item => item.name).join(' · ') });
   } catch (error) {
     if (error.status === 401) throw error;
     if (revision !== workspace.revision || epoch !== state.epoch || workspace.view !== 'workforce') return;
@@ -385,7 +623,13 @@ async function selectTimelineMonth(masterId, month, organizationId) {
     throw new Error('선택 월 상세에서 해당 조직을 확인하지 못했습니다. 월별 관제를 다시 조회해 주세요.');
   }
   if (organizationId) timeline.organizationId = organizationId;
+  if (workspace.view === 'company') {
+    workspace.homeExpanded = true;
+    workspace.homeRelation = organizationId ? 'organizations' : 'company';
+    workspace.homeOrganizationId = organizationId || '';
+  }
   renderDashboard(); openDashboardChat(organizationId ? 'organization' : 'monthly', organizationId);
+  setWorkspaceSurface('dashboard', true);
 }
 
 /**
@@ -414,6 +658,17 @@ async function loadDashboard(refresh = false) {
     }
     dashboard.snapshot = result;
     dashboard.status = 'ready';
+    const home = currentPnlHomeSnapshot(), homeOrganization = workspace.homeOrganizationId || dashboard.context?.organizationId;
+    const homeRow = home?.monthly.organizations.find(row => row.organization?.id === homeOrganization);
+    const selectedCase = dashboard.context?.explanation;
+    const staleCase = selectedCase && !homeRow?.explanationCases?.some(item => item.explanationId === selectedCase.explanationId
+      && item.status === 'ACCEPTED' && item.year === result.basis.year && item.month === result.basis.month && item.comparison === 'ACTUAL_VS_PLAN');
+    if (workspace.view === 'company' && (!home || (homeOrganization && !homeRow) || staleCase
+      || (dashboard.context?.home && dashboard.context.homeBasisId !== String(result.basis.id)))) {
+      caseRequest?.abort(); caseRequest = null;
+      dashboard.context = null; workspace.homeRelation = 'company'; workspace.homeOrganizationId = '';
+      showWorkspace();
+    }
   } catch (error) {
     if (dashboard.request !== controller) return;
     if (error.status === 401) { clearAnalysisSession(); return; }
@@ -425,7 +680,7 @@ async function loadDashboard(refresh = false) {
 }
 
 /**
- * 손익 대시보드와 오른쪽 대화를 항상 한 화면에 표시한다.
+ * 대시보드와 대화의 공통 문맥을 표시하고 좁은 화면의 선택 보기를 유지한다.
  * Args: 없음. Returns: 없음. Raises: 없음.
  * Side Effects: 화면 배치·선택 문맥·접근성 문구 갱신. 대화는 닫지 않는다.
  */
@@ -434,6 +689,7 @@ function showWorkspace() {
   document.body.classList.add('dashboard-view', 'dashboard-chat-open');
   document.body.classList.remove('goal-workspace');
   $('dashboardView').hidden = false; $('workGrid').hidden = false;
+  setWorkspaceSurface(workspace.surface);
   $('dashboardChatContext').hidden = false;
   const context = dashboard.context;
   const titles = { company: '전사 영업이익', control: '손익 관제', organizations: '조직별 비교', explanations: '소명', workforce: '인력 시뮬레이션' };
@@ -442,33 +698,345 @@ function showWorkspace() {
   $('basisStrip').hidden = workspace.view === 'workforce' && (workspace.draft.profitTarget || 'none') === 'none';
   $('closeDashboardChat').hidden = !context;
   renderDashboardCase(context);
-  $('intentInput').placeholder = context ? '선택한 항목에 대해 질문하세요' : workspace.view === 'workforce'
-    ? '예: 신규 채용 100명과 200명을 비교해줘' : '예: 손익 관제 보여줘 / 인력 시뮬레이션 열어줘';
+  $('intentInput').placeholder = '질문하거나 다음 작업을 요청하세요';
   renderIntentWorkspace();
 }
 
 /**
- * 선택한 지표를 기반으로 대화창을 열고 시작 질문을 제안한다.
+ * 좁은 화면의 대시보드·대화 보기만 전환하며 입력과 조회 결과를 보존한다.
+ * Args: surface(dashboard 또는 chat), focus(선택 화면의 입력 또는 제목 영역으로 초점을 옮길지).
+ * Returns: 허용된 보기 적용 여부. Raises: 없음.
+ * Side Effects: 보기 상태·body 속성·버튼 접근성·선택적 초점만 갱신한다. 넓은 화면은 CSS로 두 영역을 함께 표시하며 HTTP·렌더 재생성은 없다.
+ */
+function setWorkspaceSurface(surface, focus = false) {
+  if (!['dashboard', 'chat'].includes(surface)) return false;
+  workspace.surface = surface; document.body.dataset.workspaceSurface = surface;
+  const graphChat = document.querySelector('[data-pnl-chat-toggle]');
+  if (graphChat) { graphChat.textContent = surface === 'chat' ? '관계도만 보기 ↙' : 'Agent 대화 ↗'; graphChat.setAttribute('aria-expanded', String(surface === 'chat')); }
+  for (const button of document.querySelectorAll('[data-workspace-surface]')) {
+    if (button.tagName !== 'BUTTON') continue;
+    button.setAttribute('aria-pressed', String(button.dataset.workspaceSurface === surface));
+  }
+  if (focus) {
+    const target = $(surface === 'chat' ? 'intentInput' : 'dashboardView');
+    target?.focus?.({ preventScroll: true });
+    target?.scrollIntoView?.({ behavior: 'auto', block: 'nearest' });
+  }
+  return true;
+}
+
+/**
+ * 선택 기준과 정확히 일치하는 조회 완료 홈 자료만 반환한다.
+ * Args: 없음. Returns: 같은 ID·연도·월의 월간 응답 또는 null.
+ * Raises: 없음. Side Effects: 없음. 다른 확정본의 조직과 소명을 선택에 재사용하지 않는다.
+ */
+function currentPnlHomeSnapshot() {
+  const basis = state.bases.find(item => String(item.id) === $('basisSelect').value), snapshot = dashboard.snapshot;
+  return dashboard.status === 'ready' && basis && snapshot?.basis && String(snapshot.basis.id) === String(basis.id)
+    && snapshot.basis.year === basis.year && snapshot.basis.month === basis.month
+    && snapshot.monthly?.status === 'AVAILABLE' && Array.isArray(snapshot.monthly.organizations) ? snapshot : null;
+}
+
+/**
+ * 선택한 상세를 접고 전사 관계도로 돌아간다.
+ * Args: 없음. Returns: 없음. Raises: 없음.
+ * Side Effects: 상세 요청·자동 질문을 해제하고 대화 기록을 보존한 채 관계도에 초점을 둔다.
+ */
+function openPnlOverview() {
+  if (state.busy || state.run || (workflow.busy && workflow.preview)) return;
+  caseRequest?.abort(); caseRequest = null; invalidateWorkflow();
+  workspace.view = 'company'; workspace.homeExpanded = false;
+  workspace.homeRelation = 'company'; workspace.homeOrganizationId = ''; dashboard.context = null;
+  setWorkspaceSurface('dashboard'); renderDashboard(true); showWorkspace();
+  document.querySelector('[data-pnl-relation="company"]')?.focus?.({ preventScroll: true });
+  $('dashboardView')?.scrollIntoView?.({ behavior: 'auto', block: 'start' });
+}
+
+/**
+ * 진행 중 작업의 결과 확인 경로를 유지하도록 메인 복귀 버튼을 잠근다.
+ * Args: 없음. Returns: 없음. Raises: 없음.
+ * Side Effects: 복귀 버튼의 disabled만 갱신하며 로그인이나 자료 유무와 무관하게 제공한다.
+ */
+function syncHomeNavigation() {
+  const locked = state.busy || Boolean(state.run) || Boolean(workflow.busy && workflow.preview);
+  for (const button of document.querySelectorAll('[data-pnl-overview]')) button.disabled = locked;
+}
+
+/**
+ * 요청 화면에서 유효한 확정 기준·조직·로그인 문맥을 식별한다.
+ * Args: 없음. Returns: 범위와 재사용 키 또는 null. Raises: 없음.
+ * Side Effects: 없음. 상세를 닫거나 기준이 달라지면 이전 응답을 적용하지 않는다.
+ */
+function workflowScope() {
+  const snapshot = currentPnlHomeSnapshot();
+  const organization = snapshot?.monthly.organizations.find(row => row.organization.id === workspace.homeOrganizationId)?.organization;
+  if (!state.actor || workspace.view !== 'company' || !workspace.homeExpanded || workspace.homeRelation !== 'workflow' || !organization) return null;
+  const params = { year: snapshot.basis.year, masterId: String(snapshot.basis.id), organizationId: organization.id };
+  return { params, key: `${state.actor.id}:${params.year}:${params.masterId}:${params.organizationId}`, basis: snapshot.basis };
+}
+
+/**
+ * 업무 요청 문맥과 미리보기를 무효화한다.
+ * Args: 없음. Returns: 없음. Raises: 없음.
+ * Side Effects: 조회 취소·세대 증가·메모리 초기화. 이미 전송된 실행을 취소했다고 표시하지 않는다.
+ */
+function invalidateWorkflow() {
+  workflow.request?.abort(); workflow.request = null; workflow.revision++;
+  Object.assign(workflow, { key: '', context: null, previousContext: null, draft: null, preview: null, result: null, status: 'idle', error: '', busy: false });
+}
+
+/**
+ * 같은 기준의 요청 폼 또는 실행 미리보기를 선택 상세에 표시한다.
+ * Args: 없음. Returns: 없음. Raises: 없음.
+ * Side Effects: 업무 슬롯 DOM만 교체하며 채팅과 손익 자료를 보존한다.
+ */
+function renderWorkflow() {
+  syncHomeNavigation();
+  const slot = $('pnlWorkflowSlot');
+  if (!slot || workspace.homeRelation !== 'workflow') return;
+  const scope = workflowScope(), current = scope && workflow.key === scope.key;
+  const snapshot = currentPnlHomeSnapshot();
+  slot.innerHTML = workflowMarkup({ basis: snapshot?.basis, organizations: snapshot?.monthly.organizations.map(row => row.organization) || [],
+    organizationId: workspace.homeOrganizationId, context: current ? workflow.context : null, previousContext: current ? workflow.previousContext : null,
+    status: current ? workflow.status : 'idle', draft: current ? workflow.draft : null,
+    preview: current ? workflow.preview : null, result: current ? workflow.result : null,
+    error: current ? workflow.error : '', busy: state.busy || Boolean(state.run) || (current && workflow.busy) });
+}
+
+/**
+ * 선택 월·조직의 검토 대기 제출본을 읽는다.
+ * Args: refresh(기존 선택도 새로 조회할지). Returns: Promise<void>. Raises: 없음.
+ * Side Effects: 읽기 API·슬롯 갱신. 다른 조직이나 계정으로 이동한 뒤의 응답은 폐기한다.
+ */
+async function loadWorkflow(refresh = false) {
+  const scope = workflowScope();
+  if (!scope) { invalidateWorkflow(); renderWorkflow(); return; }
+  if (!refresh && workflow.key === scope.key && (workflow.context || workflow.busy)) { renderWorkflow(); return; }
+  invalidateWorkflow(); workflow.key = scope.key; workflow.status = 'loading'; workflow.busy = true;
+  try {
+    workflow.previousContext = readWorkspaceRecords(archiveOwner(), globalThis.localStorage).find(item => item.type === 'WORKFLOW'
+      && String(item.basis.id) === String(scope.basis.id) && item.basis.year === scope.basis.year && item.basis.month === scope.basis.month
+      && item.context.organization.id === scope.params.organizationId)?.context || null;
+  } catch { workflow.previousContext = null; }
+  const revision = workflow.revision, controller = new AbortController(); workflow.request = controller; renderWorkflow();
+  try {
+    const context = await request(`/api/workflow/context?${new URLSearchParams(scope.params)}`, { signal: controller.signal });
+    if (workflow.revision !== revision || workflowScope()?.key !== scope.key) return;
+    if (String(context?.basis?.id) !== scope.params.masterId || context.basis.year !== scope.params.year
+      || context.basis.month !== scope.basis.month || String(context.organization?.id) !== scope.params.organizationId) {
+      throw new Error('선택한 월·조직과 다른 요청 대상이 반환됐습니다. 새로 조회해 주세요.');
+    }
+    workflow.context = context; workflow.draft = initialWorkflowDraft(context); workflow.status = 'ready';
+    rememberWorkspace({ type: 'WORKFLOW', basis: context.basis, context,
+      title: `${context.organization.name || '선택 조직'} · 조치 상태` });
+  } catch (error) {
+    if (workflow.revision !== revision || workflowScope()?.key !== scope.key) return;
+    if (error.status === 401) { clearAnalysisSession(); return; }
+    workflow.status = 'error'; workflow.error = error.message;
+  } finally {
+    if (workflow.revision === revision) { workflow.busy = false; workflow.request = null; renderWorkflow(); }
+  }
+}
+
+/**
+ * 폼 선택을 요청 초안에 반영한다.
+ * Args: target(변경 요소). Returns: 업무 입력 처리 여부. Raises: 없음.
+ * Side Effects: 조직은 새로 조회하고 나머지는 메모리 초안만 갱신한다. 입력 중 본문 DOM은 보존한다.
+ */
+function handleWorkflowChange(target) {
+  const isWorkflow = ['data-workflow-organization', 'data-workflow-submission', 'data-workflow-item', 'data-workflow-field'].some(name => target.hasAttribute?.(name));
+  if (!isWorkflow) return false;
+  if (workflow.busy || state.busy || state.run || workspace.homeRelation !== 'workflow') return true;
+  if (target.hasAttribute('data-workflow-organization')) { selectPnlHome('workflow', target.value); return true; }
+  if (!workflow.draft || workflow.key !== workflowScope()?.key || workflow.preview) return true;
+  workflow.error = ''; workflow.result = null;
+  if (target.hasAttribute('data-workflow-submission')) {
+    if (!workflow.context.submissions.some(item => String(item.id) === target.value)) return true;
+    workflow.draft.submissionId = target.value; workflow.draft.reviewItemIds = []; renderWorkflow();
+    document.querySelector('[data-workflow-submission]')?.focus?.({ preventScroll: true });
+  } else if (target.hasAttribute('data-workflow-item')) {
+    const itemId = target.dataset.workflowItem, items = new Set(workflow.draft.reviewItemIds.map(String));
+    if (target.checked) items.add(itemId); else items.delete(itemId);
+    workflow.draft.reviewItemIds = [...items]; renderWorkflow();
+    [...document.querySelectorAll('[data-workflow-item]')].find(node => node.dataset.workflowItem === itemId)?.focus?.({ preventScroll: true });
+  } else if (['message', 'dueDate', 'comment'].includes(target.dataset.workflowField)) {
+    workflow.draft[target.dataset.workflowField] = target.value;
+  }
+  return true;
+}
+
+/**
+ * 업무 요청 버튼을 같은 범위의 초안·미리보기·실행으로 분기한다.
+ * Args: button(클릭 버튼). Returns: 처리 여부. Raises: 없음.
+ * Side Effects: 명시적 실행 버튼에서만 전송 API를 호출한다.
+ */
+function handleWorkflowClick(button) {
+  if (!['data-workflow-action', 'data-workflow-preview', 'data-workflow-execute', 'data-workflow-edit', 'data-workflow-refresh', 'data-workflow-check'].some(name => button.hasAttribute(name))) return false;
+  if (workflow.busy || state.busy || state.run || !workflowScope()) return true;
+  if (button.hasAttribute('data-workflow-refresh')) { void loadWorkflow(true); return true; }
+  if (workflow.key !== workflowScope()?.key) return true;
+  if (button.dataset.workflowCheck && button.dataset.workflowCheck === workflow.preview?.previewId) { void checkWorkflow(); return true; }
+  if (button.dataset.workflowAction && ['REQUEST_EXPLANATION', 'REQUEST_RESUBMISSION'].includes(button.dataset.workflowAction)) {
+    workflow.draft = initialWorkflowDraft(workflow.context, button.dataset.workflowAction); workflow.preview = null; workflow.result = null; workflow.error = ''; renderWorkflow();
+    document.querySelector(`[data-workflow-action="${button.dataset.workflowAction}"]`)?.focus?.({ preventScroll: true });
+  } else if (button.hasAttribute('data-workflow-edit')) {
+    workflow.preview = null; workflow.error = ''; renderWorkflow();
+  } else if (button.hasAttribute('data-workflow-preview')) void previewWorkflow();
+  else if (button.dataset.workflowExecute === workflow.preview?.previewId) void executeWorkflow();
+  return true;
+}
+
+/**
+ * 요청 항목·사유·기한을 검증하고 서버에 불변 미리보기를 만든다.
+ * Args: 없음. Returns: Promise<void>. Raises: 없음.
+ * Side Effects: 미리보기 API만 호출하며 실제 업무 요청은 전송하지 않는다.
+ */
+async function previewWorkflow() {
+  const scope = workflowScope();
+  if (!scope || workflow.key !== scope.key || workflow.busy || state.busy || state.run || workflow.preview) return;
+  const { payload, error } = workflowPreviewPayload(workflow.context, workflow.draft);
+  if (error) { workflow.error = error; renderWorkflow(); return; }
+  const revision = workflow.revision; workflow.busy = true; workflow.error = ''; renderWorkflow();
+  try {
+    const preview = await request('/api/workflow/actions/preview', { method: 'POST', body: payload });
+    if (workflow.revision !== revision || workflowScope()?.key !== scope.key) return;
+    workflow.preview = preview;
+  } catch (error) {
+    if (workflow.revision !== revision || workflowScope()?.key !== scope.key) return;
+    if (error.status === 401) { clearAnalysisSession(); return; }
+    workflow.error = error.message;
+  } finally {
+    if (workflow.revision === revision) { workflow.busy = false; renderWorkflow(); }
+  }
+}
+
+/**
+ * 사용자가 확인한 미리보기 한 건을 명시적으로 실행한다.
+ * Args: 없음. Returns: Promise<void>. Raises: 없음.
+ * Side Effects: 제한된 업무 API 실행. 실패 시 미리보기 식별자를 유지해 같은 요청을 재확인한다.
+ */
+async function executeWorkflow() {
+  const scope = workflowScope(), preview = workflow.preview;
+  if (!scope || workflow.key !== scope.key || !preview || workflow.result || workflow.busy || state.busy || state.run) return;
+  const revision = workflow.revision; workflow.busy = true; workflow.error = ''; renderWorkflow();
+  try {
+    const result = await request(`/api/workflow/actions/${encodeURIComponent(preview.previewId)}/execute`, { method: 'POST', body: { confirm: true } });
+    if (workflow.revision !== revision || workflowScope()?.key !== scope.key) return;
+    workflow.result = result;
+    rememberWorkspace({ type: 'WORKFLOW', basis: workflow.context.basis, context: workflow.context, result,
+      title: `${workflow.context.organization.name || '선택 조직'} · 요청 처리` });
+  } catch (error) {
+    if (workflow.revision !== revision || workflowScope()?.key !== scope.key) return;
+    if (error.status === 401) { clearAnalysisSession(); return; }
+    workflow.error = error.message;
+    workflow.result = { previewId: preview.previewId, status: 'UNKNOWN', message: '요청 결과를 확인하고 있습니다. 처리 상태를 확인해 주세요.' };
+    await checkWorkflow(true);
+  } finally {
+    if (workflow.revision === revision) { workflow.busy = false; renderWorkflow(); }
+  }
+}
+
+/**
+ * 전송 결과가 불확실할 때 서버에 보관된 실행 상태만 조회한다.
+ * Args: afterExecute(현재 실행의 오류 처리에서 호출했는지). Returns: Promise<void>. Raises: 없음.
+ * Side Effects: 상태 조회만 수행하며 업무 요청을 다시 전송하지 않는다.
+ */
+async function checkWorkflow(afterExecute = false) {
+  const scope = workflowScope(), preview = workflow.preview;
+  if (!scope || workflow.key !== scope.key || !preview || (workflow.busy && !afterExecute)) return;
+  const revision = workflow.revision; workflow.busy = true; renderWorkflow();
+  try {
+    const status = await request(`/api/workflow/actions/${encodeURIComponent(preview.previewId)}`);
+    if (workflow.revision !== revision || workflowScope()?.key !== scope.key) return;
+    workflow.preview = status;
+    workflow.result = status.status === 'COMPLETED' ? status.result : status.status === 'PREPARED' ? null
+      : { previewId: preview.previewId, status: status.status, message: status.message || (status.status === 'UNKNOWN' ? '처리 결과를 확정하지 못했습니다. 제출 상태를 새로 조회해 주세요.' : '요청 처리 상태를 확인해 주세요.') };
+    workflow.error = '';
+  } catch (error) {
+    if (workflow.revision !== revision || workflowScope()?.key !== scope.key) return;
+    if (error.status === 401) { clearAnalysisSession(); return; }
+    workflow.error = error.message;
+  } finally {
+    if (workflow.revision === revision && !afterExecute) { workflow.busy = false; renderWorkflow(); }
+  }
+}
+
+/**
+ * 선택한 손익 관계와 조직을 같은 월의 후속 질문으로 표현한다.
+ * Args: relation(허용 관계), snapshot(같은 기준 자료), row(선택 조직 또는 null).
+ * Returns: 질문 제목·본문. Raises: 없음.
+ * Side Effects: 없음. 금액·원인·예측을 만들거나 모델을 호출하지 않는다.
+ */
+function pnlHomeQuestion(relation, snapshot, row) {
+  const name = row?.organization.name || '전사', period = `${snapshot.basis.year}년 ${snapshot.basis.month}월`;
+  const labels = { company: '전사 손익', organizations: '조직별 구성', gap: '계획 차이', explanations: '수락 소명', workforce: '인력 가정', workflow: '업무 요청' };
+  const question = relation === 'workflow' ? `${period} ${name}의 검토 대기 제출본과 소명 요청 상태를 보여줘.`
+    : relation === 'workforce' ? `${period} ${name} 영업이익에 연결해 인력 시뮬레이션을 열어줘. 인력 기준과 확정 실적을 구분해줘.`
+    : relation === 'explanations' ? `${period} ${name}의 계획 대비 수락 소명을 보여줘. 해당 보고 항목의 설명과 조직 전체 영업이익 차이를 구분해줘.`
+      : relation === 'gap' ? row ? `${period} ${name}의 영업이익 계획·실적·차액과 관련 수락 소명을 비교해줘.`
+        : `${period} 영업이익이 계획보다 가장 크게 미달한 조직과 차이 금액, 관련 수락 소명을 보여줘.`
+        : relation === 'organizations' ? row ? `${period} ${name}의 영업이익과 전사 손익의 관계를 보여줘. 계획·실적과 차이도 확인해줘.`
+          : `${period} 전사 영업이익을 조직별 계획·실적·차이로 비교해줘.`
+          : `${period} 전사 영업이익의 계획·실적·차이와 월별 흐름을 보여줘.`;
+  return { label: row ? `${name} · ${labels[relation]}` : labels[relation], question };
+}
+
+/**
+ * 홈의 관계·조직 선택을 상세 패널과 오른쪽 대화의 공통 문맥으로 반영한다.
+ * Args: relation(허용 관계), organizationId(현재 조직 또는 빈 전사), focusInput(대화 입력 초점 여부), restoring(명시적 보관 기록 재조회 내부 실행 여부).
+ * Returns: 유효한 선택 반영 여부. Raises: 없음.
+ * Side Effects: DOM·질문 문맥 갱신. 입력창은 변경하지 않는다. workflow는 대상 조회만 연결하며 모델을 호출하지 않는다.
+ */
+function selectPnlHome(relation, organizationId = workspace.homeOrganizationId, focusInput = false, restoring = false) {
+  if (state.busy && !restoring || state.run || workspace.view !== 'company' || !['company', 'organizations', 'gap', 'explanations', 'workforce', 'workflow'].includes(relation)) return false;
+  const snapshot = currentPnlHomeSnapshot();
+  if (!snapshot) return false;
+  const selectedId = relation === 'company' ? '' : organizationId;
+  const row = selectedId ? snapshot.monthly.organizations.find(item => item.organization?.id === selectedId) : null;
+  if (selectedId && !row) return false;
+  const next = pnlHomeQuestion(relation, snapshot, row);
+  caseRequest?.abort(); caseRequest = null;
+  workspace.homeExpanded = true;
+  workspace.homeRelation = relation; workspace.homeOrganizationId = selectedId;
+  dashboard.context = { ...next, home: true, relation, organizationId: row?.organization.id, homeBasisId: String(snapshot.basis.id) };
+  renderDashboard(true); showWorkspace();
+  if (focusInput) setWorkspaceSurface('chat', true);
+  if (relation === 'workflow') void loadWorkflow();
+  return true;
+}
+
+/**
+ * 선택한 지표와 같은 기준의 대화 문맥을 연다.
  * Args: topic(대시보드 항목), organizationId(선택 조직 식별자), explanationId(선택 수락 소명 식별자).
- * Returns: 없음. Raises: 없음.
- * Side Effects: 질문 문맥·입력·포커스만 갱신한다. 보내기 전에는 모델을 호출하지 않는다.
+ * Returns: 유효한 선택 반영 여부. Raises: 없음.
+ * Side Effects: 문맥·포커스만 갱신하며 입력창과 모델 실행은 변경하지 않는다.
  */
 function openDashboardChat(topic, organizationId, explanationId) {
-  const row = dashboard.snapshot?.monthly?.organizations.find(item => item.organization.id === organizationId);
-  const explanation = topic === 'explanation-case'
-    ? row?.explanationCases?.find(item => item.status === 'ACCEPTED' && item.explanationId === explanationId)
-    : null;
-  if (topic === 'explanation-case' && !explanation) return;
+  const basis = state.bases.find(item => String(item.id) === $('basisSelect').value), snapshot = dashboard.snapshot;
+  if (dashboard.status !== 'ready' || !basis || String(snapshot?.basis?.id) !== String(basis.id)
+    || snapshot.basis.year !== basis.year || snapshot.basis.month !== basis.month) return false;
+  const row = dashboard.snapshot?.monthly?.organizations?.find(item => item.organization.id === organizationId);
+  if (organizationId && !row) return false;
+  const cases = topic === 'explanation-case' && snapshot.monthly?.explanationScope?.status === 'AVAILABLE' && row?.explanationStatus === 'AVAILABLE'
+    ? (row.explanationCases || []).filter(item => item.status === 'ACCEPTED' && item.explanationId === explanationId
+      && item.year === basis.year && item.month === basis.month && item.comparison === 'ACTUAL_VS_PLAN'
+      && (item.masterId == null || String(item.masterId) === String(basis.id))
+      && (item.organizationId == null || item.organizationId === organizationId)) : [];
+  const explanation = cases.length === 1 ? cases[0] : null;
+  if (topic === 'explanation-case' && !explanation) return false;
   const context = dashboardQuestion(topic, row?.organization.name, explanation?.item);
-  if (!context) return;
-  const input = $('intentInput');
-  if (!input.value.trim() || input.value === dashboard.context?.question) input.value = context.question;
-  caseRequest?.abort(); caseRequest = null;
+  if (!context) return false;
+  panelFocus?.close(false); caseRequest?.abort(); caseRequest = null;
+  if (explanation && workspace.view === 'company') {
+    workspace.homeExpanded = true; workspace.homeRelation = 'explanations'; workspace.homeOrganizationId = row.organization.id;
+    renderDashboard(true);
+  }
   dashboard.context = { ...context, organizationId: row?.organization.id, explanation,
     caseBasis: explanation ? dashboard.snapshot.basis : null };
   $('dashboardCaseSource').open = Boolean(explanation);
   showWorkspace();
-  input.focus();
+  setWorkspaceSurface('chat', true);
+  return true;
 }
 
 /**
@@ -480,15 +1048,20 @@ function renderDashboardCase(context) {
   const card = context?.explanation;
   $('dashboardCaseSource').hidden = !card;
   $('dashboardFollowups').hidden = !card;
-  text('dashboardChatType', card ? '수락 소명' : context ? '선택 항목' : 'P&L Agent');
+  syncCaseFollowups();
+  text('dashboardChatType', card ? '수락 소명' : context?.home ? '선택한 손익 관계' : context ? '선택 항목' : 'P&L Agent');
   if (!card) return;
+  const basis = context.caseBasis;
+  text('dashboardCaseItem', card.item || '수락 소명');
+  text('dashboardCasePeriod', basis ? `${basis.year}년 ${basis.month}월 · ${basis.label || basis.id} · 계획 대비` : '조회 기준 미확인');
+  $('dashboardCaseSource').dataset.focusTitle = context.label || '수락 소명 원문';
   const gap = exactWon(card.gapWon, true);
   text('dashboardCaseAmount', gap === '—' ? '보고 항목 차이 미제공' : `보고 항목 차이 ${gap}원`);
-  text('dashboardCaseReason', context.caseOriginal || card.reason);
+  text('dashboardCaseReason', context.caseOriginal || card.reason || '확인된 수락 원문이 없습니다.');
   $('dashboardCaseRead').hidden = Boolean(context.caseOriginal);
   $('dashboardCaseRead').disabled = Boolean(caseRequest);
   text('dashboardCaseStatus', context.caseError || (caseRequest ? '원문을 확인하는 중…'
-    : context.caseOriginal ? '같은 확정본의 소명 원문' : card.reasonTruncated ? '원문 발췌' : ''));
+    : context.caseOriginal ? '같은 확정본에서 다시 확인한 수락 원문' : card.reasonTruncated ? '일부 발췌 · 원문 재확인으로 전체 보기' : card.reason ? '조회 범위에서 확인한 수락 원문' : '원문 확인 필요'));
 }
 
 /**
@@ -499,13 +1072,15 @@ function renderDashboardCase(context) {
 async function loadDashboardCase() {
   const context = dashboard.context, card = context?.explanation, basis = context?.caseBasis;
   if (!card || !basis || caseRequest) return;
+  const epoch = state.epoch, actorId = state.actor?.id;
+  if (!currentCaseContext(context, epoch, actorId)) return;
   const controller = new AbortController();
   caseRequest = controller; context.caseError = '';
   renderDashboardCase(context);
   try {
     const params = new URLSearchParams({ year: String(basis.year), masterId: String(basis.id), organizationId: context.organizationId });
     const result = await request(`/api/dashboard/explanations/${encodeURIComponent(card.explanationId)}?${params}`, { signal: controller.signal });
-    if (dashboard.context !== context || caseRequest !== controller) return;
+    if (!currentCaseContext(context, epoch, actorId) || caseRequest !== controller) return;
     if (result.masterId !== basis.id || result.year !== basis.year || result.month !== basis.month
       || result.organizationId !== context.organizationId || result.explanationId !== card.explanationId
       || result.comparison !== card.comparison || typeof result.reason !== 'string' || !result.reason.trim()) {
@@ -513,15 +1088,40 @@ async function loadDashboardCase() {
     }
     context.caseOriginal = result.reason;
   } catch (error) {
-    if (dashboard.context !== context || caseRequest !== controller) return;
+    if (!currentCaseContext(context, epoch, actorId) || caseRequest !== controller) return;
     if (error.status === 401) { clearAnalysisSession(); return; }
     context.caseError = error.message || '소명 원문을 읽지 못했습니다.';
   } finally {
     if (caseRequest === controller) {
       caseRequest = null;
-      if (dashboard.view === 'dashboard' && dashboard.context === context) renderDashboardCase(context);
+      if (dashboard.view === 'dashboard' && currentCaseContext(context, epoch, actorId)) renderDashboardCase(context);
     }
   }
+}
+
+/**
+ * 선택 소명 요청이 시작한 계정·화면 문맥·확정 기준에 여전히 속하는지 확인한다.
+ * Args: context(요청 당시 소명 문맥), epoch(요청 당시 세션 세대), actorId(요청 계정 ID).
+ * Returns: 같은 계정·문맥·기준을 유지하면 true. Raises: 없음.
+ * Side Effects: 없음. 기준 전환이나 늦은 응답으로 다른 소명의 원문을 채우지 않는다.
+ */
+function currentCaseContext(context, epoch, actorId) {
+  const basis = context?.caseBasis, selected = state.bases.find(item => String(item.id) === $('basisSelect').value);
+  return Boolean(actorId && state.actor?.id === actorId && state.epoch === epoch && dashboard.context === context
+    && basis && selected && String(basis.id) === String(selected.id) && basis.year === selected.year
+    && basis.month === selected.month && state.year === basis.year);
+}
+
+/**
+ * 선택 소명의 현재 계정·기준과 원문 조회 상태로 후속 검토 버튼을 잠근다.
+ * Args: 없음. Returns: 없음. Raises: 없음.
+ * Side Effects: 후속 버튼의 disabled만 변경한다. 이전 대시보드 조회 실패로 검증된 새 원문을 막지 않는다.
+ */
+function syncCaseFollowups() {
+  const context = dashboard.context;
+  const locked = state.busy || Boolean(state.run) || Boolean(caseRequest) || Boolean(context?.caseError)
+    || !context?.explanation || !currentCaseContext(context, state.epoch, state.actor?.id);
+  for (const node of document.querySelectorAll('[data-followup-prompt]')) node.disabled = locked;
 }
 
 /**
@@ -531,6 +1131,7 @@ async function loadDashboardCase() {
  */
 function setBusy(busy) {
   state.busy = busy;
+  syncHomeNavigation();
   const locked = busy || Boolean(state.run);
   $('workGrid').setAttribute('aria-busy', String(locked));
   $('newChat').hidden = !state.analysis; $('newChat').disabled = locked;
@@ -540,27 +1141,44 @@ function setBusy(busy) {
   for (const id of ['accountBtn', 'historyBtn', 'reportMode', 'templateSelect', 'moreTemplates', 'reloadTemplates']) $(id).disabled = locked;
   $('previewTemplate').disabled = locked || !$('templateSelect').value;
   $('downloadTemplate').disabled = locked || !state.templatePreview;
-  $('printReport').disabled = locked || ($('reportMode').value === 'template' ? !state.templatePreview : state.report?.kind !== 'MONTHLY_REPORT');
+  $('printReport').disabled = locked || ($('reportMode').value === 'template' ? !state.templatePreview : !['MONTHLY_REPORT', 'WORKFORCE_REPORT'].includes(state.report?.kind));
   for (const id of ['basisSelect', 'yearSelect', 'refreshBasis']) $(id).disabled = locked || !state.actor;
   for (const node of document.querySelectorAll('[data-agent-action]')) node.disabled = locked || !state.analysis;
-  for (const node of document.querySelectorAll('[data-dashboard-topic],[data-dashboard-metric],[data-followup-prompt]')) node.disabled = locked || dashboard.status !== 'ready';
+  for (const node of document.querySelectorAll('[data-pnl-answer-case],[data-report-case],[data-report-followup]')) node.disabled = locked || Boolean(node.closest('.archive-snapshot'));
+  for (const node of document.querySelectorAll('[data-dashboard-topic],[data-dashboard-metric]')) node.disabled = locked || dashboard.status !== 'ready';
+  syncCaseFollowups();
   for (const node of document.querySelectorAll('[data-timeline-master],#timelineOrganization')) node.disabled = locked || timeline.status !== 'ready';
-  for (const node of document.querySelectorAll('[data-workspace-view],[data-workforce-action],[data-workforce-field],[data-workforce-profit-scenario],[data-workforce-show-profit],[data-workforce-clear-profit],#workforceForm button[type="submit"]')) {
+  for (const node of document.querySelectorAll('[data-pnl-relation],[data-pnl-organization],[data-pnl-ask],[data-pnl-open]')) node.disabled = locked || !currentPnlHomeSnapshot();
+  for (const node of document.querySelectorAll('[data-workspace-view],[data-workforce-action],[data-workforce-field],[data-workforce-profit-scenario],[data-workforce-show-profit],[data-workforce-clear-profit],[data-workforce-compose-open],[data-workforce-month],[data-workforce-select-scenario],[data-workforce-duplicate-scenario],[data-workforce-reference-scenario],[data-workforce-open-report],[data-workforce-edit-setting],[data-workforce-clear-constraint],[data-workforce-chat],[data-workforce-prompt],#workforceForm button[type="submit"]')) {
     const scenario = workspace.draft.scenarios.find(item => item.id === node.dataset.workforceScenario);
     const exitCost = node.dataset.workforceField === 'annualCostPerPersonWon'
       && scenario?.events.find(item => item.id === node.dataset.workforceEvent)?.type === 'EXIT';
-    node.disabled = locked || exitCost;
+    const limit = node.dataset.workforceAction === 'add-scenario' && workspace.draft.scenarios.length >= 4
+      || node.dataset.workforceAction === 'remove-scenario' && workspace.draft.scenarios.length <= 1
+      || node.dataset.workforceAction === 'add-event' && scenario?.events.length >= 24
+      || node.hasAttribute('data-workforce-duplicate-scenario') && workspace.draft.scenarios.length >= 4;
+    const needsResult = node.hasAttribute('data-workforce-open-report') || node.hasAttribute('data-workforce-duplicate-scenario')
+      || node.hasAttribute('data-workforce-reference-scenario');
+    const selectedId = workspace.profitScenarioId || workspace.result?.scenarios[0]?.id;
+    const noReference = node.hasAttribute('data-workforce-reference-scenario')
+      && !workspace.result?.scenarios.some(item => item.id !== selectedId);
+    const readOnly = Boolean(node.closest('.workforce-executive-export') || node.closest('.archive-snapshot') || node.closest('.workforce-answer-history'));
+    node.disabled = locked || exitCost || limit || readOnly || noReference
+      || needsResult && (!workspace.result || Boolean(workspace.previousResult));
   }
   const calculateButton = document.querySelector('#workforceForm button[type="submit"]');
   if (calculateButton) {
-    calculateButton.textContent = locked ? '처리 중…' : '비교 계산';
+    calculateButton.textContent = locked ? '계산 중…' : '조건 적용하고 비교';
     if (workspace.draft.baselineMode === 'mock') {
       try { selectedWorkforceBaseline(workspace.draft, workspace.baselineContext); }
       catch { calculateButton.disabled = true; }
     }
   }
   $('workforceForm')?.setAttribute('aria-busy', String(locked));
+  renderWorkforceComposer();
   renderIntentWorkspace();
+  syncWorkforceAnswer();
+  syncWorkforceEditingLocks();
 }
 
 /**
@@ -572,9 +1190,16 @@ function renderIntentWorkspace() {
   renderWorkforceChat();
   const locked = state.busy || Boolean(state.run);
   const hasConversation = Boolean($('extraMessages').childElementCount || !$('restoredAnswer').hidden);
+  const showWelcome = workspace.view === 'company' && !hasConversation && !dashboard.context;
+  const context = dashboard.context, contextActions = $('contextActions');
+  const hasContextActions = Boolean(context?.question && workspace.view !== 'workforce' && context.relation !== 'workflow');
+  contextActions.hidden = !hasContextActions;
+  contextActions.innerHTML = hasContextActions ? `<button type="button" data-context-action="analyze"${locked ? ' disabled' : ''}>${context.explanation ? '소명 분석' : context.relation === 'workforce' ? '인력 비교' : '선택 항목 분석'}</button>${context.organizationId && !context.explanation && context.relation !== 'explanations' && context.relation !== 'workforce' ? `<button type="button" data-context-action="explanations"${locked ? ' disabled' : ''}>관련 소명 확인</button>` : ''}` : '';
+  $('chatWelcome').hidden = !showWelcome;
+  for (const button of document.querySelectorAll('[data-pnl-starter]')) button.disabled = locked || workspace.view !== 'company' || !currentPnlHomeSnapshot();
   document.body.classList.toggle('has-analysis', Boolean(state.analysis));
   document.body.classList.toggle('has-conversation', hasConversation);
-  $('intentTitle').hidden = hasConversation || (dashboard.view === 'dashboard' && Boolean(dashboard.context));
+  $('intentTitle').hidden = showWelcome || hasConversation || (dashboard.view === 'dashboard' && Boolean(dashboard.context));
   $('intentInput').disabled = locked; $('intentSubmit').disabled = locked;
   text('intentSubmit', '보내기');
   text('intentStatus', state.run && !state.run.paused ? '조회 중…' : intentState.status);
@@ -594,31 +1219,80 @@ async function submitIntent() {
   if (raw.length > 2000) throw new Error('질문은 2,000자 이내로 입력해 주세요.');
   intentState.pending = raw;
   if (!state.actor) { intentState.status = '계정을 연결한 뒤 입력한 요청을 이어갑니다.'; await openAuth(); return; }
-  if (!state.analysis || state.analysis.mode !== 'PNL_QUERY') await createQueryAnalysis();
+  if ((!state.analysis || state.analysis.mode !== 'PNL_QUERY') && !await createQueryAnalysis()) return;
   intentState.activeRequest = raw; intentState.status = ''; intentState.actions = [];
   const context = dashboard.view === 'dashboard' ? dashboard.context : null;
-  const message = context
-    ? `${raw}\n\n대시보드 선택 문맥: ${JSON.stringify({ label: context.label, organizationId: context.organizationId,
-        explanationId: context.explanation?.explanationId, comparison: context.explanation?.comparison })}. 실제 질문을 우선하세요. 선택 소명을 묻는 경우 해당 소명 ID와 조직 ID의 수락 원문을 조회하세요. 선택 확정본과 기간, 확인된 사실과 확인할 사항을 구분해 주세요.`
-    : raw;
+  const message = contextualQuestion(raw, context);
   const selectedExplanation = context?.explanation
     ? { organizationId: context.organizationId, explanationId: context.explanation.explanationId } : null;
-  await sendPrompt(message, null, raw, selectedExplanation);
-  $('intentInput').value = ''; intentState.pending = '';
+  if (await sendPrompt(message, null, raw, selectedExplanation)) {
+    $('intentInput').value = ''; intentState.pending = '';
+  }
+}
+
+/**
+ * 직접 질문 또는 버튼 동작에 현재 선택한 조직·수락 소명을 연결한다.
+ * Args: question(요청 원문), context(선택 문맥 또는 null). Returns: Agent 요청 문자열.
+ * Raises: 없음. Side Effects: 없음. 입력창·금액·업무 상태를 변경하지 않는다.
+ */
+function contextualQuestion(question, context) {
+  return context ? `${question}\n\n대시보드 선택 문맥: ${JSON.stringify({ label: context.label, relation: context.relation,
+    organizationId: context.organizationId, explanationId: context.explanation?.explanationId,
+    comparison: context.explanation?.comparison })}. 실제 질문을 우선하세요. 선택 소명을 묻는 경우 해당 소명 ID와 조직 ID의 수락 원문을 조회하세요. 선택 확정본과 기간, 확인된 사실과 확인할 사항을 구분해 주세요.` : question;
+}
+
+/**
+ * 명시적으로 선택한 분석 버튼을 입력창에 쓰지 않고 바로 조회한다.
+ * Args: question(버튼의 실제 요청), label(대화 기록의 짧은 동작명; 기본 요청 원문).
+ * Returns: Promise<void>. Raises: 로그인·모델·기준·실행 API 오류는 perform에서 표시한다.
+ * Side Effects: 필요한 분석 세션과 읽기 Agent 실행만 생성한다. 기존 입력 초안은 보존하며 쓰기 요청은 실행하지 않는다.
+ */
+async function runContextAction(question, label = question) {
+  if (state.run || typeof question !== 'string' || !question.trim()) return;
+  if (question.length > 2000) throw new Error('요청은 2,000자 이내로 선택해 주세요.');
+  setWorkspaceSurface('chat');
+  if (!state.actor) { intentState.status = '계정을 연결한 뒤 다시 선택해 주세요.'; await openAuth(); return; }
+  if (!state.config?.modelConfigured) throw new Error('Agent 연결을 확인한 뒤 다시 선택해 주세요.');
+  const basis = state.bases.find(item => String(item.id) === $('basisSelect').value);
+  if (!basis) throw new Error('확정 기준본을 선택해 주세요.');
+  const context = dashboard.view === 'dashboard' ? dashboard.context : null;
+  if (context?.explanation && (caseRequest || context.caseError || !currentCaseContext(context, state.epoch, state.actor.id))) {
+    throw new Error('같은 기준의 수락 원문을 재확인한 뒤 후속 검토를 요청해 주세요.');
+  }
+  const actorId = state.actor.id, masterId = String(basis.id), year = basis.year;
+  let epoch = state.epoch;
+  if (!state.analysis || state.analysis.mode !== 'PNL_QUERY' || String(state.analysis.basis?.id) !== masterId
+    || state.analysis.basis.year !== year || state.analysis.basis.month !== basis.month) {
+    epoch++; await createQueryAnalysis();
+  }
+  if (state.epoch !== epoch || state.actor?.id !== actorId || $('basisSelect').value !== masterId
+    || state.year !== year || dashboard.context !== context) return;
+  if (!state.analysis || String(state.analysis.basis.id) !== masterId || state.analysis.basis.year !== year
+    || state.analysis.basis.month !== basis.month) throw new Error('선택한 기준의 조회를 준비하지 못했습니다. 다시 선택해 주세요.');
+  intentState.activeRequest = label; intentState.status = ''; intentState.actions = [];
+  const selectedExplanation = context?.explanation ? { organizationId: context.organizationId, explanationId: context.explanation.explanationId } : null;
+  const preserveWorkspace = workspace.view !== 'workforce' && context?.relation !== 'workforce';
+  await sendPrompt(contextualQuestion(question.trim(), context), null, label, selectedExplanation, { preserveWorkspace });
 }
 
 /**
  * 목표 금액 없이 선택한 확정 기준에 읽기 전용 Agent 문맥을 만든다.
- * Args: 없음. Returns: 없음. Raises: 기준 선택·분석 생성·응답 검증 오류.
+ * Args: 없음. Returns: Promise<boolean> 현재 선택에 맞는 생성 결과 반영 여부. Raises: 기준 선택·분석 생성·응답 검증 오류.
  * Side Effects: 서버 세션 메모리의 조회 분석 생성과 화면 갱신. 업무 DB 저장 없음.
  */
 async function createQueryAnalysis() {
-  const masterId = $('basisSelect').value;
+  const masterId = $('basisSelect').value, year = state.year, actorId = state.actor?.id;
+  const basis = state.bases.find(item => String(item.id) === masterId && item.year === year);
   if (!/^[1-9][0-9]{0,15}$/.test(masterId)) throw new Error('확정 기준본을 선택해 주세요.');
+  if (!basis) throw new Error('현재 연도의 확정 기준본을 다시 선택해 주세요.');
   const epoch = ++state.epoch;
-  const result = await request('/api/analyses', { method: 'POST', body: { masterId, year: state.year, mode: 'PNL_QUERY' } });
-  if (epoch !== state.epoch) return;
+  const result = await request('/api/analyses', { method: 'POST', body: { masterId, year, mode: 'PNL_QUERY' } });
+  if (epoch !== state.epoch || state.actor?.id !== actorId || state.year !== year || $('basisSelect').value !== masterId) return false;
+  if (String(result?.basis?.id) !== masterId || result.basis.year !== year || result.basis.month !== basis.month) {
+    throw new Error('선택한 기준과 다른 분석이 반환됐습니다. 다시 조회해 주세요.');
+  }
   renderAnalysis(result, true);
+  return true;
 }
 
 /**
@@ -627,12 +1301,15 @@ async function createQueryAnalysis() {
  * Side Effects: 폴링 무효화·분석 표시·선택 상세·다운로드 문맥 초기화. 서버 이력은 유지한다.
  */
 function clearBasisResult() {
+  invalidateWorkflow(); workspace.homeExpanded = false;
+  setWorkspaceSurface('dashboard');
+  workspace.homeRelation = 'company'; workspace.homeOrganizationId = '';
+  workspace.selectedMonth = 0;
   invalidateWorkforceResult();
   state.epoch++; clearTimeout(pollTimer); state.run = null; state.analysis = null;
   state.report = null; state.draft = ''; state.draftRevision = null; state.templatePreview = null;
   resetRequestDraft();
   monthlyState.selected = ''; monthlyState.evidenceId = '';
-  if (dashboard.context && $('intentInput').value === dashboard.context.question) $('intentInput').value = '';
   caseRequest?.abort(); caseRequest = null;
   dashboard.context = null;
   dashboard.organizationMetric = 'actual';
@@ -671,12 +1348,14 @@ function renderMonthlyPnl() {
  * Side Effects: 대화 DOM을 초기화하고 최근 응답을 표시한다. 이전 질문을 합성하지 않는다.
  */
 function restoreConversation(analysis) {
+  workforceAnswer = null;
   const monthly = monthlyPnlReport(analysis);
+  const answerReport = pnlAnswerReport(analysis);
   const answer = analysis?.answer || monthlyPnlAnswer(monthly);
-  const ids = monthly ? [] : analysis?.answerEvidenceIds || [];
+  const ids = [...new Set([...(analysis?.answerEvidenceIds || []), ...(answerReport ? [answerReport.evidenceId] : [])])];
   $('extraMessages').replaceChildren();
   $('restoredAnswer').hidden = !answer;
-  $('initialAnswer').innerHTML = agentAnswerMarkup(answer);
+  $('initialAnswer').innerHTML = pnlResponseMarkup(answerReport, explanationAnswerReport(analysis), answer) || agentAnswerMarkup(answer);
   $('restoredSources').hidden = !ids.length;
   $('restoredSources').dataset.answerSources = ids.join(',');
   renderTrace([]);
@@ -898,11 +1577,15 @@ async function login(email) {
  * Side Effects: 메모리·모달·선택 문맥을 초기화하고 로그인 전 대시보드를 표시한다.
  */
 function clearAnalysisSession() {
+  workforceAnswer = null;
+  archive.error = ''; archive.selectedId = ''; text('historyBtn', '기록');
+  invalidateWorkflow(); workspace.homeExpanded = false;
+  setWorkspaceSurface('dashboard');
   const busy = state.busy;
   workforceBaselineRequest?.abort(); workforceBaselineRequest = null; workforceBaselineKey = '';
   workspace.baselineContext = { status: 'idle', catalog: null, error: '' };
-  workspace.focus = 'overview'; workspace.chatFocus = 'overview'; workspace.notice = ''; workspace.editor = null; workspace.eventId = '';
-  workspace.view = 'company'; workspace.selectionKey = ''; workspace.draft = initialWorkforceDraft(); workspace.profitContextInitialized = false; invalidateWorkforceResult();
+  workspace.focus = 'overview'; workspace.chatFocus = 'overview'; workspace.notice = ''; workspace.editor = null; workspace.eventId = ''; workspace.selectedMonth = 0;
+  workspace.view = 'company'; workspace.homeRelation = 'company'; workspace.homeOrganizationId = ''; workspace.selectionKey = ''; workspace.draft = initialWorkforceDraft(); workspace.referenceScenarioId = ''; workspace.profitContextInitialized = false; invalidateWorkforceResult();
   resetRequestDraft(); state.epoch++; clearTimeout(pollTimer);
   state.run = null; state.actor = null; state.analysis = null; state.report = null; state.bases = []; state.history = [];
   state.year = Number(state.config?.year) || new Date().getFullYear();
@@ -1039,43 +1722,89 @@ function renderTrace(trace) {
 }
 
 /**
- * 서버 또는 사용자의 대화 내용을 텍스트로만 추가한다.
- * Args: role(user/agent/system), content(내용), actions(허용 후속 동작), evidenceIds(해당 답변이 참조한 실제 근거), summary(화면에서 실제 적용한 인력 동작의 짧은 안내).
+ * 대화에 검증된 손익 카드 또는 안전한 텍스트 답변을 추가한다.
+ * Args: role(user/agent/system), content(내용), actions(허용 후속 동작), evidenceIds(해당 답변의 실제 근거), summary(실제 적용한 인력 동작 안내), answerReport(검증한 월간 손익), explanationReport(검증한 수락 소명 또는 null), workforceResponse(현재 실행의 인력 조건·계산 상태).
  * Returns: 생성된 대화 블록. Raises: 없음.
  * Side Effects: 대화 DOM과 스크롤 갱신. 본문의 금액을 반올림하지 않는다.
  */
-function addMessage(role, content, actions = [], evidenceIds = [], summary = '') {
+function addMessage(role, content, actions = [], evidenceIds = [], summary = '', answerReport = null, explanationReport = null, workforceResponse = null) {
   const block = document.createElement('div'); block.className = 'message-block new-message';
   if (role !== 'user') { const speaker = document.createElement('div'); speaker.className = 'speaker'; speaker.textContent = role === 'system' ? '검토 기준 변경' : 'P&L Agent'; block.append(speaker); }
   const body = document.createElement('div'); body.className = role === 'user' ? 'user-bubble' : 'agent-message';
   if (role === 'user') body.textContent = content;
-  else body.innerHTML = summary ? `<div class="agent-answer"><p>${esc(summary)}</p><details><summary>변경 설명</summary>${agentAnswerMarkup(content, { brief: false })}</details></div>` : agentAnswerMarkup(content);
+  else body.innerHTML = workforceResponse ? workforceAnswerMarkup(workforceResponse) : summary ? `<div class="agent-answer"><p>${esc(summary)}</p><details><summary>변경 설명</summary>${agentAnswerMarkup(content, { brief: false })}</details></div>`
+    : pnlResponseMarkup(answerReport, explanationReport, content) || agentAnswerMarkup(content);
   block.append(body);
   const labels = { OPEN_REPORT: '검토서 보기', OPEN_DRAFT: '확인 요청·조치 초안' };
   if (evidenceIds.length) {
     const button = document.createElement('button'); button.type = 'button'; button.className = 'chat-action';
     button.dataset.answerSources = evidenceIds.join(','); button.textContent = '답변 근거'; block.append(button);
   }
-  for (const action of new Set(Array.isArray(actions) ? actions : [])) {
+  for (const action of new Set(!workforceResponse && Array.isArray(actions) ? actions : [])) {
     if (!Object.hasOwn(labels, action)) continue;
     const button = document.createElement('button'); button.type = 'button'; button.className = 'chat-action'; button.dataset.agentAction = action; button.textContent = labels[action]; block.append(button);
   }
-  $('extraMessages').append(block); $('chatLog').scrollTop = $('chatLog').scrollHeight; return block;
+  $('extraMessages').append(block);
+  if (workforceResponse) {
+    if (workforceAnswer) {
+      workforceAnswer.body.className = 'agent-message workforce-answer-message workforce-answer-history';
+      workforceAnswer.body.innerHTML = workforceAnswerMarkup({ ...workforceAnswer.snapshot, actionsDisabled: true, notice: '이전 요청의 결과입니다.' });
+    }
+    workforceAnswer = { body, snapshot: structuredClone(workforceResponse), revision: workspace.revision, epoch: state.epoch,
+      actorId: state.actor?.id, analysisId: state.analysis?.id, resultRef: workforceResponse.status === 'ready' ? workspace.result : null };
+    syncWorkforceAnswer();
+  }
+  $('chatLog').scrollTop = $('chatLog').scrollHeight; return block;
+}
+
+/**
+ * 최신 인력 답변의 조건·계산 사본을 유지하고 현재 화면과 다르면 후속 버튼을 잠근다.
+ * Args: 없음. Returns: 없음. Raises: 없음.
+ * Side Effects: 최신 답변 본문만 갱신한다. 이전 조건의 수치를 현재 계산값으로 바꾸지 않는다.
+ */
+function syncWorkforceAnswer() {
+  if (!workforceAnswer) return;
+  const current = workforceAnswer.epoch === state.epoch && workforceAnswer.actorId === state.actor?.id
+    && workforceAnswer.analysisId === state.analysis?.id && workforceAnswer.revision === workspace.revision
+    && workspace.view === 'workforce' && (workforceAnswer.snapshot.status !== 'ready' || workforceAnswer.resultRef === workspace.result);
+  if (current && workforceAnswer.snapshot.status === 'ready' && workspace.result?.scenarios.some(item => item.id === workspace.profitScenarioId)) {
+    workforceAnswer.snapshot.selectedScenarioId = workspace.profitScenarioId;
+  }
+  workforceAnswer.body.className = `agent-message workforce-answer-message${current ? '' : ' workforce-answer-history'}`;
+  workforceAnswer.body.innerHTML = workforceAnswerMarkup({ ...workforceAnswer.snapshot,
+    actionsDisabled: !current || state.busy || Boolean(state.run) || Boolean(workspace.composerEditor?.dirty || workspace.editor?.dirty),
+    ...(!current ? { notice: '이전 조건의 결과입니다. 현재 조건은 미리보기에서 확인하세요.' } : {}) });
+}
+
+/**
+ * 현재 공유 초안과 검증된 계산 상태를 채팅에 표시할 고정 사본으로 만든다.
+ * Args: status(pending/ready/needs-input/error/applied), interpretation(해당 실행의 설명).
+ * Returns: 원문 조건·현재 서버 결과와 상태를 가진 렌더러 입력. Raises: 없음.
+ * Side Effects: 없음. 이전 미리보기 결과는 사용하지 않고 금액을 계산하지 않는다.
+ */
+function workforceAnswerSnapshot(status, interpretation = '') {
+  return structuredClone({ draft: workspace.draft, result: status === 'ready' ? workspace.result : null,
+    baselineContext: workspace.baselineContext, selectedScenarioId: workspace.profitScenarioId || workspace.draft.scenarios[0]?.id || '',
+    status, error: workspace.error, notice: workspace.notice, interpretation });
 }
 
 /**
  * 자연어 요청을 실제 LangGraph 실행으로 전달한다.
- * Args: message(모델 검토 요청), focusSignalId(선택한 사건 또는 null), displayMessage(선택적 사용자 원문), selectedExplanation(관제에서 선택한 조직·소명 ID).
- * Returns: 없음. Raises: 실행 시작 API 오류.
- * Side Effects: 서버 모델 실행과 도구 조회, 사용자 원문과 실행 상태 표시. 전달용 지시문은 키워드 요청 기록에 노출하지 않는다.
+ * Args: message(모델 검토 요청), focusSignalId(선택한 사건 또는 null), displayMessage(선택적 사용자 원문), selectedExplanation(관제에서 선택한 조직·소명 ID), preserveWorkspace(버튼 조회 후 선택 화면 유지 여부).
+ * Returns: Promise<boolean> 현재 계정·분석 문맥에 실행을 연결했는지 여부. Raises: 실행 시작 API 오류.
+ * Side Effects: 서버 모델 실행과 도구 조회, 사용자 원문과 실행 상태 표시. 늦은 이전 계정·분석 응답은 폐기하며 전달용 지시문은 키워드 요청 기록에 노출하지 않는다.
  */
-async function sendPrompt(message, focusSignalId = null, displayMessage = null, selectedExplanation = null) {
-  if (!state.analysis || !message.trim()) return;
+async function sendPrompt(message, focusSignalId = null, displayMessage = null, selectedExplanation = null, { preserveWorkspace = false } = {}) {
+  if (!state.analysis || !message.trim()) return false;
+  if (workspace.view === 'workforce' && (workspace.composerEditor?.dirty || workspace.editor?.dirty)) throw new Error('작성 중인 조건을 적용하거나 편집 취소 후 질문해 주세요.');
   if (!state.config.modelConfigured) throw new Error('독립 서버에 모델 API 키가 설정되지 않았습니다. 연결 안내를 확인해 주세요.');
+  const analysisId = state.analysis.id, revision = state.analysis.revision, epoch = state.epoch, actorId = state.actor?.id;
   const context = focusSignalId || selectedExplanation ? null : workforceChatContext(workspace, workforceProfitContext());
-  const run = await startReview(state.analysis, message.trim(), request, { focusSignalId, selectedExplanation, workforceContext: context });
+  const run = await startReview(state.analysis, message.trim(), request, { focusSignalId, selectedExplanation, workforceContext: context, preserveWorkspace });
+  if (state.epoch !== epoch || state.actor?.id !== actorId || state.analysis?.id !== analysisId || state.analysis.revision !== revision) return false;
   addMessage('user', displayMessage ?? message.trim());
-  adoptRun({ ...run, contextual: dashboard.view === 'dashboard' && Boolean(dashboard.context) });
+  adoptRun({ ...run, question: displayMessage ?? message.trim(), contextual: dashboard.view === 'dashboard' && Boolean(dashboard.context), preserveWorkspace, workforceRequest: Boolean(context) });
+  return true;
 }
 
 /**
@@ -1118,19 +1847,46 @@ async function pollRun() {
     run.status = result.status; renderTrace(result.trace || []);
     if (['QUEUED', 'RUNNING'].includes(result.status)) { pollTimer = setTimeout(pollRun, 1200); return; }
     if (result.analysis) renderAnalysis(result.analysis);
-    const autoCalculate = ['COMPLETED', 'PARTIAL'].includes(result.status)
+    const autoCalculate = !run.preserveWorkspace && ['COMPLETED', 'PARTIAL'].includes(result.status)
       ? await applyWorkspaceSelection(result.analysis?.workspaceSelection, run.id) : false;
     if (state.run !== run || run.epoch !== state.epoch) return;
     intentState.actions = Array.isArray(result.actions) ? [...new Set(result.actions)] : [];
     intentState.status = '';
     const monthly = monthlyPnlReport(state.analysis);
-    const answer = (run.contextual && result.answer) || monthlyPnlAnswer(monthly) || result.answer;
+    const observationIds = (result.trace || []).filter(step => step.tool === 'monthly_pnl'
+      && ['SUCCESS', 'REUSED'].includes(step.status)).map(step => step.observationId);
+    const answerReport = pnlAnswerReport(result.analysis, { evidenceIds: result.citations, observationIds });
+    const explanationIds = (result.trace || []).filter(step => step.tool === 'explanations'
+      && ['SUCCESS', 'REUSED'].includes(step.status)).map(step => step.observationId);
+    const explanationReport = explanationAnswerReport(result.analysis, { evidenceIds: result.citations, observationIds: explanationIds });
+    const answer = result.answer || monthlyPnlAnswer(answerReport || monthly);
     const workforcePatch = result.analysis?.workspaceSelection?.workforcePatch;
     const summary = workforcePatch ? workspace.patchAppliedRunId === run.id
       ? autoCalculate ? '요청한 인력 조건을 반영했습니다. 미리보기를 갱신합니다.' : '선택한 항목을 미리보기에서 확인하세요.'
       : '현재 조건에 변경을 적용하지 못했습니다. 안내된 항목을 확인해 주세요.' : '';
-    if (answer) addMessage('agent', answer, result.actions, monthly ? [] : result.citations, summary);
+    const workforceRequest = workspace.view === 'workforce' && (workforcePatch
+      || result.analysis?.workspaceSelection?.view === 'workforce' || run.workforceRequest && !answerReport && !explanationReport);
+    let workforceResponse = null;
+    if (workforceRequest) {
+      const status = !['COMPLETED', 'PARTIAL'].includes(result.status) || workforcePatch && workspace.patchAppliedRunId !== run.id || workspace.error ? 'error'
+        : autoCalculate ? 'pending' : workspace.result ? 'ready' : 'applied';
+      workforceResponse = workforceAnswerSnapshot(status, answer);
+      if (status === 'error' && result.error) workforceResponse.error = readable(result.error);
+      if (status === 'applied') {
+        try { workforcePayload(workspace.draft, workspace.baselineContext); workforceProfitRequest(workspace.draft, workforceProfitContext()); }
+        catch (missing) { workforceResponse.status = 'needs-input'; workforceResponse.error = missing.message; }
+      }
+    }
+    const answerSources = [...new Set([...(result.citations || []), ...(answerReport ? [answerReport.evidenceId] : [])])];
+    if (answer || workforceResponse) addMessage('agent', answer || '', result.actions, answerSources, summary, answerReport, explanationReport, workforceResponse);
     else addMessage('agent', readable(result.error) || '답변을 완료하지 못했습니다. 다시 질문해 주세요.');
+    const receipt = workforceResponse ? workforceAnswer : null;
+    if (result.analysis?.answer && ['COMPLETED', 'PARTIAL'].includes(result.status)) {
+      rememberWorkspace({ type: 'ANALYSIS', id: `answer:${run.id}`, basis: result.analysis.basis,
+        analysis: result.analysis, question: run.question, title: answerReport?.selectedOrganizationId
+          ? `${answerReport.organizations.find(row => row.organization.id === answerReport.selectedOrganizationId)?.organization.name || '조직'} · 손익 판단`
+          : `${result.analysis.basis.month}월 · 손익 판단` });
+    }
     if (!monthly && (result.status === 'FAILED' || result.status === 'PARTIAL'
       && !(workforcePatch && workspace.patchAppliedRunId === run.id))) {
       const missing = [];
@@ -1139,15 +1895,23 @@ async function pollRun() {
     }
     state.run = null; setBusy(false);
     if (autoCalculate && workspace.view === 'workforce') {
+      let missingInput = false;
       try {
         workforcePayload(workspace.draft, workspace.baselineContext);
         workforceProfitRequest(workspace.draft, workforceProfitContext());
         await perform(calculateWorkforce);
       } catch (error) {
+        missingInput = true;
         workspace.previousResult = null; workspace.error = error.message; workspace.focus = 'settings';
         workspace.chatFocus = workspace.draft.scenarios.some(item => item.events.some(event => !event.month)
           || item.payAdjustment?.ratePercent && !item.payAdjustment.month) ? 'month' : 'baseline';
         renderDashboard(true); focusWorkforcePreview();
+      }
+      if (receipt && workforceAnswer === receipt && receipt.revision === workspace.revision && receipt.epoch === state.epoch
+        && receipt.actorId === state.actor?.id && receipt.analysisId === state.analysis?.id) {
+        receipt.snapshot = workforceAnswerSnapshot(workspace.result ? 'ready' : missingInput ? 'needs-input' : 'error', answer);
+        receipt.resultRef = workspace.result;
+        syncWorkforceAnswer();
       }
     }
   } catch (error) {
@@ -1258,6 +2022,7 @@ async function copyDraft() {
  * Side Effects: 읽기 API 호출과 검토서 모달 표시.
  */
 async function openReport() {
+  document.querySelector('.report-controls').hidden = false;
   const suggested = state.pendingTemplateSelection;
   const templateOnly = state.analysis.mode === 'PNL_QUERY' && suggested;
   const result = templateOnly ? { analysis: state.analysis, kind: 'TEMPLATE_ONLY' }
@@ -1279,6 +2044,45 @@ async function openReport() {
     else { state.templates.push(choice); $('templateSelect').add(new Option(`${choice.name || 'Agent가 조회한 틀'} · v${choice.version}`, choice.id)); }
     $('templateSelect').value = choice.id; await previewTemplate();
   }
+}
+
+/**
+ * 현재 완료한 인력 계산을 고정된 보고서 미리보기로 연다.
+ * Args: 없음. Returns: 없음. Raises: Error 미완료 계산 또는 미적용 조건.
+ * Side Effects: 보고 모달과 읽기 스냅샷 갱신. 파일·ERP·추천 결과를 생성하거나 변경하지 않는다.
+ */
+function openWorkforceReport() {
+  if (!workspace.result || workspace.previousResult || state.run || workspace.composerEditor?.dirty || workspace.editor?.dirty || workspace.editor?.error) throw new Error('조건을 보고서에 반영하고 계산이 완료된 뒤 미리보기를 열어 주세요.');
+  const result = structuredClone(workspace.result), selectedId = workspace.profitScenarioId || result.scenarios[0]?.id;
+  const createdAt = new Date().toISOString();
+  const html = workforceExecutiveReportMarkup({ result, selectedScenarioId: selectedId, referenceScenarioId: workspace.referenceScenarioId, createdAt });
+  if (!html) throw new Error('보고서에 사용할 운영안을 확인해 주세요.');
+  state.report = { kind: 'WORKFORCE_REPORT', result, draft: structuredClone(workspace.draft), createdAt, owner: archiveOwner(), selectedId };
+  state.templatePreview = null; $('reportMode').value = 'decision'; document.querySelector('.report-controls').hidden = true;
+  $('reportDialog').style.width = '1120px'; $('reportDialog').style.maxWidth = 'min(1120px,calc(100vw - 32px))';
+  text('reportDialogTitle', '인력 운영 검토 보고서'); text('reportDialogDescription', '설정 조건 · 검토 우선안 · 대안 비교 · 손익 영향');
+  $('templatePanel').hidden = true; $('downloadTemplate').hidden = true; text('reportError', '');
+  $('reportContent').innerHTML = `<section class="workforce-report-editor"><label for="workforceReportNoteInput">작성 의견</label><textarea id="workforceReportNoteInput" rows="3" maxlength="1000" placeholder="선택 이유와 추가 확인할 내용을 작성하세요."></textarea><button type="button" class="btn outline small" data-workforce-save-report>의견과 결과 보관</button><p id="workforceReportSaveStatus" role="status"></p></section>${html}`;
+  openDialog('reportDialog');
+}
+
+/**
+ * 현재 미리보기의 고정된 조건·결과와 사용자 의견을 계정 보관함에 저장한다.
+ * Args: 없음. Returns: 없음. Raises: Error 저장 실패·계정 불일치·의견 길이.
+ * Side Effects: 해당 계정 브라우저 기록만 저장한다. 보고서의 수치나 업무 상태는 바꾸지 않는다.
+ */
+function saveWorkforceReport() {
+  const report = state.report;
+  if (report?.kind !== 'WORKFORCE_REPORT' || report.owner !== archiveOwner()) throw new Error('현재 계정의 보고서를 다시 열어 주세요.');
+  const note = $('workforceReportNoteInput').value;
+  if (note.length > 1000) throw new Error('작성 의견은 1,000자 이내로 입력해 주세요.');
+  const selected = report.result.scenarios.find(item => item.id === report.selectedId);
+  const record = rememberWorkspace({ id: `workforce-report:${report.createdAt}`, type: 'WORKFORCE',
+    basis: report.result.profitComparison?.basis || { year: report.result.inputs.year }, draft: report.draft,
+    result: report.result, title: `${selected?.name || '선택안'} · 경영진 검토` });
+  if (!record) throw new Error(archive.error);
+  annotateWorkspaceRecord(archiveOwner(), record.id, note, globalThis.localStorage);
+  text('workforceReportSaveStatus', '당시 조건·계산 결과·작성 의견을 보관했습니다.');
 }
 
 /**
@@ -1311,14 +2115,30 @@ async function changeReportMode() {
  * 월간 보고에서 선택한 수락 소명을 같은 기준의 후속 질문으로 연결한다.
  * Args: organizationId(보고서 조직), explanationId(해당 조직의 수락 소명).
  * Returns: 없음. Raises: Error 현재 분석과 보고서 기준 또는 소명 불일치.
- * Side Effects: 보고서 모달을 닫고 질문 문맥·입력만 갱신. 보내기 전에는 모델 호출 없음.
+ * Side Effects: 보고서 모달을 닫고 같은 소명 ID로 후속 검토를 바로 조회한다. 입력창과 실제 업무 발송은 변경하지 않는다.
  */
-function openReportFollowup(organizationId, explanationId) {
+async function openReportFollowup(organizationId, explanationId) {
+  openReportExplanation(organizationId, explanationId);
+  await runContextAction(dashboard.context.question, '선택 소명 후속 검토');
+}
+
+/**
+ * 보고서의 동일 기준·수락 소명을 오른쪽 원문 영역으로 연결한다.
+ * Args: organizationId(보고서 조직), explanationId(수락 소명 ID).
+ * Returns: 없음. Raises: Error 기준·분석 버전·원문 연결 불일치.
+ * Side Effects: 보고 모달을 닫고 고정된 원문과 맥락을 표시한다. 모델·발송·저장은 실행하지 않는다.
+ */
+function openReportExplanation(organizationId, explanationId) {
   const report = state.report;
   if (report?.kind !== 'MONTHLY_REPORT' || !monthlyReportMarkup(report)) throw new Error('현재 기준의 월간 보고를 다시 열어 주세요.');
   sameRevision(state.analysis, report.analysis);
   const row = report.monthly.organizations.find(item => item.organization.id === organizationId);
-  const card = row?.explanations.find(item => item.explanationId === explanationId);
+  const matches = row?.explanationStatus === 'AVAILABLE' && report.monthly.explanationScope?.status === 'AVAILABLE'
+    ? row.explanations.filter(item => item.explanationId === explanationId && item.comparisonKey === row.comparisonKey
+      && item.comparison === 'ACTUAL_VS_PLAN' && item.year === report.basis.year && item.month === report.basis.month
+      && String(item.organization?.id) === organizationId && typeof item.answer === 'string' && item.answer.trim()
+      && (item.status == null || item.status === 'ACCEPTED') && (item.verdict == null || item.verdict === 'ACCEPTED')) : [];
+  const card = matches.length === 1 ? matches[0] : null;
   if (!card) throw new Error('보고서에서 확인한 수락 소명을 선택해 주세요.');
   const question = '이 소명의 추가 확인 요청과 개선 조치 검토안을 준비해줘. 필요한 증빙과 전망 반영 여부를 확인할 질문을 작성하고 담당자·기한은 미지정으로 남겨줘.';
   caseRequest?.abort(); caseRequest = null;
@@ -1326,7 +2146,7 @@ function openReportFollowup(organizationId, explanationId) {
     explanation: { explanationId, item: card.item, gapWon: card.gapAmount, reason: card.answer, comparison: 'ACTUAL_VS_PLAN' },
     caseBasis: report.basis, caseOriginal: card.answer };
   $('reportDialog').close(); $('dashboardCaseSource').open = true;
-  $('intentInput').value = question; showWorkspace(); $('intentInput').focus();
+  panelFocus?.close(false); showWorkspace(); setWorkspaceSurface('chat', true);
 }
 
 /**
@@ -1429,16 +2249,167 @@ function saveBlob(blob, filename) {
 }
 
 /**
- * 계정별 서버 이력에서 손익 조회 대화만 표시한다.
+ * 계정별 브라우저 보관함과 현재 서버 세션의 대화를 함께 표시한다.
  * Args: 없음. Returns: 없음. Raises: 이력 API 오류.
- * Side Effects: 이력 조회와 모달 표시.
+ * Side Effects: 해당 계정의 로컬 기록·서버 이력 읽기와 모달 표시. 계정 변경 뒤 늦은 응답은 폐기한다.
  */
 async function openHistory() {
   if (!state.actor) { await openAuth(); return; }
-  const result = await request('/api/analyses'); state.history = (result.items || []).filter(item => item.mode === 'PNL_QUERY');
-  let html = '';
-  for (const item of state.history) html += `<button class="history-item" data-history-id="${esc(item.id)}"><div><b>${esc(item.title || `${item.basis?.year}년 ${item.basis?.month}월 손익 조회`)}</b><span>${esc(item.basis?.label || item.basisLabel || '')} · 분석 버전 ${esc(item.revision)}</span></div><span class="history-current">불러오기</span></button>`;
-  $('historyBody').innerHTML = html || '<div class="empty-state">아직 시작한 손익 대화가 없어요.</div>'; openDialog('historyDialog');
+  const epoch = state.epoch, owner = archiveOwner();
+  let records = [], error = archive.error;
+  try { records = readWorkspaceRecords(owner, globalThis.localStorage); } catch (cause) { error = cause.message; }
+  try {
+    const result = await request('/api/analyses');
+    if (state.epoch !== epoch || !state.actor || archiveOwner() !== owner) return;
+    state.history = (result.items || []).filter(item => item.mode === 'PNL_QUERY');
+  } catch {
+    if (state.epoch !== epoch || !state.actor || archiveOwner() !== owner) return;
+    state.history = []; error ||= '서버 대화 목록을 불러오지 못했습니다. 보관 결과는 확인할 수 있습니다.';
+  }
+  archive.selectedId = '';
+  $('historyBody').innerHTML = workspaceArchiveList(records, state.history, error); openDialog('historyDialog');
+}
+
+/**
+ * 해당 계정의 보관 결과 한 건을 현재 분석과 분리해 연다.
+ * Args: id(보관 기록 ID). Returns: 없음. Raises: Error 기록 없음·저장소 오류.
+ * Side Effects: 보관 모달만 갱신한다. 과거 실행 번호·전송 미리보기를 복원하지 않는다.
+ */
+function openArchivedRecord(id) {
+  const record = readWorkspaceRecords(archiveOwner(), globalThis.localStorage).find(item => item.id === id);
+  if (!record) throw new Error('보관 기록을 찾을 수 없습니다.');
+  archive.selectedId = id; $('historyBody').innerHTML = workspaceArchiveDetail(record);
+}
+
+/**
+ * 보관한 조건을 현재 이용 가능한 기준에 맞춰 새 조회·계산으로 이어간다.
+ * Args: id(계정별 보관 ID). Returns: Promise<void>.
+ * Raises: Error 기준 삭제·다른 조직·조건 검증·API 오류.
+ * Side Effects: 명시적 재사용 버튼에서 기준과 초안을 변경하고 읽기/순수 계산을 수행한다. 업무 전송 없음.
+ */
+async function reuseArchivedRecord(id) {
+  const owner = archiveOwner(), beforeEpoch = state.epoch;
+  const record = readWorkspaceRecords(owner, globalThis.localStorage).find(item => item.id === id);
+  if (!record) throw new Error('보관 기록을 찾을 수 없습니다.');
+  if (record.basis.id != null) {
+    const result = await request(`/api/bases?year=${encodeURIComponent(record.basis.year)}`);
+    if (state.epoch !== beforeEpoch || !state.actor || archiveOwner() !== owner) return;
+    if (!result.items?.some(item => String(item.id) === String(record.basis.id)
+      && item.year === record.basis.year && item.month === record.basis.month)) throw new Error('보관 당시 확정본을 현재 조회할 수 없습니다. 보관 결과는 그대로 유지됩니다.');
+    clearBasisResult(); state.year = record.basis.year;
+    const epoch = state.epoch;
+    await loadBases();
+    if (state.epoch !== epoch || !state.actor || archiveOwner() !== owner) return;
+    $('basisSelect').value = String(record.basis.id);
+    await loadDashboard(true);
+    if (state.epoch !== epoch || !state.actor || archiveOwner() !== owner) return;
+    await loadTimeline(true);
+    if (state.epoch !== epoch || !state.actor || archiveOwner() !== owner) return;
+    if (!currentPnlHomeSnapshot()) throw new Error('같은 확정본의 최신 손익을 확인한 뒤 다시 열어 주세요.');
+  }
+  if (record.type === 'WORKFORCE') {
+    workspace.draft = structuredClone(record.draft); workspace.profitContextInitialized = true;
+    invalidateWorkforceResult(); workspace.composerEditor = null; workspace.composerOpen = false;
+    openWorkspace('workforce', { preserveWorkforceScope: true });
+    const epoch = state.epoch;
+    await loadWorkforceBaselines(true, workspace.draft.year);
+    if (state.epoch !== epoch || !state.actor || archiveOwner() !== owner) return;
+    await calculateWorkforce();
+    if (state.epoch !== epoch || !state.actor || archiveOwner() !== owner) return;
+  } else if (record.type === 'WORKFLOW') {
+    workspace.view = 'company'; selectPnlHome('workflow', record.context.organization.id, false, true);
+  } else {
+    const report = pnlAnswerReport(record.analysis);
+    workspace.view = 'company'; selectPnlHome(report?.selectedOrganizationId ? 'organizations' : 'company', report?.selectedOrganizationId || '', false, true);
+  }
+  $('historyDialog').close();
+}
+
+/**
+ * 손익 판단 카드의 다음 확인을 그 카드와 동일한 현재 기준에서 연다.
+ * Args: button(기준·연월·조직을 담은 버튼). Returns: 없음.
+ * Raises: Error 현재 기준 불일치 또는 조직 없음.
+ * Side Effects: 검증된 관계 화면만 연다. 모델 호출·소명 요청 전송·입력 채우기 없음.
+ */
+function openPnlDecision(button) {
+  const snapshot = currentPnlHomeSnapshot(), data = button.dataset;
+  if (!snapshot || String(snapshot.basis.id) !== data.pnlAnswerBasis || String(snapshot.basis.year) !== data.pnlAnswerYear
+    || String(snapshot.basis.month) !== data.pnlAnswerMonth) throw new Error('이 판단의 확정본으로 기준을 맞춘 뒤 다시 선택해 주세요.');
+  if (data.pnlAnswerOrganization && !snapshot.monthly.organizations.some(row => row.organization.id === data.pnlAnswerOrganization)) throw new Error('현재 기준에서 조직을 확인할 수 없습니다.');
+  if (!['organizations', 'explanations', 'workflow', 'workforce'].includes(data.pnlAnswerAction)) return;
+  workspace.view = 'company';
+  selectPnlHome(data.pnlAnswerAction, data.pnlAnswerOrganization || '');
+}
+
+/**
+ * 현재 답변의 실제 인용 근거에서 표시 가능한 동일 소명 한 건을 확인한다.
+ * Args: data(버튼의 소명·조직 선택 키), basis(현재 확정 기준).
+ * Returns: 같은 조직·연월·비교의 검증된 수락 원문 카드 또는 null.
+ * Raises: 없음. Side Effects: 없음. 버튼 속성이나 이전 대시보드 캐시를 원문 근거로 쓰지 않는다.
+ * 서로 다른 관찰이 같은 ID를 인용하면 항목·조직·연월·원문·금액이 모두 같아야 한다.
+ */
+function currentAnswerExplanation(data, basis) {
+  const analysis = state.analysis;
+  if (!analysis || String(analysis.basis?.id) !== String(basis.id) || analysis.basis.year !== basis.year
+    || analysis.basis.month !== basis.month || !/^[1-9][0-9]{0,18}$/.test(data.pnlAnswerExplanation || '')) return null;
+  const monthly = pnlAnswerReport(analysis), explanations = explanationAnswerReport(analysis), candidates = [];
+  const queriedOrganizationId = monthly && Object.hasOwn(monthly, 'queriedOrganizationId') ? monthly.queriedOrganizationId
+    : analysis.evidence?.find(item => item.id === monthly?.evidenceId)?.data?.selectedOrganizationId;
+  const monthlyIdCounts = new Map();
+  for (const row of monthly?.organizations || []) {
+    for (const card of row.explanations || []) monthlyIdCounts.set(card?.explanationId, (monthlyIdCounts.get(card?.explanationId) || 0) + 1);
+  }
+  const rows = (monthly?.organizations || []).filter(row => queriedOrganizationId == null || row.organization.id === queriedOrganizationId);
+  for (const row of rows) {
+    if (row.explanationStatus !== 'AVAILABLE' || monthly.explanationScope?.status !== 'AVAILABLE') continue;
+    for (const card of row.explanations || []) {
+      if (monthlyIdCounts.get(card?.explanationId) === 1 && card?.comparisonKey === row.comparisonKey && card.comparison === 'ACTUAL_VS_PLAN'
+        && card.year === basis.year && card.month === basis.month && String(card.organization?.id) === row.organization.id
+        && (card.status == null || card.status === 'ACCEPTED') && (card.verdict == null || card.verdict === 'ACCEPTED')
+        && typeof card.item === 'string' && card.item.trim() && typeof card.answer === 'string' && card.answer.trim()) candidates.push(card);
+    }
+  }
+  if (explanations?.status === 'AVAILABLE' && String(explanations.basis.id) === String(basis.id)
+    && explanations.basis.year === basis.year && explanations.basis.month === basis.month) candidates.push(...explanations.cards);
+  const matches = candidates.filter(card => card.explanationId === data.pnlAnswerExplanation);
+  const card = matches[0];
+  if (!card || String(card.organization?.id) !== data.pnlAnswerOrganization
+    || matches.some(item => String(item.organization?.id) !== data.pnlAnswerOrganization
+      || ['year', 'month', 'comparison', 'item', 'answer', 'gapAmount'].some(key => item[key] !== card[key]))) return null;
+  return card;
+}
+
+/**
+ * 답변 카드의 수락 소명을 현재 확정본에서 재확인하고 선택적으로 후속 검토를 요청한다.
+ * Args: button(기준·연월·조직·소명 ID와 read/followup 동작).
+ * Returns: Promise<void>. Raises: Error 다른 기준·조직·수락 소명 또는 원문 확인 실패.
+ * Side Effects: 읽기 API와 원문 표시. followup일 때만 동일 ID의 초안 검토 모델을 호출하며 실제 발송은 하지 않는다.
+ */
+async function openPnlAnswerCase(button) {
+  const data = button.dataset, basis = state.bases.find(item => String(item.id) === $('basisSelect').value);
+  if (!state.actor || !basis || String(basis.id) !== data.pnlAnswerBasis || String(basis.year) !== data.pnlAnswerYear
+    || String(basis.month) !== data.pnlAnswerMonth || state.year !== basis.year) throw new Error('이 소명의 확정본으로 기준을 맞춘 뒤 다시 열어 주세요.');
+  if (!['read', 'followup'].includes(data.pnlAnswerCase)) return;
+  const card = currentAnswerExplanation(data, basis);
+  if (!card) throw new Error('현재 답변 근거에서 같은 조직의 수락 소명을 확인하지 못했습니다. 다시 조회해 주세요.');
+  panelFocus?.close(false); caseRequest?.abort(); caseRequest = null;
+  if (workspace.view === 'company') {
+    workspace.homeExpanded = true; workspace.homeRelation = 'explanations'; workspace.homeOrganizationId = data.pnlAnswerOrganization;
+    renderDashboard(true);
+  }
+  dashboard.context = { ...dashboardQuestion('explanation-case', card.organization.name, card.item),
+    organizationId: data.pnlAnswerOrganization, caseBasis: { ...basis },
+    explanation: { explanationId: card.explanationId, item: card.item, gapWon: card.gapAmount,
+      reason: card.answer, comparison: card.comparison } };
+  $('dashboardCaseSource').open = true; showWorkspace(); setWorkspaceSurface('chat', true);
+  const context = dashboard.context;
+  const epoch = state.epoch, actorId = state.actor.id;
+  await loadDashboardCase();
+  if (!currentCaseContext(context, epoch, actorId)) return;
+  if (context.caseError || !context.caseOriginal) throw new Error(context.caseError || '수락 원문을 확인한 뒤 다시 요청해 주세요.');
+  if (data.pnlAnswerCase === 'followup') {
+    await runContextAction('이 소명의 추가 확인 요청과 개선 조치 검토안을 준비해줘. 필요한 증빙과 전망 반영 여부를 확인할 질문을 작성하고 담당자·기한은 미지정으로 남겨줘.', '선택 소명 후속 검토');
+  }
 }
 
 /**
@@ -1493,6 +2464,159 @@ async function restoreAnalysisRun(id) {
 function handleClick(event) {
   const button = event.target.closest('button');
   if (!button || button.disabled) return;
+  if (button.hasAttribute('data-workforce-open-report')) { if (!state.busy && !state.run) void perform(openWorkforceReport); return; }
+  if (button.hasAttribute('data-workforce-save-report')) { void perform(saveWorkforceReport); return; }
+  if (button.dataset.workforceDuplicateScenario) { void duplicateWorkforceComparison(button.dataset.workforceDuplicateScenario); return; }
+  if (button.hasAttribute('data-workforce-compose-cancel')) {
+    if (state.busy || state.run) return;
+    workspace.composerEditor = null; workspace.composerMode = 'choose'; renderWorkforceComposer(); syncWorkforceAnswer(); return;
+  }
+  if (button.hasAttribute('data-workforce-inline-cancel')) {
+    if (state.busy || state.run) return;
+    workspace.editor = null; renderWorkforceChat(); syncWorkforceAnswer(); return;
+  }
+  if (button.dataset.pnlAnswerAction) {
+    if (!state.busy && !state.run && !button.closest('.archive-snapshot')) {
+      try { openPnlDecision(button); } catch (error) { toast(error.message); }
+    }
+    return;
+  }
+  if (button.dataset.pnlAnswerCase) {
+    if (!state.busy && !state.run && !button.closest('.archive-snapshot')) void perform(openPnlAnswerCase, button);
+    return;
+  }
+  if (button.hasAttribute('data-archive-back')) { void perform(openHistory); return; }
+  if (button.dataset.archiveId) { void perform(openArchivedRecord, button.dataset.archiveId); return; }
+  if (button.dataset.archiveReuse) { if (!state.busy && !state.run && !workflow.busy) void perform(reuseArchivedRecord, button.dataset.archiveReuse); return; }
+  if (button.dataset.archiveNote) {
+    try {
+      annotateWorkspaceRecord(archiveOwner(), button.dataset.archiveNote, $('archiveNote').value, globalThis.localStorage);
+      text('archiveStatus', '판단 메모를 저장했습니다.');
+    } catch (error) { text('archiveStatus', error.message); }
+    return;
+  }
+  if (button.dataset.archiveDelete) {
+    try { removeWorkspaceRecord(archiveOwner(), button.dataset.archiveDelete, globalThis.localStorage); void perform(openHistory); }
+    catch (error) { text('archiveStatus', error.message); }
+    return;
+  }
+  if (button.hasAttribute('data-pnl-chat-toggle')) { setWorkspaceSurface(workspace.surface === 'chat' ? 'dashboard' : 'chat', true); return; }
+  if (button.dataset.workspaceSurface) { setWorkspaceSurface(button.dataset.workspaceSurface, true); return; }
+  if (button.hasAttribute('data-pnl-overview')) { openPnlOverview(); return; }
+  if (handleWorkflowClick(button)) return;
+  if (button.dataset.pnlRelation) {
+    if (selectPnlHome(button.dataset.pnlRelation)) document.querySelector(`[data-pnl-relation="${workspace.homeRelation}"]`)?.focus?.({ preventScroll: true });
+    return;
+  }
+  if (button.hasAttribute('data-pnl-organization')) {
+    const relation = workspace.homeRelation === 'company' ? 'organizations' : workspace.homeRelation;
+    if (selectPnlHome(relation, button.dataset.pnlOrganization)) {
+      [...document.querySelectorAll('[data-pnl-organization]')].find(node => node.dataset.pnlOrganization === workspace.homeOrganizationId)?.focus?.({ preventScroll: true });
+    }
+    return;
+  }
+  if (button.dataset.pnlAsk) {
+    if (selectPnlHome(button.dataset.pnlAsk, workspace.homeOrganizationId, true)) {
+      void perform(runContextAction, dashboard.context.question, `${dashboard.context.label} 확인`);
+    }
+    return;
+  }
+  if (button.dataset.contextAction) {
+    if (state.busy || state.run || !dashboard.context?.question) return;
+    if (button.dataset.contextAction === 'analyze') void perform(runContextAction, dashboard.context.question, `${dashboard.context.label} 확인`);
+    else if (button.dataset.contextAction === 'explanations') {
+      const snapshot = currentPnlHomeSnapshot(), row = snapshot?.monthly.organizations.find(item => item.organization.id === dashboard.context.organizationId);
+      if (row) void perform(runContextAction, pnlHomeQuestion('explanations', snapshot, row).question, `${row.organization.name} 소명 확인`);
+    }
+    return;
+  }
+  if (button.dataset.pnlOpen) {
+    if (state.busy || state.run || workspace.view !== 'company' || !currentPnlHomeSnapshot()) return;
+    const view = button.dataset.pnlOpen;
+    if (!['control', 'organizations', 'explanations', 'workforce'].includes(view)) return;
+    const organizationId = workspace.homeOrganizationId;
+    if (!selectPnlHome(workspace.homeRelation, organizationId)) return;
+    timeline.organizationId = organizationId;
+    openWorkspace(view);
+    if (organizationId && view !== 'workforce') { openDashboardChat('organization', organizationId); setWorkspaceSurface('dashboard', true); }
+    return;
+  }
+  if (button.hasAttribute('data-workforce-compose-open')) {
+    if (state.busy || state.run || workspace.view !== 'workforce') return;
+    workspace.composerOpen = true; renderWorkforceComposer();
+    $('workforceScenarioStudio')?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+    document.querySelector('[data-workforce-compose-mode]')?.focus?.({ preventScroll: true });
+    return;
+  }
+  if (button.dataset.workforceComposeMode) { selectWorkforceComposer(button.dataset.workforceComposeMode); return; }
+  if (button.dataset.workforceComposeScenario) {
+    if (state.busy || state.run || workspace.view !== 'workforce') return;
+    if (workspace.composerEditor?.dirty) { toast('작성 중인 조건을 반영하거나 편집 취소 후 전환해 주세요.'); return; }
+    if (!workspace.draft.scenarios.some(item => item.id === button.dataset.workforceComposeScenario)) return;
+    workspace.profitScenarioId = button.dataset.workforceComposeScenario;
+    workspace.eventId = ''; workspace.editor = null; workspace.composerMode = 'choose'; workspace.composerEditor = null;
+    workspace.composerOpen = true; renderDashboard(true); return;
+  }
+  if (button.hasAttribute('data-workforce-compose-value')) {
+    if (state.busy || state.run || workspace.view !== 'workforce' || !workspace.composerEditor) return;
+    const field = button.dataset.workforceComposeTarget;
+    if (!['count', 'month', 'ratePercent', 'annualCostPerPersonWon', 'oneTimeCostPerPersonWon', 'hireType'].includes(field)) return;
+    workspace.composerEditor.values[field] = button.dataset.workforceComposeValue;
+    workspace.composerEditor.error = ''; workspace.composerEditor.dirty = true;
+    renderWorkforceComposer(); syncWorkforceAnswer();
+    [...document.querySelectorAll('[data-workforce-compose-value]')].find(node => node.dataset.workforceComposeTarget === field && node.dataset.workforceComposeValue === button.dataset.workforceComposeValue)?.focus?.({ preventScroll: true });
+    return;
+  }
+  if (button.hasAttribute('data-workforce-compose-apply')) { void commitWorkforceComposer(); return; }
+  if (button.hasAttribute('data-workforce-month')) {
+    if (state.busy || state.run || workspace.view !== 'workforce' || !workspace.result) return;
+    const value = button.dataset.workforceMonth;
+    if (!/^(?:[0-9]|1[0-2])$/.test(value)) return;
+    workspace.selectedMonth = Number(value);
+    renderDashboard(true);
+    document.querySelector(`[data-workforce-month="${value}"]`)?.focus?.({ preventScroll: true });
+    return;
+  }
+  if (button.dataset.workforceSelectScenario) {
+    if (state.busy || state.run || workspace.view !== 'workforce') return;
+    if (workspace.composerEditor?.dirty) { toast('작성 중인 조건을 반영하거나 편집 취소 후 전환해 주세요.'); return; }
+    if (!workspace.draft.scenarios.some(item => item.id === button.dataset.workforceSelectScenario)) return;
+    workspace.profitScenarioId = button.dataset.workforceSelectScenario;
+    workspace.composerMode = 'choose'; workspace.composerEditor = null;
+    workspace.eventId = ''; workspace.editor = null; renderDashboard(true);
+    [...document.querySelectorAll('[data-workforce-select-scenario]')].find(node => node.dataset.workforceSelectScenario === workspace.profitScenarioId)?.focus?.({ preventScroll: true });
+    return;
+  }
+  if (button.dataset.workforceEditSetting) {
+    if (state.busy || state.run || workspace.view !== 'workforce' || !workspace.result) return;
+    if (hasPendingWorkforceEdit()) return;
+    const key = button.dataset.workforceEditSetting;
+    if (!['events', 'pay-rate'].includes(key)) return;
+    const scenario = workspace.draft.scenarios.find(item => item.id === button.dataset.workforceEditScenario);
+    if (!scenario || !workspace.result.scenarios.some(item => item.id === scenario.id)) return;
+    let eventId = '';
+    if (key === 'events') {
+      const index = button.dataset.workforceEditEventIndex;
+      if (!/^(?:0|[1-9]\d*)$/.test(index || '')) return;
+      const selectedEvent = scenario.events[Number(index)];
+      if (!selectedEvent || workspace.selectedMonth > 0 && Number(selectedEvent.month) > workspace.selectedMonth) return;
+      eventId = selectedEvent.id;
+    }
+    workspace.profitScenarioId = scenario.id; workspace.eventId = eventId;
+    workspace.chatFocus = key; workspace.editor = null;
+    renderDashboard(true);
+    setWorkspaceSurface('chat', true);
+    $('workforceChat')?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+    document.querySelector(`[data-workforce-inline-field="${key === 'events' ? 'count' : 'ratePercent'}"]`)?.focus?.({ preventScroll: true });
+    return;
+  }
+  if (button.dataset.workforceClearConstraint) {
+    if (state.busy || state.run || workspace.view !== 'workforce') return;
+    const field = button.dataset.workforceClearConstraint;
+    if (!['requiredAnnualManMonths', 'maxAdditionalCostWon'].includes(field)) return;
+    workspace.chatFocus = 'criteria'; workspace.editor = null; renderWorkforceChat();
+    void commitWorkforceInlineField(field, ''); return;
+  }
   if (button.hasAttribute('data-workforce-inline-step') || button.hasAttribute('data-workforce-inline-value')) {
     if (state.busy || state.run || !workspace.editor) return;
     const field = button.dataset.workforceInlineTarget;
@@ -1506,19 +2630,19 @@ function handleClick(event) {
     void commitWorkforceInlineField(field, value); return;
   }
   if (button.dataset.workforcePrompt) {
-    $('intentInput').value = button.dataset.workforcePrompt;
-    $('intentInput').focus(); return;
+    void perform(runContextAction, button.dataset.workforcePrompt); return;
   }
   if (button.dataset.workforceChat) {
     const key = button.dataset.workforceChat;
-    const settings = ['baseline', 'cost-setting', 'events', 'month', 'pay-rate'];
-    if (![...settings, 'overview', 'cost', 'headcount', 'profit'].includes(key)) return;
+    const settings = ['baseline', 'cost-setting', 'events', 'month', 'pay-rate', 'criteria'];
+    if (![...settings, 'overview', 'cost', 'headcount', 'profit', 'drivers', 'decision'].includes(key)) return;
     if (state.busy || state.run) return;
+    if (hasPendingWorkforceEdit()) return;
     workspace.chatFocus = key;
     workspace.editor = null;
     if (!settings.includes(key)) workspace.focus = key;
     renderDashboard(true);
-    if (!settings.includes(key)) focusWorkforcePreview();
+    if (!settings.includes(key)) { setWorkspaceSurface('dashboard', true); focusWorkforcePreview(); }
     return;
   }
   if (button.hasAttribute('data-workforce-show-profit') && workspace.result?.profitComparison) {
@@ -1528,12 +2652,21 @@ function handleClick(event) {
   if (button.hasAttribute('data-workforce-clear-profit')) { invalidateWorkforceResult(); renderDashboard(true); return; }
   if (button.dataset.workspaceView) { openWorkspace(button.dataset.workspaceView); return; }
   if (button.dataset.workforceAction) {
+    if (state.busy || state.run) return;
+    if (hasPendingWorkforceEdit()) return;
     try {
-      if (editWorkforceRows(workspace.draft, button.dataset)) { invalidateWorkforceResult(); renderDashboard(true); }
+      if (editWorkforceRows(workspace.draft, button.dataset)) {
+        invalidateWorkforceResult();
+        if (button.dataset.workforceAction === 'add-scenario') {
+          workspace.profitScenarioId = workspace.draft.scenarios.at(-1).id; workspace.composerOpen = true;
+        }
+        renderDashboard(true);
+      }
     } catch (error) { workspace.error = error.message; text('workforceError', error.message); $('workforceError').hidden = false; }
     return;
   }
   if (button.hasAttribute('data-close')) { button.closest('dialog')?.close(); return; }
+  if (button.dataset.reportCase) { if (!state.busy && !state.run) void perform(openReportExplanation, button.dataset.reportOrganization, button.dataset.reportCase); return; }
   if (button.dataset.reportFollowup) { void perform(openReportFollowup, button.dataset.reportOrganization, button.dataset.reportFollowup); return; }
   if (button.hasAttribute('data-copy-monthly-flash')) { void copyMonthlyFlash(); return; }
   if (button.hasAttribute('data-dashboard-connect')) { void openAuth(); return; }
@@ -1545,13 +2678,25 @@ function handleClick(event) {
     dashboard.organizationMetric = button.dataset.dashboardMetric; renderDashboard();
     document.querySelector(`[data-dashboard-metric="${dashboard.organizationMetric}"]`)?.focus({ preventScroll: true }); return;
   }
-  if (button.dataset.dashboardTopic) { openDashboardChat(button.dataset.dashboardTopic, button.dataset.dashboardOrganization, button.dataset.dashboardCase); return; }
+  if (button.dataset.dashboardTopic) {
+    if (state.busy || state.run) return;
+    const data = button.dataset, snapshot = currentPnlHomeSnapshot();
+    if (data.dashboardBasis && (!snapshot || String(snapshot.basis.id) !== data.dashboardBasis
+      || String(snapshot.basis.year) !== data.dashboardYear || String(snapshot.basis.month) !== data.dashboardMonth
+      || data.dashboardComparison !== 'ACTUAL_VS_PLAN')) { toast('선택한 확정본의 소명을 다시 열어 주세요.'); return; }
+    if (openDashboardChat(button.dataset.dashboardTopic, button.dataset.dashboardOrganization, button.dataset.dashboardCase)
+      && button.dataset.dashboardTopic !== 'explanation-case') {
+      void perform(runContextAction, dashboard.context.question, `${dashboard.context.label} 확인`);
+    }
+    return;
+  }
   if (button.dataset.followupPrompt && dashboard.context?.explanation) {
     const prompts = {
       request: '이 소명을 근거로 조직에 추가 확인할 요청 초안을 작성해줘. 관련 후속조치도 정리하고 담당자와 기한은 미지정으로 남겨줘.',
       action: '이 소명에 대한 개선 조치 검토안을 만들어줘. 조치별 확인할 증빙과 담당자·기한을 정리하고, 조직에 추가 확인할 요청 초안도 작성해줘. 확인되지 않은 개선 효과와 담당·기한은 만들지 마.'
     };
-    if (prompts[button.dataset.followupPrompt]) { $('intentInput').value = prompts[button.dataset.followupPrompt]; $('intentInput').focus(); } return;
+    if (prompts[button.dataset.followupPrompt]) void perform(runContextAction, prompts[button.dataset.followupPrompt], button.dataset.followupPrompt === 'request' ? '추가 확인 요청 초안' : '개선 조치 검토');
+    return;
   }
   if (button.dataset.answerSources) { showSources(button.dataset.answerSources.split(',')); return; }
   if (button.dataset.monthlyOrg) { monthlyState.selected = button.dataset.monthlyOrg; renderMonthlyPnl(); return; }
@@ -1565,12 +2710,13 @@ function handleClick(event) {
   if (button.dataset.historyId) { void perform(loadHistory, button.dataset.historyId); return; }
   switch (button.id) {
     case 'closeDashboardChat':
-      if ($('intentInput').value === dashboard.context?.question) $('intentInput').value = '';
-      caseRequest?.abort(); caseRequest = null; dashboard.context = null; showWorkspace(); $('intentInput').focus(); break;
+      caseRequest?.abort(); caseRequest = null; dashboard.context = null;
+      if (workspace.view === 'company') { workspace.homeRelation = 'company'; workspace.homeOrganizationId = ''; renderDashboard(true); }
+      showWorkspace(); $('intentInput').focus(); break;
     case 'dashboardCaseRead': void loadDashboardCase(); break;
     case 'accountBtn': case 'connectBtn': void openAuth(); break;
     case 'newChat':
-      clearBasisResult(); openWorkspace('company'); intentState.pending = ''; $('intentInput').value = ''; $('connectionPanel').hidden = true; $('intentInput').focus(); break;
+      clearBasisResult(); openPnlOverview(); intentState.pending = ''; $('intentInput').value = ''; $('connectionPanel').hidden = true; $('intentInput').focus(); break;
     case 'reloadAccounts': void loadAccounts(); break;
     case 'retryConnection': void perform(bootstrap); break;
     case 'retryRun': resumeRun(); break;
@@ -1597,6 +2743,7 @@ function handleClick(event) {
  * Side Effects: 페이지 이동을 막고 기존 채팅 API를 실행한다.
  */
 function handleSubmit(event) {
+  if (event.target.id === 'workflowForm') { event.preventDefault(); void previewWorkflow(); return; }
   event.preventDefault();
   if (event.target.id === 'intentForm') void perform(submitIntent);
   if (event.target.id === 'workforceForm' && event.target.reportValidity()) void perform(calculateWorkforce);
@@ -1609,20 +2756,56 @@ function handleSubmit(event) {
  */
 function handleChange(event) {
   const target = event.target;
+  if (['yearSelect', 'basisSelect'].includes(target.id) && hasPendingWorkforceEdit()) {
+    target.value = String(target.id === 'yearSelect' ? state.year : state.analysis?.basis?.id || dashboard.snapshot?.basis?.id || timeline.basis?.id || '');
+    return;
+  }
+  if (target.hasAttribute?.('data-workforce-reference-scenario')) {
+    if (state.busy || state.run || !workspace.result || workspace.view !== 'workforce') return;
+    if (!workspace.result.scenarios.some(item => item.id === target.value) || target.value === workspace.profitScenarioId) return;
+    workspace.referenceScenarioId = target.value; renderDashboard(true); return;
+  }
+  if (handleWorkflowChange(target)) return;
+  if (target.hasAttribute?.('data-workforce-compose-event')) {
+    if (workspace.composerEditor?.dirty) {
+      target.value = workspace.composerEditor.eventId || '';
+      toast('작성 중인 조건을 적용하거나 취소한 뒤 다른 입퇴사를 선택해 주세요.'); return;
+    }
+    selectWorkforceComposer(workspace.composerMode, workspace.composerEditor?.scenarioId || workspace.profitScenarioId, target.value); return;
+  }
+  if (target.dataset.workforceComposeField) {
+    if (state.busy || state.run || workspace.view !== 'workforce' || !workspace.composerEditor) return;
+    if (!['count', 'month', 'ratePercent', 'annualCostPerPersonWon', 'oneTimeCostPerPersonWon', 'hireType'].includes(target.dataset.workforceComposeField)) return;
+    workspace.composerEditor.values[target.dataset.workforceComposeField] = target.value;
+    workspace.composerEditor.error = ''; workspace.composerEditor.dirty = true;
+    for (const node of document.querySelectorAll('[data-workforce-compose-value]')) {
+      if (node.dataset.workforceComposeTarget === target.dataset.workforceComposeField) node.setAttribute('aria-pressed', String(node.dataset.workforceComposeValue === target.value));
+    }
+    const error = document.querySelector('.ws-composition-error');
+    if (error) error.hidden = true;
+    refreshWorkforceComposerControls(); syncWorkforceAnswer(); syncWorkforceEditingLocks();
+    return;
+  }
   if (target.dataset.workforceInlineField) {
     void commitWorkforceInlineField(target.dataset.workforceInlineField, target.value); return;
   }
   if (target.hasAttribute?.('data-workforce-inline-scenario') || target.hasAttribute?.('data-workforce-preview-scenario')
     || target.hasAttribute?.('data-workforce-profit-scenario')) {
     if (state.busy || state.run) return;
+    if (workspace.composerEditor?.dirty || workspace.editor?.dirty) {
+      target.value = workspace.profitScenarioId || workspace.draft.scenarios[0]?.id || '';
+      toast('작성 중인 조건을 적용하거나 편집 취소 후 다른 안을 선택해 주세요.'); return;
+    }
     if (workspace.draft.scenarios.some(item => item.id === target.value)) {
       workspace.profitScenarioId = target.value; workspace.eventId = ''; workspace.editor = null;
+      workspace.composerMode = 'choose'; workspace.composerEditor = null;
       renderDashboard(true);
     }
     return;
   }
   if (target.hasAttribute?.('data-workforce-inline-event')) {
     if (state.busy || state.run) return;
+    if (hasPendingWorkforceEdit()) { target.value = workspace.editor?.eventId || ''; return; }
     const scenario = workspace.draft.scenarios.find(item => item.id === workspace.editor?.scenarioId);
     if (scenario?.events.some(item => item.id === target.value)) {
       workspace.eventId = target.value; workspace.editor = null; renderWorkforceChat();
@@ -1630,11 +2813,12 @@ function handleChange(event) {
     return;
   }
   if (target.dataset.workforceField) {
+    if (hasPendingWorkforceEdit()) { renderDashboard(true); return; }
     try {
       if (updateWorkforceField(workspace.draft, target.dataset, target.value)) {
         invalidateWorkforceResult();
         if (['type', 'moneyUnit', 'profitTarget', 'baselineMode'].includes(target.dataset.workforceField)) renderDashboard(true);
-        else refreshWorkforceMoneyHints();
+        else { refreshWorkforceMoneyHints(); renderWorkforceComposer(); }
         renderWorkforceChat();
         if (['profitTarget', 'baselineMode'].includes(target.dataset.workforceField)) showWorkspace();
         if (['year', 'baselineMode'].includes(target.dataset.workforceField)) void loadWorkforceBaselines();
@@ -1667,16 +2851,35 @@ function handleChange(event) {
  * Side Effects: 근거 카드 DOM만 갱신한다.
  */
 function handleInput(event) {
+  if (event.target.id === 'workforceReportNoteInput' && state.report?.kind === 'WORKFORCE_REPORT') {
+    text('workforceReportMemo', event.target.value.trim() || '미작성'); text('workforceReportSaveStatus', ''); return;
+  }
+  if (event.target.dataset.workflowField) { handleWorkflowChange(event.target); return; }
+  if (event.target.dataset.workforceComposeField) {
+    if (state.busy || state.run || workspace.view !== 'workforce' || !workspace.composerEditor) return;
+    const field = event.target.dataset.workforceComposeField;
+    if (!['count', 'month', 'ratePercent', 'annualCostPerPersonWon', 'oneTimeCostPerPersonWon', 'hireType'].includes(field)) return;
+    workspace.composerEditor.values[field] = event.target.value;
+    workspace.composerEditor.error = ''; workspace.composerEditor.dirty = true;
+    refreshWorkforceComposerControls();
+    syncWorkforceAnswer();
+    syncWorkforceEditingLocks();
+    return;
+  }
   if (event.target.dataset.workforceInlineField) {
     if (state.busy || state.run || !workspace.editor) return;
+    if (hasPendingWorkforceEdit('inline')) return;
     workspace.editor.values[event.target.dataset.workforceInlineField] = event.target.value;
     workspace.editor.dirty = true;
+    syncWorkforceAnswer();
+    syncWorkforceEditingLocks();
     return;
   }
   if (event.target.dataset.workforceField) {
     if (['moneyUnit', 'baselineMode', 'profitTarget'].includes(event.target.dataset.workforceField)) return;
+    if (hasPendingWorkforceEdit()) { renderDashboard(true); return; }
     if (updateWorkforceField(workspace.draft, event.target.dataset, event.target.value)) {
-      invalidateWorkforceResult(); refreshWorkforceMoneyHints(); renderWorkforceChat();
+      invalidateWorkforceResult(); refreshWorkforceMoneyHints(); renderWorkforceComposer(); renderWorkforceChat();
     }
     return;
   }
@@ -1690,11 +2893,28 @@ function handleInput(event) {
 }
 
 /**
- * 조합 중이 아닌 Enter로 채팅 설정을 적용하거나 대화를 전송한다.
+ * 취소 버튼의 포인터 누름이 입력 blur·change 자동 적용을 먼저 일으키지 않게 한다.
+ * Args: event(pointerdown 이벤트). Returns: 없음. Raises: 없음.
+ * Side Effects: 인라인 취소의 기본 포커스 이동만 막는다. 실제 취소는 click에서 처리하며 값이나 계산은 변경하지 않는다.
+ */
+function handlePointerDown(event) {
+  const button = event.target.closest('button');
+  if (button?.hasAttribute('data-workforce-inline-cancel') && !button.disabled && !state.busy && !state.run) event.preventDefault();
+}
+
+/**
+ * 조합 중이 아닌 Enter로 설정·대화를 적용하고 Escape로 미적용 보조 입력을 취소한다.
  * Args: event(keydown 이벤트). Returns: 없음. Raises: 없음.
  * Side Effects: 설정 입력은 직접 계산에 연결하고 대화 입력은 제출한다. Shift+Enter와 IME 조합은 유지한다.
  */
 function handleKeydown(event) {
+  if (event.target.dataset.workforceInlineField && event.key === 'Escape' && !event.isComposing && !state.busy && !state.run) {
+    event.preventDefault(); workspace.editor = null; renderWorkforceChat(); syncWorkforceAnswer(); return;
+  }
+  if (event.target.dataset.workforceComposeField && event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    void commitWorkforceComposer(); return;
+  }
   if (event.target.dataset.workforceInlineField && event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
     void commitWorkforceInlineField(event.target.dataset.workforceInlineField, event.target.value);
@@ -1707,11 +2927,14 @@ function handleKeydown(event) {
 }
 
 document.addEventListener('click', handleClick);
+document.addEventListener('pointerdown', handlePointerDown);
 document.addEventListener('submit', handleSubmit);
 document.addEventListener('change', handleChange);
 document.addEventListener('input', handleInput);
 document.addEventListener('keydown', handleKeydown);
 document.addEventListener('close', syncDialogScroll, true);
+if (window.matchMedia && window.requestAnimationFrame) installPnlSceneMotion();
+panelFocus = installPanelFocus();
 showWorkspace();
 renderDashboard();
 setBusy(false);

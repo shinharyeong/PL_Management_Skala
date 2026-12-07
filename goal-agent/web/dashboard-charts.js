@@ -77,7 +77,7 @@ function chartBar(value, scale, signed = false) {
 /**
  * 조직 영업이익 또는 서버의 계획 차액을 가로 막대로 표시한다.
  * Args: monthly(현재 월간 요약), basis(확정 기준), busy(동작 잠금), metric(actual 또는 gap).
- * Returns: 실제 조직 순서를 유지한 막대 차트와 지표 선택 버튼.
+ * Returns: 실제 조직 순서를 유지한 막대 차트·지표 선택·집중 보기 버튼.
  * Raises: 없음. Side Effects: 없음. 계획·실적 차액을 새로 계산하지 않는다.
  */
 function organizationChart(monthly, basis, busy, metric) {
@@ -94,9 +94,9 @@ function organizationChart(monthly, basis, busy, metric) {
       <span class="erp-viz-label">${esc(organization.name)}</span>${chartBar(row[key], scale, gap)}</button>`;
   }).join('');
   const source = gap ? monthly.planSource?.label || '승인 계획 비교값 미제공' : '확정 마스터의 월간 실적';
-  return `<section class="erp-viz-card erp-viz-organizations" aria-labelledby="erp-viz-org-title">
+  return `<section class="erp-viz-card erp-viz-organizations" data-focus-panel="organization-chart" data-focus-title="조직별 영업이익" aria-labelledby="erp-viz-org-title">
     <div class="erp-viz-heading"><div><h3 id="erp-viz-org-title">조직별 영업이익</h3><p>${basis.year}년 ${basis.month}월 · 억 원 요약, 1억 미만은 원</p></div>
-      <div class="erp-viz-switch" aria-label="영업이익 차트 지표">
+      <button type="button" class="text-btn focus-panel-open" data-focus-open="organization-chart" aria-label="조직별 영업이익 차트 크게 보기"${busy ? ' disabled' : ''}>크게 보기 ↗</button><div class="erp-viz-switch" aria-label="영업이익 차트 지표">
         <button type="button" data-dashboard-metric="actual" aria-pressed="${!gap}"${busy ? ' disabled' : ''}>실적</button>
         <button type="button" data-dashboard-metric="gap" aria-pressed="${gap}"${busy ? ' disabled' : ''}>계획 대비 차이</button>
       </div></div>
@@ -109,7 +109,7 @@ function organizationChart(monthly, basis, busy, metric) {
 /**
  * 조회 범위 전체 소명 건수를 상태별 도넛으로 표시한다.
  * Args: scope(전체 수락·수락 전 집계), busy(질문 잠금).
- * Returns: 숫자 범례가 있는 도넛. 0건·조회 불가는 중립 원과 상태를 표시한다.
+ * Returns: 숫자 범례와 집중 보기 진입이 있는 도넛. 0건·조회 불가는 중립 원과 상태를 표시한다.
  * Raises: 없음. Side Effects: 없음. 비율은 시각화에만 사용하고 수락을 업무 완료로 해석하지 않는다.
  */
 function explanationStatus(scope, busy) {
@@ -119,8 +119,8 @@ function explanationStatus(scope, busy) {
   const total = accepted + reviewing;
   const angle = total ? accepted / total * 360 : 0;
   const middle = available ? total.toLocaleString('ko-KR') : '—';
-  return `<section class="erp-viz-card erp-viz-status" aria-labelledby="erp-viz-status-title">
-    <div class="erp-viz-heading"><div><h3 id="erp-viz-status-title">소명 수락 현황</h3><p>계획 차이 임계값을 넘은 보고 항목</p></div></div>
+  return `<section class="erp-viz-card erp-viz-status" data-focus-panel="explanation-status" data-focus-title="소명 수락 현황" aria-labelledby="erp-viz-status-title">
+    <div class="erp-viz-heading"><div><h3 id="erp-viz-status-title">소명 수락 현황</h3><p>계획 차이 임계값을 넘은 보고 항목</p></div><button type="button" class="text-btn focus-panel-open" data-focus-open="explanation-status" aria-label="소명 수락 현황 크게 보기"${busy ? ' disabled' : ''}>크게 보기 ↗</button></div>
     <div class="erp-viz-donut" data-empty="${!total || !available}" style="--accepted-angle:${angle}deg" role="img"
       aria-label="${available ? `수락 ${accepted}건, 수락 전 ${reviewing}건` : '소명 수락 현황 미확인'}">
       <div><strong>${middle}</strong><span>${available ? '조회 범위' : '조회 미확인'}</span>${available ? '<small>건</small>' : ''}</div></div>
@@ -155,7 +155,7 @@ function acceptedCases(monthly, basis) {
 /**
  * 수락 소명의 보고 항목 차액과 실제 사유를 발산 막대로 연결한다.
  * Args: monthly(월간 요약), basis(현재 확정 기준), busy(소명 선택 잠금).
- * Returns: 일부 수락 항목의 차액 차트와 나머지 미리보기 펼치기.
+ * Returns: 일부 수락 항목의 차액 차트·나머지 미리보기 펼치기·집중 보기 진입.
  * Raises: 없음. Side Effects: 없음. 모든 미리보기는 같은 척도를 사용한다.
  */
 function explanationChart(monthly, basis, busy) {
@@ -175,8 +175,8 @@ function explanationChart(monthly, basis, busy) {
     else remaining += row;
   }
   const count = available && Number.isSafeInteger(scope.acceptedCount) ? `수락 ${scope.acceptedCount}건 · 미리보기 ${cases.length}건` : '미리보기 미확인';
-  return `<section class="erp-viz-card erp-viz-explanations" aria-labelledby="erp-viz-cases-title">
-    <div class="erp-viz-heading"><div><h3 id="erp-viz-cases-title">수락 소명 항목의 계획 차이</h3><p>보고 항목별 차액과 사유 · 억 원 요약, 1억 미만은 원</p></div><span class="erp-viz-preview-count">${count}</span></div>
+  return `<section class="erp-viz-card erp-viz-explanations" data-focus-panel="explanation-chart" data-focus-title="수락 소명 항목의 계획 차이" aria-labelledby="erp-viz-cases-title">
+    <div class="erp-viz-heading"><div><h3 id="erp-viz-cases-title">수락 소명 항목의 계획 차이</h3><p>보고 항목별 차액과 사유 · 억 원 요약, 1억 미만은 원</p></div><span class="erp-viz-preview-count">${count}</span><button type="button" class="text-btn focus-panel-open" data-focus-open="explanation-chart" aria-label="수락 소명 항목의 계획 차이 크게 보기"${busy ? ' disabled' : ''}>크게 보기 ↗</button></div>
     ${cases.length ? `${chartAxis(scale)}<div class="erp-viz-bars">${visible}</div>${remaining ? `<details class="erp-viz-more"><summary>미리보기 ${cases.length - 6}건 더 보기</summary><div class="erp-viz-bars">${remaining}</div></details>` : ''}`
       : `<div class="erp-viz-empty"><strong>${available ? '표시할 수락 소명 항목이 없습니다.' : '이 기준본의 수락 소명을 확인할 수 없습니다.'}</strong></div>`}
     <p class="erp-viz-note">항목을 선택하면 같은 소명의 원문을 엽니다. 각 막대는 보고 항목의 차액이며 조직 전체 영업이익 차이와 별도로 확인합니다.</p>

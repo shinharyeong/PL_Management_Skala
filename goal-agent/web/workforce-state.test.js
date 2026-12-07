@@ -1,7 +1,124 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initialWorkforceDraft as createWorkforceDraft } from './workforce-view.js';
-import { currentWorkspaceSelection, presetWorkforceDraft, updateWorkforceField, editWorkforceRows, workforcePayload, workforceProfitRequest, selectedWorkforceBaseline, createWorkforceEditor, applyWorkforceInlineField } from './workforce-state.js';
+import { currentWorkspaceSelection, presetWorkforceDraft, updateWorkforceField, editWorkforceRows, duplicateWorkforceScenario, workforcePayload, workforceProfitRequest, selectedWorkforceBaseline, createWorkforceEditor, applyWorkforceInlineField, applyWorkforcePatch, workforceChatContext, createWorkforceComposer, applyWorkforceComposer } from './workforce-state.js';
+
+/**
+ * 비교안 복제가 입퇴사·인건비 조정·단위·운영 조건을 보존하고 원본과 독립적인지 검사한다.
+ * Args: 없음. Returns: 없음. Raises: AssertionError 값 손실 또는 원본 변경.
+ * Side Effects: 메모리 초안만 사용한다.
+ */
+test('운영안 복제는 모든 비용 가정과 운영 기준을 보존하고 독립된 식별자를 만든다', function duplicateCompleteScenario() {
+  const draft = inlineDraft();
+  draft.constraints = { requiredAnnualManMonths: '12500', maxAdditionalCostWon: '50000' };
+  Object.assign(draft.scenarios[0].events[0], { hireType: 'EXPERIENCED', annualCostPerPersonWon: '12000', oneTimeCostPerPersonWon: '300' });
+  draft.scenarios[0].events.push({ id: 'exit-1', type: 'EXIT', count: '2', month: '9', oneTimeCostPerPersonWon: '2000' });
+  draft.scenarios[0].payAdjustment = { month: '8', ratePercent: '3' };
+  const before = structuredClone(draft), { draft: next, scenarioId } = duplicateWorkforceScenario(draft, 'scenario-1');
+  const copied = next.scenarios.find(item => item.id === scenarioId);
+  assert.equal(next.scenarios.length, 3);
+  assert.equal(copied.name, '채용안 · 비교');
+  assert.notEqual(scenarioId, 'scenario-1');
+  assert.deepEqual(copied.payAdjustment, draft.scenarios[0].payAdjustment);
+  assert.deepEqual(copied.events.map(({ id, ...event }) => event), draft.scenarios[0].events.map(({ id, ...event }) => event));
+  assert.deepEqual(next.constraints, draft.constraints);
+  for (const key of ['year', 'moneyUnit', 'profitTarget', 'baselineMode', 'baselineHeadcount', 'annualCostPerPersonWon']) assert.equal(next[key], draft[key]);
+  const eventIds = next.scenarios.flatMap(item => item.events.map(event => event.id));
+  assert.equal(eventIds.length, new Set(eventIds).size);
+  copied.events[0].count = '5'; copied.payAdjustment.ratePercent = '10'; next.constraints.maxAdditionalCostWon = '0';
+  assert.deepEqual(draft, before);
+  assert.deepEqual(next.scenarios[0], before.scenarios[0]);
+});
+
+/**
+ * 기존 이름과 충돌하는 비교안에 고유 접미사를 붙이고 긴 이름의 길이를 제한한다.
+ * Args: 없음. Returns: 없음. Raises: AssertionError 이름 또는 ID 충돌.
+ * Side Effects: 메모리 초안만 사용한다.
+ */
+test('복제 이름은 40자 안에서 중복을 피하고 다른 시나리오의 이벤트 ID도 재사용하지 않는다', function duplicateNamesAndIds() {
+  const draft = inlineDraft();
+  draft.scenarios[0].name = '가'.repeat(80);
+  draft.scenarios[1].name = '가'.repeat(35) + ' · 비교';
+  draft.scenarios[1].events = [{ id: 'scenario-3-event-1', type: 'HIRE', count: '1', month: '1', annualCostPerPersonWon: '' }];
+  const { draft: next, scenarioId } = duplicateWorkforceScenario(draft, 'scenario-1');
+  const copied = next.scenarios.find(item => item.id === scenarioId);
+  assert.ok(copied.name.length <= 40);
+  assert.equal(copied.name, '가'.repeat(33) + ' · 비교 2');
+  assert.equal(copied.events[0].id, 'scenario-3-event-2');
+});
+
+/**
+ * 현행 유지안을 임의 입퇴사 없이 복제하고 상한·없는 대상을 원본 변경 없이 거부한다.
+ * Args: 없음. Returns: 없음. Raises: AssertionError 상한 또는 실패 원자성 위반.
+ * Side Effects: 메모리 초안만 사용한다.
+ */
+test('현행 유지 복제와 복제 한도·잘못된 대상 처리는 원본을 보존한다', function duplicateLimits() {
+  const draft = inlineDraft(), before = JSON.stringify(draft);
+  const first = duplicateWorkforceScenario(draft, 'scenario-2');
+  assert.deepEqual(first.draft.scenarios.at(-1).events, []);
+  const second = duplicateWorkforceScenario(first.draft, 'scenario-2');
+  assert.equal(second.draft.scenarios.at(-1).name, '현행 유지 · 비교 2');
+  assert.throws(() => duplicateWorkforceScenario(second.draft, 'scenario-2'), /최대 4개/);
+  assert.throws(() => duplicateWorkforceScenario(draft, 'unknown'), /다시 선택/);
+  const malformed = structuredClone(draft); malformed.scenarios[0].events = null;
+  assert.throws(() => duplicateWorkforceScenario(malformed, 'scenario-1'), /입퇴사 조건/);
+  const ambiguous = structuredClone(draft); ambiguous.scenarios[1].id = 'scenario-1';
+  assert.throws(() => duplicateWorkforceScenario(ambiguous, 'scenario-1'), /다시 선택/);
+  assert.equal(JSON.stringify(draft), before);
+});
+
+/**
+ * 구상·단위 전환·자연어 후속 문맥에서 채용 유형과 일회성 금액을 손실 없이 유지한다.
+ * Args: 없음. Returns: 없음. Raises: AssertionError 단위·필드 손실.
+ * Side Effects: 메모리 초안만 변경한다.
+ */
+test('채용 유형과 일회성 비용은 구상에서 선택하고 단위를 바꿔도 원값을 보존한다', function eventCostUnits() {
+  const draft = inlineDraft(), editor = createWorkforceComposer(draft, 'hire', 'scenario-1');
+  editor.values.hireType = 'EXPERIENCED'; editor.values.annualCostPerPersonWon = '1억';
+  editor.values.oneTimeCostPerPersonWon = '150만원';
+  const next = applyWorkforceComposer(draft, editor);
+  const first = workforcePayload(next).scenarios[0].events[0];
+  assert.equal(first.hireType, 'EXPERIENCED');
+  assert.equal(first.annualCostPerPersonWon, '100000000');
+  assert.equal(first.oneTimeCostPerPersonWon, '1500000');
+  updateWorkforceField(next, { workforceField: 'moneyUnit' }, 'eok');
+  assert.equal(next.scenarios[0].events[0].oneTimeCostPerPersonWon, '0.015');
+  assert.deepEqual(workforcePayload(next).scenarios[0].events[0], first);
+  assert.equal(draft.scenarios[0].events[0].oneTimeCostPerPersonWon, undefined);
+});
+
+/**
+ * 채팅 편집에서 퇴직 비용은 독립 적용하고 채용 전용 단가·유형은 허용하지 않는다.
+ * Args: 없음. Returns: 없음. Raises: AssertionError 적용 대상 또는 비용 해제 오류.
+ * Side Effects: 메모리 초안만 변경한다.
+ */
+test('퇴직 일회성 비용은 직접 편집·영 비용 해제하며 채용 단가를 추정하지 않는다', function inlineExitCost() {
+  const draft = inlineDraft(); draft.scenarios[0].events[0].type = 'EXIT';
+  const editor = createWorkforceEditor(draft, 'events', {}, 'scenario-1');
+  const next = applyWorkforceInlineField(draft, editor, 'oneTimeCostPerPersonWon', '3천만원', {});
+  assert.equal(workforcePayload(next).scenarios[0].events[0].oneTimeCostPerPersonWon, '30000000');
+  assert.throws(() => applyWorkforceInlineField(next, editor, 'eventAnnualCostPerPersonWon', '1억', {}), /채용 항목/);
+  assert.throws(() => applyWorkforceInlineField(next, editor, 'oneTimeCostPerPersonWon', '-1', {}));
+  assert.throws(() => applyWorkforceInlineField(next, editor, 'oneTimeCostPerPersonWon', '1000000000000.000001원', {}), /1조원/);
+  const cleared = applyWorkforceInlineField(next, editor, 'oneTimeCostPerPersonWon', '0', {});
+  assert.equal(workforcePayload(cleared).scenarios[0].events[0].oneTimeCostPerPersonWon, '0');
+});
+
+/**
+ * 서버 도구의 원 단위 이벤트를 화면 단위로 바꿔 복원하고 채팅 문맥에 같은 조건을 전달한다.
+ * Args: 없음. Returns: 없음. Raises: AssertionError 필드 손실·원값 변경.
+ * Side Effects: 메모리 객체만 생성한다.
+ */
+test('자연어 채용 변경의 일회성 비용과 유형은 초안 및 재계산 요청으로 이어진다', function patchedEventCost() {
+  const draft = inlineDraft();
+  const next = applyWorkforcePatch(draft, { settings: {}, replaceScenarios: false, scenarioUpdates: [{ id: 'scenario-1', events: [
+    { type: 'HIRE', count: 100, month: 7, hireType: 'NEW_GRAD', oneTimeCostPerPersonWon: '1234567.123456' }
+  ] }] }, {}, {});
+  const event = workforcePayload(next).scenarios[0].events[0];
+  assert.equal(event.oneTimeCostPerPersonWon, '1234567.123456');
+  assert.equal(event.hireType, 'NEW_GRAD');
+  assert.equal(event.annualCostPerPersonWon, undefined);
+});
 
 /**
  * 기존 직접 입력 계약을 검증하는 초안을 명시적으로 만든다.
@@ -30,6 +147,109 @@ function inlineBaseline() {
   return { status: 'ready', catalog: { kind: 'WORKFORCE_BASELINES', source: 'MOCK', datasetId: 'inline-fixture-2026', year: 2026,
     items: [{ organizationId: null, organizationName: '전사', headcount: 300, annualCostPerPersonWon: '60000000.123456', annualCostWon: '18000000037.0368' }] } };
 }
+
+test('방향 선택은 입력 스냅샷만 만들고 적용할 때 같은 항목과 별도 단가를 보존한다', () => {
+  const draft = inlineDraft();
+  draft.scenarios[0].events[0].annualCostPerPersonWon = '8000';
+  draft.constraints = { requiredAnnualManMonths: '12000', maxAdditionalCostWon: '100000' };
+  const before = structuredClone(draft), editor = createWorkforceComposer(draft, 'hire', 'scenario-1');
+  editor.values.count = '200'; editor.values.month = '8';
+  assert.deepEqual(draft, before);
+  const changed = applyWorkforceComposer(draft, editor);
+  assert.equal(changed.scenarios[0].events[0].count, '200');
+  assert.equal(changed.scenarios[0].events[0].month, '8');
+  assert.equal(changed.scenarios[0].events[0].annualCostPerPersonWon, '8000');
+  assert.deepEqual(changed.scenarios[1], before.scenarios[1]);
+  assert.deepEqual(changed.constraints, before.constraints);
+  assert.deepEqual(draft, before);
+});
+
+test('새 퇴직 조건은 실제 채용을 유지하며 빈 입력 자리만 대체한다', () => {
+  const draft = inlineDraft(), editor = createWorkforceComposer(draft, 'exit', 'scenario-1');
+  assert.equal(editor.eventId, ''); assert.equal(editor.values.month, '');
+  editor.values.count = '50'; editor.values.month = '10';
+  const changed = applyWorkforceComposer(draft, editor);
+  assert.deepEqual(changed.scenarios[0].events[0], draft.scenarios[0].events[0]);
+  assert.equal(changed.scenarios[0].events[1].type, 'EXIT');
+  assert.equal(changed.scenarios[0].events[1].annualCostPerPersonWon, '');
+  const blank = createWorkforceDraft(), exit = createWorkforceComposer(blank, 'exit');
+  exit.values = { count: '10', month: '4', ratePercent: '' };
+  assert.equal(applyWorkforceComposer(blank, exit).scenarios[0].events.length, 1);
+  assert.equal(applyWorkforceComposer(blank, exit).scenarios[0].events[0].type, 'EXIT');
+});
+
+test('조정률 영과 현행 유지는 명시적으로 반영하며 다른 운영안을 유지한다', () => {
+  const blank = createWorkforceDraft(), pay = createWorkforceComposer(blank, 'pay');
+  pay.values.ratePercent = '0'; pay.values.month = '7';
+  const adjusted = applyWorkforceComposer(blank, pay);
+  assert.deepEqual(adjusted.scenarios[0].events, []);
+  assert.deepEqual(adjusted.scenarios[0].payAdjustment, { month: '7', ratePercent: '0' });
+  const draft = inlineDraft();
+  draft.scenarios[0].payAdjustment = { month: '8', ratePercent: '5' };
+  const maintained = applyWorkforceComposer(draft, createWorkforceComposer(draft, 'keep', 'scenario-1'));
+  assert.deepEqual(maintained.scenarios[0].events, []);
+  assert.equal(maintained.scenarios[0].payAdjustment, undefined);
+  assert.deepEqual(maintained.scenarios[1], draft.scenarios[1]);
+});
+
+test('선택형 설정의 결측·범위·사라진 항목은 일부 반영 없이 거절한다', () => {
+  const draft = inlineDraft(), before = structuredClone(draft);
+  for (const values of [{ month: '', count: '100' }, { month: '13', count: '100' }, { month: '7', count: '0' }, { month: '7', count: '1000001' }]) {
+    assert.throws(() => applyWorkforceComposer(draft, { ...createWorkforceComposer(draft, 'hire'), values }));
+    assert.deepEqual(draft, before);
+  }
+  assert.throws(() => applyWorkforceComposer(draft, { ...createWorkforceComposer(draft, 'hire'), eventId: 'deleted' }), /바뀌었습니다/);
+  assert.throws(() => createWorkforceComposer(draft, 'exit', 'scenario-1', draft.scenarios[0].events[0].id), /같은 구분/);
+  assert.throws(() => createWorkforceComposer(draft, 'unknown'), /방향/);
+});
+
+test('운영 기준은 미설정·0·큰 예산을 구분하며 시나리오와 목업 기준을 보존한다', () => {
+  const draft = inlineDraft(), editor = createWorkforceEditor(draft, 'criteria', {});
+  assert.equal(editor.values.requiredAnnualManMonths, '');
+  assert.equal(Object.hasOwn(workforcePayload(draft), 'constraints'), false);
+  const required = applyWorkforceInlineField(draft, editor, 'requiredAnnualManMonths', '12600', {});
+  const both = applyWorkforceInlineField(required, createWorkforceEditor(required, 'criteria', {}), 'maxAdditionalCostWon', '0억원', {});
+  assert.deepEqual(workforcePayload(both).constraints, { requiredAnnualManMonths: 12600, maxAdditionalCostWon: '0' });
+  assert.deepEqual(both.scenarios, draft.scenarios);
+  assert.equal(draft.constraints, undefined);
+  const cleared = applyWorkforceInlineField(both, createWorkforceEditor(both, 'criteria', {}), 'requiredAnnualManMonths', '', {});
+  assert.deepEqual(workforcePayload(cleared).constraints, { maxAdditionalCostWon: '0' });
+  const large = applyWorkforceInlineField(cleared, createWorkforceEditor(cleared, 'criteria', {}), 'maxAdditionalCostWon', '1000000000000000000원', {});
+  assert.equal(workforcePayload(large).constraints.maxAdditionalCostWon, '1000000000000000000');
+});
+
+test('필요 투입량 범위와 예산 오류는 초안을 바꾸지 않고 단위 변경은 예산까지 원자적으로 보존한다', () => {
+  const draft = { ...inlineDraft(), constraints: { requiredAnnualManMonths: '12000', maxAdditionalCostWon: '300000.0000000001' } };
+  const before = structuredClone(draft), editor = createWorkforceEditor(draft, 'criteria', {});
+  for (const value of ['-1', '0.5', '12000001', 'NaN']) assert.throws(() => applyWorkforceInlineField(draft, editor, 'requiredAnnualManMonths', value, {}));
+  assert.throws(() => applyWorkforceInlineField(draft, editor, 'maxAdditionalCostWon', '-2억', {}));
+  assert.deepEqual(draft, before);
+  updateWorkforceField(draft, { workforceField: 'moneyUnit' }, 'eok');
+  assert.equal(draft.constraints.maxAdditionalCostWon, '30.00000000000001');
+  assert.equal(workforcePayload(draft).constraints.maxAdditionalCostWon, '3000000000.000001');
+  draft.constraints.maxAdditionalCostWon = '잘못된 예산';
+  const invalid = structuredClone(draft);
+  assert.throws(() => updateWorkforceField(draft, { workforceField: 'moneyUnit' }, 'won'));
+  assert.deepEqual(draft, invalid);
+});
+
+test('자연어 운영 기준은 부분 변경·해제를 보존하고 다른 연도·조직에 이전 조건을 재사용하지 않는다', () => {
+  const draft = { ...inlineDraft(), constraints: { requiredAnnualManMonths: '12600', maxAdditionalCostWon: '300000' } };
+  const patch = { settings: { maxAdditionalCostWon: '0' }, scenarioUpdates: [], replaceScenarios: false };
+  const next = applyWorkforcePatch(draft, patch, {}, {});
+  assert.deepEqual(workforcePayload(next).constraints, { requiredAnnualManMonths: 12600, maxAdditionalCostWon: '0' });
+  const cleared = applyWorkforcePatch(next, { ...patch, settings: { maxAdditionalCostWon: null } }, {}, {});
+  assert.deepEqual(workforcePayload(cleared).constraints, { requiredAnnualManMonths: 12600 });
+  const moved = applyWorkforcePatch(draft, { ...patch, settings: { year: 2027, requiredAnnualManMonths: 13000 } }, {}, {});
+  assert.deepEqual(workforcePayload(moved).constraints, { requiredAnnualManMonths: 13000 });
+  updateWorkforceField(next, { workforceField: 'profitTarget' }, 'company');
+  assert.equal(next.constraints, undefined);
+  const preset = presetWorkforceDraft(draft, [{ name: '유지', hires: 0, exits: 0 }]);
+  assert.deepEqual(preset.constraints, draft.constraints);
+  const context = workforceChatContext({ draft, revision: 2, view: 'workforce', selectedMonth: 7 }, {});
+  assert.equal(context.selectedMonth, 7);
+  assert.deepEqual(context.draft.constraints, draft.constraints);
+});
 
 test('인라인 목업 편집은 단위를 보존한 스냅샷이며 변경 시에만 독립 직접 입력으로 전환한다', () => {
   const baseline = inlineBaseline();
@@ -225,7 +445,7 @@ test('퇴사 유형 변경은 채용 단가를 제거하고 다른 입력은 변
 });
 
 test('추가·삭제 후 ID 중복 없이 경계를 유지한다', () => {
-  const draft = initialWorkforceDraft();
+  const draft = initialWorkforceDraft([{ name: 'A' }, { name: 'B' }]);
   editWorkforceRows(draft, { workforceAction: 'remove-scenario', workforceScenario: 'scenario-1' });
   editWorkforceRows(draft, { workforceAction: 'add-scenario' });
   assert.equal(new Set(draft.scenarios.map(item => item.id)).size, 2);
