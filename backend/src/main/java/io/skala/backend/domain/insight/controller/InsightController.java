@@ -105,6 +105,11 @@ public class InsightController {
     }
 
     /** 목적: 확인 필요 건을 계속 추적한다(경영기획팀만). Args: id 추적 신호. Returns: 현재 결정. Side Effects: 결정 이력 추가. */
+    @PostMapping("/signals/{id}/completion")
+    public Decision complete(@PathVariable long id, @RequestBody(required = false) ExcludeRequest body) {
+        return insightDecisionService.complete(currentUser.get(), id, body == null ? null : body.memo());
+    }
+
     @PostMapping("/signals/{id}/tracking")
     public Decision track(@PathVariable long id) {
         return insightDecisionService.track(currentUser.get(), id);

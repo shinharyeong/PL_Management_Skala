@@ -45,8 +45,8 @@ public class InsightQueryService {
                     + "WHERE ar.status='DONE' ORDER BY ap.year DESC,aq.month DESC,am.seq DESC,ar.id DESC LIMIT 1)";
     /** 확인이 끝난 상태(신호 개수에서 뺀다) */
     static final String FINAL_STATUSES = "('REFLECTED','NORMALIZED')";
-    /** 담당자가 추적 제외한 건(가장 최근 결정이 EXCLUDE)은 후속 확인 대상·건수·질문 초안에서 뺀다. 신호 별칭 s 가 있는 질의에 붙인다. */
-    static final String NOT_EXCLUDED = " AND coalesce((SELECT d.action FROM insight_track_decision d WHERE d.track_key = s.group_key ORDER BY d.id DESC LIMIT 1), 'RESUME') <> 'EXCLUDE' ";
+    /** 담당자가 추적 제외하거나 확인 완료한 건(가장 최근 결정이 EXCLUDE·COMPLETE)은 후속 확인 대상·건수·질문 초안에서 뺀다. 신호 별칭 s 가 있는 질의에 붙인다. */
+    static final String NOT_EXCLUDED = " AND coalesce((SELECT d.action FROM insight_track_decision d WHERE d.track_key = s.group_key ORDER BY d.id DESC LIMIT 1), 'RESUME') NOT IN ('EXCLUDE', 'COMPLETE') ";
     /** 신호 s 의 가장 최근 담당자 결정을 dec_* 열로 붙인다. */
     static final String LATEST_DECISION = " LEFT JOIN LATERAL (SELECT d.action AS dec_action, d.memo AS dec_memo, u.name AS dec_by, d.decided_at AS dec_at "
             + "FROM insight_track_decision d JOIN app_user u ON u.id = d.decided_by WHERE s.window_key = 'track' AND d.track_key = s.group_key ORDER BY d.id DESC LIMIT 1) dec ON true "

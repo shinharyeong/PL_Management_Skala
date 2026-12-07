@@ -7,7 +7,7 @@ import { helperTarget, helperTargetFresh, settleHelperTarget } from '../../app/h
 import { reasonChipClass } from '../format.js'
 import {
   INSIGHT_STAGE as STAGE, amountState, filteredInsightSignals, insightAmount as amount, insightAmountTitle as amountTitle, insightCardAmount, insightCategory as category,
-  insightArchiveQuery, insightEvidenceList, insightEvidenceRole, insightMonthPeriod, insightNextAction, insightListOf, insightMonthState, insightPeriodLine, insightReason, isInsightExcluded as excluded,
+  insightArchiveQuery, insightEvidenceList, insightEvidenceRole, insightMonthPeriod, insightNextAction, insightListOf, insightMonthState, insightPeriodLine, insightReason, isInsightExcluded as excluded, isInsightCompleted as completed,
   parseSignalSummary, readableMonths, selectedInsightSignal,
 } from '../source/insight-presentation.js'
 import InsightTrackingSummary from './InsightTrackingSummary.vue'
@@ -177,6 +177,26 @@ async function move(kind) {
   } catch (cause) { toast.value = { text: cause?.message || '저장하지 못했어요. 다시 시도해 주세요.', error: true } }
   finally { moving = false; movingNow.value = false }
 }
+let completing = false
+const completingNow = ref(false)
+/** 담당자가 이 건을 "확인 완료"로 처리한다(추적 제외와 다름. 제외했던 건도 바로 옮긴다) 후 처리 이력 → 확인 완료로 따라간다.
+ * Args: 없음. Returns: Promise<void>. Raises: 저장 오류는 알림으로 표시하고 현재 상태를 유지한다.
+ * Side Effects: POST 1회(중복 클릭 무시), 목록 결정·탭 갱신. 서버 판정(status)과 소명 원문은 바뀌지 않는다.
+ */
+async function complete() {
+  const item = current.value
+  if (!item || completing) return
+  completing = true; completingNow.value = true; toast.value = null
+  try {
+    const decision = await source.completeSignal(item.id)
+    applyDecision(item.id, decision || null)
+    if (detail.value?.id === item.id) detail.value = { ...detail.value, decision: decision || null }
+    mode.value = 'history'; statusFilter.value = 'DONE'
+    toast.value = { text: '확인 완료로 처리했어요. 처리 이력 → 확인 완료에서 볼 수 있어요.' }
+    await openSignal(item.id)
+  } catch (cause) { toast.value = { text: cause?.message || '저장하지 못했어요. 다시 시도해 주세요.', error: true } }
+  finally { completing = false; completingNow.value = false }
+}
 let resuming = false
 /** 제외한 건을 다시 추적하고 최신 자료 판정에 해당하는 목록으로 돌아간다(이미 확인 완료면 처리 이력 → 확인 완료).
  * Args: 없음. Returns: Promise<void>. Raises: 저장 오류는 알림으로 표시하고 현재 상태를 유지한다.
@@ -327,10 +347,15 @@ onBeforeUnmount(dispose)
                 <small v-if="titleEdit.error" class="error" role="alert">{{ titleEdit.error }}</small>
               </form>
               <button v-if="!titleEdit" type="button" class="insight-action insight-titlebtn" @click="openTitleEdit">제목 수정</button>
-              <button v-if="excluded(detail)" type="button" class="insight-action" data-helper-target="insights-action" :disabled="resumingNow" @click="resume">추적 재개</button>
+              <template v-if="excluded(detail)">
+                <button type="button" class="insight-action" data-helper-target="insights-action" :disabled="resumingNow" @click="resume">추적 재개</button>
+                <button type="button" class="insight-action solid" :disabled="completingNow" @click="complete">확인 완료로 이동</button>
+              </template>
+              <button v-else-if="completed(detail)" type="button" class="insight-action" :disabled="resumingNow" @click="resume">다시 열기</button>
               <template v-else-if="category(detail) !== 'DONE'">
                 <button v-if="category(detail) === 'REVIEW'" type="button" class="insight-action solid" :disabled="movingNow" @click="move('track')">계속 추적</button>
                 <button v-else type="button" class="insight-action" :disabled="movingNow" @click="move('review')">확인 필요로 이동</button>
+                <button type="button" class="insight-action" :disabled="completingNow" @click="complete">확인 완료</button>
                 <button type="button" class="insight-action" data-helper-target="insights-action" @click="openExclude">추적 제외</button>
               </template>
             </div>

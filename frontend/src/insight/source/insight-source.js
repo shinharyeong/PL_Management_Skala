@@ -67,7 +67,9 @@ export const apiSource = {
   trackSignal: id => post(`/signals/${encodeURIComponent(id)}/tracking`),
   /** 계속 추적 중이던 건을 확인 필요로 옮긴다. 결정 이력이 없으면 null. */
   reviewSignal: id => post(`/signals/${encodeURIComponent(id)}/review`),
-  /** 추적 재개. 제외 기록이 없으면 null. 이전 결정 이력은 남는다. */
+  /** 담당자가 "확인 완료"로 처리한다(추적 제외와 다름). 제외했던 건도 바로 옮길 수 있다. */
+  completeSignal: (id, memo = '') => post(`/signals/${encodeURIComponent(id)}/completion`, { memo }),
+  /** 추적 재개(제외·확인 완료한 건을 다시 연다). 해당 기록이 없으면 null. 이전 결정 이력은 남는다. */
   resumeSignal: id => post(`/signals/${encodeURIComponent(id)}/resumption`),
 }
 

@@ -222,6 +222,12 @@ function changeMonth(month) { base.value.month = month; invalidate(); explanatio
  * Args: block 편집할 블록, rule base 또는 base_offset. Returns: 없음. Raises: 없음.
  * Side Effects: 블록 기간과 오래된 결과를 변경한다.
  */
+/** 이 블록만 고정 연·월을 쓰게 한다(다른 블록·기준 월과 따로). Args: block 블록, year·month 고른 연월. Side Effects: 블록 기간 변경, 오래된 결과 무효화. */
+function changeFixed(block, year, month) {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) { error.value = '연·월을 다시 골라 주세요.'; return }
+  block.period = { rule: 'fixed', year, month }
+  invalidate()
+}
 function changePeriod(block, rule) { block.period = rule === 'base' ? { rule: 'base' } : { rule: 'base_offset', offset: -1 }; invalidate() }
 
 /** 월 이동 값을 반영하고 0은 기준 월로 정규화한다.
@@ -345,9 +351,10 @@ function classifyLocally(item, categoryId) {
 async function fill() {
   if(!validBase.value)throw new Error('데이터가 있는 기준 월을 선택해 주세요.')
   await loadExplanations()
-  const confirmed = (explanations.value?.items || []).map(item => ({ id: item.explanationId, included: !excludedExplanations.value.has(item.explanationId) }))
+  const catOf = new Map(categories.value.map((c, i) => [String(c.id), { name: c.name, rank: i }]))     // 4단계에서 정한 분류 이름·순서(목록이 분류별로 묶이게). 값·조직·원문은 서버가 DB 에서 다시 읽는다
+  const confirmed = (explanations.value?.items || []).map(item => { const c = catOf.get(String(item.categoryId ?? '')); return { id: item.explanationId, included: !excludedExplanations.value.has(item.explanationId), ...(c ? { category: c.name, rank: c.rank } : {}) } })
   const value = reportDefinition(definition.value)
-  for (const block of value.blocks) if (['table', 'spec_table', 'explist', 'title', 'paragraph', 'footnote'].includes(block.kind)) block.explanations = confirmed   // 표의 원인 칸뿐 아니라 소명 목록·문장도 같은 포함/제외를 쓰게(서버가 다시 검증)
+  for (const block of value.blocks) if (['table', 'spec_table', 'explist', 'list', 'title', 'paragraph', 'footnote'].includes(block.kind)) block.explanations = confirmed   // 표의 원인 칸뿐 아니라 소명 목록·문장도 같은 포함/제외를 쓰게(서버가 다시 검증)
   results.value = await reportRequest(api, 'data', { base: { ...base.value }, blocks: value.blocks })
   for (const block of definition.value.blocks) {
     const result = results.value.blocks?.find(item => item.id === block.id)
@@ -539,7 +546,7 @@ function goto(next) {
           <div class="rs-bar"><div class="rs-bar-acts"><button type="button" class="back-link" :disabled="busy" @click="goto(1)">구성 확인</button></div>
             <div class="rs-bar-acts"><button type="button" class="rs-btn" :disabled="busy || !validBase" @click="goto(3)">소명 분류</button></div></div>
           <ReportDataSelect :definition="definition" :base="base" :periods="periods" :metrics="metrics" :orgs="orgs" :busy="busy"
-            @year="changeYearValue" @month="changeMonth" @period="changePeriod" @offset="changeOffset" @scope="changeScope" @compare="changeCompare" @edited="invalidate" @addMetric="addMetric" />
+            @year="changeYearValue" @month="changeMonth" @period="changePeriod" @fixed="changeFixed" @offset="changeOffset" @scope="changeScope" @compare="changeCompare" @edited="invalidate" @addMetric="addMetric" />
         </template>
 
         <template v-else-if="step === 3">

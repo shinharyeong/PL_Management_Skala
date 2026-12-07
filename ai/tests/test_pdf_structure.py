@@ -1130,7 +1130,7 @@ def test_line_list_sent_to_vlm_has_right_edge_and_prompt_v6():
     from app.pdf_structure.ai_extract import _line_rows
     from app.pdf_structure.extract import read_pdf
     _, lines, _, _ = read_pdf(_cards_pdf())
-    assert all({"id", "x", "x1", "top"} <= set(r) for r in _line_rows(lines[0])) and V.PROMPT_VERSION == "pdf-vlm-v6" and "x1(오른쪽 끝)" in V.SYSTEM
+    assert all({"id", "x", "x1", "top"} <= set(r) for r in _line_rows(lines[0])) and V.PROMPT_VERSION == "pdf-vlm-v7" and "x1(오른쪽 끝)" in V.SYSTEM
 
 
 def test_block_with_non_adjacent_lines_is_flagged_because_its_box_is_wide():

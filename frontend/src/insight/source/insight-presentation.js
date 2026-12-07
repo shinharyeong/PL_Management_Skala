@@ -28,13 +28,18 @@ export function isInsightExcluded(item) {
   return item?.decision?.action === 'EXCLUDE'
 }
 
-/** 목록·상세·건수·버튼이 함께 쓰는 하나의 상태 매핑. 우선순위: 담당자 제외 > 서버 검증 완료 > 담당자 계속 추적 > 확인 필요.
+/** 담당자가 직접 "확인 완료"로 처리한 건인지(가장 최근 결정이 COMPLETE). 다시 열면(RESUME) 아니다. 추적 제외와 다르다. */
+export function isInsightCompleted(item) {
+  return item?.decision?.action === 'COMPLETE'
+}
+
+/** 목록·상세·건수·버튼이 함께 쓰는 하나의 상태 매핑. 우선순위: 담당자 제외 > 담당자 확인 완료 > 서버 검증 완료 > 담당자 계속 추적 > 확인 필요.
  * 처음 분석에서 이미 완료된 건은 확인 필요를 거치지 않고 처리 이력에만 나타난다. 판정(status)은 바꾸지 않는다.
  * Args: item 신호. Returns: EXCLUDED·DONE(처리 이력) 또는 PROGRESS·REVIEW. Raises: 없음. Side Effects: 없음.
  */
 export function insightCategory(item) {
   if (isInsightExcluded(item)) return 'EXCLUDED'
-  if (insightStage(item?.status) === 'DONE') return 'DONE'
+  if (isInsightCompleted(item) || insightStage(item?.status) === 'DONE') return 'DONE'
   return isInsightTracked(item) ? 'PROGRESS' : 'REVIEW'
 }
 

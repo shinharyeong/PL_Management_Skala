@@ -201,11 +201,12 @@ class StatelessRuntimeTests(unittest.TestCase):
         value = Decimal("9007199254740993.123456")
         source = ast.parse((AI_ROOT / "app/pdf_structure/data_select.py").read_text())
         selected = [node for node in source.body if isinstance(node, ast.FunctionDef)
-                    and node.name in {"_numbercards", "_metric_in", "eok", "_won"}]
+                    and node.name in {"_numbercards", "_metric_in", "eok", "_won", "_retime_card_label", "_special_card", "_pct", "_ytd"}]
         scope = {"re": __import__("re"), "Decimal": Decimal, "ROUND_HALF_UP": ROUND_HALF_UP, "METRIC_COL": {"매출": "revenue_won"},
                  "UNIT": SimpleNamespace(get=lambda: "억원"), "SCOPE_ORG": SimpleNamespace(get=lambda: None),
                  "UNIT_DIV": {"억원": Decimal(10) ** 8}, "UNIT_DIGITS": {"억원": "0.1"}, "COMPARE_WORDS": [],
-                 "_bases": lambda *args: {"현재": value}}
+                 "_bases": lambda *args: {"현재": value}, "CARD_METRIC": SimpleNamespace(get=lambda: None),
+                 "_MONTH_LEAD": __import__("re").compile(r"^(\d{1,2})월"), "_YTD_LABEL": __import__("re").compile(r"1\s*~\s*(\d{1,2})월"), "_CMP_LABEL": __import__("re").compile(r"(전년 동월|전월|지난달|계획|추정)\s*대비")}
         exec(compile(ast.Module(body=selected, type_ignores=[]), "card_export_test", "exec"), scope)
         cards, missing = scope["_numbercards"](None, {}, {"year": 2030, "month": 6}, [{"label": "매출"}, {"label": "미등록"}], ["매출"])
         self.assertEqual(cards[0]["won"], "9007199254740993.123456")

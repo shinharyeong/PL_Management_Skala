@@ -107,6 +107,18 @@ class InsightTrackDecisionIntegrationTest extends PostgresIntegrationTest {
         assertThat(detail.decisions().get(0).decidedBy()).isEqualTo("기획담당2");
     }
 
+    @Test void completeIsSeparateFromExcludeAndCanBeReopened() {
+        decisions.exclude(plannerUser, signalA, "메모");
+        var done = decisions.complete(plannerUser, signalA, "확인했습니다");                // 제외했던 건도 바로 확인 완료로 옮긴다
+        assertThat(done.action()).isEqualTo("COMPLETE");
+        assertThat(decisions.complete(plannerUser, signalA, null).action()).isEqualTo("COMPLETE");   // 재시도해도 새 행 없음
+        assertThat(query.summary(plannerUser, "6m").signalCount()).isEqualTo(1);               // 후속 확인 대상에서 빠진다
+        org.junit.jupiter.api.Assertions.assertThrows(io.skala.backend.global.exception.BusinessException.class, () -> decisions.track(plannerUser, signalA));
+        decisions.resume(plannerUser, signalA);                                                // 다시 열기
+        assertThat(query.summary(plannerUser, "6m").signalCount()).isEqualTo(2);
+        assertThat(query.signal(plannerUser, signalA).decisions()).extracting(d -> d.action()).containsExactly("RESUME", "COMPLETE", "EXCLUDE");
+    }
+
     @Test void exclusionSurvivesReanalysisWithNewSignalRows() {
         decisions.exclude(plannerUser, signalA, "유지");
         // 같은 추적 건을 재분석하면 새 실행·새 신호 행이 생긴다(group_key 동일, 신호 ID 다름).

@@ -41,7 +41,7 @@ def apply_org_spec(block: dict) -> dict:
     max_count = spec.get("max_count")
     scope_orgs = block.get("scope_orgs")
     name = block.get("title") or block.get("id") or "이 블록"
-    if mode == "company" and (block.get("scope_org") or scope_orgs):
+    if mode == "company" and (block.get("scope_org") or scope_orgs) and block.get("kind") not in ("list", "explist", "chart"):      # 소명 목록·조직별 차트는 전사 기본값에서 조직을 좁혀 고를 수 있다(화면도 같은 규칙으로 선택을 연다)
         raise OrgSpecViolation(f"'{name}'은 전사 범위입니다. 조직 선택을 해제한 뒤 다시 시도해 주세요.")
     if mode == "single" and isinstance(scope_orgs, list) and len(scope_orgs) > 1:
         raise OrgSpecViolation(f"'{name}'은 조직을 정확히 1개만 선택할 수 있습니다. 현재 {len(scope_orgs)}개가 선택됐습니다.")
@@ -212,6 +212,7 @@ import contextvars
 UNIT = contextvars.ContextVar("report_unit", default="억원")
 SCOPE_ORG = contextvars.ContextVar("report_scope_org", default=None)
 SCOPE_ORGS = contextvars.ContextVar("report_scope_orgs", default=[])
+CARD_METRIC = contextvars.ContextVar("report_card_metric", default=None)          # 보고서 머리글이 말하는 대표 지표(지표 이름이 없는 '전년 동월 대비'·'누계' 카드가 쓴다)
 QUERY_ORGS = contextvars.ContextVar("report_query_orgs", default=[])        # 채팅 질문이 지정한 조직(코드). 조직별 조회가 이 조직 안에서만 답한다
 UNIT_DIV = {"원": Decimal(1), "천원": Decimal(10) ** 3, "만원": Decimal(10) ** 4, "백만원": Decimal(10) ** 6, "억원": Decimal(10) ** 8, "조원": Decimal(10) ** 12}
 UNIT_DIGITS = {"원": "1", "천원": "1", "만원": "1", "백만원": "1", "억원": "0.1", "조원": "0.01"}    # 표시 소수 자리(원·천원·만원은 정수)
@@ -311,6 +312,14 @@ def _bases(con, info, y, m, col, org):
 
 def _cname(word: str) -> str:
     return {"전년": "전년 동월", "전월": "직전 월", "지난달": "직전 월", "계획": "계획", "추정": "직전 추정"}[word]
+
+
+def _step_metric(label: str, metrics) -> str | None:
+    """워터폴 단계 이름('매출 효과'·'비용 효과')이 가리키는 지표. '비용'만 적혀 있어도 영업비용으로 본다."""
+    hit = _metric_in(label, metrics)
+    if hit:
+        return hit
+    return "영업비용" if "비용" in label and "영업비용" in metrics else None
 
 
 def _metric_in(text: str, metrics) -> str | None:
@@ -456,9 +465,13 @@ def fill_report(base: dict, blocks: list[dict], orig: tuple[int, int] | None = N
         out["version"] = cur["version"] if cur else None
         metrics = [k for k in info["metrics"] if k in METRIC_COL]
         orgs = info["orgs"]
+        heads = " ".join(str(x.get("text") or x.get("title") or "") for x in blocks if x.get("kind") in ("title", "paragraph"))
+        CARD_METRIC.set("영업이익" if "영업이익" in heads and "영업이익" in metrics else next((k for k in metrics if k in heads), None))
         gset = gaps(y, m) if cur else {"groups": []}
         gap_sets = {(y, m): gset}
         last_chart_rows: list[dict] | None = None                                                                 # 바로 앞에 채운 차트의 행(워터폴 등) — 뒤따르는 설명 문장이 같은 값을 쓰게
+        chart_rows_by_id: dict[str, list[dict]] = {}                                                              # 채운 차트의 행(블록 id별): 읽는 순서가 어긋나도 위치로 찾아 설명 문장이 같은 값을 쓰게
+        deferred: list[tuple[dict, dict, str]] = []                                                               # 차트 값이 필요한 설명 문장(결과, 블록, 글): 모든 블록을 채운 뒤 위치로 차트를 찾아 다시 채운다
         for b0 in blocks:
             try:
                 b = apply_org_spec(b0)                                                                          # data_spec.org 제약(전사/단일/최대개수) 위반을 조용히 자르지 않고 그대로 올린다
@@ -498,7 +511,12 @@ def fill_report(base: dict, blocks: list[dict], orig: tuple[int, int] | None = N
             elif kind in ("title", "paragraph", "footnote"):
                 txt = retime(str(b.get("text") or ""), orig, bmeta)
                 bridged = _fill_bridge_text(txt, chart_rows_for_this_block)
-                if bridged is not None:
+                if bridged is None and "효과" in txt and txt.count("{수치}") >= 3:
+                    deferred.append((res, b, txt))
+                ytd = _fill_ytd_sentence(con, info, bmeta, txt) if bridged is None else None
+                if ytd is not None:
+                    txt, res["missing"] = ytd
+                elif bridged is not None:
                     txt, res["missing"] = bridged
                 else:
                     txt, res["missing"] = _fill_text(con, info, bmeta, txt, metrics, geff, orgs)
@@ -528,15 +546,23 @@ def fill_report(base: dict, blocks: list[dict], orig: tuple[int, int] | None = N
                     if res["missing"]:
                         res["why"] = [smart.get("note") or "이 차트가 가리키는 값이 조회 DB 에 없습니다"]
                     last_chart_rows = res["rows"] if not res["missing"] else None
+                    if last_chart_rows:
+                        chart_rows_by_id[b["id"]] = last_chart_rows
                     out["blocks"].append(res)
                     continue
                 res["rows"], res["missing"] = _chart(con, info, bmeta, metric, b.get("limit") or 10, "line" if month_axis else (b.get("chart_type") or "bar"), b.get("scope"), b.get("months_n"), ms if month_axis else b.get("months"), b.get("diff_basis"))
                 res["chart_type"] = b.get("chart_type") or "bar"
                 last_chart_rows = res["rows"] if not res["missing"] else None
+                if last_chart_rows:
+                    chart_rows_by_id[b["id"]] = last_chart_rows
             elif kind == "numbercard":
                 res["cards"], res["missing"] = _numbercards(con, info, bmeta, b.get("cards") or [], metrics)
             elif kind == "explist":
                 res["rows"], res["missing"] = _explist(geff)
+            elif kind == "list":                                              # PDF 의 소명 요약 목록(가./나. · 1./2.): 기준 월의 수락 소명을 분류별로 채운다
+                res["list"], res["missing"], why = _fill_list(con, info, bmeta, b, geff, orgs)
+                if why:
+                    res["why"] = [why]
             elif kind == "query":
                 r = query_exec(b.get("qspec") or {}, bmeta)
                 res["text"], res["table"], res["missing"] = r["text"], r.get("table"), "데이터 없음" in r["text"]
@@ -569,10 +595,31 @@ def fill_report(base: dict, blocks: list[dict], orig: tuple[int, int] | None = N
             if res["missing"]:
                 res["why"] = _why(kind, res, b, metrics, orgs)
             out["blocks"].append(res)
+        for res, b, txt in deferred:                                                                              # 읽는 순서가 어긋나 바로 앞 블록이 그 차트가 아니었던 설명 문장: 바로 위에 놓인 차트의 값으로 다시 채운다
+            rows = _chart_rows_above(b, blocks, chart_rows_by_id)
+            got = _fill_bridge_text(txt, rows) if rows else None
+            if got is not None:
+                res["text"], res["missing"] = got
         out["provisional"] = out["state"] == "잠정"
         return exact_json_value(out)
     finally:
         con.close()
+
+
+def _chart_rows_above(b: dict, blocks: list[dict], rows_by_id: dict) -> list[dict] | None:
+    """문장 b 바로 위(같은 쪽, 가로로 겹치는)에 놓인 채워진 차트의 행. 위치를 모르면 None."""
+    bb = b.get("bbox")
+    if not (isinstance(bb, (list, tuple)) and len(bb) == 4):
+        return None
+    best, best_gap = None, None
+    for c in blocks:
+        cb = c.get("bbox")
+        if c.get("kind") != "chart" or c.get("id") not in rows_by_id or c.get("page") != b.get("page") or not (isinstance(cb, (list, tuple)) and len(cb) == 4):
+            continue
+        gap = bb[1] - cb[3]
+        if min(bb[2], cb[2]) - max(bb[0], cb[0]) > 0 and -6 <= gap <= 120 and (best_gap is None or gap < best_gap):
+            best, best_gap = rows_by_id[c["id"]], gap
+    return best
 
 
 def _sql_block(con, info, base: dict, sql: str, scenario: str | None = None) -> dict:
@@ -726,6 +773,9 @@ def _fill_text(con, info, base, txt, metrics, gset, orgs):
     cnt = _gap_count(gset)
     if cnt is not None and _GAP_TOTAL.search(txt):
         txt = _GAP_TOTAL.sub(lambda m: f"{m.group(1)}{cnt}건", txt, count=1).replace("건건", "건")
+    g_first = gset["groups"][0] if gset.get("groups") else None
+    if g_first and "{수치}" in txt and "OP Gap" in txt:                                                     # '(OP Gap {수치})' : 그 월 계획 대비 Gap 합계(소명 대상 Gap 건수와 같은 묶음)
+        txt = re.sub(r"(OP Gap\s*)\{수치\}", lambda m: m.group(1) + eok(g_first["total_won"], diff=True) + "억", txt, count=1)
     if "{수치}" in txt and "Gap" in txt and "구성" in txt and txt.count("{수치}") == 1:
         g0 = gset["groups"][0] if gset.get("groups") else None
         if g0:
@@ -1778,9 +1828,12 @@ _ACCEPT_WORDS = re.compile(r"소명|수락|승인")
 
 def _basis_of(word: str) -> str | None:
     """'계획'·'실적'·'전월' 같은 글자가 가리키는 비교 기준 이름. 모르면 None."""
-    if any(w in word for w in _END_WORDS) or word.strip() in ("현재", "당월"):
+    if word.strip() in ("현재", "당월"):
         return "현재"
-    return next((name for key, name in COMPARE_WORDS if key in word), None)
+    hit = next((name for key, name in COMPARE_WORDS if key in word), None)
+    if hit:                                                                                        # '전년 동월 실적'은 전년 동월의 실적이다: 비교 기준 글자가 '실적'보다 먼저
+        return hit
+    return "현재" if any(w in word for w in _END_WORDS) else None
 
 
 def _row(name: str, value, *, diff: bool = False, kind: str | None = None) -> dict:
@@ -1839,7 +1892,9 @@ def _chart_by_meaning(con, info, base: dict, b: dict, metrics: list[str], limit:
     miss = lambda note: {"rows": [], "missing": True, "note": note}                                  # noqa: E731
     org = SCOPE_ORG.get()
 
-    compare = b.get("compare")
+    _mn = [int(mo.group(1)) for mo in (re.fullmatch(r"\s*(\d{1,2})월\s*", c) for c in cats) if mo and 1 <= int(mo.group(1)) <= 12]
+    is_monthly = ctype in ("line", "bar", "other") and len(_mn) >= 2 and len(_mn) == len(cats) and len({int(yr.group(1)) for yr in (re.search(r"(20\d{2})", s) for s in series) if yr}) == 2
+    compare = None if is_monthly else b.get("compare")                                               # 두 해의 월별 추이는 아래 ⓪ 경로가 자료 A/B(연·마지막 달·실적/계획/추정)를 직접 읽는다
     if isinstance(compare, dict) and isinstance(compare.get("a"), dict) and isinstance(compare.get("b"), dict):
         ka, kb = ((compare[x].get("year"), compare[x].get("month"), compare[x].get("scenario") or "ACTUAL") for x in ("a", "b"))
         if ka == kb and isinstance(ka[0], int) and isinstance(ka[1], int) and 1 <= ka[1] <= 12:                 # 두 자료가 같으면 비교가 아니라 '그 달 하나'를 고른 것: 보고서 공통 월이 아니라 이 블록이 고른 달로 채운다
@@ -1857,7 +1912,12 @@ def _chart_by_meaning(con, info, base: dict, b: dict, metrics: list[str], limit:
             if not (isinstance(yy, int) and isinstance(mm, int) and 1 <= mm <= 12):
                 return None
             vy = _best_version(info, yy, mm)
-            return _val(con, vy, yy, mm, sc, col, o) if vy else None
+            if not vy:
+                return None
+            if scope_codes and not o and ctype == "waterfall":                                           # 두 시점 단계 비교에 조직을 여러 곳 골랐으면 두 시점 모두 같은 조직 집합의 합으로 계산한다(한 곳이라도 값이 없으면 합계를 만들지 않는다)
+                vals = [_val(con, vy, yy, mm, sc, col, c) for c in scope_codes]
+                return None if any(v is None for v in vals) else sum(vals)
+            return _val(con, vy, yy, mm, sc, col, o)
         pa, pb = compare["a"], compare["b"]
         def _tag(p):
             yy, mm = p.get("year"), p.get("month")
@@ -1880,7 +1940,7 @@ def _chart_by_meaning(con, info, base: dict, b: dict, metrics: list[str], limit:
         if start is None or end is None:
             return miss("선택한 두 시점의 값이 조회 DB 에 없습니다")
         a_label, b_label = _tag(pa), _tag(pb)
-        mid = [_metric_in(c, metrics) for c in cats[1:-1]] if ctype == "waterfall" and len(cats) >= 3 else []
+        mid = [_step_metric(c, metrics) for c in cats[1:-1]] if ctype == "waterfall" and len(cats) >= 3 else []
         if ctype == "waterfall" and mid and all(mid):
             steps = []
             for label, mk in zip(cats[1:-1], mid):
@@ -1890,7 +1950,7 @@ def _chart_by_meaning(con, info, base: dict, b: dict, metrics: list[str], limit:
                 sign = -1 if (mk == "영업비용" and target == "영업이익") else 1
                 steps.append((label, sign * (bv - av)))
             out = [_row(a_label, start, kind="total")] + [_row(l, v, diff=True, kind="delta") for l, v in steps] + [_row(b_label, end, kind="total")]
-            return {"rows": out, "missing": False, "note": f"{target} {a_label}에서 {b_label}까지 단계별 차이"}
+            return {"rows": out, "missing": False, "note": f"{target} {a_label}에서 {b_label}까지 단계별 차이" + (f" · 고른 {len(scope_codes)}개 조직 합계" if scope_codes and not org else "")}
         return {"rows": [_row(a_label, start), _row(b_label, end)], "missing": False}
 
     if _ACCEPT_WORDS.search(text):                                                                  # ① 소명 현황
@@ -1921,20 +1981,46 @@ def _chart_by_meaning(con, info, base: dict, b: dict, metrics: list[str], limit:
         if target not in METRIC_COL:
             return miss("이 추이 차트가 가리키는 지표를 찾을 수 없습니다")
         col = METRIC_COL[target]
-        datasets = []
-        for yy in years:
+        cmp_ = b.get("compare")
+        ok_p = lambda p: isinstance(p, dict) and isinstance(p.get("year"), int) and isinstance(p.get("month"), int) and 1 <= p["month"] <= 12     # noqa: E731
+        if isinstance(cmp_, dict) and ok_p(cmp_.get("a")) and ok_p(cmp_.get("b")):             # 사용자가 3단계에서 정한 자료 A/B: 각각 그 해의 첫 달부터 고른 달까지, 고른 시나리오
+            specs = [(p["year"], p["month"], p.get("scenario") if p.get("scenario") in ("ACTUAL", "PLAN", "ESTIMATE") else "ACTUAL") for p in (cmp_["a"], cmp_["b"])]
+        else:                                                                                   # 기본(YoY 추천): 보고서 기준 월이 있는 해와 그 전해, 기준 월까지. 원본 범례의 연도·글자 순서(최근 해 먼저/나중)는 그대로 따른다
+            top = max(years)
+            specs = [(base["year"] - (top - yy), base["month"], "ACTUAL") for yy in years]
+        first = month_nums[0] if month_nums == list(range(month_nums[0], month_nums[-1] + 1)) else 1
+        shown = list(range(first, max(sp[1] for sp in specs) + 1))
+        sc_ko = {"ACTUAL": "실적", "PLAN": "계획", "ESTIMATE": "추정"}
+        points = [(yy, mo, sc, _best_version(info, yy, mo)) for yy, last, sc in specs for mo in shown if mo <= last]
+        covers = {}
+        if not org and not scope_codes:                                    # 전사 모드: 그려질 달들 중 조직이 가장 많은 달을 기준으로, 일부 조직만 있는 달(잠정)은 전사 값으로 그리지 않는다
+            covers = {(yy, mo, sc): (_org_cover(con, vy, yy, mo, sc) if vy else None) for yy, mo, sc, vy in points}
+        full = max((c for c in covers.values() if c), key=len, default=None)
+        datasets, partial = [], []
+        for yy, last, sc in specs:
             vals = []
-            for mo in month_nums:
-                vy = _best_version(info, yy, mo)
-                if vy and scope_codes and not org:                       # 고른 조직들의 합. 한 조직이라도 그 달 값이 없으면 '데이터 없음'(일부만 더하지 않는다)
-                    parts = [_val(con, vy, yy, mo, "ACTUAL", col, c) for c in scope_codes]
+            for mo in shown:
+                vy = _best_version(info, yy, mo) if mo <= last else None
+                if vy is None:
+                    vals.append(None)
+                elif scope_codes and not org:                              # 고른 조직들의 합. 한 조직이라도 그 달 값이 없으면 '데이터 없음'(일부만 더하지 않는다)
+                    parts = [_val(con, vy, yy, mo, sc, col, c) for c in scope_codes]
                     vals.append(None if any(x is None for x in parts) else sum(parts))
+                elif full is not None and covers.get((yy, mo, sc)) != full:
+                    vals.append(None)
+                    partial.append(f"{yy}년 {mo}월")
                 else:
-                    vals.append(_val(con, vy, yy, mo, "ACTUAL", col, org) if vy else None)
-            datasets.append({"label": f"{yy}년 실적", "rows": [_row(f"{mo}월", v) for mo, v in zip(month_nums, vals)]})
+                    vals.append(_val(con, vy, yy, mo, sc, col, org))
+            datasets.append({"label": f"{yy}년 {sc_ko[sc]}", "last": last, "rows": [_row(f"{mo}월", v) for mo, v in zip(shown, vals)]})
+        if len({d["label"] for d in datasets}) < len(datasets):                    # 연도·시나리오가 같고 마지막 달만 다른 두 자료는 범례가 겹치지 않게 범위를 붙인다
+            for d in datasets:
+                d["label"] += f" ({shown[0]}~{d['last']}월)"
+        for d in datasets:
+            d.pop("last", None)
         if all(r["won"] is None for d in datasets for r in d["rows"]):
             return miss("이 추이의 값이 조회 DB 에 없습니다")
-        return {"rows": datasets[0]["rows"], "datasets": datasets, "missing": False}
+        note = (f"{', '.join(dict.fromkeys(partial))}은 일부 조직만 있는 잠정 자료라 전사 값을 계산하지 않았습니다(조직을 골라 공통 조직끼리 비교할 수 있습니다)" if partial else "")
+        return {"rows": datasets[0]["rows"], "datasets": datasets, "missing": False, **({"note": note} if note else {})}
 
     cat_metrics = [_metric_in(c, metrics) for c in cats]
     if ctype == "waterfall" and len(cats) >= 3 and _basis_of(cats[0]) and _basis_of(cats[-1]):      # ② 브리지
@@ -2011,6 +2097,101 @@ def _chart_by_meaning(con, info, base: dict, b: dict, metrics: list[str], limit:
     return None
 
 
+_MONTH_LEAD = re.compile(r"^(\d{1,2})월")
+_YTD_LABEL = re.compile(r"1\s*~\s*(\d{1,2})월")
+_CMP_LABEL = re.compile(r"(전년 동월|전월|지난달|계획|추정)\s*대비")
+
+
+def _retime_card_label(label: str, base: dict) -> str:
+    """카드 이름 맨 앞의 보고 월('11월 영업이익')과 누계 범위('1~11월 누계')를 기준 월로 바꾼다. 비교 표기(전년 동월 등)는 그대로 둔다."""
+    m = base["month"]
+    if _YTD_LABEL.search(label):
+        return _YTD_LABEL.sub(f"1~{m}월", label, count=1)
+    return _MONTH_LEAD.sub(f"{m}월", label, count=1)
+
+
+def _pct(diff, prev) -> str | None:
+    """증가율 글자(+10.1). 비교 값이 0 이면 비운다."""
+    if prev in (None, 0) or diff is None:
+        return None
+    return f"{(Decimal(str(diff)) / abs(Decimal(str(prev))) * 100).quantize(Decimal('0.1'), rounding=ROUND_HALF_UP):+}"
+
+
+def _ytd(con, info, year: int, month: int, col: str, org):
+    """그 해 1월~month 누계(실적). 한 달이라도 값이 없거나 일부 조직만 있는 달이 섞이면 None(전사 합계를 일부로 만들지 않는다)."""
+    total, covers = Decimal(0), set()
+    for mo in range(1, month + 1):
+        ver = _best_version(info, year, mo)
+        v = _val(con, ver, year, mo, "ACTUAL", col, org) if ver else None
+        if v is None:
+            return None
+        total += Decimal(str(v))
+        if not org:
+            covers.add(frozenset(_org_cover(con, ver, year, mo, "ACTUAL")))
+    return total if len(covers) <= 1 else None
+
+
+def _special_card(con, info, base: dict, c: dict, label: str, metric, item: dict):
+    """지표 이름이 없는 카드 두 가지를 채운다. 해당하지 않으면 None, 해당하면 item 을 채우고 True.
+    ① '1~N월 누계 (전년 대비)': 그 해 누계와 전년 누계 차이. ② '전년 동월 대비 (증가율)' 처럼 비교 표기만 있는 카드: 대표 지표의 차이와 증가율."""
+    if metric is not None:
+        return None
+    hint = CARD_METRIC.get()
+    col = METRIC_COL.get(hint) if hint else None
+    ytd = _YTD_LABEL.search(label)
+    cmpm = _CMP_LABEL.search(label)
+    if not (ytd or cmpm):
+        return None
+    if col is None:
+        item["missing"] = True
+        return True
+    org = SCOPE_ORG.get()
+    dl = str(c.get("delta_label") or "")
+    if ytd:
+        cur, prev = _ytd(con, info, base["year"], base["month"], col, org), _ytd(con, info, base["year"] - 1, base["month"], col, org)
+        if cur is None:
+            item["missing"] = True
+            return True
+        item["value"], item["won"] = eok(cur), _won(cur)
+        if prev is not None and "전년" in dl:
+            pct = _pct(cur - prev, prev)
+            item["delta"] = f"전년 대비 {eok(cur - prev, diff=True)}" + (f" ({pct}%)" if pct else "")
+        return True
+    key = next(name for word, name in COMPARE_WORDS if word in cmpm.group(1))
+    v = _bases(con, info, base["year"], base["month"], col, org)
+    cur, bv = v["현재"], v.get(key)
+    if cur is None or bv is None:
+        item["missing"] = True
+        return True
+    diff = cur - bv
+    item["value"], item["won"] = eok(diff, diff=True), _won(diff)
+    pct = _pct(diff, bv)
+    if pct and re.search(r"증가율|증감률|율|%", dl):
+        item["delta"] = f"{dl.split('(')[0].strip() or '증가율'} {pct}%"
+    return True
+
+
+def _fill_ytd_sentence(con, info, base: dict, txt: str):
+    """'누계 영업이익 {수치}원 → {수치}원 | 전년 대비 {수치}원 ({수치}%)' 꼴의 설명 문장을 기준 월의 전년 누계 → 올해 누계, 차이, 증가율로 채운다.
+    그 꼴이 아니면 None. 반환: (문장, 비었는지)."""
+    if "누계" not in txt or "→" not in txt or "전년 대비" not in txt or txt.count("{수치}") != 4:
+        return None
+    hint = CARD_METRIC.get()
+    metric = _metric_in(txt, [k for k in METRIC_COL if k in txt]) or hint
+    col = METRIC_COL.get(metric) if metric else None
+    cur = _ytd(con, info, base["year"], base["month"], col, SCOPE_ORG.get()) if col else None
+    prev = _ytd(con, info, base["year"] - 1, base["month"], col, SCOPE_ORG.get()) if col else None
+    if cur is None or prev is None:
+        return txt.replace("{수치}", "[값]"), True
+    pct = _pct(cur - prev, prev)
+    out = txt
+    for v in (eok(prev) + "억", eok(cur) + "억", eok(cur - prev, diff=True) + "억"):                      # 다른 문장 채움(_fill_bridge_text)과 같이 금액 뒤에 억을 붙인다
+        out = out.replace("{수치}", v, 1)
+    last = (pct + "%") if pct else "[값]"                                                                   # 가려진 {수치} 는 % 까지 삼킨 자리라, 비율에는 %를 직접 붙인다(원문에 %가 남아 있으면 중복하지 않는다)
+    out = out.replace("{수치}%", last, 1) if "{수치}%" in out else out.replace("{수치}", last, 1)
+    return out, pct is None
+
+
 def _numbercards(con, info, base, cards, metrics):
     """지표 카드의 표시값과 내보내기 원 금액을 함께 구성한다.
 
@@ -2029,9 +2210,14 @@ def _numbercards(con, info, base, cards, metrics):
     """
     out, miss = [], False
     for c in cards:
-        label = str(c.get("label") or "")
+        label = _retime_card_label(str(c.get("label") or ""), base)
         metric = _metric_in(label, [k for k in metrics if k in METRIC_COL])
         item = {"label": label, "unit": UNIT.get(), "delta_label": c.get("delta_label"), "value": None, "won": None, "delta": None, "missing": False}
+        special = _special_card(con, info, base, c, label, metric, item)
+        if special is not None:                                                   # '1~N월 누계'·'전년 동월 대비(증가율)' 카드: 이름에 지표가 없어도 보고서의 대표 지표로 계산한다
+            miss = miss or item["missing"]
+            out.append(item)
+            continue
         if metric is None and re.search(r"Gap|소명", label):                  # '소명 대상 Gap' 같은 건수 카드: 그 월의 Gap 건수(조회 값)
             cnt = _gap_count(gaps(base["year"], base["month"]))
             item["unit"] = "건"
@@ -2076,6 +2262,80 @@ def _explist(gset):
     for c in sorted(cards, key=lambda c: -abs(c["diff_won"])):
         rows.append([{"text": c["org_name"]}, {"text": eok(c["diff_won"], diff=True), "won": _won(c["diff_won"])}, {"text": c["summary"] or "소명 검토 중", "missing": not c["explained"]}])
     return rows, False
+
+
+_HANGUL_SEQ = "가나다라마바사아자차카타파하"
+
+
+def _list_markers(items: list, n: int) -> list[str]:
+    """원본 목록의 번호 모양(가. · 1. · I.)을 따라 n 개의 최상위 번호를 만든다. 알 수 없으면 1. 2. 3."""
+    first = str((items[0] or {}).get("marker") or "") if items else ""
+    if re.fullmatch(r"[가-힣]\.?", first):
+        return [f"{_HANGUL_SEQ[i % len(_HANGUL_SEQ)]}." for i in range(n)]
+    if re.fullmatch(r"[IVXⅠⅡⅢⅣⅤ]+\.?", first):
+        roman = ["I.", "II.", "III.", "IV.", "V.", "VI.", "VII.", "VIII.", "IX.", "X."]
+        return [roman[i % len(roman)] for i in range(n)]
+    return [f"{i + 1}." for i in range(n)]
+
+
+def _list_rows(con, info: dict, block: dict, year: int, month: int, geff: dict) -> list[dict]:
+    """목록을 채울 소명: 4단계에서 확정한 소명 ID(포함된 것)를 DB 에서 다시 확인한 것, 확정 정보가 없으면 그 월의 수락 소명 전체.
+    각 행: org_code·org_name·answer·diff_won(계획 대비 Gap)·category(분류 이름, 없으면 None)·rank(분류 순서)."""
+    ver = next((v["version"] for v in info["months"] if v["year"] == year and v["month"] == month), None)
+    if not ver:
+        return []
+    sel = block.get("explanations")
+    rows: list[dict] = []
+    if isinstance(sel, list):
+        for item in sel:
+            if not isinstance(item, dict) or item.get("included") is False or not item.get("id"):
+                continue
+            eid = str(item["id"])
+            r = con.execute(
+                "SELECT e.org_code, g.org_name, e.answer, g.diff_won FROM explanation e JOIN gap g ON g.version=e.version AND g.gap_id LIKE e.gap_key || '-%' "
+                "AND g.gap_type='ITEM_GAP' AND g.basis='PLAN' AND g.scenario='ACTUAL' AND g.year=e.year AND g.month=e.month "
+                "WHERE e.version=? AND (e.explanation_id=? OR e.explanation_id=?) AND e.status='수락' AND e.year=? AND e.month=? AND e.scenario='ACTUAL' "
+                "AND g.explanation_status='수락' LIMIT 1", (ver, eid, f"EX-{eid}", year, month)).fetchone()       # 프런트가 보낸 분류 이름만 믿고 값·조직·원문은 모두 DB 에서 다시 읽는다
+            if r and r["answer"]:
+                cat = str(item.get("category") or "").strip()[:40] or None
+                rank = item.get("rank") if isinstance(item.get("rank"), int) else 99
+                rows.append({"org_code": r["org_code"], "org_name": r["org_name"], "answer": r["answer"], "diff_won": r["diff_won"], "category": cat, "rank": rank})
+        return rows
+    for group in geff.get("groups", []):
+        if (group["scenario"], group["basis"], group["year"], group["month"]) != ("ACTUAL", "PLAN", year, month):
+            continue
+        rows += [{"org_code": c["org_code"], "org_name": c["org_name"], "answer": c["summary"], "diff_won": c["diff_won"], "category": None, "rank": 99}
+                 for c in group["cards"] if c["summary"]]
+    return rows
+
+
+def _fill_list(con, info: dict, base: dict, block: dict, geff: dict, orgs: list) -> tuple[list[dict], bool, str | None]:
+    """소명 요약 목록 블록을 기준 월의 계획 대비 수락 소명으로 채운다.
+
+    Args: block 의 items(원본 목록: 번호 모양만 쓴다), explanations(4단계 포함·분류), 조직 범위(SCOPE_ORGS)가 입력이다. 원본의 예시 원인·건수·금액은 쓰지 않는다.
+    Returns: ([{marker, text, level}], 비었는지, 비었을 때 이유). 분류가 있으면 분류 이름을 제목으로, 없으면 '분류 전' 한 묶음이다.
+    Side Effects: 읽기 전용 DB 조회. 소명을 분류·저장하거나 Gap 을 다시 판정하지 않는다.
+    """
+    rows = _list_rows(con, info, block, base["year"], base["month"], geff)
+    scope = set(SCOPE_ORGS.get() or [])
+    if scope:
+        rows = [r for r in rows if r["org_code"] in scope]
+    if not rows:
+        why = "고른 조직에 이 달의 계획 대비 수락 소명이 없습니다" if scope else "이 달의 계획 대비 수락 소명이 없습니다. 4단계에서 포함한 소명이 있는지 확인해 주세요"
+        return [], True, why
+    groups: dict[tuple, list[dict]] = {}
+    for r in rows:
+        groups.setdefault((r["rank"], r["category"] or "분류 전"), []).append(r)
+    ordered = sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1]))
+    heads = _list_markers(block.get("items") or [], len(ordered))
+    child = next((str(c.get("marker")) for it in (block.get("items") or []) for c in (it.get("children") or []) if c.get("marker")), "–")
+    out: list[dict] = []
+    for head, ((_rank, name), members) in zip(heads, ordered):
+        total = sum(Decimal(str(r["diff_won"])) for r in members if r["diff_won"] is not None)
+        out.append({"marker": head, "text": f"{name} {eok(total, diff=True)} · {len(members)}건", "level": 0})
+        for r in sorted(members, key=lambda r: -abs(r["diff_won"] or 0)):
+            out.append({"marker": child, "text": f"{r['org_name']}: {str(r['answer']).strip()}", "level": 1})
+    return out, False, None
 
 
 def query_exec(q: dict, base: dict) -> dict:

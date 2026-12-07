@@ -15,7 +15,7 @@ from . import extract as X
 from . import table_header as TH
 
 VLM_KINDS = ("title", "paragraph", "table", "list", "footnote", "chart", "numbercard")
-PROMPT_VERSION = "pdf-vlm-v6"
+PROMPT_VERSION = "pdf-vlm-v7"
 MAX_LINES_PER_PAGE = 200                                            # 이보다 줄이 많은 쪽은 줄 목록을 보내지 않는다(입력 토큰 폭증 방지)
 MEANINGS = ("base_month", "yoy", "vs_estimate", "vs_plan", "vs_prev_month", "trend_n", "other")
 
@@ -28,7 +28,7 @@ cuts 의 각 후보: n(후보 번호), l(후보 왼쪽 글자 앞부분), r(오�
 그림 속 내용을 위에서 아래(왼쪽에서 오른쪽) 순서의 블록으로 나눠 JSON 으로 돌려준다. 종류(kind):
  title(제목·소제목), paragraph(문장), table(표), list(번호·불릿·계층 목록), footnote(※·*·1) 2) 각주), chart(그래프: 막대·선·도넛·워터폴), numbercard(큰 숫자 한 개와 이름이 있는 카드).
 공통: lines=이 블록이 차지하는 줄 id 목록(읽는 순서, id 숫자만), uncertain(true/false: 종류나 경계가 애매하면 true), uncertain_reason(짧게).
-위치는 좌표로 적지 않는다. 박스는 코드가 lines 의 실제 글자 위치로 만든다.
+위치는 좌표로 적지 않는다(chart 는 예외: 아래). 박스는 코드가 lines 의 실제 글자 위치로 만든다.
 줄 목록이 있으면: 모든 줄 id 는 블록 하나의 lines 에 정확히 한 번만 쓴다. 장식·로고·쪽 번호 줄은 최상위 ignored_lines 에 적는다. 글자·숫자는 lines 에 적지 않는다(id 만).
 줄 목록이 없거나, 그림(차트 등)에 글자 줄이 없으면 lines 는 빈 배열로 두고 bbox=[x0,y0,x1,y1] (그림 크기를 1000 으로 본 상대 좌표)를 대신 적는다.
 - title: text, level(1 문서 제목 / 2 소제목)
@@ -39,6 +39,7 @@ cuts 의 각 후보: n(후보 번호), l(후보 왼쪽 글자 앞부분), r(오�
 - list: items=[{"marker":"I." 또는 "가." 또는 "1." 또는 "•","text":...,"level":0|1|2}] (들여쓰기·기호로 계층을 읽는다: I·II·III > 가·나·다 > 불릿)
 - footnote: marker(※, *, 1) 등), text, footnote_of(붙은 블록의 번호, blocks 배열 순서 0부터, 모르면 null)
 - chart: chart_type(bar|line|donut|waterfall|other), title(있으면), categories(축 글자 목록), series(범례 글자 목록). 값은 적지 않는다. 축 글자·제목 줄이 줄 목록에 있으면 그 id 를 lines 에 넣는다.
+  chart 는 lines 가 있어도 bbox=[x0,y0,x1,y1] (그림 크기를 1000 으로 본 상대 좌표)를 반드시 함께 적는다: 그래프 본체·축·눈금·범례·그래프에 속한 제목과 단위를 모두 감싸는 가장 작은 사각형. 그 아래의 독립 해설 문장, 옆의 표·다른 카드·다른 그래프는 넣지 않는다.
 - numbercard: cards=[{"label":"카드 이름","unit":"단위 글자(억원 등)","delta_label":"전년比 같은 보조 글자 또는 null"}]. 숫자는 적지 않는다. 카드 이름 줄이 줄 목록에 있으면 그 id 를 lines 에 넣는다.
 글자 속 금액·비율·건수 같은 숫자는 적지 말고 그 자리에 {수치} 라고 쓴다. 날짜(연·월·차)는 그대로 쓴다. 장식·로고·페이지 번호는 블록으로 만들지 않는다.
 JSON 하나만: {"blocks":[{"kind":"title","lines":[0],"text":"...","level":1},...],"splits":[],"ignored_lines":[]}"""
@@ -384,6 +385,68 @@ def _vlm_bbox(g: dict, W: float, H: float) -> list[float] | None:
     return None
 
 
+CHART_MIN_PT = 20.0                                                 # 차트 시각 박스의 한 변 최소 길이
+CHART_MAX_PAGE_FRAC = 0.85                                          # 쪽의 85% 이상이면 쪽 전체나 다름없어 믿지 않는다
+CHART_TEXT_OVERLAP = 0.5                                            # 시각 박스가 자기 글자 박스와 이만큼은 겹쳐야 같은 차트다
+ENGULF_MIN_LINES = 3                                                # 차트 글자 박스 안에 이 줄 수 이상의 다른 글 블록이 들어와 있으면 독립 해설이 섞인 것(1~2줄은 범례·축 이름 조각일 수 있다)
+
+
+def chart_visual_box(g: dict, line_box: list[float], W: float, H: float) -> tuple[list[float] | None, bool]:
+    """차트의 시각 박스(VLM 이 그림에서 본 본체·축·범례·제목·단위 영역)를 검증한다.
+
+    Args: g VLM 블록(bbox 는 그림 크기 1000 기준), line_box 연결된 글자 줄의 합집합(pt), W·H 쪽 크기(pt).
+    Returns: (검증된 박스 또는 None, VLM 이 박스를 줬는지). 박스가 쪽 밖·쪽 전체·너무 작음·자기 글자와 안 겹침이면 None.
+    Raises: 없음. Side Effects: 없음. 통과한 박스는 글자 줄 박스와 합쳐 글자가 밖으로 남지 않게 한다.
+    """
+    vb = _vlm_bbox(g, W, H)
+    if vb is None:
+        return None, False
+    w, h = vb[2] - vb[0], vb[3] - vb[1]
+    if w < CHART_MIN_PT or h < CHART_MIN_PT or w * h >= CHART_MAX_PAGE_FRAC * W * H:
+        return None, True
+    ix, iy = min(vb[2], line_box[2]) - max(vb[0], line_box[0]), min(vb[3], line_box[3]) - max(vb[1], line_box[1])
+    area = max(1e-6, (line_box[2] - line_box[0]) * (line_box[3] - line_box[1]))
+    if ix <= 0 or iy <= 0 or ix * iy / area < CHART_TEXT_OVERLAP:
+        return None, True
+    return [round(min(vb[0], line_box[0]), 1), round(min(vb[1], line_box[1]), 1), round(max(vb[2], line_box[2]), 1), round(max(vb[3], line_box[3]), 1)], True
+
+
+def _overlaps(a: list[float], b: list[float]) -> bool:
+    return min(a[2], b[2]) - max(a[0], b[0]) > 0 and min(a[3], b[3]) - max(a[1], b[1]) > 0
+
+
+def clip_to_neighbors(vb: list[float], line_box: list[float], blocks: list[dict], me: dict) -> list[float] | None:
+    """VLM 이 그린 차트 박스는 위치가 어긋나기 쉽다(위쪽 카드·아래 해설까지 번진다). 이웃 블록과 겹친 쪽을 잘라낸다.
+
+    이웃이 차트 자기 글자 박스(line_box) 위·아래·왼쪽·오른쪽에 있으면 그 변만 이웃 앞에서 멈춘다. 이웃이 차트 글자 박스 안으로 들어와 있으면
+    (표·카드·3줄 이상 글) 같은 차트인지 알 수 없어 None(박스를 믿지 않는다). 1~2줄 글(범례·축 이름 조각)은 차트 안의 요소로 보고 무시한다.
+    Args: vb 검증된 시각 박스(pt), line_box 연결된 글자 줄 박스, blocks 같은 쪽 블록(차트 포함), me 대상 차트 블록.
+    Returns: 잘린 박스(글자 박스와 합쳐 글자가 밖에 남지 않게 함) 또는 None. Raises: 없음. Side Effects: 없음.
+    """
+    x0, y0, x1, y1 = vb
+    for o in blocks:
+        if o is me or o["page"] != me["page"] or not o.get("bbox") or not (o.get("line_ids") or o["kind"] == "chart"):
+            continue
+        ob = o["bbox"]
+        if not _overlaps([x0, y0, x1, y1], ob):
+            continue
+        if _overlaps(line_box, ob):
+            if o["kind"] in ("table", "numbercard", "chart") or len(o.get("line_ids") or []) >= ENGULF_MIN_LINES:
+                return None
+            continue
+        if ob[3] <= line_box[1] + 1:
+            y0 = max(y0, ob[3] + 1)
+        elif ob[1] >= line_box[3] - 1:
+            y1 = min(y1, ob[1] - 1)
+        elif ob[2] <= line_box[0] + 1:
+            x0 = max(x0, ob[2] + 1)
+        elif ob[0] >= line_box[2] - 1:
+            x1 = min(x1, ob[0] - 1)
+        else:
+            return None
+    return [round(min(x0, line_box[0]), 1), round(min(y0, line_box[1]), 1), round(max(x1, line_box[2]), 1), round(max(y1, line_box[3]), 1)]
+
+
 _LN = re.compile(r"^L?(\d+)([a-z]?)$")
 
 
@@ -554,6 +617,12 @@ def build_blocks(out: dict, page: dict, lines: list | None = None, report: dict 
         elif k == "chart":
             b.update({"chart_type": g.get("chart_type") if g.get("chart_type") in ("bar", "line", "donut", "waterfall") else "other", "title": str(g.get("title") or "")[:80],
                       "categories": [str(x)[:30] for x in (g.get("categories") or [])][:40], "series": [str(x)[:30] for x in (g.get("series") or [])][:10]})
+            if ids:                                                    # 글자 줄이 있어도 차트 본체는 글자가 없는 영역이다: 검증된 시각 박스를 보존하고, lines 는 글자 연결에만 쓴다
+                vbox, gave = chart_visual_box(g, bbox, W, H)
+                if vbox is not None:
+                    b["bbox"], b["visual_bbox"] = vbox, vbox
+                elif gave:
+                    b["needs_review"].append(X._flag("box_unresolved", "차트 그림 영역을 확정하지 못해 글자 위치로만 표시했어요. 영역을 확인해 주세요"))
         else:
             cards = [{"label": str(c.get("label") or "")[:40], "unit": str(c.get("unit") or "")[:10], "delta_label": (str(c.get("delta_label"))[:20] if c.get("delta_label") else None)}
                      for c in (g.get("cards") or []) if isinstance(c, dict)]
@@ -561,6 +630,18 @@ def build_blocks(out: dict, page: dict, lines: list | None = None, report: dict 
                 raise ValueError("카드 없음")
             b["cards"] = cards
         res.append(b)
+    for b in res:                                                      # 차트 시각 박스는 이웃 블록(카드·표·해설·다른 차트) 앞에서 멈춘다. 이웃이 차트 글자 안으로 들어와 있으면 믿지 않고 글자 위치 박스로 되돌린다(확인 필요)
+        vb = b.get("visual_bbox")
+        if not vb:
+            continue
+        lb = X._bbox([by_name[i] for i in b["line_ids"]])
+        clipped = clip_to_neighbors(vb, lb, res, b)
+        if clipped is None:
+            b.pop("visual_bbox")
+            b["bbox"] = lb
+            b["needs_review"].append(X._flag("box_unresolved", "차트 영역이 옆의 표나 해설과 겹쳐 글자 위치로만 표시했어요. 영역을 확인해 주세요"))
+        else:
+            b["bbox"] = b["visual_bbox"] = clipped
     lid_owner: dict[int, set] = {}                                     # 줄 번호 → 그 줄(또는 조각)을 가진 블록들(조각은 서로 다른 블록에 갈 수 있다)
     for nm, gi in owner.items():
         lid_owner.setdefault(_lid(nm), set()).add(gi)
