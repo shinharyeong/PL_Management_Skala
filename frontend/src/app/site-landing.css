@@ -121,6 +121,7 @@
 #app .main-content:not(.home-overview) .live-gap-table .minor-rail { background: #cfe5d8; }
 #app .main-content:not(.home-overview) .live-gap-table .gap-result-cell { background: transparent; }
 #app .main-content:not(.home-overview) .live-gap-table input[type=checkbox] { accent-color: var(--lp-green, #0e8448); }
+#app .main-content:not(.home-overview) .live-gap-table .badge.is-reviewing { background: #e3f1e8; color: #0b6b32; border-color: #bfdccb; }
 
 /* 아래쪽 선택 처리 막대: 떠 있는 흰 알약(랜딩 내비) */
 #app .main-content:not(.home-overview) .selection-bar {
