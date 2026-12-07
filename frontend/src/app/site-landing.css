@@ -482,3 +482,6 @@
 #app .main-content:not(.home-overview) .org-live .org-request-due.overdue,
 #app .main-content:not(.home-overview) .org-live .org-request-due.overdue time { color: #d12c38; }
 @media (prefers-reduced-motion: reduce) { #app .main-content:not(.home-overview) .org-live .task-request-grid .org-request-card { transition: none; } }
+
+/* 요청함 카드 문구: 한글도 낱말(띄어쓰기) 단위로 줄을 바꾸고, 줄 끝을 고르게. 아주 긴 낱말만 칸 안에서 끊는다 */
+#app .main-content:not(.home-overview) .org-live .task-request-grid :is(.org-live-request-content h3, .org-request-message, .org-rerequest-comment) { word-break: keep-all; overflow-wrap: break-word; text-wrap: pretty; }
