@@ -253,15 +253,9 @@
 #app .main-content:not(.home-overview) .rs-drop:hover { border-color: var(--lp-green); }
 #app .main-content:not(.home-overview) :is(.rs-input, .rs-ref-controls select) { border-radius: 999px; }
 
-/* 연도·월 고르기(아카이브): 홈의 기간 토글과 같은 알약 묶음. 마지막 칸(가장 좁은 기간)이 초록 */
-#app .main-content:not(.home-overview) .mg-archive-selectors { gap: 2px; padding: 3px; border: 1px solid #eceeed; border-radius: 999px; background: #f6f8f7; }
-#app .main-content:not(.home-overview) .mg-month-toggle { min-width: 0; min-height: 32px; border: 0; border-radius: 999px; background: transparent; color: #52525b; box-shadow: none; transition: background-color .18s ease, color .18s ease; }
-#app .main-content:not(.home-overview) .mg-month-toggle .p-select-label { padding: 4px 4px 4px 14px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: inherit; }
-#app .main-content:not(.home-overview) .mg-month-toggle .p-select-dropdown { width: 26px; color: inherit; }
-#app .main-content:not(.home-overview) .mg-month-toggle:hover { color: var(--lp-ink); }
-#app .main-content:not(.home-overview) .mg-archive-selectors .mg-month-toggle:last-child { background: var(--lp-green); color: #fff; box-shadow: 0 2px 8px rgba(14, 132, 72, .25); }
-#app .main-content:not(.home-overview) .mg-month-toggle.p-focus { outline: 2px solid var(--lp-green); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { #app .main-content:not(.home-overview) .mg-month-toggle { transition: none; } }
+/* 연도·월 고르기(아카이브 등): 파란 칩 대신 옅은 회색 알약 */
+#app .main-content:not(.home-overview) .mg-month-toggle { border-radius: 999px; background: #f1f3f2; color: var(--lp-ink); }
+#app .main-content:not(.home-overview) .mg-month-toggle:hover { background: #e7eae8; }
 
 /* 아카이브: 제목 줄 회색 띠를 걷고, 표는 흰 카드로. 조직 고르기는 고른 조직만 옅은 초록 */
 #app .main-content:not(.home-overview) .mg-archive-heading { background: transparent; }
@@ -270,6 +264,44 @@
 #app .main-content:not(.home-overview) .mg-org-options button { border-radius: var(--lp-radius-sm); }
 #app .main-content:not(.home-overview) .mg-org-options button:hover:not(.selected) { color: var(--lp-green); }
 #app .main-content:not(.home-overview) .mg-org-options button.selected { background: var(--lp-green-tint); border-color: var(--lp-green); color: #0b6b32; }
+
+/* 아카이브 버전 표: 월간 시트처럼 펼친 줄은 옅은 초록 띠 + 왼쪽 초록 선, 펼친 내용은 흰 카드. 파일 칸은 가운데 */
+#app .main-content:not(.home-overview) .mg-archive-content .mg-version-row .mg-row-link { font-weight: 700; color: var(--lp-ink); }
+#app .main-content:not(.home-overview) .mg-archive-content .mg-version-row .mg-row-link:hover { color: var(--lp-green); }
+#app .main-content:not(.home-overview) .mg-archive-content .mg-version-row.mg-blue-row > td { background: var(--lp-green-tint); }
+#app .main-content:not(.home-overview) .mg-archive-content .mg-version-row.mg-blue-row > td:first-child { box-shadow: inset 3px 0 0 var(--lp-green); }
+#app .main-content:not(.home-overview) .mg-archive-content .mg-table > :is(thead, tbody) > tr > :nth-child(3) { text-align: center; }
+#app .main-content:not(.home-overview) .mg-archive-content .mg-icon-button { margin-inline: auto; }
+#app .main-content:not(.home-overview) .mg-archive-content .mg-version-detail > td { padding: 12px; background: var(--lp-green-tint); }
+#app .main-content:not(.home-overview) .mg-archive-content .mg-version-detail .wb-viewer { padding: 16px; background: #ffffff; border: 1px solid var(--lp-line); border-radius: var(--lp-radius-sm); box-shadow: var(--lp-shadow); }
+
+/* 제출본 엑셀 보기: 시트 탭은 알약, 계획·실적 고르기는 홈 기간 토글과 같은 묶음, 격자는 옅은 선의 흰 표.
+   소명 칸·근거 칸의 빨강은 범례와 짝이라 그대로 둔다. */
+#app .main-content:not(.home-overview) .wb-viewer .wb-head h3 { font-size: 15px; font-weight: 700; color: var(--lp-ink); }
+#app .main-content:not(.home-overview) .wb-viewer .wb-legend { color: var(--lp-ink-3); }
+#app .main-content:not(.home-overview) .wb-viewer .wb-tabs { gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--lp-line); }
+#app .main-content:not(.home-overview) .wb-viewer .wb-tabs button { padding: 5px 12px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--lp-ink-2); font-weight: 600; box-shadow: none; }
+#app .main-content:not(.home-overview) .wb-viewer .wb-tabs button:hover:not(.on) { background: var(--lp-soft); color: var(--lp-ink); }
+#app .main-content:not(.home-overview) .wb-viewer .wb-tabs button.on { background: var(--lp-green-tint); border-color: #c9dfd2; color: #0b6b32; box-shadow: none; }
+#app .main-content:not(.home-overview) .wb-viewer .wb-parts { gap: 2px; padding: 3px; border: 1px solid #eceeed; border-radius: 999px; background: #f6f8f7; overflow: visible; }
+#app .main-content:not(.home-overview) .wb-viewer .wb-parts button { padding: 4px 14px; border: 0; border-radius: 999px; background: transparent; color: #52525b; font-weight: 600; }
+#app .main-content:not(.home-overview) .wb-viewer .wb-parts button + button { border-left: 0; }
+#app .main-content:not(.home-overview) .wb-viewer .wb-parts button.on { background: var(--lp-green); color: #ffffff; box-shadow: 0 2px 8px rgba(14, 132, 72, .25); }
+#app .main-content:not(.home-overview) .wb-viewer .wb-scroll { border-color: var(--lp-line); border-radius: var(--lp-radius-sm); }
+#app .main-content:not(.home-overview) .wb-viewer .wb-grid th { background: var(--lp-soft); color: var(--lp-ink-3); border-right-color: var(--lp-line); }
+#app .main-content:not(.home-overview) .wb-viewer .wb-grid td { border-right-color: #f0f2f1; border-bottom-color: #f0f2f1; }
+#app .main-content:not(.home-overview) .wb-viewer .wb-grid tr.wb-frozen :is(td, th) { background: var(--lp-soft); color: var(--lp-ink-2); border-bottom-color: var(--lp-line); }
+#app .main-content:not(.home-overview) .wb-viewer .wb-grid td.wb-label { color: var(--lp-ink); }
+#app .main-content:not(.home-overview) .wb-viewer .wb-grid td.wb-pin-edge { box-shadow: inset -1px 0 0 var(--lp-line), 4px 0 6px -4px rgba(16, 24, 20, .12); }
+#app .main-content:not(.home-overview) .wb-viewer .wb-grid td[tabindex]:focus-visible { outline-color: var(--lp-green); }
+#app .main-content:not(.home-overview) .wb-viewer .wb-grid td.wb-picked { box-shadow: inset 0 0 0 3px var(--lp-green) !important; }
+#app .main-content:not(.home-overview) .wb-viewer .wb-copy { padding: 5px 12px; border-color: var(--lp-line); border-radius: 999px; background: var(--lp-soft); color: var(--lp-ink); font-weight: 600; }
+#app .main-content:not(.home-overview) .wb-viewer .wb-history-scroll { border-color: var(--lp-line); border-radius: var(--lp-radius-sm); }
+#app .main-content:not(.home-overview) .wb-viewer .wb-history-table thead th { background: var(--lp-soft); color: var(--lp-ink-3); }
+#app .main-content:not(.home-overview) .wb-viewer .wb-history-table :is(th, td) { border-bottom-color: #f0f2f1; }
+#app .main-content:not(.home-overview) .wb-viewer .wb-history-table tr.on { background: var(--lp-green-tint); }
+#app .main-content:not(.home-overview) .wb-viewer .wb-history-table tr.on th { box-shadow: inset 3px 0 var(--lp-green); }
+#app .wb-tip { background: var(--lp-ink, #18211d); }
 
 /* AI 화면 공통(PrimeVue 버튼): 알약 모양 */
 #app .main-content:not(.home-overview) .p-button { border-radius: 999px; font-weight: 600; }
