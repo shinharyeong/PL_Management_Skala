@@ -114,11 +114,13 @@ function acceptedCases(monthly) {
   const cases = [], ids = new Set();
   if (monthly.explanationScope?.status !== 'AVAILABLE') return cases;
   for (const row of monthly.organizations) {
+    if (row.explanationStatus !== 'AVAILABLE') continue;
     for (const item of row.explanations) {
       if (!item || item.comparisonKey !== row.comparisonKey || item.comparison !== monthly.comparison
         || item.year !== monthly.basis.year || item.month !== monthly.basis.month
         || item.organization?.id !== row.organization.id || typeof item.explanationId !== 'string'
         || !/^[1-9][0-9]{0,18}$/.test(item.explanationId) || ids.has(item.explanationId)
+        || item.status != null && item.status !== 'ACCEPTED'
         || typeof item.answer !== 'string' || !item.answer.trim() || typeof item.item !== 'string' || !item.item.trim()) continue;
       ids.add(item.explanationId); cases.push({ ...item, organization: row.organization });
     }
@@ -127,29 +129,44 @@ function acceptedCases(monthly) {
 }
 
 /**
- * 보고 항목 차액과 수락된 원문을 좌우에서 대응해 확인하도록 구성한다.
+ * 소명 원문의 단락을 그대로 표시하고 첫 단락만 시각적으로 강조한다.
+ * Args: answer(같은 기준의 검증된 수락 원문).
+ * Returns: 이스케이프한 전체 단락 HTML. 원인·키워드·요약을 새로 만들지 않는다.
+ * Raises: 없음. Side Effects: 없음.
+ */
+function reasonParagraphs(answer) {
+  return answer.replace(/\r\n?/g, '\n').split(/\n[\t ]*\n/).filter(paragraph => paragraph.trim())
+    .map((paragraph, index) => `<p${index === 0 ? ' class="monthly-report-reason-lead"' : ''}>${esc(paragraph).replaceAll('\n', '<br>')}</p>`).join('');
+}
+
+/**
+ * 보고 항목 차액과 전체 수락 원문을 대응하는 독립 카드로 구성한다.
  * Args: monthly(검증된 월간 자료).
- * Returns: 좌측 도표와 우측 원문·후속조치 질문 버튼.
+ * Returns: 좌측 항목 도표와 우측 기본 노출 원문·같은 소명의 조회·후속 검토 버튼.
  * Raises: 없음. Side Effects: 없음. 소명 차액을 조직 영업이익 차이나 개선액으로 취급하지 않는다.
  */
 function casePanels(monthly) {
   const cases = acceptedCases(monthly);
+  const unavailableRows = monthly.organizations.some(row => row.explanationStatus === 'UNAVAILABLE');
   const empty = monthly.explanationScope?.status === 'AVAILABLE'
-    ? '조회 범위에 연결된 수락 소명이 없습니다. 전체 소명 이력의 부재를 뜻하지 않습니다.'
+    ? unavailableRows ? '일부 조직의 소명 조회 상태를 확인하지 못했습니다. 확인 가능한 범위에 표시할 수락 소명이 없습니다.'
+      : '조회 범위에 연결된 수락 소명이 없습니다. 전체 소명 이력의 부재를 뜻하지 않습니다.'
     : monthly.explanationScope?.message || '같은 기준의 수락 소명을 확인하지 못했습니다.';
   let rows = '', comments = '';
   for (const item of cases) {
     rows += `<tr><th scope="row">${esc(item.organization.name)}</th><td>${esc(item.item)}</td><td>${esc(amountLabel(item.gapAmount, true))}</td></tr>`;
-    comments += `<article class="monthly-report-case"><h4>${esc(item.organization.name)} · ${esc(item.item)}</h4>
-      <span class="monthly-report-case-label">조직이 제출한 수락 소명</span><blockquote>${esc(item.answer)}</blockquote>
-      <button type="button" class="btn outline small" data-report-followup="${esc(item.explanationId)}" data-report-organization="${esc(item.organization.id)}">확인 요청·조치 초안</button></article>`;
+    comments += `<article class="monthly-report-case"><header><div><span class="monthly-report-case-label">조직 제출 · 수락 소명</span><h4>${esc(item.organization.name)} · ${esc(item.item)}</h4></div><dl><dt>항목 차액</dt><dd>${esc(amountLabel(item.gapAmount, true))}</dd></dl></header>
+      <p class="monthly-report-case-basis">${monthly.basis.year}년 ${monthly.basis.month}월 · 계획 대비 · 확정본 ${esc(monthly.basis.id)}</p><blockquote aria-label="수락 소명 원문">${reasonParagraphs(item.answer)}</blockquote>
+      <footer><button type="button" class="btn outline small" data-report-case="${esc(item.explanationId)}" data-report-organization="${esc(item.organization.id)}">원문 확인 <span aria-hidden="true">↗</span></button><button type="button" class="btn outline small" data-report-followup="${esc(item.explanationId)}" data-report-organization="${esc(item.organization.id)}">후속 검토</button></footer></article>`;
   }
   const left = cases.length ? `<div class="monthly-report-table-wrap"><table class="monthly-report-table"><caption>보고 항목의 계획 대비 차액 · 단위: 원</caption>
     <thead><tr><th scope="col">조직</th><th scope="col">보고 항목</th><th scope="col">항목 차액</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="monthly-report-empty">${esc(empty)}</p>`;
   const scope = monthly.explanationScope?.status === 'AVAILABLE'
     ? `계획 차이가 임계값을 넘은 보고 항목 중 같은 비교에 연결해 표시한 수락 소명 ${cases.length}건입니다.`
     : '이 기준의 수락 소명 조회 결과는 미확인입니다.';
-  const right = `<p class="monthly-report-caption">${esc(scope)}</p>${comments || `<p class="monthly-report-empty">${esc(empty)}</p>`}
+  const right = `<div class="monthly-report-case-heading"><h4>수락 소명 <span>${monthly.explanationScope?.status === 'AVAILABLE' ? `${cases.length}건` : '조회 미확인'}</span></h4><p class="monthly-report-caption">${esc(scope)}</p></div>${comments || `<p class="monthly-report-empty">${esc(empty)}</p>`}
+    ${unavailableRows ? '<p class="monthly-report-caption">일부 조직의 소명 조회는 미확인입니다. 표시 건수는 확인된 원문만 포함합니다.</p>' : ''}
+    ${monthly.explanationScope?.planSubmissionVerified === false ? '<p class="monthly-report-caption">소명과 손익의 계획 제출본 일치 여부는 확인되지 않았습니다.</p>' : ''}
     <p class="monthly-report-callout">항목 차액과 조직 전체 영업이익 차이는 별도입니다. 다음 검토에서는 증빙, 반영 기간, 현재 전망에 이미 포함됐는지를 확인합니다.</p>`;
   return { left, right };
 }

@@ -57,7 +57,10 @@ class WorkforceTests(unittest.TestCase):
             self.assertEqual(scenario["deltaManMonths"], 0)
             self.assertEqual(result["baseline"], unchanged["baseline"])
             if rate == "0":
-                self.assertEqual(scenario, unchanged["scenarios"][0])
+                expected = deepcopy(unchanged["scenarios"][0])
+                for row in expected["months"][6:]:
+                    row["activePayAdjustment"] = {"month": 7, "ratePercent": "0"}
+                self.assertEqual(scenario, expected)
 
     def test_pay_adjustment_precedes_monthly_rounding(self) -> None:
         """증감률은 반올림 전 전체 월 비용에 적용하고 그 후 원 단위로 반올림한다.
@@ -107,7 +110,10 @@ class WorkforceTests(unittest.TestCase):
                     self.assertEqual(row, {"month": month, "headcount": headcount, "hires": 0, "exits": 0,
                                            "manMonths": headcount, "deltaManMonths": 0,
                                            "costWon": result["baseline"]["monthlyCostWon"], "deltaCostWon": "0",
-                                           "operatingProfitImpactWon": "0"})
+                                           "operatingProfitImpactWon": "0", "activeEvents": [], "activePayAdjustment": None,
+                                           "costBreakdown": {"baselineCostWon": result["baseline"]["monthlyCostWon"],
+                                               "hireCostWon": "0", "exitCostWon": "0", "payAdjustmentCostWon": "0", "oneTimeCostWon": "0",
+                                               "totalCostWon": result["baseline"]["monthlyCostWon"], "deltaCostWon": "0"}})
                 self.assertEqual(unchanged["endingHeadcount"], headcount)
                 self.assertEqual(unchanged["annualCostWon"], result["baseline"]["annualCostWon"])
                 self.assertEqual((unchanged["deltaCostWon"], unchanged["operatingProfitImpactWon"]), ("0", "0"))
@@ -127,10 +133,17 @@ class WorkforceTests(unittest.TestCase):
         self.assertEqual(result["baseline"], {"headcount": 10, "annualManMonths": 120, "annualCostWon": "120000000", "monthlyCostWon": "10000000"})
         self.assertEqual(scenario["months"][5], {"month": 6, "headcount": 10, "hires": 0, "exits": 0,
             "manMonths": 10, "deltaManMonths": 0,
-            "costWon": "10000000", "deltaCostWon": "0", "operatingProfitImpactWon": "0"})
+            "costWon": "10000000", "deltaCostWon": "0", "operatingProfitImpactWon": "0",
+            "activeEvents": [], "activePayAdjustment": None,
+            "costBreakdown": {"baselineCostWon": "10000000", "hireCostWon": "0", "exitCostWon": "0",
+                              "payAdjustmentCostWon": "0", "oneTimeCostWon": "0", "totalCostWon": "10000000", "deltaCostWon": "0"}})
         self.assertEqual(scenario["months"][6], {"month": 7, "headcount": 12, "hires": 2, "exits": 0,
             "manMonths": 12, "deltaManMonths": 2,
-            "costWon": "12000000", "deltaCostWon": "2000000", "operatingProfitImpactWon": "-2000000"})
+            "costWon": "12000000", "deltaCostWon": "2000000", "operatingProfitImpactWon": "-2000000",
+            "activeEvents": [{"eventIndex": 0, "type": "HIRE", "count": 2, "month": 7, "annualCostPerPersonWon": "12000000"}],
+            "activePayAdjustment": None,
+            "costBreakdown": {"baselineCostWon": "10000000", "hireCostWon": "2000000", "exitCostWon": "0",
+                              "payAdjustmentCostWon": "0", "oneTimeCostWon": "0", "totalCostWon": "12000000", "deltaCostWon": "2000000"}})
         self.assertEqual((scenario["endingHeadcount"], scenario["annualCostWon"], scenario["deltaCostWon"], scenario["operatingProfitImpactWon"]),
                          (12, "132000000", "12000000", "-12000000"))
         self.assertEqual(result["inputs"]["scenarios"][0]["events"][0]["annualCostPerPersonWon"], "12000000")
@@ -227,7 +240,7 @@ class WorkforceTests(unittest.TestCase):
         for events in cases:
             with self.subTest(events=events), self.assertRaisesRegex(ValueError, "누적 퇴직"):
                 simulate_workforce(payload(events, headcount=2))
-        with self.assertRaisesRegex(ValueError, "별도 비용"):
+        with self.assertRaisesRegex(ValueError, "별도 연간 단가"):
             simulate_workforce(payload([{"type": "EXIT", "count": 1, "month": 3, "annualCostPerPersonWon": "12000000"}]))
 
     def test_invalid_scalar_boundaries_and_overflow_are_rejected(self) -> None:

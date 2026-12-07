@@ -2,6 +2,7 @@ import { exactWon } from './monthly-pnl.js';
 import { escapeHtml as esc } from './presentation.js';
 import { dashboardCharts } from './dashboard-charts.js';
 import { monthlyTimelineMarkup } from './monthly-timeline.js';
+import { pnlHomeMarkup } from './pnl-home-view.js';
 
 const questions = Object.freeze({
   'monthly-report': Object.freeze({ label: '월간 보고 준비', question: '선택한 기준월의 월간 손익을 조회해서 마감 속보와 상세 보고를 준비해줘. 전사 손익, 조직별 계획 비교, 소명 사유와 후속 확인을 세 장으로 정리하고 확인되지 않은 계획과 원인은 표시해줘.' }),
@@ -15,7 +16,7 @@ const questions = Object.freeze({
 /**
  * 대시보드에서 선택한 지표의 첫 질문을 만든다.
  * Args: topic(지표 식별자), organizationName(선택 조직 표시명), caseItem(선택 수락 소명의 보고 항목).
- * Returns: 표시 제목과 입력창에 채울 질문 또는 미지원 지표의 null.
+ * Returns: 표시 제목과 즉시 조회 버튼이 실행할 질문 또는 미지원 지표의 null.
  * Raises: 없음. Side Effects: 없음. 질문을 실행하지 않는다.
  */
 export function dashboardQuestion(topic, organizationName = '', caseItem = '') {
@@ -64,7 +65,7 @@ function matchingSnapshot(basis, snapshot) {
 }
 
 /**
- * 한 영역에서 질문 입력을 시작하는 버튼을 구성한다.
+ * 한 영역을 선택하거나 바로 조회하는 버튼을 구성한다.
  * Args: topic(허용된 대시보드 주제), label(표시 제목 또는 조직명), busy(질문 시작 불가 여부),
  *   organizationId(실제 조직 식별자), explanationId(수락 소명의 실제 식별자).
  * Returns: HTML 이스케이프한 버튼.
@@ -74,9 +75,9 @@ function askButton(topic, label, busy, organizationId = null, explanationId = nu
   const isOrganization = topic === 'organization';
   const organization = organizationId ? ` data-dashboard-organization="${esc(organizationId)}"` : '';
   const caseId = topic === 'explanation-case' && explanationId ? ` data-dashboard-case="${esc(explanationId)}"` : '';
-  const buttonLabel = topic === 'explanation-case' ? '이 소명 확인' : isOrganization ? '질문' : 'Agent에 질문';
+  const buttonLabel = topic === 'explanation-case' ? '이 소명 확인' : isOrganization ? '분석' : '분석 보기';
   return `<button class="erp-ask${isOrganization ? ' erp-ask--row' : ''}" type="button"
-    data-dashboard-topic="${esc(topic)}"${organization}${caseId} aria-label="${esc(label)}에 대해 Agent에 질문"${busy ? ' disabled' : ''}>
+    data-dashboard-topic="${esc(topic)}"${organization}${caseId} aria-label="${esc(label)} 분석"${busy ? ' disabled' : ''}>
     <span>${buttonLabel}</span><span class="erp-ask-arrow" aria-hidden="true">↗</span>
   </button>`;
 }
@@ -96,7 +97,10 @@ function casePreviews(organizations, basis) {
       if (!item || item.year !== basis?.year || item.month !== basis.month || item.comparison !== 'ACTUAL_VS_PLAN'
         || typeof item.item !== 'string' || !item.item.trim()) continue;
       const preview = { ...item, organization, actualWon: row.actualWon, organizationGapWon: row.gapWon };
-      if (item.status === 'ACCEPTED' && typeof item.explanationId === 'string' && /^\d+$/.test(item.explanationId)) {
+      if (item.status === 'ACCEPTED' && row.explanationStatus === 'AVAILABLE'
+        && typeof item.explanationId === 'string' && /^[1-9]\d*$/.test(item.explanationId)
+        && (item.masterId == null || String(item.masterId) === String(basis.id))
+        && (item.organizationId == null || item.organizationId === organization.id)) {
         accepted.push(preview);
       } else if (item.status === 'REVIEWING') reviewing.push(preview);
     }
@@ -179,45 +183,50 @@ function controlCaseList(previews, limit, busy, empty) {
 /**
  * 보고 항목에 붙은 수락 소명과 후속 검토 상태를 한 업무 목록에 표시한다.
  * Args: organizations(현재 조직 목록), basis(선택 확정 기준), scope(소명 조회 범위), busy(질문 버튼 잠금 여부).
- * Returns: 소명 관제 업무 목록 HTML.
+ * Returns: 소명 관제 업무 목록과 해당 영역 집중 보기 진입 HTML.
  * Raises: 없음. Side Effects: 없음. 확인되지 않은 원인이나 완료를 만들어 표시하지 않는다.
  */
 function controlQueue(organizations, basis, scope, busy) {
   const available = scope?.status === 'AVAILABLE';
   const { accepted, reviewing } = available ? casePreviews(organizations, basis) : { accepted: [], reviewing: [] };
   const scopeText = available ? '계획 대비 차이가 임계값을 넘은 보고 항목' : scope ? '이 기준의 소명 자료를 조회하지 못했습니다.' : '확정 기준본을 조회하면 소명이 표시됩니다.';
-  const acceptedEmpty = available ? (scope.acceptedCount ? '수락 원문 미리보기가 없습니다.' : '조회 범위에 수락 소명이 없습니다.') : '수락 소명 원문을 조회하지 못했습니다.';
+  const acceptedEmpty = available ? (scope.acceptedCount ? '수락 원문 연결을 확인하지 못했습니다.' : '조회 범위에 수락 소명이 없습니다.') : '수락 소명 원문을 조회하지 못했습니다.';
   const reviewingEmpty = available ? (scope.reviewingCount ? '수락 전 항목 미리보기가 없습니다.' : '조회 범위에 수락 전 항목이 없습니다.') : '수락 전 항목의 상태가 확인되지 않았습니다.';
   const truncated = available && (accepted.length < scope.acceptedCount || reviewing.length < scope.reviewingCount);
-  return `<section class="erp-control-queue" aria-labelledby="erp-control-title">
+  return `<section class="erp-control-queue" data-focus-panel="dashboard-explanations" data-focus-title="소명 관제" aria-labelledby="erp-control-title">
     <div class="erp-control-queue-heading"><div><h3 id="erp-control-title">소명 관제</h3><p>${scopeText}</p></div>
-      ${askButton('explanations', '같은 기준월 소명 목록', busy)}</div>
+      ${askButton('explanations', '같은 기준월 소명 목록', busy)}<button type="button" class="text-btn focus-panel-open" data-focus-open="dashboard-explanations" aria-label="소명 관제 크게 보기"${busy ? ' disabled' : ''}>크게 보기 ↗</button></div>
     <div class="erp-control-columns">
       <section class="erp-control-column" aria-labelledby="erp-accepted-title">
         <div class="erp-control-column-heading"><h4 id="erp-accepted-title">수락된 사유</h4><span>${available ? countLabel(scope.acceptedCount) : '미확인'}</span></div>
-        ${controlCaseList(accepted, 3, busy, acceptedEmpty)}
+        ${controlCaseList(accepted, accepted.length, busy, acceptedEmpty)}
       </section>
       <section class="erp-control-column" aria-labelledby="erp-reviewing-title">
         <div class="erp-control-column-heading"><h4 id="erp-reviewing-title">수락 전 항목</h4><span>${available ? countLabel(scope.reviewingCount) : '미확인'}</span></div>
         ${controlCaseList(reviewing, 3, busy, reviewingEmpty)}
       </section>
     </div>
-    <p class="erp-control-boundary">소명은 각 보고 항목의 설명입니다. 항목 차액과 조직 영업이익 차액은 별도로 표시합니다.${truncated ? ' 일부 미리보기만 표시하며 전체 범위는 Agent에게 물을 수 있습니다.' : ''}</p>
+    <p class="erp-control-boundary">소명은 각 보고 항목의 설명입니다. 항목 차액과 조직 영업이익 차액은 별도로 표시합니다.${truncated || scope?.caseCoverage === 'PARTIAL' ? ' 일부 항목의 원문 연결을 확인하지 못했습니다. 확인된 수락 사유만 표시합니다.' : ''}</p>
   </section>`;
 }
 
 /**
- * 월별 손익 관제와 선택 월의 조직·소명 상세를 세로로 이어 표시한다.
+ * 전사 손익 관계 홈 또는 선택한 조직·소명·관제 상세를 표시한다.
  * Args: basis(선택 기준), snapshot(대시보드 응답), status(화면 조회 상태),
  *   message(조회 오류), busy(동작 잠금), organizationMetric(조직 차트 지표), timeline(월별 응답),
- *   timelineBasis(연간 표 범위 기준), timelineStatus/timelineMessage(월별 조회 상태), timelineOrganizationId(선택 조직), displayMode(company/control/organizations/explanations)를 가진 객체.
- * Returns: HTML 이스케이프된 대시보드. 조회 안 된 값은 0으로 채우지 않는다.
+ *   timelineBasis(연간 표 범위 기준), timelineStatus/timelineMessage(월별 조회 상태), timelineOrganizationId(선택 조직), displayMode(company/control/organizations/explanations), relation(홈에서 선택한 연결), relationOrganizationId(연결한 실제 조직), expanded(홈의 선택 상세 표시 여부)를 가진 객체.
+ * Returns: 전사 홈의 차트·관계 탐색 또는 기존 상세 대시보드 HTML. 조회 안 된 값은 0으로 채우지 않는다.
  * Raises: 없음. Side Effects: 없음. 순위 및 차액은 서버 값을 쓰고 조회를 실행하지 않는다.
  */
 export function dashboardMarkup({ basis, snapshot, status = 'no-basis', message = '', busy = false, organizationMetric = 'actual',
-  timeline = null, timelineBasis = basis, timelineStatus = 'no-basis', timelineMessage = '', timelineOrganizationId = '', displayMode = 'company' } = {}) {
+  timeline = null, timelineBasis = basis, timelineStatus = 'no-basis', timelineMessage = '', timelineOrganizationId = '', displayMode = 'company',
+  relation = 'company', relationOrganizationId = '', expanded = false } = {}) {
   const mode = ['company', 'control', 'organizations', 'explanations'].includes(displayMode) ? displayMode : 'company';
   const current = matchingSnapshot(basis, snapshot);
+  if (mode === 'company') return `<div class="erp-dashboard pnl-home-dashboard" data-workspace-mode="company">${pnlHomeMarkup({
+    basis, snapshot: current, status, message, busy, timeline, timelineBasis, timelineStatus, timelineMessage,
+    relation, organizationId: relationOrganizationId, expanded
+  })}</div>`;
   const monthly = current?.monthly;
   const annual = current?.annual;
   const explanations = monthly?.explanationScope;
@@ -257,9 +266,9 @@ export function dashboardMarkup({ basis, snapshot, status = 'no-basis', message 
   }).join('');
   const emptyText = current && monthly?.status !== 'AVAILABLE' ? '선택 기준본의 조직별 손익을 조회하지 못했습니다.'
     : status === 'loading' ? '조직별 손익을 불러오는 중입니다.' : current ? '이 기준본의 조직별 손익이 없습니다.' : '계정 연결 후 확정 기준본을 선택하면 조직별 손익이 표시됩니다.';
-  const organizationPanel = `<section class="erp-org-panel" aria-label="조직별 월간 영업이익">
+  const organizationPanel = `<section class="erp-org-panel" data-focus-panel="dashboard-organizations" data-focus-title="조직별 월간 영업이익" aria-label="조직별 월간 영업이익">
       <div class="erp-org-header"><div><h3>조직별 월간 영업이익</h3><p>차이 = 실적 − 계획 · 금액 단위: 원</p></div>
-        ${monthly?.status === 'AVAILABLE' ? `<span class="erp-plan-state">${planNote}</span>` : ''}
+        ${monthly?.status === 'AVAILABLE' ? `<span class="erp-plan-state">${planNote}</span>` : ''}<button type="button" class="text-btn focus-panel-open" data-focus-open="dashboard-organizations" aria-label="조직별 월간 영업이익 크게 보기"${busy ? ' disabled' : ''}>크게 보기 ↗</button>
       </div>
       ${tableRows ? `<div class="erp-table-scroll" tabindex="0" role="region" aria-label="조직 손익 표">
         <table class="erp-table"><thead><tr><th scope="col">순위</th><th scope="col">조직</th><th scope="col">실적</th><th scope="col">계획</th><th scope="col">차이</th><th scope="col">수락 소명</th><th scope="col"><span class="sr-only">Agent 질문</span></th></tr></thead>
@@ -280,7 +289,7 @@ export function dashboardMarkup({ basis, snapshot, status = 'no-basis', message 
     ${mode !== 'company' ? `<div class="erp-detail-heading"><h3>${basis ? `${basis.month}월` : '선택월'} ${mode === 'explanations' ? '소명' : mode === 'organizations' ? '조직 비교' : '상세 관제'}</h3></div>` : ''}
     ${mode === 'control' ? controlLane(monthly, explanations, controlsLocked) : ''}
     ${dashboardCharts({ monthly, basis, busy: controlsLocked, organizationMetric, mode })}
-    ${mode === 'explanations' ? controlQueue(organizations, basis, explanations, controlsLocked) : mode === 'control' ? `<details class="erp-control-all"><summary>소명 목록과 수락 전 항목</summary>${controlQueue(organizations, basis, explanations, controlsLocked)}</details>` : ''}
+    ${['explanations', 'control'].includes(mode) ? controlQueue(organizations, basis, explanations, controlsLocked) : ''}
     ${mode === 'organizations' ? organizationPanel : ''}
     ${mode === 'control' ? `<details class="erp-control-metrics"><summary>손익 수치 상세</summary>
     <div class="erp-kpis" aria-label="주요 손익 지표">

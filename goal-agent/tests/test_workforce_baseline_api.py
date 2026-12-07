@@ -121,7 +121,8 @@ class WorkforceBaselineApiTests(unittest.TestCase):
         """
         with TestClient(self.app) as client:
             self.login(client)
-            payload = {**fixed_payload(), "comparison": {"masterId": "1"}}
+            payload = {**fixed_payload(), "comparison": {"masterId": "1"},
+                       "constraints": {"requiredAnnualManMonths": 48600, "maxAdditionalCostWon": "5000000000"}}
             payload["scenarios"].append({"id": "hire", "name": "7월 100명 채용", "events": [{"type": "HIRE", "count": 100, "month": 7}]})
             before = len(self.business.requests)
             response = client.post("/api/workforce/simulate", json=payload)
@@ -129,6 +130,10 @@ class WorkforceBaselineApiTests(unittest.TestCase):
             result = response.json()
             self.assertEqual(result["source"], "MOCK_BASELINE")
             self.assertEqual(result["baselineSource"]["datasetId"], "workforce-demo-2026-v1")
+            self.assertEqual(result["scenarios"][0]["decision"]["status"], "INFEASIBLE")
+            self.assertEqual(result["scenarios"][0]["decision"]["capacity"]["shortfallManMonths"], 600)
+            self.assertEqual(result["scenarios"][1]["decision"]["status"], "FEASIBLE")
+            self.assertEqual(result["scenarios"][1]["costBreakdown"]["hireCostWon"], "4575000000")
             comparison = result["profitComparison"]
             self.assertEqual(comparison["scope"]["type"], "COMPANY")
             self.assertEqual(comparison["basis"]["id"], "1")

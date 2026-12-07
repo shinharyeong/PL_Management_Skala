@@ -98,14 +98,14 @@ def load_workforce_baselines(year: int) -> dict:
 def resolve_workforce_baseline(payload: dict, comparison: dict | None = None) -> tuple[dict, dict | None]:
     """고정 기준 참조를 서버의 인원·단가로 해석하고 덮어쓰기·조직 혼합을 차단한다.
 
-    Args: payload 인력 계산 입력, comparison 검증된 손익 연결 또는 None.
-    Returns: 순수 계산용 입력과 선택한 목업 출처. 수동 입력에는 출처 None.
+    Args: payload 인력 계산 입력과 선택적 연간 필요량·한도, comparison 검증된 손익 연결 또는 None.
+    Returns: 순수 계산용 입력과 선택한 목업 출처. 수동 입력에는 출처 None. 조건 검증은 순수 계산기가 수행한다.
     Raises: ValueError 기준 덮어쓰기·연도/조직 불일치·잘못된 참조. BusinessError 없는 버전·조직(404).
     Side Effects: 기준 참조가 있을 때 목업 JSON만 읽는다. 입력·ERP·파일·모델을 변경하지 않는다.
     """
     if "baselineRef" not in payload:
         return {key: deepcopy(value) for key, value in payload.items() if key != "comparison"}, None
-    allowed = {"year", "scenarios", "baselineRef", "comparison"}
+    allowed = {"year", "scenarios", "baselineRef", "comparison", "constraints"}
     if set(payload) - allowed or not {"year", "scenarios", "baselineRef"}.issubset(payload):
         raise ValueError("고정 인력 기준 사용 시 현재 인원과 기준 단가는 변경할 수 없습니다. 시나리오 조건만 입력해 주세요.")
     reference = payload["baselineRef"]
@@ -129,6 +129,8 @@ def resolve_workforce_baseline(payload: dict, comparison: dict | None = None) ->
     source.update(deepcopy(selected))
     resolved = {"year": payload["year"], "scenarios": deepcopy(payload["scenarios"]),
                 "baselineHeadcount": selected["headcount"], "annualCostPerPersonWon": selected["annualCostPerPersonWon"]}
+    if "constraints" in payload:
+        resolved["constraints"] = deepcopy(payload["constraints"])
     return resolved, source
 
 

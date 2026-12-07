@@ -1,13 +1,10 @@
 """확정 기준의 업무 손익을 대시보드에 필요한 항목으로 제한한다."""
 import asyncio
+from collections import Counter
 import re
 from typing import Any
 
 from .business import BusinessClient, BusinessError
-
-CASE_PREVIEW_LIMIT = 3
-REASON_PREVIEW_LENGTH = 220
-
 
 def _amount(value: Any) -> str | None:
     """업무 API가 제공한 원 단위 십진 문자열을 그대로 선택한다.
@@ -37,58 +34,112 @@ def _kpis(data: dict[str, Any]) -> list[dict[str, str | None]]:
     ]
 
 
-def _explanation_cases(row: dict[str, Any], basis: dict[str, Any]) -> list[dict[str, Any]]:
-    """현재 조직과 확정월의 검증된 소명 항목을 관제 요약에 제한하여 담는다.
+def _explanation_cases(row: dict[str, Any], basis: dict[str, Any], duplicate_ids: set[str] | None = None) -> list[dict[str, Any]]:
+    """현재 조직·확정월·비교에 연결된 소명 항목을 건수·원문 제한 없이 담는다.
 
-    Args: row 조직별 월간 관찰, basis 확정 마스터의 기준 연도와 월.
-    Returns: 상태별 최대 세 건의 항목 차액과 수락 소명 원문 일부. 수락 전 항목은 업무 소명 ID와 원문이 없다.
-    Raises: KeyError: 관찰의 기준월이나 조직 비교 키가 누락된 경우.
-    Side Effects: 없음. 원문 정리·요약 생성이나 추가 조회는 하지 않는다.
+    Args: row 조직별 월간 관찰, basis 확정 마스터의 ID·연월, duplicate_ids 조직 간에도 중복된 소명 ID.
+    Returns: 검증한 모든 항목과 수락 소명 전체 원문. 수락 전 항목은 업무 소명 ID와 원문이 없다.
+    Raises: 없음. 검증할 수 없는 항목은 제외하며 호출자가 제공 범위를 표시한다.
+    Side Effects: 없음. 원문 공백·줄바꿈을 수정하거나 내용을 요약·재조회하지 않는다.
     """
     result = []
-    year, month = basis["year"], basis["month"]
+    year, month, master_id = basis.get("year"), basis.get("month"), basis.get("id")
+    organization = row.get("organization")
+    if not isinstance(organization, dict) or not isinstance(organization.get("id"), str) \
+            or not re.fullmatch(r"[1-9][0-9]{0,18}", organization["id"]) \
+            or not isinstance(master_id, str) or not re.fullmatch(r"[1-9][0-9]{0,18}", master_id) \
+            or type(year) is not int or type(month) is not int or not 1 <= month <= 12 \
+            or row.get("explanationStatus") not in ("AVAILABLE", "NONE_IN_THRESHOLD_SCOPE"):
+        return result
     comparison = "ACTUAL_VS_PLAN"
-    expected_basis = (row["comparisonKey"], year, month, comparison)
-    for status, cards in (("REVIEWING", row["reviewing"]), ("ACCEPTED", row["explanations"])):
-        emitted = 0
+    comparison_key = f"{master_id}:{year}:{month:02d}:{comparison}:{organization['id']}"
+    if row.get("comparisonKey") != comparison_key:
+        return result
+    expected_basis = (comparison_key, year, month, comparison)
+    accepted = row.get("explanations")
+    local_ids = Counter(card.get("explanationId") for card in accepted if isinstance(card, dict)
+                        and isinstance(card.get("explanationId"), str)) if isinstance(accepted, list) else Counter()
+    excluded_ids = (duplicate_ids or set()) | {identifier for identifier, count in local_ids.items() if count > 1}
+    for status, cards in (("REVIEWING", row.get("reviewing")), ("ACCEPTED", accepted)):
+        if not isinstance(cards, list):
+            continue
         for ordinal, card in enumerate(cards, 1):
-            if emitted == CASE_PREVIEW_LIMIT:
-                break
+            if not isinstance(card, dict) or not isinstance(card.get("organization"), dict):
+                continue
             item = card.get("item")
-            if card.get("organization", {}).get("id") != row["organization"]["id"] or not isinstance(item, str) or not item.strip():
+            if card["organization"].get("id") != organization["id"] or not isinstance(item, str) or not item.strip():
                 continue
             explanation_id, answer = None, None
             if status == "ACCEPTED":
+                if row.get("explanationStatus") != "AVAILABLE":
+                    continue
                 explanation_id, answer = card.get("explanationId"), card.get("answer")
                 card_basis = (card.get("comparisonKey"), card.get("year"), card.get("month"), card.get("comparison"))
-                if card_basis != expected_basis or not isinstance(explanation_id, str) or not explanation_id.isdecimal():
+                if card_basis != expected_basis or not isinstance(explanation_id, str) \
+                        or not re.fullmatch(r"[1-9][0-9]{0,18}", explanation_id) or explanation_id in excluded_ids \
+                        or card.get("masterId", master_id) != master_id or card.get("organizationId", organization["id"]) != organization["id"] \
+                        or card.get("status") not in (None, "ACCEPTED") or card.get("verdict") not in (None, "ACCEPTED"):
                     continue
                 if not isinstance(answer, str) or not answer.strip():
                     continue
-                answer = answer.strip()
+            elif card.get("status") not in (None, "REVIEWING", "PENDING", "REJECTED") \
+                    or card.get("verdict") not in (None, "PENDING", "REJECTED"):
+                continue
             result.append({
                 "id": f"accepted:{explanation_id}" if explanation_id else f"reviewing:{ordinal}",
                 "explanationId": explanation_id,
                 "status": status,
                 "item": item,
                 "gapWon": _amount(card.get("gapAmount")),
-                "reason": answer[:REASON_PREVIEW_LENGTH] if answer else None,
-                "reasonTruncated": answer is not None and len(answer) > REASON_PREVIEW_LENGTH,
+                "reason": answer,
+                "reasonTruncated": False,
+                "masterId": master_id,
+                "organizationId": organization["id"],
+                "comparisonKey": comparison_key,
                 "year": year,
                 "month": month,
                 "comparison": comparison,
             })
-            emitted += 1
     return result
+
+
+def _case_coverage(row: dict[str, Any], cases: list[dict[str, Any]], available: bool) -> dict[str, Any]:
+    """조회 원천 건수와 실제 검증을 통과한 제공 건수를 구분한다.
+
+    Args: row 원천 건수를 포함한 조직 관찰, cases 제공할 검증 항목, available 소명 조회 가능 여부.
+    Returns: COMPLETE·PARTIAL·UNAVAILABLE과 실제 제공한 상태별 건수. 조회 불가는 영 대신 None.
+    Raises: 없음.
+    Side Effects: 없음. 원천 건수·손익 금액·수락 상태를 변경하지 않는다.
+    """
+    if not available or row.get("explanationStatus") not in ("AVAILABLE", "NONE_IN_THRESHOLD_SCOPE"):
+        return {"caseCoverage": "UNAVAILABLE", "returnedAcceptedCount": None, "returnedReviewingCount": None}
+    accepted = sum(case["status"] == "ACCEPTED" for case in cases)
+    reviewing = sum(case["status"] == "REVIEWING" for case in cases)
+    complete = isinstance(row.get("explanations"), list) and isinstance(row.get("reviewing"), list) \
+        and len(row["explanations"]) == accepted and len(row["reviewing"]) == reviewing \
+        and all(type(row.get(key)) is int and row[key] == actual
+                for key, actual in (("acceptedCount", accepted), ("reviewingCount", reviewing)))
+    return {"caseCoverage": "COMPLETE" if complete else "PARTIAL",
+            "returnedAcceptedCount": accepted, "returnedReviewingCount": reviewing}
+
+
+def _sum_counts(rows: list[dict[str, Any]], key: str) -> int | None:
+    """모든 조직에서 확인한 소명 건수만 전사 제공 범위에 합산한다.
+
+    Args: rows 조직 요약 목록, key 합산할 상태별 건수 키.
+    Returns: 확인한 정수 건수 합계 또는 하나라도 미확인이면 None.
+    Raises: 없음. Side Effects: 없음. 결측·조회 불가를 영으로 대체하지 않는다.
+    """
+    return sum(row[key] for row in rows) if all(type(row.get(key)) is int and row[key] >= 0 for row in rows) else None
 
 
 def _monthly_summary(observation: dict[str, Any] | BusinessError) -> dict[str, Any]:
     """월간 손익 관찰을 조회용 지표와 조직별 소명 요약으로 제한한다.
 
     Args: observation 기존 monthly_pnl 관찰 또는 업무 조회 오류.
-    Returns: 조직별 계획·실적·차액·순위, 소명 범위의 전체 건수와 미리보기.
+    Returns: 조직별 계획·실적·차액·순위, 원천 소명 건수와 검증된 전체 수락 원문·제공 범위.
     Raises: KeyError: 어댑터 관찰의 필수 대시보드 필드가 누락된 경우.
-    Side Effects: 없음. 수락된 원문의 제한된 일부를 반환하며 내부 검토 의견을 반환하지 않는다.
+    Side Effects: 없음. 수락 원문만 그대로 반환하며 수락 전 원문과 내부 검토 의견은 반환하지 않는다.
     """
     if isinstance(observation, BusinessError):
         return {"status": "UNAVAILABLE", "kpis": [], "total": None, "organizations": [],
@@ -97,16 +148,27 @@ def _monthly_summary(observation: dict[str, Any] | BusinessError) -> dict[str, A
     scope = data["explanationScope"]
     explanation_available = scope["status"] == "AVAILABLE"
     rows = []
+    identifiers = Counter(card.get("explanationId") for row in data["organizations"]
+                          for card in (row["explanations"] if isinstance(row.get("explanations"), list) else []) if isinstance(card, dict)
+                          and isinstance(card.get("explanationId"), str))
+    duplicate_ids = {identifier for identifier, count in identifiers.items() if count > 1}
     for row in data["organizations"]:
         overview = {key: row[key] for key in ("actualWon", "planWon", "gapWon", "rank", "acceptedCount",
                                                "reviewingCount", "explanationStatus")}
         overview["organization"] = {key: row["organization"].get(key) for key in ("id", "name", "code")}
-        overview["explanationCases"] = _explanation_cases(row, data["basis"]) if explanation_available else []
+        overview["explanationCases"] = _explanation_cases(row, data["basis"], duplicate_ids) if explanation_available else []
+        overview.update(_case_coverage(row, overview["explanationCases"], explanation_available))
         rows.append(overview)
     explanation_summary = {"status": scope["status"], "scope": scope["scope"],
-                           "acceptedCount": sum(row["acceptedCount"] for row in rows) if explanation_available else None,
-                           "reviewingCount": sum(row["reviewingCount"] for row in rows) if explanation_available else None,
-                           "previewLimitPerStatus": CASE_PREVIEW_LIMIT}
+                           "planSubmissionVerified": scope.get("planSubmissionVerified"),
+                           "relationship": scope.get("relationship"), "message": scope.get("message"),
+                           "acceptedCount": _sum_counts(rows, "acceptedCount") if explanation_available else None,
+                           "reviewingCount": _sum_counts(rows, "reviewingCount") if explanation_available else None,
+                           "previewLimitPerStatus": None,
+                           "caseCoverage": "UNAVAILABLE" if not explanation_available else "COMPLETE"
+                               if all(row["caseCoverage"] == "COMPLETE" for row in rows) else "PARTIAL",
+                           "returnedAcceptedCount": _sum_counts(rows, "returnedAcceptedCount") if explanation_available else None,
+                           "returnedReviewingCount": _sum_counts(rows, "returnedReviewingCount") if explanation_available else None}
     total = data["total"]
     return {
         "status": "AVAILABLE",

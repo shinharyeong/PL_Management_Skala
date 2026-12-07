@@ -1,5 +1,82 @@
 import { initialWorkforceDraft } from './workforce-view.js';
-import { parseWorkforceMoney, formatWorkforceMoney } from './workforce-money.js';
+import { parseWorkforceMoney, formatWorkforceMoney, parseWorkforceBudget, formatWorkforceBudget } from './workforce-money.js';
+
+/**
+ * 아직 인원·시점·별도 단가를 정하지 않은 입력 자리인지 확인한다.
+ * Args: event(초안의 입퇴사 항목). Returns: 명시한 조건이 전혀 없는지 여부.
+ * Raises: 없음. Side Effects: 없음. 일부 입력한 항목을 빈 가정으로 취급하지 않는다.
+ */
+function emptyWorkforceEvent(event) {
+  return event && ['count', 'month', 'annualCostPerPersonWon', 'oneTimeCostPerPersonWon', 'hireType'].every(key => String(event[key] ?? '').trim() === '');
+}
+
+/**
+ * 선택한 운영 방향과 기존 조건으로 독립된 시나리오 편집 스냅샷을 만든다.
+ * Args: draft(전체 초안), mode(hire·exit·pay·keep), scenarioId(선택안), eventId(선택 항목 또는 생략).
+ * Returns: 대상 식별자·현재 값·빈 오류를 가진 편집 객체. 미지정 인원·월·비율은 빈칸이다.
+ * Raises: Error 없는 시나리오·항목 또는 허용하지 않은 방향.
+ * Side Effects: 없음. 카드 선택만으로 초안·계산 결과를 변경하지 않는다.
+ */
+export function createWorkforceComposer(draft, mode, scenarioId = '', eventId = '') {
+  if (!['hire', 'exit', 'pay', 'keep'].includes(mode)) throw new Error('검토할 방향을 선택해 주세요.');
+  const scenario = scenarioId ? draft.scenarios.find(item => item.id === scenarioId) : draft.scenarios[0];
+  if (!scenario) throw new Error('시나리오를 다시 선택해 주세요.');
+  const type = mode === 'exit' ? 'EXIT' : 'HIRE';
+  const event = ['hire', 'exit'].includes(mode) ? eventId ? scenario.events.find(item => item.id === eventId)
+    : scenario.events.find(item => item.type === type) || scenario.events.find(emptyWorkforceEvent) : null;
+  if (eventId && (!event || event.type !== type && !emptyWorkforceEvent(event))) throw new Error('같은 구분의 입퇴사 항목을 선택해 주세요.');
+  return { mode, scenarioId: scenario.id, eventId: event?.id || '', error: '', values: {
+    count: event?.count ?? '', month: mode === 'pay' ? scenario.payAdjustment?.month ?? '' : event?.month ?? '',
+    ratePercent: scenario.payAdjustment?.ratePercent ?? '', moneyUnit: draft.moneyUnit || 'won',
+    annualCostPerPersonWon: event?.annualCostPerPersonWon ?? '',
+    oneTimeCostPerPersonWon: event?.oneTimeCostPerPersonWon ?? '', hireType: event?.hireType || 'GENERAL' } };
+}
+
+/**
+ * 선택을 마친 한 운영 조건을 검증해 원자적으로 해당 시나리오에 반영한다.
+ * Args: draft(전체 초안), editor(선택 방향·대상·편집 값).
+ * Returns: 변경된 새 초안. keep은 해당안 입퇴사·조정을 모두 지우는 명시적 현행 유지다.
+ * Raises: Error 없는 대상·잘못된 숫자·누락 월·이벤트 개수 한도 초과.
+ * Side Effects: 없음. 다른 안·기준·예산 조건·채용자 별도 단가는 보존한다. 빈 입력 자리만 대체한다.
+ */
+export function applyWorkforceComposer(draft, editor) {
+  if (!editor || !['hire', 'exit', 'pay', 'keep'].includes(editor.mode)) throw new Error('검토할 방향을 먼저 선택해 주세요.');
+  const next = structuredClone(draft), scenario = next.scenarios.find(item => item.id === editor.scenarioId);
+  if (!scenario) throw new Error('시나리오가 바뀌었습니다. 다시 선택해 주세요.');
+  if (editor.mode === 'keep') {
+    scenario.events = []; delete scenario.payAdjustment;
+    return next;
+  }
+  const values = editor.values || {}, month = requiredInteger(String(values.month ?? '').trim(), '적용월');
+  if (month < 1 || month > 12) throw new Error('적용월은 1~12월로 선택해 주세요.');
+  if (editor.mode === 'pay') {
+    const ratePercent = workforcePayRate(String(values.ratePercent ?? '').trim());
+    scenario.payAdjustment = { month: String(month), ratePercent };
+    scenario.events = scenario.events.filter(event => !emptyWorkforceEvent(event));
+    return next;
+  }
+  const count = requiredInteger(String(values.count ?? '').trim(), '입퇴사 인원');
+  if (count < 1 || count > 1000000) throw new Error('입퇴사 인원은 1~1,000,000명으로 선택해 주세요.');
+  const type = editor.mode === 'hire' ? 'HIRE' : 'EXIT';
+  let event = scenario.events.find(item => item.id === editor.eventId);
+  if (editor.eventId && (!event || event.type !== type && !emptyWorkforceEvent(event))) throw new Error('입퇴사 항목이 바뀌었습니다. 다시 선택해 주세요.');
+  if (!event) {
+    if (scenario.events.length >= 24) throw new Error('입퇴사 조건은 시나리오당 최대 24개입니다.');
+    event = { id: nextId(`${scenario.id}-event`, scenario.events), annualCostPerPersonWon: '' };
+    scenario.events.push(event);
+  }
+  Object.assign(event, { type, count: String(count), month: String(month) });
+  if (Object.hasOwn(values, 'annualCostPerPersonWon') && type === 'HIRE') event.annualCostPerPersonWon = String(values.annualCostPerPersonWon).trim()
+    ? formatWorkforceMoney(parseWorkforceMoney(values.annualCostPerPersonWon, draft.moneyUnit || 'won'), draft.moneyUnit || 'won') : '';
+  if (Object.hasOwn(values, 'oneTimeCostPerPersonWon')) event.oneTimeCostPerPersonWon = String(values.oneTimeCostPerPersonWon).trim()
+    ? formatWorkforceBudget(workforceEventCost(values.oneTimeCostPerPersonWon, draft.moneyUnit || 'won'), draft.moneyUnit || 'won') : '';
+  if (type === 'HIRE' && Object.hasOwn(values, 'hireType')) {
+    if (!['GENERAL', 'NEW_GRAD', 'EXPERIENCED', 'CONTRACT'].includes(values.hireType)) throw new Error('채용 유형을 선택해 주세요.');
+    event.hireType = values.hireType;
+  }
+  if (type === 'EXIT') { event.annualCostPerPersonWon = ''; delete event.hireType; }
+  return next;
+}
 
 /**
  * 현재 실행에서 확인한 화면 선택만 읽는다.
@@ -8,7 +85,7 @@ import { parseWorkforceMoney, formatWorkforceMoney } from './workforce-money.js'
  */
 export function currentWorkspaceSelection(selection, runId, previousKey) {
   return selection && selection.selectedRunId === runId && runId !== previousKey
-    && ['company', 'control', 'organizations', 'explanations', 'workforce'].includes(selection.view)
+    && ['company', 'control', 'organizations', 'explanations', 'workforce', 'workflow'].includes(selection.view)
     ? selection : null;
 }
 
@@ -21,7 +98,8 @@ export function presetWorkforceDraft(draft, scenarios) {
   if (!Array.isArray(scenarios) || !scenarios.length) return structuredClone(draft);
   return { ...initialWorkforceDraft(scenarios), year: draft.year,
     baselineHeadcount: draft.baselineHeadcount, annualCostPerPersonWon: draft.annualCostPerPersonWon,
-    moneyUnit: draft.moneyUnit || 'won', profitTarget: draft.profitTarget || 'none', baselineMode: draft.baselineMode || 'manual' };
+    moneyUnit: draft.moneyUnit || 'won', profitTarget: draft.profitTarget || 'none', baselineMode: draft.baselineMode || 'manual',
+    ...(draft.constraints ? { constraints: { ...draft.constraints } } : {}) };
 }
 
 /**
@@ -37,7 +115,14 @@ function changeMoneyUnit(draft, unit) {
   const targets = [draft, ...draft.scenarios.flatMap(scenario => scenario.events.filter(event => event.type === 'HIRE'))];
   const converted = targets.map(target => String(target.annualCostPerPersonWon || '').trim()
     ? formatWorkforceMoney(parseWorkforceMoney(target.annualCostPerPersonWon, previous), unit) : '');
+  const budget = String(draft.constraints?.maxAdditionalCostWon ?? '').trim();
+  const convertedBudget = budget ? formatWorkforceBudget(parseWorkforceBudget(budget, previous), unit) : '';
+  const events = draft.scenarios.flatMap(scenario => scenario.events);
+  const convertedOneTime = events.map(event => String(event.oneTimeCostPerPersonWon ?? '').trim()
+    ? formatWorkforceBudget(workforceEventCost(event.oneTimeCostPerPersonWon, previous), unit) : '');
   targets.forEach((target, index) => { target.annualCostPerPersonWon = converted[index]; });
+  events.forEach((event, index) => { if (Object.hasOwn(event, 'oneTimeCostPerPersonWon')) event.oneTimeCostPerPersonWon = convertedOneTime[index]; });
+  if (draft.constraints) draft.constraints.maxAdditionalCostWon = convertedBudget;
   draft.moneyUnit = unit;
   return true;
 }
@@ -50,6 +135,10 @@ function changeMoneyUnit(draft, unit) {
  */
 export function updateWorkforceField(draft, dataset, value) {
   const field = dataset.workforceField;
+  if (['requiredAnnualManMonths', 'maxAdditionalCostWon'].includes(field) && !dataset.workforceScenario) {
+    draft.constraints = { ...draft.constraints, [field]: value };
+    return true;
+  }
   if (field === 'baselineMode' && !dataset.workforceScenario) {
     if (!['mock', 'manual'].includes(value)) return false;
     draft.baselineMode = value;
@@ -60,6 +149,7 @@ export function updateWorkforceField(draft, dataset, value) {
   if (field === 'moneyUnit' && !dataset.workforceScenario) return changeMoneyUnit(draft, value);
   if (field === 'profitTarget' && !dataset.workforceScenario) {
     if (!['none', 'company'].includes(value) && !/^[1-9][0-9]{0,18}$/.test(value)) return false;
+    if (value !== draft.profitTarget) delete draft.constraints;
     draft.profitTarget = value;
     return true;
   }
@@ -70,12 +160,15 @@ export function updateWorkforceField(draft, dataset, value) {
     return true;
   }
   const event = scenario?.events.find(item => item.id === dataset.workforceEvent);
-  if (event && ['type', 'count', 'month', 'annualCostPerPersonWon'].includes(field)) {
+  if (event && ['type', 'count', 'month', 'annualCostPerPersonWon', 'oneTimeCostPerPersonWon', 'hireType'].includes(field)) {
     if (field === 'type' && !['HIRE', 'EXIT'].includes(value)) return false;
     event[field] = value;
-    if (event.type === 'EXIT') event.annualCostPerPersonWon = '';
+    if (event.type === 'EXIT') { event.annualCostPerPersonWon = ''; delete event.hireType; }
   } else if (scenario && !dataset.workforceEvent && field === 'name') scenario.name = value;
-  else if (!dataset.workforceScenario && ['year', 'baselineHeadcount', 'annualCostPerPersonWon'].includes(field)) draft[field] = value;
+  else if (!dataset.workforceScenario && ['year', 'baselineHeadcount', 'annualCostPerPersonWon'].includes(field)) {
+    if (field === 'year' && String(value) !== String(draft.year)) delete draft.constraints;
+    draft[field] = value;
+  }
   else return false;
   return true;
 }
@@ -89,6 +182,42 @@ function nextId(prefix, items) {
   let index = 1;
   while (items.some(item => item.id === `${prefix}-${index}`)) index++;
   return `${prefix}-${index}`;
+}
+
+/**
+ * 현재 운영안의 모든 조건을 독립된 비교안으로 복제한다.
+ * Args: draft(전체 인력 초안), sourceId(복제할 시나리오 ID).
+ * Returns: 새 초안 draft와 새 선택 대상 scenarioId. 이름은 대화 편집 계약에 맞춰 중복 없는 비교 접미사를 붙여 40자 이내로 만든다.
+ * Raises: Error 잘못된 초안·없는 또는 중복된 원본·시나리오 네 개 상한·입퇴사 배열 오류.
+ * Side Effects: 없음. 원본·기준 인원·단가·조직·운영 조건을 변경하지 않고 계산도 수행하지 않는다.
+ */
+export function duplicateWorkforceScenario(draft, sourceId) {
+  if (!draft || !Array.isArray(draft.scenarios) || draft.scenarios.some(item => !item || typeof item.id !== 'string')) {
+    throw new Error('복제할 인력 시나리오를 확인해 주세요.');
+  }
+  const matches = draft.scenarios.filter(item => item.id === sourceId);
+  if (matches.length !== 1) throw new Error('복제할 시나리오를 다시 선택해 주세요.');
+  if (draft.scenarios.length >= 4) throw new Error('시나리오는 최대 4개까지 비교할 수 있습니다.');
+  if (!draft.scenarios.every(item => Array.isArray(item.events) && item.events.every(event => event && typeof event === 'object' && !Array.isArray(event)))) {
+    throw new Error('복제할 입퇴사 조건을 확인해 주세요.');
+  }
+  const next = structuredClone(draft), scenarioId = nextId('scenario', next.scenarios);
+  const source = next.scenarios.find(item => item.id === sourceId), copy = structuredClone(source);
+  const existingNames = new Set(next.scenarios.map(item => String(item.name || '').trim()));
+  const baseName = String(source.name || '').trim() || '시나리오';
+  let suffix = ' · 비교', name = baseName.slice(0, 40 - suffix.length).trimEnd() + suffix, index = 2;
+  while (existingNames.has(name)) {
+    suffix = ` · 비교 ${index++}`;
+    name = baseName.slice(0, 40 - suffix.length).trimEnd() + suffix;
+  }
+  copy.id = scenarioId; copy.name = name;
+  const existingEvents = next.scenarios.flatMap(item => item.events);
+  copy.events = copy.events.map(event => {
+    const id = nextId(`${scenarioId}-event`, existingEvents);
+    const copied = { ...event, id }; existingEvents.push(copied); return copied;
+  });
+  next.scenarios.push(copy);
+  return { draft: next, scenarioId };
 }
 
 /**
@@ -128,6 +257,29 @@ function requiredInteger(value, label) {
 }
 
 /**
+ * 선택 범위의 연간 총 필요 M/M 입력을 유효한 정수로 확인한다.
+ * Args: value(사용자가 명시한 필요 투입량). Returns: 0~12,000,000의 정수.
+ * Raises: Error 빈 값·소수·범위 오류. Side Effects: 없음. 기준 인원에서 필요량을 추정하지 않는다.
+ */
+function requiredAnnualManMonths(value) {
+  const count = requiredInteger(value, '연간 총 필요 M/M');
+  if (count > 12000000) throw new Error('연간 총 필요 M/M는 0~12,000,000 범위로 입력해 주세요.');
+  return count;
+}
+
+/**
+ * 사용자가 정한 연간 조건만 계산 요청에 포함하며 미입력과 영 값을 구분한다.
+ * Args: draft(표시 단위와 조건 입력). Returns: 명시한 조건 객체 또는 빈 객체.
+ * Raises: Error 입력 형식·범위 오류. Side Effects: 없음. 충족 여부와 비용을 계산하지 않는다.
+ */
+function workforceConstraints(draft) {
+  const values = draft.constraints || {}, constraints = {};
+  if (String(values.requiredAnnualManMonths ?? '').trim()) constraints.requiredAnnualManMonths = requiredAnnualManMonths(values.requiredAnnualManMonths);
+  if (String(values.maxAdditionalCostWon ?? '').trim()) constraints.maxAdditionalCostWon = parseWorkforceBudget(String(values.maxAdditionalCostWon), draft.moneyUnit || 'won');
+  return constraints;
+}
+
+/**
  * 폼 입력을 계산 API 계약으로 변환하고 필수 입력을 확인한다.
  * Args: draft(편집용 입력), baselineContext(조회한 목업 기준과 조회 상태).
  * Returns: 목업 기준 식별자 또는 수동 기준값을 포함한 API 입력. Raises: Error 기준 자료·필수 입력 누락.
@@ -144,10 +296,17 @@ export function workforcePayload(draft, baselineContext = {}) {
     baseline = { baselineHeadcount: requiredInteger(draft.baselineHeadcount, '현재 인원'),
       annualCostPerPersonWon: parseWorkforceMoney(cost, draft.moneyUnit || 'won') };
   }
-  return { year: requiredInteger(draft.year, '연도'), ...baseline, scenarios: draft.scenarios.map(scenario => ({
+  const constraints = workforceConstraints(draft);
+  return { year: requiredInteger(draft.year, '연도'), ...baseline,
+    ...(Object.keys(constraints).length ? { constraints } : {}), scenarios: draft.scenarios.map(scenario => ({
       id: scenario.id, name: scenario.name.trim(), events: scenario.events.map(event => {
         const value = { type: event.type, count: requiredInteger(event.count, '입퇴사 인원'), month: requiredInteger(event.month, '적용월') };
         if (event.type === 'HIRE' && String(event.annualCostPerPersonWon || '').trim()) value.annualCostPerPersonWon = parseWorkforceMoney(event.annualCostPerPersonWon, draft.moneyUnit || 'won');
+        if (String(event.oneTimeCostPerPersonWon ?? '').trim()) value.oneTimeCostPerPersonWon = workforceEventCost(event.oneTimeCostPerPersonWon, draft.moneyUnit || 'won');
+        if (event.type === 'HIRE' && event.hireType) {
+          if (!['GENERAL', 'NEW_GRAD', 'EXPERIENCED', 'CONTRACT'].includes(event.hireType)) throw new Error('채용 유형을 확인해 주세요.');
+          value.hireType = event.hireType;
+        }
         return value;
       }), ...(scenario.payAdjustment && (String(scenario.payAdjustment.ratePercent || '').trim()
         || String(scenario.payAdjustment.month || '').trim()) ? { payAdjustment: {
@@ -170,19 +329,34 @@ function workforcePayRate(value) {
 }
 
 /**
+ * 일회성 일인당 비용 입력을 명시 단위와 정밀도를 유지한 원 금액으로 검사한다.
+ * Args: value(금액 입력), unit(공통 단위). Returns: 영 이상 일조 원 이하 십진 문자열.
+ * Raises: Error 형식·단위·금액 한도 오류. Side Effects: 없음. 비용을 합산하지 않는다.
+ */
+function workforceEventCost(value, unit) {
+  const amount = parseWorkforceBudget(value, unit), [whole, fraction = ''] = amount.split('.');
+  if (BigInt(whole) > 1000000000000n || BigInt(whole) === 1000000000000n && /[1-9]/.test(fraction)) throw new Error('1인당 일회성 비용은 1조원 이하여야 합니다.');
+  return amount;
+}
+
+/**
  * 선택한 설정의 현재 값을 채팅에서 편집할 수 있도록 복사한다.
  * Args: draft(공유 초안), key(설정 키), baselineContext(목업 기준), scenarioId(시나리오), eventId(입퇴사).
  * Returns: 단위를 포함한 편집 스냅샷 또는 설정 외 키의 null.
  * Raises: 없음. Side Effects: 없음. 조회 실패는 스냅샷 오류에 담고 누락된 인원·월은 채우지 않는다.
  */
 export function createWorkforceEditor(draft, key, baselineContext, scenarioId = '', eventId = '') {
-  if (!['baseline', 'cost-setting', 'events', 'month', 'pay-rate'].includes(key)) return null;
+  if (!['baseline', 'cost-setting', 'events', 'month', 'pay-rate', 'criteria'].includes(key)) return null;
   const scenario = scenarioId ? draft.scenarios.find(item => item.id === scenarioId) : draft.scenarios[0];
   const event = eventId ? scenario?.events.find(item => item.id === eventId) : scenario?.events[0];
   const values = { baselineHeadcount: draft.baselineHeadcount, annualCostPerPersonWon: draft.annualCostPerPersonWon,
     moneyUnit: draft.moneyUnit || 'won', type: event?.type || 'HIRE', count: event?.count ?? '',
     month: key === 'pay-rate' ? scenario?.payAdjustment?.month ?? '' : event?.month ?? '',
-    ratePercent: scenario?.payAdjustment?.ratePercent ?? '' };
+    ratePercent: scenario?.payAdjustment?.ratePercent ?? '',
+    eventAnnualCostPerPersonWon: event?.annualCostPerPersonWon ?? '',
+    oneTimeCostPerPersonWon: event?.oneTimeCostPerPersonWon ?? '', hireType: event?.hireType || 'GENERAL',
+    requiredAnnualManMonths: draft.constraints?.requiredAnnualManMonths ?? '',
+    maxAdditionalCostWon: draft.constraints?.maxAdditionalCostWon ?? '' };
   let error = ['events', 'month', 'pay-rate'].includes(key) && !scenario ? '수정할 시나리오를 다시 선택해 주세요.'
     : ['events', 'month'].includes(key) && eventId && !event ? '수정할 입퇴사 항목을 다시 선택해 주세요.' : '';
   if (draft.baselineMode === 'mock' && ['baseline', 'cost-setting'].includes(key)) {
@@ -203,9 +377,15 @@ export function createWorkforceEditor(draft, key, baselineContext, scenarioId = 
  */
 export function applyWorkforceInlineField(draft, editor, field, value, baselineContext) {
   const allowed = { baseline: ['baselineHeadcount'], 'cost-setting': ['annualCostPerPersonWon'],
-    events: ['type', 'count', 'month'], month: ['month'], 'pay-rate': ['ratePercent', 'month'] };
+    events: ['type', 'count', 'month', 'eventAnnualCostPerPersonWon', 'oneTimeCostPerPersonWon', 'hireType'], month: ['month'], 'pay-rate': ['ratePercent', 'month'],
+    criteria: ['requiredAnnualManMonths', 'maxAdditionalCostWon'] };
   if (!allowed[editor?.key]?.includes(field)) throw new Error('수정할 설정을 다시 선택해 주세요.');
   const raw = String(value ?? '').trim();
+  if (editor.key === 'criteria') {
+    const normalized = raw === '' ? '' : field === 'requiredAnnualManMonths' ? String(requiredAnnualManMonths(raw))
+      : formatWorkforceBudget(parseWorkforceBudget(raw, draft.moneyUnit || 'won'), draft.moneyUnit || 'won');
+    return { ...structuredClone(draft), constraints: { ...draft.constraints, [field]: normalized } };
+  }
   let normalized = raw;
   if (['baselineHeadcount', 'count', 'month'].includes(field)) {
     const labels = { baselineHeadcount: '기준 인원', count: '입퇴사 인원', month: '적용월' };
@@ -216,6 +396,9 @@ export function applyWorkforceInlineField(draft, editor, field, value, baselineC
   }
   if (field === 'ratePercent') normalized = workforcePayRate(raw);
   if (field === 'type' && !['HIRE', 'EXIT'].includes(raw)) throw new Error('채용 또는 퇴사를 선택해 주세요.');
+  if (field === 'hireType' && !['GENERAL', 'NEW_GRAD', 'EXPERIENCED', 'CONTRACT'].includes(raw)) throw new Error('채용 유형을 선택해 주세요.');
+  if (field === 'oneTimeCostPerPersonWon') normalized = raw ? formatWorkforceBudget(workforceEventCost(raw, draft.moneyUnit || 'won'), draft.moneyUnit || 'won') : '';
+  if (field === 'eventAnnualCostPerPersonWon') normalized = raw ? formatWorkforceMoney(parseWorkforceMoney(raw, draft.moneyUnit || 'won'), draft.moneyUnit || 'won') : '';
   if (['baseline', 'cost-setting'].includes(editor.key)) {
     const settings = field === 'baselineHeadcount' ? { baselineHeadcount: Number(normalized) }
       : { annualCostPerPersonWon: parseWorkforceMoney(raw, draft.moneyUnit || 'won') };
@@ -232,8 +415,9 @@ export function applyWorkforceInlineField(draft, editor, field, value, baselineC
       event = { id: nextId(`${scenario.id}-event`, scenario.events), type: 'HIRE', count: '', month: '', annualCostPerPersonWon: '' };
       scenario.events.push(event);
     }
-    event[field] = normalized;
-    if (event.type === 'EXIT') event.annualCostPerPersonWon = '';
+    if (event.type === 'EXIT' && ['eventAnnualCostPerPersonWon', 'hireType'].includes(field)) throw new Error('채용 항목에서만 채용 유형과 연간 단가를 바꿀 수 있습니다.');
+    event[field === 'eventAnnualCostPerPersonWon' ? 'annualCostPerPersonWon' : field] = normalized;
+    if (event.type === 'EXIT') { event.annualCostPerPersonWon = ''; delete event.hireType; }
   }
   return next;
 }
@@ -247,11 +431,15 @@ export function applyWorkforceInlineField(draft, editor, field, value, baselineC
 export function workforceChatContext(workspace, profitContext) {
   const draft = workspace.draft;
   return { revision: workspace.revision, view: workspace.view,
+    selectedMonth: Number.isInteger(workspace.selectedMonth) && workspace.selectedMonth >= 0 && workspace.selectedMonth <= 12 ? workspace.selectedMonth : 0,
     selectedScenarioId: workspace.profitScenarioId || draft.scenarios[0]?.id || '',
     organizations: (profitContext?.organizations || []).map(item => ({ id: String(item.id), name: item.name })),
     draft: { year: draft.year, moneyUnit: draft.moneyUnit || 'won', baselineMode: draft.baselineMode || 'manual',
       profitTarget: draft.profitTarget || 'none', baselineHeadcount: draft.baselineHeadcount,
       annualCostPerPersonWon: draft.annualCostPerPersonWon,
+      ...(draft.constraints ? { constraints: {
+        requiredAnnualManMonths: String(draft.constraints.requiredAnnualManMonths ?? ''),
+        maxAdditionalCostWon: String(draft.constraints.maxAdditionalCostWon ?? '') } } : {}),
       scenarios: draft.scenarios.map(item => ({ id: item.id, name: item.name,
         events: item.events.map(event => ({ ...event })),
         ...(item.payAdjustment ? { payAdjustment: { ...item.payAdjustment,
@@ -268,7 +456,7 @@ export function applyWorkforcePatch(draft, patch, baselineContext, profitContext
   if (!patch || typeof patch !== 'object' || !patch.settings || !Array.isArray(patch.scenarioUpdates)
     || typeof patch.replaceScenarios !== 'boolean') throw new Error('인력 조건 변경 내용을 확인하지 못했습니다.');
   const next = structuredClone(draft), settings = patch.settings;
-  if (Object.keys(settings).some(key => !['year', 'profitTarget', 'baselineMode', 'baselineHeadcount', 'annualCostPerPersonWon', 'annualTotalCostWon'].includes(key))) throw new Error('지원하지 않는 인력 설정입니다.');
+  if (Object.keys(settings).some(key => !['year', 'profitTarget', 'baselineMode', 'baselineHeadcount', 'annualCostPerPersonWon', 'annualTotalCostWon', 'requiredAnnualManMonths', 'maxAdditionalCostWon'].includes(key))) throw new Error('지원하지 않는 인력 설정입니다.');
   if (Object.hasOwn(settings, 'year')) {
     if (!Number.isInteger(settings.year) || settings.year < 2000 || settings.year > 2100) throw new Error('인력 기준 연도를 확인해 주세요.');
     next.year = settings.year;
@@ -276,6 +464,15 @@ export function applyWorkforcePatch(draft, patch, baselineContext, profitContext
   if (Object.hasOwn(settings, 'profitTarget')) {
     if (!['company', 'none'].includes(settings.profitTarget) && !profitContext?.organizations?.some(item => item.id === settings.profitTarget)) throw new Error('현재 확정본의 조직을 선택해 주세요.');
     next.profitTarget = settings.profitTarget;
+  }
+  if (String(next.year) !== String(draft.year) || next.profitTarget !== draft.profitTarget) delete next.constraints;
+  for (const field of ['requiredAnnualManMonths', 'maxAdditionalCostWon']) {
+    if (!Object.hasOwn(settings, field)) continue;
+    const value = settings[field];
+    if (value !== null && field === 'requiredAnnualManMonths' && !Number.isInteger(value)) throw new Error('연간 총 필요 M/M는 정수로 입력해 주세요.');
+    const normalized = value === null ? '' : field === 'requiredAnnualManMonths' ? String(requiredAnnualManMonths(value))
+      : formatWorkforceBudget(parseWorkforceBudget(value, 'won'), next.moneyUnit || 'won');
+    next.constraints = { ...next.constraints, [field]: normalized };
   }
   const override = ['baselineHeadcount', 'annualCostPerPersonWon', 'annualTotalCostWon'].some(key => Object.hasOwn(settings, key));
   if (settings.baselineMode && !['mock', 'manual'].includes(settings.baselineMode)) throw new Error('인력 기준 방식을 확인해 주세요.');
@@ -317,9 +514,12 @@ export function applyWorkforcePatch(draft, patch, baselineContext, profitContext
           || event.count !== null && (!Number.isInteger(event.count) || event.count < 1 || event.count > 1000000)
           || event.month !== null && (!Number.isInteger(event.month) || event.month < 1 || event.month > 12)) throw new Error('입퇴사 인원과 적용 월을 확인해 주세요.');
         if (event.type === 'EXIT' && event.annualCostPerPersonWon != null) throw new Error('퇴직에는 기준 인건비를 사용합니다.');
+        if (event.hireType != null && (event.type !== 'HIRE' || !['GENERAL', 'NEW_GRAD', 'EXPERIENCED', 'CONTRACT'].includes(event.hireType))) throw new Error('채용 유형을 확인해 주세요.');
         return { id: `${scenario.id}-event-${index + 1}`, type: event.type, count: event.count === null ? '' : String(event.count),
           month: event.month === null ? '' : String(event.month), annualCostPerPersonWon: event.annualCostPerPersonWon == null ? ''
-            : formatWorkforceMoney(parseWorkforceMoney(event.annualCostPerPersonWon, 'won'), next.moneyUnit || 'won') };
+            : formatWorkforceMoney(parseWorkforceMoney(event.annualCostPerPersonWon, 'won'), next.moneyUnit || 'won'),
+          ...(event.oneTimeCostPerPersonWon != null ? { oneTimeCostPerPersonWon: formatWorkforceBudget(workforceEventCost(event.oneTimeCostPerPersonWon, 'won'), next.moneyUnit || 'won') } : {}),
+          ...(event.hireType ? { hireType: event.hireType } : {}) };
       });
     }
     if (Object.hasOwn(change, 'payAdjustment')) {

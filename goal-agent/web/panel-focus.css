@@ -1,0 +1,51 @@
+.chat-first.dashboard-view .main-home-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 14px; border: 1px solid #56717f; border-radius: 10px; background: #20343e; text-decoration: none; }
+.main-home-button .icon { width: 18px; height: 18px; }
+.main-home-button:disabled { opacity: .45; cursor: wait; }
+.focus-panel-open { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; flex: 0 0 auto; padding: 8px 12px; border: 1px solid #bbd6d8; border-radius: 8px; background: #eef7f5; color: #17626a; font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer; transition: background .2s, border-color .2s, box-shadow .2s, transform .2s; }
+[data-focus-panel] { transition: border-color .25s, box-shadow .25s; }
+[data-focus-panel]:focus-within { border-color: #5ba7a0; box-shadow: 0 0 0 3px #268e8520; }
+.focus-panel-open:focus-visible { outline: 2px solid #178d8a; outline-offset: 3px; }
+body.has-panel-focus { overflow: hidden; }
+.panel-focus-dialog { --focus-ink: #142d3c; box-sizing: border-box; width: min(1640px, calc(100vw - 56px)); max-width: calc(100vw - 56px); height: min(980px, calc(100dvh - 56px)); max-height: calc(100dvh - 56px); padding: 0; border: 1px solid #c7dedc; border-radius: 22px; color: var(--focus-ink); background: #f6fafb; box-shadow: 0 40px 100px #020c2180, 0 0 0 1px #ffffff30; overflow: auto; overscroll-behavior: contain; }
+.panel-focus-dialog[open] { animation: focus-panel-enter .3s cubic-bezier(.2,.8,.25,1) both; }
+.panel-focus-dialog::backdrop { background: #030c1dd4; backdrop-filter: blur(9px) saturate(.65); animation: focus-backdrop-enter .25s ease both; }
+.panel-focus-header { position: sticky; top: 0; z-index: 8; display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 20px 28px; border-bottom: 1px solid #d8e4e7; background: #f9fcfcf5; backdrop-filter: blur(16px); }
+.panel-focus-header > div { min-width: 0; }
+.panel-focus-header span { display: block; margin-bottom: 5px; color: #477778; font-size: 12px; font-weight: 650; letter-spacing: .06em; }
+.panel-focus-header h2 { margin: 0; color: var(--focus-ink); font-size: clamp(20px, 2.3vw, 28px); font-weight: 650; line-height: 1.35; letter-spacing: -.035em; overflow-wrap: anywhere; }
+.panel-focus-header p { margin: 6px 0 0; color: #57727c; font-size: 12px; overflow-wrap: anywhere; }
+.panel-focus-close { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex-shrink: 0; min-height: 44px; padding: 10px 16px; border: 1px solid #b4ced0; border-radius: 10px; color: #1b5960; background: #e9f4f1; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.panel-focus-close .icon { width: 17px; height: 17px; }
+.panel-focus-close:focus-visible { outline: 3px solid #168a88; outline-offset: 3px; }
+.panel-focus-content.erp-dashboard.pnl-home { padding: clamp(18px, 3vw, 40px); border: 0; border-radius: 0; background: #f6fafb; min-height: 0; }
+.panel-focus-content > .is-focus-panel { box-sizing: border-box; width: 100%; margin: 0; min-width: 0; max-width: none; box-shadow: none; animation: none; }
+.is-focus-panel .focus-panel-open, .is-focus-panel [data-pnl-overview] { display: none; }
+.is-focus-panel table { font-size: 14px; }
+.is-focus-panel th, .is-focus-panel td { padding-top: 14px; padding-bottom: 14px; }
+.is-focus-panel .timeline-plot { min-height: 320px; }
+.is-focus-panel .pnl-detail-heading { margin-bottom: 24px; }
+@keyframes focus-panel-enter { from { opacity: 0; transform: translateY(22px) scale(.94); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes focus-backdrop-enter { from { opacity: 0; } to { opacity: 1; } }
+@media (hover: hover) and (pointer: fine) {
+  [data-focus-panel]:hover { border-color: #91c4c0; box-shadow: 0 12px 32px #193b4812; }
+  .focus-panel-open:hover { background: #d6ece6; border-color: #65a69c; box-shadow: 0 4px 12px #177b711a; transform: translateY(-2px); }
+  .focus-panel-open:active { transform: translateY(0) scale(.97); }
+  .panel-focus-close:hover { background: #d4eae4; }
+  .main-home-button:hover:not(:disabled) { border-color: #a6d4c8; background: #2b4a52; }
+  [data-focus-panel] tbody tr:hover { background-color: #edf7f4; }
+}
+@media (max-width: 700px) {
+  .panel-focus-dialog { width: calc(100vw - 16px); max-width: calc(100vw - 16px); height: calc(100dvh - 16px); max-height: calc(100dvh - 16px); border-radius: 14px; }
+  .panel-focus-header { padding: 16px; gap: 12px; }
+  .panel-focus-content.erp-dashboard.pnl-home { padding: 14px; }
+  .panel-focus-close { padding: 8px 12px; }
+  .focus-panel-open { padding: 8px 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .panel-focus-dialog[open], .panel-focus-dialog::backdrop { animation: none; }
+  [data-focus-panel], .focus-panel-open { transition: none; }
+  .focus-panel-open:hover, .focus-panel-open:active { transform: none; }
+}
+body[data-scene-motion="paused"] .panel-focus-dialog[open], body[data-scene-motion="paused"] .panel-focus-dialog::backdrop { animation: none; }
+body[data-scene-motion="paused"] .focus-panel-open { transition: none; }
+body[data-scene-motion="paused"] .focus-panel-open:hover, body[data-scene-motion="paused"] .focus-panel-open:active { transform: none; }

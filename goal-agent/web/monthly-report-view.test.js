@@ -109,11 +109,53 @@ test('같은 비교의 원문만 후속조치로 연결한다', function exactCa
   const report = fixture();
   let html = monthlyReportMarkup(report);
   assert.match(html, /data-report-followup="701" data-report-organization="3"/);
+  assert.match(html, /data-report-case="701" data-report-organization="3"/);
   assert.match(html, /항목 차액과 조직 전체 영업이익 차이는 별도/);
   report.monthly.organizations[0].explanations[0].year = 2025;
   html = monthlyReportMarkup(report);
   assert.doesNotMatch(html, /data-report-followup=/);
   assert.doesNotMatch(html, /검증용 일회성 계약 비용입니다/);
+});
+
+/**
+ * 월간 보고 소명 카드가 전체 단락과 항목 금액·기준·출처를 기본 노출하는지 검사한다.
+ * Args: 없음. Returns: 없음. Raises: 검증 실패.
+ * Side Effects: 합성 응답과 메모리 렌더링만 사용하며 파일·업무 요청을 생성하지 않는다.
+ */
+test('월간 보고 소명은 전체 원문 단락과 항목 차액을 같은 카드에서 읽고 원문·후속 검토로 이어진다', function visibleMonthlyAcceptedReason() {
+  const report = fixture();
+  report.monthly.explanationScope.planSubmissionVerified = false;
+  report.monthly.organizations[0].explanations[0].answer = '당월 반영된 계약 비용입니다.\r\n증빙 번호는 <확인 필요>입니다.\r\n\r\n다음 달에는 같은 비용을 반복 반영하지 않습니다.\n\n담당 부서의 추가 확인이 필요합니다.';
+  const before = JSON.stringify(report), html = monthlyReportMarkup(report);
+  const card = html.match(/<article class="monthly-report-case"[^]*?<\/article>/)?.[0];
+  assert.ok(card);
+  assert.doesNotMatch(card, /<details|<summary|\shidden(?:\s|=|>)/);
+  assert.match(card, /<p class="monthly-report-reason-lead">당월 반영된 계약 비용입니다\.<br>증빙 번호는 &lt;확인 필요&gt;입니다\.<\/p>/);
+  assert.match(card, /<p>다음 달에는 같은 비용을 반복 반영하지 않습니다\.<\/p><p>담당 부서의 추가 확인이 필요합니다\.<\/p>/);
+  assert.match(card, /<dt>항목 차액<\/dt><dd>\+1,300,000,000원<\/dd>/);
+  assert.match(card, /2026년 10월 · 계획 대비 · 확정본 35/);
+  assert.match(card, /조직 제출 · 수락 소명/);
+  assert.match(card, /data-report-case="701" data-report-organization="3"/);
+  assert.match(card, /data-report-followup="701" data-report-organization="3"/);
+  assert.match(html, /소명과 손익의 계획 제출본 일치 여부는 확인되지 않았습니다/);
+  assert.equal(JSON.stringify(report), before);
+});
+
+/**
+ * 다른 비교·수락 전·조회 불가 항목이 보고서 원문 카드에 섞이지 않는지 검사한다.
+ * Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: 메모리 응답만 변경한다.
+ */
+test('수락 전이거나 조직 조회가 불가한 소명은 원문과 후속 동작에서 제외한다', function rejectedMonthlyReasons() {
+  for (const status of ['REVIEWING', 'DRAFT', 'REJECTED']) {
+    const report = fixture(); report.monthly.organizations[0].explanations[0].status = status;
+    const html = monthlyReportMarkup(report);
+    assert.doesNotMatch(html, /검증용 일회성 계약 비용입니다|data-report-case=|data-report-followup=/);
+  }
+  const report = fixture(); report.monthly.organizations[0].explanationStatus = 'UNAVAILABLE';
+  const html = monthlyReportMarkup(report);
+  assert.doesNotMatch(html, /검증용 일회성 계약 비용입니다|data-report-case=|data-report-followup=/);
+  assert.match(html, /일부 조직의 소명 조회는 미확인/);
+  assert.doesNotMatch(html, /조회 범위에 연결된 수락 소명이 없습니다/);
 });
 
 /**
@@ -126,5 +168,6 @@ test('소명 조회 불가와 범위 내 빈 결과를 구분한다', function u
   const html = monthlyReportMarkup(report);
   assert.match(html, /수락 소명 조회 결과는 미확인/);
   assert.doesNotMatch(html, /수락 소명 0건/);
+  assert.match(html, /수락 소명 <span>조회 미확인<\/span>/);
   assert.doesNotMatch(html, /data-report-followup=/);
 });

@@ -164,6 +164,113 @@ class TypedFactTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             render_answer("B2B사업부의 근거를 확인했습니다.", [source, unrelated], [unrelated["id"]])
 
+    def test_selected_report_item_codes_keep_exact_names_and_require_typed_amounts(self) -> None:
+        """실제 수락 보고 항목의 B2B·5G 코드만 허용하며 직접 금액과 fact 검증은 유지한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 오탐 또는 직접 숫자 우회.
+        Side Effects: 합성 관찰만 사용한다.
+        """
+        card = {"explanationId": "4", "organization": {"id": "40", "name": "신사업부"},
+                "item": "신사업/기타B2B", "answer": "계약 정산 일정에 차이가 있습니다.", "gapAmount": "-1800000000"}
+        source = observation("ev-items", {"items": [card, {**card, "explanationId": "5", "item": "5G서비스"}]}, "explanations")
+        fact = fact_catalog(source)[0]
+        template = f"신사업/기타B2B의 수락 사유와 5G서비스를 확인했습니다. 차액은 [[{fact['id']}]]입니다."
+        answer, used = render_answer(template, [source], [source["id"]], compact=True)
+        self.assertIn("신사업/기타B2B의 수락 사유와 5G서비스를", answer)
+        self.assertIn("-18억 원", answer)
+        self.assertEqual(used, [fact])
+        for invalid in ("신사업/기타B2B가 18억을 확보했습니다.", "5G서비스의 차액은 -1800000000원입니다.",
+                        "신사업/기타B2B의 비율은 5%입니다.", "5G서비스 [[fact-not-observed]]입니다."):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                render_answer(invalid, [source], [source["id"]])
+
+    def test_report_item_code_exceptions_follow_selected_observation_and_exact_name(self) -> None:
+        """미인용 근거와 원문에 없는 접두·접미·변형 보고 항목은 코드 숫자 예외를 받지 못한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 범위 밖 이름 허용.
+        Side Effects: 메모리의 합성 관찰만 사용한다.
+        """
+        source = observation("ev-item-boundary", {"items": [{"explanationId": "4", "item": "신사업/기타B2B",
+            "organization": {"id": "40", "name": "신사업부"}, "answer": "고객 계약이 다음 달 인식됩니다."}]}, "explanations")
+        other = observation("ev-other-item", {"op": "100000000"})
+        with self.assertRaises(ValueError):
+            render_answer("신사업/기타B2B를 확인했습니다.", [source, other], [other["id"]])
+        for invalid in ("신사업/기타B3B를 확인했습니다.", "기타B2B를 확인했습니다.",
+                        "신사업/기타B2B서비스를 확인했습니다.", "비신사업/기타B2B를 확인했습니다.",
+                        "신사업/기타B2B/추가를 확인했습니다."):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                render_answer(invalid, [source], [source["id"]])
+        for allowed in ("‘신사업/기타B2B’ 항목입니다.", "신사업/기타B2B입니다.", "신사업/기타B2B에서 확인했습니다."):
+            rendered, used = render_answer(allowed, [source], [source["id"]])
+            self.assertEqual(rendered, allowed)
+            self.assertEqual(used, [])
+
+    def test_only_known_structured_report_paths_allow_item_codes(self) -> None:
+        """정해진 보고 경로만 코드 이름을 허용하고 자유 원문·임의 label·검토 중 항목은 제외한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 자유 문자열의 숫자 예외 전파.
+        Side Effects: 합성 JSON만 생성한다.
+        """
+        org = {"id": "40", "name": "신사업부"}
+        card = {"explanationId": "4", "item": "신사업/기타B2B", "organization": org, "answer": "실제 수락 원문입니다."}
+        monthly = observation("ev-month-item", {"organizations": [{"organization": org, "explanations": [card]}]}, "monthly_pnl")
+        historical = observation("ev-history-item", {"items": [card]}, "historical_explanations")
+        drivers = observation("ev-driver-item", {"items": [{"organization": org, "reportItemName": "5G서비스", "opDiff": "10"}]}, "profit_drivers")
+        for source, name in ((monthly, card["item"]), (historical, card["item"]), (drivers, "5G서비스")):
+            answer, _ = render_answer(f"{name}의 원천을 확인했습니다.", [source], [source["id"]])
+            self.assertIn(name, answer)
+        unsupported = [
+            observation("ev-root-item", {"item": card["item"], "organization": org}, "explanations"),
+            observation("ev-nested-item", {"notes": {"items": [card]}}, "explanations"),
+            observation("ev-other-tool", {"items": [card]}, "company_pnl"),
+            observation("ev-reviewing-item", {"items": [], "reviewing": [card]}, "explanations"),
+            observation("ev-pending-item", {"items": [{**card, "verdict": "PENDING"}]}, "explanations"),
+            observation("ev-unscoped-item", {"items": [{**card, "organization": None}]}, "explanations"),
+            observation("ev-free-item", {"items": [{**card, "item": "용역", "answer": card["item"],
+                         "reason": card["item"], "label": card["item"], "name": card["item"]}]}, "explanations"),
+        ]
+        for source in unsupported:
+            with self.subTest(source=source["id"]), self.assertRaises(ValueError):
+                render_answer("신사업/기타B2B의 근거입니다.", [source], [source["id"]])
+
+    def test_report_item_markdown_and_compound_particles_preserve_numeric_guards(self) -> None:
+        """정확한 항목의 강조·코드·복합 조사는 허용하되 변형 이름과 바깥 직접 금액은 거부한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 정상 표기 오탐 또는 수치 검증 우회.
+        Side Effects: 합성 관찰만 메모리에서 검사한다.
+        """
+        name = "신사업/기타B2B"
+        source = observation("ev-formatted-item", {"items": [{"explanationId": "4", "organization": {"id": "40", "name": "신사업부"},
+            "item": name, "answer": "계약 정산 시점이 다릅니다.", "gapAmount": "-1800000000"}]}, "explanations")
+        allowed = [f"{marker}{name}{marker}의 소명입니다." for marker in ("**", "*", "***", "__", "_", "___", "`", "``")]
+        allowed += [f"{name}{particle} 정산 시점을 확인합니다." for particle in ("에서는", "으로는", "에서만", "부터는", "까지도", "과는")]
+        for answer in allowed:
+            with self.subTest(answer=answer):
+                rendered, facts = render_answer(answer, [source], [source["id"]])
+                self.assertEqual(rendered, answer)
+                self.assertEqual(facts, [])
+        for answer in (f"**{name}**의 차이는 18억원입니다.", f"`{name}`의 비율은 5%입니다.",
+                       f"**비{name}**의 소명입니다.", f"**{name}서비스**의 소명입니다.",
+                       f"`{name}원`입니다.", f"**{name}*의 소명입니다.", f"`{name}``의 소명입니다."):
+            with self.subTest(answer=answer), self.assertRaises(ValueError):
+                render_answer(answer, [source], [source["id"]])
+        other = observation("ev-formatted-other", {"op": "1"})
+        with self.assertRaises(ValueError):
+            render_answer(f"**{name}**의 소명입니다.", [source, other], [other["id"]])
+
+    def test_numeric_and_financial_item_names_cannot_bypass_direct_number_validation(self) -> None:
+        """항목 필드 자체가 숫자·금액 문장이어도 직접 수치 검사 예외로 사용하지 못한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 구조화 필드에 의한 숫자 우회.
+        Side Effects: 합성 원문만 검사한다.
+        """
+        for name in ("18", "2026년 매출", "18억원 증가", "B2B 매출 18억원", "B2B18원", "5G 인력 100명", "B2B\n18억 원",
+                     "B2B 매출 100USD 증가", "B2B 매출 USD100", "B2B 투입 100M/M"):
+            source = observation("ev-unsafe-item", {"items": [{"explanationId": "4", "organization": {"id": "40", "name": "신사업부"},
+                "item": name, "answer": "보고 항목에 적힌 문자열입니다.", "gapAmount": "1800000000"}]}, "explanations")
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                render_answer(f"{name} 항목을 확인했습니다.", [source], [source["id"]])
+
     def test_tiny_money_renders_plain_decimal_without_scientific_notation(self) -> None:
         """작은 금액과 비율도 보고서에는 지수 표기 없이 실제 십진 문자열로 표시한다.
 
