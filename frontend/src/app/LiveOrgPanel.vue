@@ -36,17 +36,19 @@ const file=ref(null),submission=ref(null),diagnostics=ref(null),preview=ref(null
 const dragOver=ref(false)
 const statusClass=value=>['REJECTED','RESUBMIT_REQUESTED'].includes(value)?'recheck':value==='APPROVED'?'approved':value==='PENDING'?'progress':'waiting'
 function dropFile(event){dragOver.value=false;chooseFile({files:Array.from(event.dataTransfer?.files||[])})}
-const fileInput=ref(null),fileError=ref(''),historyType=ref('monthly'),historyPeriod=ref('all'),historyStatus=ref('all'),openHistoryId=ref('')
+const fileInput=ref(null),fileError=ref(''),historyType=ref('monthly'),historyYear=ref('all'),historyMonth=ref('all'),historyStatus=ref('all'),openHistoryId=ref('')
 const historyKind=computed(()=>historyType.value==='annual'?'ANNUAL_PLAN':'MONTHLY_ACTUAL')
 const historyByKind=computed(()=>store.orgHistory.filter(s=>s.kind===historyKind.value))
 const historyState=s=>s.displayStatus || s.status
 const historyStatusLabel=value=>value==='SUPERSEDED'?'이전 제출본':status(value)
-const historyPeriods=computed(()=>[...new Set(historyByKind.value.map(s=>s.period).filter(Boolean))])
+/** 제출 이력 period("2026.11" 또는 "2026")를 연·월 숫자로 나눈다. */
+const periodParts=s=>{const [y,m]=String(s.period||'').split('.');return {year:Number(y)||null,month:Number(m)||null}}
+const historyYearOptions=computed(()=>[{label:'전체 연도',value:'all'},...[...new Set(historyByKind.value.map(s=>periodParts(s).year).filter(Boolean))].sort((a,b)=>b-a).map(value=>({label:value+'년',value}))])
+const historyMonthOptions=[{label:'전체 월',value:'all'},...Array.from({length:12},(_,i)=>({label:(i+1)+'월',value:i+1}))]
 const historyStatuses=computed(()=>[...new Set(historyByKind.value.map(historyState).filter(Boolean))])
-const historyRows=computed(()=>historyByKind.value.filter(s=>(historyPeriod.value==='all'||s.period===historyPeriod.value)&&(historyStatus.value==='all'||historyState(s)===historyStatus.value)))
-watch(historyType,()=>{historyPeriod.value='all';historyStatus.value='all';openHistoryId.value=''})
+const historyRows=computed(()=>historyByKind.value.filter(s=>{const p=periodParts(s);return (historyYear.value==='all'||p.year===historyYear.value)&&(historyType.value==='annual'||historyMonth.value==='all'||p.month===historyMonth.value)&&(historyStatus.value==='all'||historyState(s)===historyStatus.value)}))
+watch(historyType,()=>{historyYear.value='all';historyMonth.value='all';historyStatus.value='all';openHistoryId.value=''})
 const historyTypeOptions=[{label:'월간 시트',value:'monthly'},{label:'연간 계획',value:'annual'}]
-const historyPeriodOptions=computed(()=>[{label:'전체 연월',value:'all'},...historyPeriods.value.map(value=>({label:value,value}))])
 const historyStatusOptions=computed(()=>[{label:'전체 상태',value:'all'},...historyStatuses.value.map(value=>({label:historyStatusLabel(value),value}))])
 /** 제출 상태를 PrimeVue 상태 색상으로 표시한다.
  * Args: value 서버 상태. Returns: Tag severity. Raises: 없음. Side Effects: 없음.
@@ -85,7 +87,7 @@ watch(fileError,message=>{if(message)store.notify(message,'error')})
  * Args: 없음. Returns: 없음. Raises: 없음.
  * Side Effects: 화면 필터만 초기화한다.
  */
-function resetHistory(){historyPeriod.value='all';historyStatus.value='all'}
+function resetHistory(){historyYear.value='all';historyMonth.value='all';historyStatus.value='all'}
 watch(()=>store.activeRequest,()=>{file.value=null;fileError.value='';reply.value=''})
 let generation=0
 onBeforeUnmount(()=>generation++)
@@ -175,7 +177,7 @@ async function template(){await store.run(async()=>{const blob=await store.api('
       <div class="org-history-toolbar">
       <div class="org-section-heading"><h2><span data-copy-key="organizationText.text007">{{ copy.organizationText.text007 }}</span></h2><span class="muted"><span data-copy-key="organizationText.text008">{{ copy.organizationText.text008 }}</span> {{historyRows.length}}<span data-copy-key="organizationText.text003">{{ copy.organizationText.text003 }}</span></span></div>
       <div class="org-history-tabs" role="group" aria-label="제출 구분"><button :aria-pressed="historyType==='monthly'" :class="{active:historyType==='monthly'}" @click="historyType='monthly'"><span data-copy-key="organizationText.text009">{{ copy.organizationText.text009 }}</span></button><button :aria-pressed="historyType==='annual'" :class="{active:historyType==='annual'}" @click="historyType='annual'"><span data-copy-key="organizationText.text010">{{ copy.organizationText.text010 }}</span></button></div>
-      <div class="org-history-filters"><label><span data-copy-key="organizationText.text011">{{ copy.organizationText.text011 }}</span><select v-model="historyPeriod"><option value="all">전체 연월</option><option v-for="period in historyPeriods" :key="period" :value="period">{{period}}</option></select></label><label><span data-copy-key="organizationText.text012">{{ copy.organizationText.text012 }}</span><select v-model="historyStatus"><option value="all">전체 상태</option><option v-for="value in historyStatuses" :key="value" :value="value">{{historyStatusLabel(value)}}</option></select></label><button class="org-link-button" @click="resetHistory"><span data-copy-key="organizationText.text013">{{ copy.organizationText.text013 }}</span></button></div>
+      <div class="org-history-filters"><div class="org-history-period"><span data-copy-key="organizationText.text011">{{ copy.organizationText.text011 }}</span><PSelect v-model="historyYear" class="mg-month-toggle mg-year-toggle" aria-label="대상 연도 선택" :options="historyYearOptions" option-label="label" option-value="value" /><PSelect v-if="historyType!=='annual'" v-model="historyMonth" class="mg-month-toggle" aria-label="대상 월 선택" :options="historyMonthOptions" option-label="label" option-value="value" /></div><div class="org-history-period"><span data-copy-key="organizationText.text012">{{ copy.organizationText.text012 }}</span><PSelect v-model="historyStatus" class="mg-month-toggle org-status-toggle" aria-label="처리 상태 선택" :options="historyStatusOptions" option-label="label" option-value="value" /></div><button class="org-history-reset" :disabled="historyYear==='all'&&historyMonth==='all'&&historyStatus==='all'" @click="resetHistory"><span data-copy-key="organizationText.text013">{{ copy.organizationText.text013 }}</span></button></div>
       </div>
       <div v-overlay-scroll class="org-table-scroll" role="region" v-table-viewport="64" aria-label="제출 이력" tabindex="0"><table class="org-history-table"><thead><tr><th><span data-copy-key="organizationText.text014">{{ copy.organizationText.text014 }}</span></th><th><span data-copy-key="organizationText.text015">{{ copy.organizationText.text015 }}</span></th><th><span data-copy-key="organizationText.text016">{{ copy.organizationText.text016 }}</span></th><th><span data-copy-key="organizationText.text017">{{ copy.organizationText.text017 }}</span></th></tr></thead><tbody><template v-for="s in historyRows" :key="s.id"><tr class="org-history-row" :class="{open:openHistoryId===s.id}" @click="toggleHistory(s.id)"><td><button class="org-history-toggle" :aria-expanded="openHistoryId===s.id" @click.stop="toggleHistory(s.id)">{{s.requestTitle}}</button></td><td>{{s.label}}</td><td>{{date(s.submittedAt)}}</td><td><span class="badge" :class="statusClass(historyState(s))">{{historyStatusLabel(historyState(s))}}</span></td></tr><tr v-if="openHistoryId===s.id" class="mg-expanded org-history-expanded"><td colspan="4" class="org-history-detail"><div class="org-history-card"><p v-if="s.reviewComment" class="org-rerequest-comment"><span data-copy-key="organizationText.text020">{{ copy.organizationText.text020 }}</span> {{s.reviewComment}}</p><CurrentSubmissionHistory :submission-id="String(s.id)" /></div></td></tr></template></tbody></table></div>
       <p v-if="!historyRows.length" class="muted org-empty"><span data-copy-key="organizationText.text021">{{ copy.organizationText.text021 }}</span></p>
