@@ -23,7 +23,7 @@ const store = useAppStore()
 const loading = ref(false), error = ref(''), workbook = ref(null), review = ref(null), details = ref(new Map()), active = ref('')
 const tip = ref(null), tipEl = ref(null), scroller = ref(null)
 // 소명 원문 표: 고른 칸('시트!셀'), 그 칸에 연결된 원문 행 키(특정 못 하면 null), 복사 안내 글.
-const picked = ref(''), pickedRow = ref(null), copyNote = ref(''), historyTable = ref(null), focusLocation = ref('')
+const picked = ref(''), pickedRow = ref(null), historyTable = ref(null), focusLocation = ref('')
 let XLSX = null, generation = 0
 onBeforeUnmount(() => generation++)
 
@@ -227,7 +227,7 @@ watch(() => [active.value, part.value, workbook.value], async () => {
 /** 소명 원문 표는 이 제출본의 변경 이력 전체(시트·묶음과 무관)를 서버 순서대로 보여 준다. 조직 제출본에만 쓴다. */
 const explanations = computed(() => props.submissionId ? explanationRows(props.changeHistory) : [])
 const showDate = value => (value ? (props.formatDate ? props.formatDate(value) : String(value)) : '—')
-function clearPick() { picked.value = ''; pickedRow.value = null; copyNote.value = ''; focusLocation.value = '' }
+function clearPick() { picked.value = ''; pickedRow.value = null; focusLocation.value = '' }
 // 같은 뷰어에서 이력이 바뀌면(다시 불러옴) 이전 선택을 지운다.
 watch(() => props.changeHistory, clearPick)
 
@@ -299,7 +299,8 @@ async function copyExplanations() {
     const selection = window.getSelection()
     selection?.removeAllRanges(); selection?.addRange(range)
   }
-  copyNote.value = copied ? '소명 원문 표를 복사했어요. 엑셀에 붙여넣으면 3열로 들어갑니다.' : '복사하지 못했어요. 표를 선택해 두었으니 Ctrl+C(⌘C)로 복사해 주세요.'
+  // 결과 안내는 화면 공통 토스트로 띄운다(표 위에 글이 끼어들어 자리가 밀리지 않게).
+  store.notify(copied ? '소명 원문 표를 복사했어요. 엑셀에 붙여넣으면 3열로 들어갑니다.' : '복사하지 못했어요. 표를 선택해 두었으니 Ctrl+C(⌘C)로 복사해 주세요.', copied ? 'info' : 'error')
 }
 
 /** 바뀐 칸 위에서만 말풍선을 띄운다(이벤트 위임). */
@@ -380,7 +381,6 @@ function placeTip(cx, cy) {
         <div><h4 id="wb-history-title">소명 원문</h4><span v-if="changeHistory" class="muted">이 제출본 {{ explanations.length }}건</span><span v-if="focusLocation" class="muted wb-focus-place"> · 소명 위치 {{ focusLocation }}</span></div>
         <button type="button" class="wb-copy" :disabled="!explanations.length" @click="copyExplanations">원문 표 복사</button>
       </div>
-      <p v-if="copyNote" class="muted wb-copy-note" role="status">{{ copyNote }}</p>
       <p v-if="!changeHistory" class="muted" role="status">소명 원문을 불러오는 중입니다…</p>
       <p v-else-if="!explanations.length" class="muted">이 제출본에 작성된 소명이 없습니다.</p>
       <div v-else class="wb-history-scroll">
@@ -458,7 +458,6 @@ function placeTip(cx, cy) {
 .wb-history-head h4 { margin:0; font-size:14px; }
 .wb-history-head span { font-size:12px; }
 .wb-copy { border:1px solid var(--line); background:#fff; border-radius:6px; padding:4px 10px; font-size:12px; }
-.wb-copy-note { margin:0; font-size:12px; }
 .wb-history-scroll { overflow:auto; max-height:320px; border:1px solid var(--line); border-radius:6px; }
 .wb-history-table { width:100%; min-width:520px; border-collapse:collapse; font-size:12px; text-align:left; }
 .wb-history-table th, .wb-history-table td { padding:6px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
