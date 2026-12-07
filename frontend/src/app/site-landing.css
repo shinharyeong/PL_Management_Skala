@@ -302,3 +302,32 @@
 #app .monthly-panel[data-page="monthly-request"] > .page-heading { margin: 0; align-items: flex-start; justify-content: flex-start; align-self: stretch; }
 #app .monthly-panel[data-page="monthly-request"] > .page-heading > h1 { position: static !important; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal; font-size: 18px; line-height: 28px; }
 #app .back-link-hint { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* 월간·연간 관리: 동작 버튼과 반복되는 표 강조를 한 단계 낮춘다.
+   글자만 조정하고 버튼 클릭 영역·행 높이·숫자 크기는 유지한다. */
+:is(#app .main-content .monthly-panel,
+    #app .main-content .live-management[data-page="annual"],
+    #app .main-content .live-management[data-page="annual-request"]) .btn {
+  font-size:12px;
+  font-weight:500;
+}
+:is(#app .main-content .monthly-panel,
+    #app .main-content .live-management[data-page="annual"],
+    #app .main-content .live-management[data-page="annual-request"]) :is(.organization-progress-row .text-button, .mg-row-link, .badge, .organization-status) {
+  font-weight:500;
+}
+:is(#app .main-content .monthly-panel,
+    #app .main-content .live-management[data-page="annual"],
+    #app .main-content .live-management[data-page="annual-request"]) :is(.table-card-heading h2, .mg-section-heading h2) {
+  font-size:16px;
+  font-weight:500;
+}
+:is(#app .main-content .monthly-panel,
+    #app .main-content .live-management[data-page="annual-request"]) :is(.mg-field, .field > label) {
+  font-weight:500;
+}
+:is(#app .main-content .monthly-panel,
+    #app .main-content .live-management[data-page="annual"],
+    #app .main-content .live-management[data-page="annual-request"]) :is(.organization-progress, .mg-request-form) thead th {
+  font-weight:500;
+}

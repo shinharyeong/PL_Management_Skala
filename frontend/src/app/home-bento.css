@@ -160,3 +160,10 @@
 @media (prefers-reduced-motion: no-preference) {
   :is(#app .home-panel.home-live, .home-live.hp-summary-portal) :is(.hp-work-rail-button, .hp-recent-cell-list button) { transition: background-color .15s ease, color .15s ease; }
 }
+
+/* 넓은 창에서는 표만 늘어나지 않도록 분석 열에도 폭을 배분한다. */
+@container financial-overview (min-width:1200px) {
+  #app .home-panel.home-live .hp-overview-grid {
+    grid-template-columns:minmax(0,1fr) clamp(340px,32cqw,520px);
+  }
+}

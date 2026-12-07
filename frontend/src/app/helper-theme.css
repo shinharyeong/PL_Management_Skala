@@ -5,12 +5,22 @@
   --hl-line: #eceeed; --hl-soft: #f6f8f7; --hl-green: #0e8448; --hl-green-dark: #0b6b32; --hl-green-tint: #eef8f2;
 }
 
-/* 열기 버튼: 초록 원 + 부드러운 그림자, 올리면 살짝 떠오른다 */
-.hp-launch { width:56px; height:56px; background:var(--hl-green); box-shadow:0 6px 18px rgba(14,132,72,.32), 0 1px 3px rgba(16,24,20,.12); transition:transform .25s cubic-bezier(.22,1,.36,1), box-shadow .25s ease, background-color .2s ease; }
-.hp-launch:hover { transform:translateY(-2px) scale(1.04); background:var(--hl-green-dark); box-shadow:0 10px 26px rgba(14,132,72,.36), 0 2px 4px rgba(16,24,20,.12); }
-.hp-launch:active { transform:scale(.96); }
-.hp-launch span::after { background:var(--hl-green); transition:background-color .2s ease; }
-.hp-launch:hover span::after { background:var(--hl-green-dark); }
+/* 내용 영역을 덜 가리는 가장자리 탭 */
+.hp-launch {
+  right:0; bottom:22%; width:32px; height:104px; padding:10px 5px;
+  display:flex; flex-direction:column; justify-content:center; gap:7px;
+  border:1px solid #cbded2; border-right:0; border-radius:10px 0 0 10px;
+  background:#f5faf7; color:var(--hl-green-dark); box-shadow:0 2px 6px #142a1d0a;
+  transition:background-color .15s ease, width .15s ease;
+}
+.hp-launch:hover { width:36px; background:var(--hl-green-tint); }
+.hp-launch:active { background:#e0f1e7; }
+.hp-launch .hp-launch-label {
+  display:block; width:auto; height:auto; border:0; padding:0; border-radius:0;
+  writing-mode:vertical-rl; white-space:nowrap; flex-shrink:0; font-size:12px; font-weight:500; line-height:1; letter-spacing:2px;
+}
+.hp-launch .hp-launch-label::after { content:none; }
+.hp-launch-icon { flex:none; }
 .hp-launch:focus-visible, .hp-panel button:focus-visible, .hp-panel input:focus-visible { outline:2px solid var(--hl-green); outline-offset:3px; }
 
 /* 패널: 흰 카드, 큰 둥근 모서리, 은은한 그림자 */
@@ -63,4 +73,9 @@
   .hp-chat > .hp-bubble, .hp-chat > .hp-choices, .hp-busy::after { animation:none; }
   .hp-panel-motion-enter-active, .hp-panel-motion-leave-active, .hp-launch-motion-enter-active, .hp-launch-motion-leave-active { transition:opacity .01s; }
   .hp-panel-motion-enter-from, .hp-panel-motion-leave-to, .hp-launch-motion-enter-from, .hp-launch-motion-leave-to { transform:none; }
+}
+
+@media(max-width:640px) {
+  .hp-launch { right:0; bottom:20%; }
+  .hp-panel { right:8px; bottom:8px; width:calc(100vw - 16px); height:min(440px,70dvh); border-radius:18px; }
 }
