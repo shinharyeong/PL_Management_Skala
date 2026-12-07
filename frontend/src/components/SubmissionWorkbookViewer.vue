@@ -117,6 +117,18 @@ const grid = computed(() => {
     .map(r => textPixels(cellText(ws[XLSX.utils.encode_cell({ r, c })])) + 6)))
   const cols = shownCols.map(c => ({ index: c, letter: XLSX.utils.encode_col(c),
     width: colInfo[c]?.width || colInfo[c]?.wch || colInfo[c]?.wpx ? columnPixels(colInfo[c]) : fit(c) }))
+  // 오른쪽 칸이 차 있어 옆으로 이어 보일 수 없는 글자(산출근거 등)가 잘리지 않게, 그 열을 글 길이만큼(최대 TEXT_MAX) 넓힌다.
+  // 상한을 넘는 글은 아래 칸 그리기에서 줄바꿈한다. 빈 오른쪽 칸으로 이어지는 제목 줄은 넓히지 않는다.
+  cols.forEach((col, i) => {
+    const next = cols[i + 1]
+    const needed = Math.max(0, ...shownRows.map(r => {
+      const key = `${r},${col.index}`, cell = ws[col.letter + (r + 1)], text = cellText(cell)
+      if (!text || cell?.t === 'n' || text.includes('\n') || spans.has(key) || covered.has(key)) return 0
+      if (next && !cellText(ws[next.letter + (r + 1)]) && !changes.value.has(`${active.value}!${next.letter}${r + 1}`)) return 0
+      return textPixels(text)
+    }))
+    if (needed > col.width) col.width = Math.min(TEXT_MAX, needed)
+  })
   // 항목명 열 고정: 첫 숫자 열 앞의 글자 열들을 왼쪽에 붙여 둔다(너무 넓으면 고정하지 않는다).
   const firstNumber = answer?.kind === 'answer' ? 0 : cols.findIndex(col => shownRows.some(r => ws[col.letter + (r + 1)]?.t === 'n'))
   let pin = firstNumber > 0 ? firstNumber : 0, left = 36
@@ -140,7 +152,9 @@ const grid = computed(() => {
           room += next.width; colspan++
         }
       }
+      const room = cols.slice(i, i + colspan).reduce((sum, item) => sum + item.width, 0)
       cells.push({ addr, text, numeric: cell?.t === 'n', rowspan: span?.rowspan || 1, colspan, merged: !!span, change,
+        wrap: !span && cell?.t !== 'n' && !text.includes('\n') && textPixels(text) > room,
         left: col.left, edge: i < pin && i + colspan >= pin })
       i += colspan - 1
     }
@@ -189,6 +203,8 @@ async function load() {
 }
 watch(() => [props.submissionId, props.fileUrl], load, { immediate: true })
 
+/** 잘리는 글자 열을 넓힐 때의 최대 폭(px). 이보다 긴 글은 칸 안에서 줄바꿈한다. */
+const TEXT_MAX = 480
 /** 글자 폭 어림값(px): 한글 등 넓은 글자 13px, 나머지 8px, 칸 안쪽 여백 12px. */
 function textPixels(text) {
   let width = 12
@@ -369,7 +385,7 @@ function placeTip(cx, cy) {
           <tbody>
             <tr v-for="row in grid.rows" :key="row.no" :class="{ 'wb-row-changed': row.changed, 'wb-frozen': row.top !== undefined }" :style="{ height: row.height + 'px', '--top': row.top !== undefined ? row.top + 'px' : undefined }">
               <th>{{ row.no }}</th>
-              <td v-for="cell in row.cells" :key="cell.addr" :rowspan="cell.rowspan > 1 ? cell.rowspan : undefined" :colspan="cell.colspan > 1 ? cell.colspan : undefined" :title="!cell.change && cell.text.length > 12 ? cell.text : undefined" :data-addr="cell.change ? cell.addr : undefined" :tabindex="cell.change && submissionId ? 0 : undefined" :style="cell.left !== undefined ? { '--left': cell.left + 'px', paddingLeft: cell.label ? 6 + cell.depth * 10 + 'px' : undefined } : undefined" :class="{ 'wb-label': cell.label, 'wb-pin': cell.left !== undefined, 'wb-pin-edge': cell.edge, 'wb-num': cell.numeric, 'wb-merged': cell.merged, 'wb-wide': cell.merged && cell.colspan > 3, 'wb-multiline': cell.text.includes('\n'), 'wb-changed': cell.change && cell.change.kind !== 'source', 'wb-source': cell.change?.kind === 'source', 'wb-unanswered': cell.change && cell.change.kind !== 'source' && cell.change.answerState === 'UNANSWERED', 'wb-picked': cell.change && picked === `${active}!${cell.addr}` }" :aria-label="cell.change ? `${cell.addr} 바뀐 칸, ${cell.change.name}` : undefined">{{ cell.text }}</td>
+              <td v-for="cell in row.cells" :key="cell.addr" :rowspan="cell.rowspan > 1 ? cell.rowspan : undefined" :colspan="cell.colspan > 1 ? cell.colspan : undefined" :title="!cell.change && cell.text.length > 12 ? cell.text : undefined" :data-addr="cell.change ? cell.addr : undefined" :tabindex="cell.change && submissionId ? 0 : undefined" :style="cell.left !== undefined ? { '--left': cell.left + 'px', paddingLeft: cell.label ? 6 + cell.depth * 10 + 'px' : undefined } : undefined" :class="{ 'wb-label': cell.label, 'wb-pin': cell.left !== undefined, 'wb-pin-edge': cell.edge, 'wb-num': cell.numeric, 'wb-merged': cell.merged, 'wb-wide': cell.merged && cell.colspan > 3, 'wb-multiline': cell.text.includes('\n'), 'wb-wrap': cell.wrap, 'wb-changed': cell.change && cell.change.kind !== 'source', 'wb-source': cell.change?.kind === 'source', 'wb-unanswered': cell.change && cell.change.kind !== 'source' && cell.change.answerState === 'UNANSWERED', 'wb-picked': cell.change && picked === `${active}!${cell.addr}` }" :aria-label="cell.change ? `${cell.addr} 바뀐 칸, ${cell.change.name}` : undefined">{{ cell.text }}</td>
             </tr>
           </tbody>
         </table>
@@ -443,6 +459,8 @@ function placeTip(cx, cy) {
 .wb-grid td.wb-merged.wb-wide { text-align:left; }
 /* 엑셀에서 Alt+Enter로 줄을 나눈 글자(산출근거 등)는 엑셀처럼 여러 줄로 보여 준다. */
 .wb-grid td.wb-multiline { white-space:pre-line; vertical-align:top; padding-top:2px; padding-bottom:2px; }
+/* 넓혀도 다 안 들어가는 긴 글은 칸 안에서 줄을 나눠 끝까지 보여 준다. */
+.wb-grid td.wb-wrap { white-space:normal; overflow-wrap:anywhere; text-overflow:clip; vertical-align:top; padding-top:2px; padding-bottom:2px; }
 /* 바뀐 줄은 옅게 칠하고 행 번호에 표시해, 넓은 시트에서도 어느 줄인지 먼저 보이게 한다. */
 .wb-grid tr.wb-row-changed td { background:#ffeeee; }
 .wb-grid tr.wb-row-changed th { background:#d22030; color:#fff; font-weight:700; }
