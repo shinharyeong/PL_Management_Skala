@@ -452,7 +452,7 @@
 #app .main-content:not(.home-overview) .org-section-heading:has(#org-open-title) { box-sizing: border-box; min-height: 53px; padding: 2px 0 12px; align-items: center; }
 
 /* 요청함 카드: 알림 모아보기 카드와 같은 문법. 흰 카드 + 종류 색의 옅은 테두리, 종류는 색 글자,
-   회신 기한은 아래 구분선 뒤 오른쪽. 제출=초록, 소명=파랑, 재제출=빨강(알림의 제출·소명 도착·기한 경과와 같은 색) */
+   수신 시각·회신 기한은 아래 구분선 뒤 오른쪽. 제출=초록, 소명=파랑, 재제출=빨강(알림의 제출·소명 도착·기한 경과와 같은 색) */
 #app .main-content:not(.home-overview) .org-live .task-request-grid .org-request-card {
   --request-color: #0e8448; --request-tint: #eef8f2;
   padding: 16px; gap: 14px; background: #ffffff;
@@ -476,8 +476,9 @@
 #app .main-content:not(.home-overview) .org-live .task-request-grid .org-rerequest-comment { padding: 10px 12px; border: 0; border-radius: var(--lp-radius-sm); background: var(--request-tint); color: var(--lp-ink); font-size: 12px; line-height: 1.6; }
 #app .main-content:not(.home-overview) .org-live .task-request-grid .org-rerequest-comment strong { color: var(--request-color); font-weight: 700; }
 #app .main-content:not(.home-overview) .org-live .task-request-grid .org-rerequest-comment p { margin: 4px 0 0; }
-#app .main-content:not(.home-overview) .org-live .org-request-due { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; width: 100%; margin: auto 0 0; padding-top: 10px; border-top: 1px solid var(--lp-line); font-size: 12px; color: var(--lp-ink-3); }
-#app .main-content:not(.home-overview) .org-live .org-request-due time { font-weight: 600; color: var(--lp-ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#app .main-content:not(.home-overview) .org-live .org-request-times { display: grid; gap: 4px; width: 100%; margin: auto 0 0; padding-top: 10px; border-top: 1px solid var(--lp-line); }
+#app .main-content:not(.home-overview) .org-live .org-request-time { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0; font-size: 12px; color: var(--lp-ink-3); }
+#app .main-content:not(.home-overview) .org-live .org-request-time time { font-weight: 600; color: var(--lp-ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #app .main-content:not(.home-overview) .org-live .org-request-due.overdue,
 #app .main-content:not(.home-overview) .org-live .org-request-due.overdue time { color: #d12c38; }
 @media (prefers-reduced-motion: reduce) { #app .main-content:not(.home-overview) .org-live .task-request-grid .org-request-card { transition: none; } }

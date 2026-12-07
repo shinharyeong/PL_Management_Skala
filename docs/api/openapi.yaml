@@ -3847,6 +3847,11 @@ paths:
                           - type: 'null'
                         dueAt:
                           $ref: '#/components/schemas/Timestamp'
+                        receivedAt:
+                          description: 조직이 이 요청을 받은 시각. 제출 요청은 발송 시각(추가 발송이면 조직별 발송 시각), 재제출은 반려 시각, 소명 요청은 가장 최근 소명 요청 시각.
+                          oneOf:
+                          - $ref: '#/components/schemas/Timestamp'
+                          - type: 'null'
                         message:
                           type: [string, "null"]
                           description: 이 조직에 보낸 제출 요청 메시지. 추가 발송 시 조직별 메시지.
