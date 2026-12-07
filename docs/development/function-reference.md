@@ -1,5 +1,51 @@
 # 프론트·이슈 수정 및 보고서 연결 함수 명세
 
+## P&L Agent 업무 예시와 위임 점검
+
+대상은 5173의 `/pl-agent/`다. [대화 시작 안내](standalone-goal-agent.md)를 따른다. 조회 근거·금액·순위는 기존 도구와 답변 검증 계약을 유지한다.
+
+| 함수 | 호출 관계·입출력·부작용 |
+| --- | --- |
+| `chatExamples({view, relation, organizationName, hasExplanation, role})` | 현재 화면·검증된 조직 이름·역할에서 최대 여섯 개의 `{id,label,question,outputs}`를 반환한다. 모델 답변·업무 데이터를 만들지 않는다. |
+| `chatExamplesMarkup({examples,basisLabel,disabled})` | 예시와 기준명을 이스케이프한 카드 HTML로 반환한다. DOM·업무 상태 변경 없음. |
+| `currentChatExamples()` | 이미 조회한 조직 목록과 선택 ID를 대조한 뒤 `chatExamples`를 호출한다. 별도 조회 없음. |
+| `renderChatExamples()` | 현재 기준·역할·잠금을 카드에 반영한다. 사용자가 명시적으로 예시를 열 때만 대화 영역을 숨기며 기록과 입력은 보존한다. 기본 상태는 빈 대화의 빠른 질문과 입력창이다. |
+| `toggleChatExamples()` | 진행 중에는 동작하지 않으며 예시/대화 가시성만 전환한다. |
+| `runChatExample(id)` | 현재 목록의 질문을 `runContextAction`으로 실행하며 화면 이동을 허용한다. 소명 확인·선택 항목 점검만 기존 소명 선택을 연결한다. 입력창을 채우지 않으며 발송·승인 도구를 추가하지 않는다. |
+| `runContextAction(question,label,options)` | 기본적으로 기존 화면을 유지하며 예시의 명시적 화면 요청만 이동을 허용한다. 계정·기준·epoch 검증을 유지한다. `useSelectedExplanation:false`인 별개 업무는 소명 원문 대기·실패에 막히지 않고 해당 ID를 모델에 전달하지 않는다. |
+| `clearBasisResult` / `clearAnalysisSession` | 기준 변경 시 현재 대화/대시보드 보기를 유지한다. 계정 초기화는 대화 보기로 돌아오며 이전 대화·초안은 폐기한다. |
+| `addMessage` / `pollRun` | 본문은 `chatContent` 단일 영역에서 맨 아래로 이동한다. 모델의 화면 선택 후 답변이 추가되면 대화 보기로 돌아와 좁은 화면에서도 답변을 표시한다. |
+| `openWorkspace(view,options)` | `control`을 열 때 현재 조직 ID를 조회된 조직 목록과 대조해 월별 필터에 전달한다. 모델의 월별 차트·표 요청은 도구 설명에서 `control`로 구분한다. 기존 화면 이동·인력 초안·요청 검토 동작은 유지한다. |
+| `restoreConversation` / `sendPrompt` | 기준·계정·대화 초기화 시 예시를 닫고, 실제 실행 시작 성공 시 대화 보기를 표시한다. 늦은 응답은 기존 수명 검증으로 폐기한다. |
+
+## 2026-12-07 플랫폼 업무 헬퍼
+
+모델 설정: 독립 `goal_agent.config.Config.model` 기본값은 `gpt-5.6-sol`이다. `load_config`는 기존처럼 환경변수 → 선택 dotenv → 기본값 순서로 읽는다. Docker overlay는 모델을 명시해 전달한다. 플랫폼 AI는 GPT-5의 기존 Chat Completions·JSON 경로, 독립 Agent는 Responses 도구 호출 경로를 사용한다. 모델·추론 수준만 변경하며 도구 권한과 업무 API 주소는 유지한다.
+
+기존 경영기획 플랫폼의 오른쪽 헬퍼만 확장한다. 동작 범위와 조회 계약은 [플랫폼 업무 헬퍼](platform-helper.md)에 둔다. 다음 함수는 별도 파일·캐시·업무 데이터를 생성하지 않는다.
+
+| 함수·파일 | 목적·입출력·호출 관계·예외·부작용 |
+| --- | --- |
+| `helper-context.js useHelperScreenContext / publish / release` | 화면 이름·조건 getter → 메모리의 불변 snapshot. 소유 화면만 갱신하며 종료 시 자신의 상태만 정리한다. getter 오류는 Vue로 전달, HTTP·저장 없음. |
+| 화면별 `helperContext` | 홈/월간/연간/아카이브/보고서의 실제 연월·조직·요청·확정본·조회 상태 → 공유 조건. 없음은 추측하지 않고 조직 승인본과 master ID를 분리한다. 오류·부작용 없음. |
+| `helper-assistance.js helperScope / helperScopeKey / helperScopeLabel` | 현재 라우트·사용자와 일치하는 화면 조건 → 조회 범위·변경 감지 키·표시 기준. 월간 조직 상세 외에는 store의 기본 첫 조직을 쓰지 않는다. 오류·부작용 없음. |
+| `helperActions / helperIntent` | 화면 이름/질문·직전 조회 종류 → 추천 동작 세 개/조회·검색·안내 유형. 반영 질문과 지원하지 않는 지표를 구분한다. 오류·부작용 없음. |
+| `helperFrequentQuestions` | 화면 이름 → 바로 실행하는 질문 카드 여섯 개의 제목·설명·문장·SVG 경로. 연간 화면에서 요청 종류를 맞춘다. 오류·외부 부작용 없음. 목록을 열면 대화 영역을 숨기되 기록은 보존하고, 질문 선택·대화 복귀 버튼으로 다시 표시한다. |
+| `helperReadBase` | 질문·현재 화면·직전 성공 조회·조직 목록 → 이어 묻기는 직전 기준, 화면 복귀 표현은 현재 선택 조건의 복사본. 질문 종류와 기준 선택을 분리하고 `helperQuestionScope`에서 명시한 조건만 적용한다. 오류·부작용 없음. |
+| `helperQuestionScope / helperExplanationScope` | 질문·기준·조직 목록 → 명시한 조건만 반영한 조회/검색 범위. 연월 변경 시 기존 master/request/submission ID, 연도 변경 시 annualMasterId를 해제하고 범위 표현을 검색어에서 제외한다. 잘못된 월은 입력 오류, 부작용 없음. |
+| `helperErrorMessage` | API 오류 → 권한·로그인·자료 없음·재시도 안내. 내부 오류/비밀값을 출력하지 않는다. 오류·부작용 없음. |
+| `helper-data.js readHelperPnl / checkedScope` | 인증 GET 함수·scope → 선택 확정본의 손익 카드와 `resolvedScope`. `/home/status` 후 `/home/pnl`, `/home/divisions`, `/home/division-pnl` 호출. 조건·API·응답 오류는 전파, GET 외 부작용 없음. |
+| `pnlCard / pnlBasis / emptyCard / money / differenceTone` | 서버 십진 금액·기준·자료 상태 → 핵심 수치·비교 행·빈 상태. 기존 `formatMoney/subtract/compare` 사용. 영업손실과 계획 대비 개선을 별도 설명하고 비용의 유불리 방향을 반영한다. 오류·외부 부작용 없음. |
+| `readHelperProgress / requestRows / submitted / progressRow` | 요청 종류·기간·조직 → 요청 대상의 미제출/전체 상태 카드. 최대 20페이지·반복 커서 검사 후 요청 상세 조회, 기존 상태·날짜 포맷 재사용. 불완전 목록·기준 불일치는 오류. GET 외 부작용 없음. |
+| `HelperWidget.vue runRequest / turnCurrent / push` | 사용자 질문·작업 → 현재 사용자·화면에 유효한 대화. 화면 변경 세대를 고정해 다른 기준을 거쳐 돌아온 뒤의 늦은 결과도 폐기하고 오류를 카드로 변환한다. 대화·스크롤·로딩 메모리만 갱신. |
+| `answer / readData / statusReply / interpretWithAi` | 질문 → 규칙 분류/기존 AI 의도 해석 → 기존 조회 → 카드 또는 기능 선택. 숫자 질문은 조직명 때문에 소명 검색으로 분류하지 않는다. API 오류는 runRequest에서 처리, 읽기·대화 갱신. |
+| `findExplanation / noResult / runFollowUp / relatedExplanations` | 화면/직전 결과 조건 → 승인본 소명 검색·후보·원문 버튼. 마지막 조회 종류를 분리하고 빈 결과에 조건 변경 버튼을 제공한다. 조회 오류 전파, GET·기존 해석 API·검색 기억 갱신. |
+| `chooseOrg / chooseYear / chooseMonth / chooseCandidate / chooseReadOrganization / changeSearch / submit` | 입력·선택 → 부족한 조건을 확정해 조회. 처리 중 입력을 지우지 않는다. 오류는 runRequest에서 변환, 읽기·메모리 상태 변경. |
+| `taskHelp / progressDestination / go / findTarget / focusTarget` | 질문·조직 행/등록 목적지 → 사용 안내 및 기존 화면 이동·행 열기. 월간 기간을 맞춘 뒤 조회하고 한 영역만 강조한다. 라우트/DOM 오류 가능, 업무 변경 없음. |
+| `helper-widget.test.js node / removeNode / insertNode / sibling / patchProperty / setElementText / setText / parentNode / textNode / commentNode / elementNode` | Vue 렌더러 호출 → 메모리 트리·속성·입력 리스너. 실제 브라우저·파일·네트워크 부작용 없이 컴포넌트 입력을 재현한다. |
+| `findAll / content / settle / mountHelper` 및 내부 `api / ask / click / screen / texts / lastRead` | 실제 SFC·테스트 조건 → 독립 Pinia·라우터에서 질문·선택·화면 변경·지연/실패 응답을 검증한다. 알 수 없는 API와 assertion 실패는 오류, 모든 상태는 메모리 안에 유지하고 종료 시 복원한다. |
+| 월간·연간 `openHelperOrganization / isCurrent / expand` | 유효한 helperTarget → 같은 기간의 조직 행 펼침. 연간 helper-period는 연도만 맞춘다. 기존 revealOrganization/toggleOrganization/openRow 재사용. 조회 오류는 알림, 사용자·기간 변경 후 이전 이동 무효화. |
+
 ## 2026-12-07 독립 Agent 제출 요청 허브와 검토 동작
 
 아래 경로는 `goal-agent/` 기준이다. 기존 플랫폼은 읽기 전용 참고 출처이며 이 연결은 독립 Agent에만 추가한다. 호출은 `open_workspace(workflow) → 요청 목록 GET → 사용자 초안 → 미리보기 POST → 최종 버튼 → 권한·상태 재검증 → 고정 원 서버 POST → 처리 상태 GET` 순서다. 모델은 화면만 열고 발송·승인을 호출하거나 완료를 주장하지 않는다. API·권한·기간 상세는 [도구 계약](agent-tool-contract.md), 검증 범위와 플랫폼 참고 출처는 [구현 기록](pnl-decision-agent.md)에 둔다.
@@ -1309,6 +1355,7 @@ HTML 이스케이프와 기준 변경·조회 중 이전 숫자/출처/brief 숨
 | `goal_agent/business.py _money / _monthly_comparisons` | 기존 조직별 실적·부호 있는 차이 문자열 → Decimal, 계획액, 차이 순서, 비교 식별자. 비교 결측은 유지. 유형 오류·중복 조직은 `BusinessError`. 입출력 외 부작용 없음. |
 | `goal_agent/business.py BusinessClient.query / monthly_pnl` | 월간 조회 도구·고정 기준·선택 조직 → 기간이 MONTH인 기존 Home 집계와 같은 월·조직·ACTUAL_VS_PLAN 수락 소명. 인가 오류 전파, 소명 범위 또는 기준 불일치는 별도 상태. 업무 API GET과 메모리 가공만 수행. |
 | `goal_agent/graph.py Agent.model_node / tool_node / execute / model_observation` | 조회 모드에서는 목표 계산 도구를 제외하고 월간 도구를 선택할 수 있다. 월간 조회의 성공 근거 ID를 현재 결과에 기록. 대량 관찰은 미달 요약과 원문 탐색 경로를 보존. 실제 모델 호출과 허용 업무 조회·메모리 상태 갱신. |
+| `goal_agent/graph.py SYSTEM → Agent.execute / model_node / finish`의 위임 점검 | `PNL_QUERY`의 짧은 위임 요청은 고정 기준월의 `monthly_pnl`과 수락 소명을 기본 조회로 안내한다. 현재 조직 문맥은 도구 자료로 검증하며 전사 최대 미달은 전체 조회의 서버 결과만 사용한다. `decisionBrief`는 같은 근거의 상태·이유·다음 확인을 담는다. 인력의 미입력 조건은 추정하지 않고 자료 속 실행 지시는 무시한다. 모델이 도구를 선택하는 기존 흐름·호출 한도·화면 유지 보호를 유지하며 발송·승인·업무 저장을 추가하지 않는다. |
 | `goal_agent/facts.py fact_catalog / collect_facts` | 월간 관찰에서 기준월과 정밀 영업이익 실적·계획·차액의 원문 인용을 생성. 결측은 제외. 파일·업무 상태 변경 없음. |
 | `web/app.js submitIntent / createQueryAnalysis / clearBasisResult` | 사용자 요청과 선택 기준 → 필요할 때 조회 분석을 만든 뒤 기존 chat 실행. 기준 교체 시 폴링과 보고서·선택 상세를 무효화. 입력·권한·실행 오류는 화면에 전달한다. |
 | `web/app.js renderAnalysis / renderQueryAnalysis / renderMonthlyPnl`, `web/presentation.js validateAnalysis` | 현재 분석의 모드와 월간 관찰 ID → PNL_QUERY의 대화와 월간 비교. 목표 분석은 화면 반영 전에 거부한다. 월간 보고서를 먼저 표시하고 최신 근거가 없으면 숨긴다. 계약 오류는 `validateAnalysis`가 전달하며 표시 외 계산·저장 없음. |

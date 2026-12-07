@@ -26,6 +26,7 @@ import * as workflowView from './workflow-view.js';
 import * as requestCenterView from './request-center-view.js';
 import * as workspaceArchive from './workspace-archive.js';
 import * as workspaceArchiveView from './workspace-archive-view.js';
+import * as chatExampleView from './chat-examples.js';
 
 const appSource = readFileSync(new URL('./app.js', import.meta.url), 'utf8');
 const initialHtml = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
@@ -185,7 +186,7 @@ function harness({ storage = memoryStorage() } = {}) {
   /** 목적: 선택 옵션 대역 생성. Args: label, value. Returns: 옵션 객체. Raises: 없음. Side Effects: 메모리 생성. */
   function Option(label, value = '') { this.textContent = label; this.value = value; }
   const context = vm.createContext({ ...presentation, ...numbers, ...review, ...templates, ...monthlyPnl, ...pnlAnswerData, ...explanationAnswerData, ...pnlAnswerView,
-    ...dashboardView, ...followup, ...monthlyReport, ...workforceView, ...workforceState, ...workforceMoney, ...workforceProfit, ...workforceChat, ...workforceAnswerView, ...workforceScenario, ...workforceExecutiveReport, ...workflowView, ...requestCenterView, ...workspaceArchive, ...workspaceArchiveView,
+    ...dashboardView, ...followup, ...monthlyReport, ...workforceView, ...workforceState, ...workforceMoney, ...workforceProfit, ...workforceChat, ...workforceAnswerView, ...workforceScenario, ...workforceExecutiveReport, ...workflowView, ...requestCenterView, ...workspaceArchive, ...workspaceArchiveView, ...chatExampleView,
     esc: presentation.escapeHtml, document, request, Option, structuredClone, AbortController, URLSearchParams,
     window: { confirm: () => true }, navigator: {}, localStorage: storage,
     /** 목적: 독립 모듈로 검증하는 집중 보기 수명 대역. Args: 없음. Returns: 닫기 인터페이스. Raises: 없음. Side Effects: 없음. */
@@ -1530,6 +1531,206 @@ test('조직 노드 선택 후 대화의 분석·관련 소명 칩은 빈 입력
   assert.ok(h.calls.every(call => /^\/api\/(?:analyses\/[^/]+\/chat|runs\/[^/]+)$/.test(call.path)));
 });
 
+test('처음에는 대화와 바로 질문이 보이고 업무 예시는 명시적으로 열어야 한다', async () => {
+  const h = harness(); preparePnlHome(h);
+  assert.equal(h.app.workspace.surface, 'chat');
+  assert.match(initialHtml, /<body\b[^>]*data-workspace-surface="chat"/);
+  assert.equal(h.document.getElementById('chatExamples').hidden, true);
+  assert.equal(h.document.getElementById('workGrid').dataset.chatExamplesOpen, 'false');
+  assert.equal(h.document.getElementById('chatLog').attributes['aria-live'], 'polite');
+  assert.equal(h.document.getElementById('chatEmpty').hidden, false);
+  assert.equal(h.document.getElementById('intentInput').disabled, false);
+  const quick = h.document.querySelectorAll('[data-chat-quick]');
+  assert.equal(quick.length, 3);
+  assert.ok(quick.every(button => !button.disabled));
+  assert.deepEqual(quick.map(button => button.dataset.chatExample), ['checkup', 'gap', 'trend']);
+  h.document.emit('click', h.document.getElementById('chatExamplesToggle')); await nextTurn();
+  assert.equal(h.document.getElementById('chatExamples').hidden, false);
+  assert.equal(h.document.getElementById('workGrid').dataset.chatExamplesOpen, 'true');
+  h.app.restoreConversation(null); h.app.setBusy(false);
+  assert.equal(h.document.getElementById('chatExamples').hidden, true);
+  assert.equal(h.document.getElementById('chatEmpty').hidden, false);
+  assert.equal(h.calls.length, 0);
+});
+
+test('바로 질문 버튼은 예시 목록 없이 실행하고 완료 답변을 대화에 유지한다', async () => {
+  const h = harness(); preparePnlHome(h);
+  const quick = h.document.querySelectorAll('[data-chat-quick]').find(button => button.dataset.chatExample === 'checkup');
+  const input = h.document.getElementById('intentInput'); input.value = '아직 작성 중인 질문';
+  prepareContextAnswer(h, 'run-quick-checkup');
+  h.document.emit('click', quick); await nextTurn();
+  assert.equal(h.app.workspace.surface, 'chat');
+  assert.equal(h.document.body.dataset.workspaceSurface, 'chat');
+  assert.equal(h.document.getElementById('chatExamples').hidden, true);
+  assert.equal(h.document.getElementById('workGrid').dataset.chatExamplesOpen, 'false');
+  assert.equal(h.document.getElementById('chatEmpty').hidden, true);
+  assert.equal(h.document.getElementById('extraMessages').childElementCount, 2);
+  assert.equal(input.value, '아직 작성 중인 질문');
+  assert.equal(h.calls.filter(call => call.path.endsWith('/chat')).length, 1);
+});
+
+test('업무 예시는 기존 대화를 가리고 닫으면 같은 대화와 입력 초안을 보존한다', async () => {
+  const h = harness(); preparePnlHome(h);
+  const input = h.document.getElementById('intentInput'); input.value = '이어서 작성 중인 질문';
+  const history = h.document.getElementById('extraMessages');
+  const prior = h.document.createElement('div'); prior.textContent = '이미 확인한 손익 답변'; history.append(prior);
+  h.app.setBusy(false);
+  const panel = h.document.getElementById('chatExamples');
+  const toggle = h.document.getElementById('chatExamplesToggle');
+  assert.equal(panel.hidden, true);
+  h.document.emit('click', toggle); await nextTurn();
+  assert.equal(panel.hidden, false);
+  assert.equal(h.document.getElementById('workGrid').dataset.chatExamplesOpen, 'true');
+  assert.equal(toggle.attributes['aria-expanded'], 'true');
+  assert.equal(history.children[0], prior);
+  assert.equal(input.value, '이어서 작성 중인 질문');
+  h.document.emit('click', toggle); await nextTurn();
+  assert.equal(panel.hidden, true);
+  assert.equal(h.document.getElementById('workGrid').dataset.chatExamplesOpen, 'false');
+  assert.equal(toggle.attributes['aria-expanded'], 'false');
+  assert.equal(history.children[0], prior);
+  assert.equal(input.value, '이어서 작성 중인 질문');
+  assert.equal(h.calls.length, 0);
+});
+
+test('월별 업무 예시는 입력을 보존하고 선택 조직을 관제 화면과 다음 예시로 이어간다', async () => {
+  const h = harness(); preparePnlHome(h);
+  await clickPnlHome(h, 'data-pnl-relation', 'organizations');
+  await clickPnlHome(h, 'data-pnl-organization', '7');
+  const input = h.document.getElementById('intentInput'); input.value = '내가 작성하던 후속 질문';
+  const example = h.document.querySelector('[data-chat-example="trend"]'); assert.ok(example);
+  const response = prepareContextAnswer(h, 'run-chat-example');
+  response.analysis.workspaceSelection = { view: 'control', selectedRunId: response.id, scenarios: [] };
+  await clickPnlHome(h, 'data-chat-example', example.dataset.chatExample);
+  const chat = h.calls.find(call => call.path.endsWith('/chat'));
+  assert.ok(chat); assert.match(chat.body.message, /합성사업부.*월별 계획/);
+  assert.notEqual(chat.body.preserveWorkspace, true);
+  assert.equal(chat.body.expectedRevision, 2);
+  assert.equal(input.value, '내가 작성하던 후속 질문');
+  assert.equal(h.document.getElementById('chatExamples').hidden, true);
+  assert.equal(h.app.state.run, null);
+  assert.equal(h.app.workspace.view, 'control');
+  assert.equal(h.app.workspace.surface, 'chat');
+  assert.equal(h.document.body.dataset.workspaceSurface, 'chat');
+  assert.equal(h.document.getElementById('chatEmpty').hidden, true);
+  assert.equal(h.document.getElementById('workGrid').dataset.chatExamplesOpen, 'false');
+  assert.equal(h.app.dashboard.context, null);
+  assert.equal(h.app.timeline.organizationId, '7');
+  h.document.emit('click', h.document.getElementById('chatExamplesToggle')); await nextTurn();
+  assert.match(h.document.getElementById('chatExamples').innerHTML, /합성사업부.*월별 계획/);
+  const organization = h.document.getElementById('timelineOrganization'); assert.ok(organization);
+  organization.value = '8'; h.document.emit('change', organization); await nextTurn();
+  assert.equal(h.app.timeline.organizationId, '8');
+  assert.match(h.document.getElementById('chatExamples').innerHTML, /합성지원부.*월별 계획/);
+  assert.doesNotMatch(h.document.getElementById('chatExamples').innerHTML, /합성사업부/);
+  assert.ok(h.calls.every(call => /^\/api\/(?:analyses\/[^/]+\/chat|runs\/[^/]+)$/.test(call.path)));
+});
+
+test('업무 예시는 선택 조직과 확정본에 맞춰 갱신되고 요청도 같은 조직을 따른다', async () => {
+  const h = harness(); const data = preparePnlHome(h);
+  await clickPnlHome(h, 'data-pnl-relation', 'organizations');
+  await clickPnlHome(h, 'data-pnl-organization', '7');
+  h.document.emit('click', h.document.getElementById('chatExamplesToggle')); await nextTurn();
+  if (h.document.getElementById('chatExamples').hidden) {
+    h.document.emit('click', h.document.getElementById('chatExamplesToggle')); await nextTurn();
+  }
+  assert.match(h.document.getElementById('chatExamples').innerHTML, /합성사업부/);
+  assert.match(h.document.getElementById('chatExamples').innerHTML, /합성 10월 확정본/);
+  const example = h.document.querySelector('[data-chat-example]'); assert.ok(example);
+  prepareContextAnswer(h, 'run-chat-example-organization');
+  await clickPnlHome(h, 'data-chat-example', example.dataset.chatExample);
+  const chat = h.calls.find(call => call.path.endsWith('/chat'));
+  assert.match(chat.body.message, /합성사업부/);
+  assert.match(chat.body.message, /"organizationId":"7"/);
+  h.document.getElementById('basisSelect').value = data.previousBasis.id;
+  h.app.dashboard.snapshot = data.previousSnapshot;
+  h.document.emit('click', h.document.getElementById('chatExamplesToggle')); await nextTurn();
+  assert.match(h.document.getElementById('chatExamples').innerHTML, /합성 9월 확정본/);
+  assert.doesNotMatch(h.document.getElementById('chatExamples').innerHTML, /합성 10월 확정본/);
+});
+
+test('모델 연결이 없거나 조회 중이면 업무 예시를 실행하지 않는다', async () => {
+  const h = harness(); preparePnlHome(h);
+  h.app.state.config.modelConfigured = false; h.app.setBusy(false);
+  const noModel = h.document.querySelector('[data-chat-example]'); assert.ok(noModel);
+  assert.equal(noModel.disabled, true);
+  h.document.emit('click', noModel); await nextTurn();
+  assert.equal(h.calls.length, 0);
+  h.app.state.config.modelConfigured = true; h.app.setBusy(true);
+  const busy = h.document.querySelector('[data-chat-example]'); assert.ok(busy);
+  assert.equal(busy.disabled, true);
+  h.document.emit('click', busy); await nextTurn();
+  assert.equal(h.calls.length, 0);
+});
+
+test('업무 예시 실행 중 계정이 해제되면 늦은 응답을 대화로 복원하지 않는다', async () => {
+  const h = harness(); preparePnlHome(h);
+  let resolve;
+  h.reply('/api/analyses/analysis-query/chat', new Promise(done => { resolve = done; }));
+  const example = h.document.querySelector('[data-chat-example]'); assert.ok(example);
+  await clickPnlHome(h, 'data-chat-example', example.dataset.chatExample);
+  assert.equal(h.calls.length, 1);
+  h.app.clearAnalysisSession();
+  resolve({ id: 'run-example-after-logout', status: 'QUEUED' }); await nextTurn();
+  assert.equal(h.app.state.actor, null); assert.equal(h.app.state.analysis, null); assert.equal(h.app.state.run, null);
+  assert.equal(h.document.getElementById('extraMessages').childElementCount, 0);
+  assert.ok(h.calls.every(call => !call.path.startsWith('/api/runs/')));
+});
+
+test('소명 원문 오류나 조회 중에도 월별·미달·인력 예시는 소명 식별자 없이 같은 조직을 조회한다', async () => {
+  for (const status of ['error', 'pending']) {
+    for (const id of ['trend', 'gap', 'workforce']) {
+      const h = harness(); preparePnlHome(h);
+      await clickPnlHome(h, 'data-pnl-organization', '7');
+      await clickPnlHome(h, 'data-pnl-relation', 'explanations');
+      await clickPnlHome(h, 'data-dashboard-case', '91');
+      let resolve;
+      if (status === 'pending') {
+        h.reply('/api/dashboard/explanations/91?year=2026&masterId=35&organizationId=7', new Promise(done => { resolve = done; }));
+        h.document.emit('click', h.document.getElementById('dashboardCaseRead')); await nextTurn();
+      } else h.app.dashboard.context.caseError = '원문 조회 실패';
+      const input = h.document.getElementById('intentInput'); input.value = '작성 중인 질문';
+      prepareContextAnswer(h, `run-example-${status}-${id}`);
+      await clickPnlHome(h, 'data-chat-example', id);
+      const chat = h.calls.find(call => call.path.endsWith('/chat'));
+      assert.ok(chat, `${status} / ${id}`);
+      assert.equal(chat.body.selectedExplanation, undefined);
+      assert.doesNotMatch(chat.body.message, /"explanationId"|"comparison"/);
+      assert.match(chat.body.message, /"organizationId":"7"/);
+      assert.equal(input.value, '작성 중인 질문');
+      assert.equal(h.app.state.run, null);
+      if (resolve) {
+        resolve({ masterId: '35', year: 2026, month: 10, organizationId: '7', explanationId: '91', comparison: 'ACTUAL_VS_PLAN', reason: '뒤늦게 확인된 수락 원문' });
+        await nextTurn();
+      }
+    }
+  }
+});
+
+test('선택 소명을 사용하는 소명·점검 예시는 원문 오류나 조회 중에 실행하지 않는다', async () => {
+  for (const status of ['error', 'pending']) {
+    for (const id of ['explanations', 'checkup']) {
+      const h = harness(); preparePnlHome(h);
+      await clickPnlHome(h, 'data-pnl-organization', '7');
+      await clickPnlHome(h, 'data-pnl-relation', 'explanations');
+      await clickPnlHome(h, 'data-dashboard-case', '91');
+      let resolve;
+      if (status === 'pending') {
+        h.reply('/api/dashboard/explanations/91?year=2026&masterId=35&organizationId=7', new Promise(done => { resolve = done; }));
+        h.document.emit('click', h.document.getElementById('dashboardCaseRead')); await nextTurn();
+      } else h.app.dashboard.context.caseError = '원문 조회 실패';
+      await clickPnlHome(h, 'data-chat-example', id);
+      assert.equal(h.calls.some(call => call.path.endsWith('/chat')), false, `${status} / ${id}`);
+      assert.match(h.document.getElementById('connectionMessage').textContent, /수락 원문.*재확인/);
+      assert.equal(h.app.state.run, null);
+      if (resolve) {
+        resolve({ masterId: '35', year: 2026, month: 10, organizationId: '7', explanationId: '91', comparison: 'ACTUAL_VS_PLAN', reason: '뒤늦게 확인된 수락 원문' });
+        await nextTurn();
+      }
+    }
+  }
+});
+
 test('모델 설정이 없으면 버튼 조회 오류를 보이고 작성 중인 입력을 보존한다', async () => {
   const h = harness(); preparePnlHome(h); h.app.state.config.modelConfigured = false;
   await clickPnlHome(h, 'data-pnl-relation', 'gap');
@@ -1869,7 +2070,7 @@ test('이전 인력 초안의 연도가 달라도 선택 홈 조직의 목업을
 
 test('대시보드와 대화 보기는 처리 중에도 입력·선택·결과 DOM을 보존한 채 전환한다', async () => {
   const h = harness(); preparePnlHome(h);
-  assert.equal(h.app.workspace.surface, 'dashboard');
+  assert.equal(h.app.workspace.surface, 'chat');
   await clickPnlHome(h, 'data-pnl-relation', 'organizations'); await clickPnlHome(h, 'data-pnl-organization', '7');
   const input = h.document.getElementById('intentInput'); input.value = '이 조직의 다음 달 조건을 작성 중';
   const message = h.document.createElement('p'); message.textContent = '이미 확인한 대화';
@@ -1901,6 +2102,7 @@ test('대시보드와 대화 보기는 처리 중에도 입력·선택·결과 D
 
 test('홈 관계는 대시보드에서 읽고 질문과 소명 선택은 같은 문맥의 대화 보기로 이어진다', async () => {
   const h = harness(); preparePnlHome(h);
+  await clickPnlHome(h, 'data-workspace-surface', 'dashboard');
   await clickPnlHome(h, 'data-pnl-relation', 'organizations'); await clickPnlHome(h, 'data-pnl-organization', '7');
   await clickPnlHome(h, 'data-pnl-relation', 'gap');
   assert.equal(h.app.workspace.surface, 'dashboard');
@@ -1921,34 +2123,40 @@ test('홈 관계는 대시보드에서 읽고 질문과 소명 선택은 같은 
   assert.equal(h.calls.length, 2);
 });
 
-test('대화에서 완료된 업무 화면 선택은 결과 보기로 돌아가고 기존 채팅 DOM을 유지한다', async () => {
+test('대화에서 업무 화면을 열어도 완료 답변은 대화 표면과 같은 스크롤 영역에 남는다', async () => {
   const h = harness(); preparePnlHome(h);
   await clickPnlHome(h, 'data-workspace-surface', 'chat');
   const chatLog = h.document.getElementById('chatLog'), input = h.document.getElementById('intentInput');
+  const chatContent = h.document.getElementById('chatContent'); chatContent.scrollHeight = 620;
   const response = completedRun('run-responsive-view');
   response.analysis.workspaceSelection = { view: 'organizations', selectedRunId: response.id };
   response.answer = '조직별 비교를 열었습니다.';
   h.app.state.run = { id: response.id, analysisId: response.analysis.id, epoch: h.app.state.epoch, status: 'RUNNING', failures: 0 };
   h.reply(`/api/runs/${response.id}`, response);
   await h.app.pollRun(); await nextTurn();
-  assert.equal(h.app.workspace.view, 'organizations'); assert.equal(h.app.workspace.surface, 'dashboard');
-  assert.equal(h.document.body.dataset.workspaceSurface, 'dashboard');
+  assert.equal(h.app.workspace.view, 'organizations'); assert.equal(h.app.workspace.surface, 'chat');
+  assert.equal(h.document.body.dataset.workspaceSurface, 'chat');
+  assert.equal(h.document.getElementById('chatExamples').hidden, true);
+  assert.equal(h.document.getElementById('workGrid').dataset.chatExamplesOpen, 'false');
+  assert.equal(chatContent.scrollTop, 620);
   assert.equal(h.document.getElementById('chatLog'), chatLog); assert.equal(h.document.getElementById('intentInput'), input);
   assert.match(h.document.getElementById('dashboardView').innerHTML, /data-workspace-mode="organizations"/);
   assert.equal(h.calls.length, 1); assert.equal(h.calls[0].path, '/api/runs/run-responsive-view');
 });
 
-test('기준본 변경과 세션 초기화는 대시보드 보기로 복귀해 이전 화면 선택을 남기지 않는다', async () => {
+test('기준본 변경은 대화 보기를 유지하고 세션 초기화도 대화로 돌아가 이전 선택을 비운다', async () => {
   const h = harness(), data = preparePnlHome(h);
   await clickPnlHome(h, 'data-workspace-surface', 'chat');
   h.reply('/api/dashboard?year=2026&masterId=34', data.previousSnapshot);
   h.reply('/api/dashboard/timeline?year=2026&masterId=34', { ...data.timeline, basis: data.previousBasis, months: data.timeline.months.filter(item => item.month === 9) });
   const select = h.document.getElementById('basisSelect'); select.value = '34';
   h.document.emit('change', select); await nextTurn();
-  assert.equal(h.app.workspace.surface, 'dashboard'); assert.equal(h.document.body.dataset.workspaceSurface, 'dashboard');
+  assert.equal(h.app.workspace.surface, 'chat'); assert.equal(h.document.body.dataset.workspaceSurface, 'chat');
   assert.equal(h.app.dashboard.snapshot.basis.id, '34');
-  await clickPnlHome(h, 'data-workspace-surface', 'chat'); h.app.clearAnalysisSession();
-  assert.equal(h.app.workspace.surface, 'dashboard'); assert.equal(h.document.body.dataset.workspaceSurface, 'dashboard');
+  await clickPnlHome(h, 'data-workspace-surface', 'dashboard'); h.app.clearAnalysisSession();
+  assert.equal(h.app.workspace.surface, 'chat'); assert.equal(h.document.body.dataset.workspaceSurface, 'chat');
+  assert.equal(h.document.getElementById('chatExamples').hidden, true);
+  assert.equal(h.document.getElementById('chatEmpty').hidden, false);
   assert.equal(h.app.state.actor, null); assert.equal(h.app.dashboard.context, null);
   assert.equal(h.calls.length, 2); assert.ok(h.calls.every(call => call.method === 'GET'));
 });

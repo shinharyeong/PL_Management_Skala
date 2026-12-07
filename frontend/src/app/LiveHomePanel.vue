@@ -2,6 +2,7 @@
 import copy from './copy-text.js'
 import { computed, ref, watch, nextTick, onBeforeUnmount, onMounted, onUpdated } from 'vue'
 import { pickMonthlyRequest } from './monthly-period.js'
+import { useHelperScreenContext } from './helper-context.js'
 const homeRoot=ref(null)
 let homeLayoutObserver
 // 사업부별 손익의 미승인 줄: 최신 제출 상태를 짧은 문구로
@@ -157,6 +158,19 @@ const driverGroups = computed(() => [
   { key: 'increases', label: '증가 Top 3', items: (drivers.value?.increases || []).slice(0,3) },
 ])
 const driverMax = computed(() => Math.max(1, ...driverGroups.value.flatMap(group => group.items).map(item => Math.abs(Number(item.opDiff) || 0))))
+
+/** 홈에서 표시 중인 손익 조회 조건을 공유한다. 자동 지정된 activeOrg는 전사 범위에 섞지 않는다.
+ * Args: 없음. Returns: 기준 연월·기간·서버가 반환한 확정본·조회 상태.
+ * Raises: 없음. Side Effects: 없음.
+ */
+function helperContext() {
+  return {
+    actorId: store.actor?.id, year: year.value, month: month.value, period: period.value,
+    masterId: closing.value?.master?.id || null, versionLabel: closing.value?.master?.label || null,
+    dataStatus: pnl.value?.dataStatus || null, loading: loading.value,
+  }
+}
+useHelperScreenContext('home', helperContext)
 </script>
 
 <template>
