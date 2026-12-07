@@ -839,7 +839,10 @@ components:
               errorCount:
                 type: integer
           baseline:
-            $ref: '#/components/schemas/Baseline'
+            description: 초안이면 지금 고른 비교 기준, 제출된 뒤면 검증할 때 비교한 기준(월간은 저장된 비교 제출본, 연간은 직전 제출본). 알 수 없으면 null.
+            oneOf:
+            - $ref: '#/components/schemas/Baseline'
+            - type: 'null'
           previousSubmission:
             oneOf:
             - $ref: '#/components/schemas/SubmissionSummary'

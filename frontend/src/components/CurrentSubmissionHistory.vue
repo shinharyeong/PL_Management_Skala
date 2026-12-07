@@ -66,9 +66,9 @@ onBeforeUnmount(dispose)
     <PMessage v-if="error" severity="error" :closable="false">{{ error }}</PMessage>
     <template v-if="detail">
       <h3>{{ detail.requestTitle }} · {{ detail.label }}</h3>
-      <p>비교 기준 · {{ baselineLabel(detail.baseline) }}</p>
+      <p v-if="detail.baseline">비교 기준 · {{ baselineLabel(detail.baseline) }}</p>
       <PMessage v-if="detail.reviewComment" severity="warn" :closable="false" class="preserve-lines">경영기획 코멘트 · {{ detail.reviewComment }}</PMessage>
-      <PButton :label="`${detail.originalFilename} 다운로드`" icon="pi pi-download" severity="secondary" outlined :loading="downloading" :disabled="downloading" class="history-download" @click="download" />
+      <PButton :label="detail.originalFilename" :aria-label="`${detail.originalFilename} 다운로드`" icon="pi pi-download" icon-pos="right" severity="secondary" outlined :loading="downloading" :disabled="downloading" class="history-download" @click="download" />
       <PPanel header="작성한 소명" toggleable>
         <article v-for="item in detail.explanations" :key="item.reviewItemId"><strong>{{ item.item }} · {{ item.month }}월</strong><p class="preserve-lines">{{ item.answer }}</p></article>
         <p v-if="!detail.explanations.length" class="muted">이 제출본에서 작성한 소명이 없습니다.</p>

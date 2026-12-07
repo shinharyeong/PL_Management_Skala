@@ -167,7 +167,10 @@ class SubmissionDecisionIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(jsonPath("$.history[1].event").value("APPROVED"))
                 .andExpect(jsonPath("$.history[1].label").value("ver11.01"))
                 .andExpect(jsonPath("$.explanations.length()").value(2))
-                .andExpect(jsonPath("$.status").value("APPROVED"));
+                .andExpect(jsonPath("$.status").value("APPROVED"))
+                // 제출된 뒤에도 검증 때 비교한 기준을 그대로 보여준다(제출 이력의 비교 기준)
+                .andExpect(jsonPath("$.baseline.kind").value("PREV_MONTH_APPROVED"))
+                .andExpect(jsonPath("$.baseline.submissionId").isNotEmpty());
         JsonNode approved = json(mvc.perform(get("/api/v1/submissions").param("displayStatus", "APPROVED")
                 .param("year", String.valueOf(planYear)).with(manager)).andExpect(status().isOk()));
         assertThat(approved.findValuesAsText("displayStatus")).containsOnly("APPROVED");
