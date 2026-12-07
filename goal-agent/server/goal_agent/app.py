@@ -644,10 +644,11 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
                                masterId: str = Query(pattern=r"^[1-9][0-9]{0,15}$"),
                                organizationId: str = Query(pattern=r"^[1-9][0-9]{0,18}$"),
                                requestId: str | None = Query(default=None, pattern=r"^[1-9][0-9]{0,18}$")) -> dict:
-        """확정 손익의 조직에서 같은 월 최신 제출 업무를 연다.
+        """확정 손익 기준과 구분하여 선택 요청의 최신 제출 업무를 연다.
 
-        Args: request 인증 요청, year 기준 연도, masterId 확정본, organizationId 조직.
-        Returns: 최신 제출본·기준월 항목·가능한 조치. 서버 상태 토큰은 제외한다.
+        Args: request 인증 요청, year 기준 연도, masterId 확정본, organizationId 조직,
+            requestId 같은 연도의 선택 요청. 생략하면 확정월 월간 요청.
+        Returns: 최신 제출본·요청 기간 항목·가능한 조치. 서버 상태 토큰은 제외한다.
         Raises: HTTPException 또는 BusinessError 기준·조직·인증 오류.
         Side Effects: 업무 GET과 세션 선택 범위 갱신만 수행한다.
         """
@@ -671,7 +672,7 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
         Args: payload 대상·항목·메시지·기한·사유, request 인증 요청.
         Returns: 실제 처리 범위와 원문을 담은 미리보기.
         Raises: HTTPException 또는 BusinessError 권한·기준·항목·입력 오류.
-        Side Effects: 업무 GET과 세션 메모리 보관만. 소명·재제출 요청을 발송하지 않는다.
+        Side Effects: 업무 GET과 세션 메모리 보관만. 요청·선정·승인·소명 판단은 실행하지 않는다.
         """
         session = await require_session(request)
         business = client(session)
@@ -732,7 +733,7 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
         Args: preview_id 세션 미리보기, payload 명시적 확인, request 인증 요청.
         Returns: 원 서버가 성공을 확인한 완료 결과. 중복 호출은 보관 결과를 반환한다.
         Raises: HTTPException 또는 BusinessError 권한·만료·변경·중복 실행·결과 불확실.
-        Side Effects: 확인한 소명 요청 또는 재제출 요청을 원 서버에 기록한다. 자동 재시도·모델 실행 없음.
+        Side Effects: 확인한 항목 선정·승인, 소명 요청·판단 또는 제출본 승인·재제출을 원 서버에 기록한다. 자동 재시도·모델 실행 없음.
         """
         session = await require_session(request)
         record = workflow_record(session, preview_id)

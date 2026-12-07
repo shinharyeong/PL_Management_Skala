@@ -39,12 +39,11 @@
 | `RequestCenterApiTests.test_executive_hub_reports_read_only_without_calling_planner_endpoints` | 경영진 역할 → 명시적 READ_ONLY·권한 안내, 요청/조직 목록 원 서버 조회 0회, 작성 403을 검증한다. 빈 목록을 업무 없음으로 해석하지 않는다. 실패는 AssertionError, 합성 인증 GET 외 부작용 없음. |
 | `RequestCenterApiTests.test_timeout_and_malformed_success_remain_unknown_without_automatic_resend / test_known_upstream_rejection_is_terminal_without_resend / test_incomplete_lookup_and_foreign_preview_are_not_usable` | timeout·malformed 성공 ID·다른 기간은 UNKNOWN, 명시 충돌은 INVALIDATED, 반복 커서·다른 세션 미리보기는 거절하는지 확인한다. 같은 명령을 자동 재발송하지 않는다. 실패는 AssertionError, 외부 쓰기 없음. |
 | `RequestCenterRaceTests.test_concurrent_execute_claims_single_command_before_upstream_wait / test_late_preview_cannot_restore_old_request_center_basis`와 내부 `respond` | 비동기 메모리 이벤트로 POST/목록 응답을 보류 → 동시 확인의 원 명령 1회, 늦은 이전 기준 미리보기 409와 새 기준 보존 검증. 실패는 AssertionError/이벤트 대기 timeout, 외부 통신·파일 생성 없음. |
-
 | `web/app.js openRequestOrganization / handleWorkflowChange` | 선택 요청의 selected=true 조직만 검증 상세로 전환한다. 확정본에 없는 신규 대상은 요청 조직 계약으로 열고, 요청 밖 조직은 선택기에 포함하지 않는다. 오류는 기존 GET 상태로 표시, 읽기·DOM·상세 스크롤만 변경한다. |
 | `web/app.js syncHomeNavigation / handleWorkflowClick` | 발송·승인 실행 중 기준/내비게이션을 잠그고 처리 결과를 보존한다. 같은 제출본/같은 작업 재클릭은 초안을 초기화하지 않는다. 메모리/disabled만 변경하고 업무 전송은 각 실행 함수에서만 수행한다. |
 | `web/app-workspace.test.js requestCenterFixture / openRequestCenterFixture / editRequestField` 및 새 요청 동선 회귀 | 메모리 DOM·JSON 대역으로 조직 미선택 진입, 이전 월 요청의 동일 requestId 미리보기, 대상 추가의 최종 버튼·중복 방지, UNKNOWN 상태, 늦은 응답 폐기, 신규 요청 조직 선택, 같은 행 재클릭 입력 보존을 검증한다. 파일·브라우저·외부 업무 쓰기 없음; 실패는 AssertionError다. |
 
-집중 검증은 backend 46개 통과다. 실제 업무 데이터에 생성·발송·승인하지 않았으며 전체 회귀·실제 조회 결과로 확대하지 않는다. `request-center-view.css`와 `workflow-view.css`는 읽기 표·폼·명시적 확인의 반응형 레이아웃을, `enterprise-workspace.css`는 `index.html` 마지막 브랜드 오버라이드로 기존 독립 화면의 시각 체계를 조정한다. 플랫폼 frontend/backend 파일에는 UI 변경을 적용하지 않는다.
+집중 검증은 backend 46개 통과다. 실제 업무 데이터에 생성·발송·승인하지 않았으며 전체 회귀·실제 조회 결과로 확대하지 않는다. `request-center-view.css`와 `workflow-view.css`는 읽기 표·폼·명시적 확인의 반응형 레이아웃을, `enterprise-workspace.css`는 `index.html`의 브랜드 오버라이드로 기존 독립 화면의 시각 체계를 조정한다. 플랫폼 frontend/backend 파일에는 UI 변경을 적용하지 않는다.
 
 ## 인사이트 추출 출력 한도와 실패 계약
 
