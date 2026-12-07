@@ -160,3 +160,44 @@
 @media (prefers-reduced-motion: no-preference) {
   :is(#app .home-panel.home-live, .home-live.hp-summary-portal) :is(.hp-work-rail-button, .hp-recent-cell-list button) { transition: background-color .15s ease, color .15s ease; }
 }
+
+/* 넓은 창에서는 표만 늘어나지 않도록 분석 열에도 폭을 배분한다. */
+@container financial-overview (min-width:1200px) {
+  #app .home-panel.home-live .hp-overview-grid {
+    grid-template-columns:minmax(0,1fr) clamp(340px,32cqw,520px);
+  }
+}
+
+/* 축소 창: 카드 자체는 화면 안에 두고 재무표만 가로로 스크롤한다. */
+#app .home-panel.home-live,
+#app .home-panel.home-live :is(.hp-scroll-content,.hp-overview-grid,.hp-kpis) {
+  min-width:0;
+  max-width:100%;
+}
+@container financial-overview (max-width:1099px) {
+  #app .home-panel.home-live .hp-kpi-top .hp-kpis {
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    overflow:visible;
+  }
+  #app .home-panel.home-live .hp-kpi-top .hp-kpis .hp-kpi {
+    grid-template-columns:minmax(0,1fr);
+    grid-template-rows:auto auto auto;
+    padding:14px 16px;
+    gap:4px;
+  }
+  #app .home-panel.home-live .hp-kpi > strong { font-size:28px; grid-column:1; grid-row:2; }
+  #app .home-panel.home-live .hp-kpi > .hp-caption { grid-column:1; grid-row:3; justify-self:start; text-align:left; }
+}
+@container financial-overview (max-width:899px) {
+  #app .home-panel.home-live .hp-overview-grid { grid-template-columns:minmax(0,1fr); }
+  #app .home-panel.home-live :is(.hp-main-column,.hp-side-column) { grid-column:1; grid-row:auto; min-width:0; }
+  #app .home-panel.home-live .hp-side-column { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; }
+  #app .home-panel.home-live .hp-side-column > section { min-width:0; }
+  #app .home-panel.home-live .hp-table-scroll { width:100%; overflow-x:auto; }
+}
+@container financial-overview (max-width:649px) {
+  #app .home-panel.home-live .hp-kpi-top .hp-kpis,
+  #app .home-panel.home-live .hp-side-column { grid-template-columns:minmax(0,1fr); }
+  #app .home-panel.home-live .hp-kpi-top .hp-kpis .hp-kpi { grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto auto; }
+  #app .home-panel.home-live .hp-kpi > .hp-caption { grid-column:2; grid-row:2; justify-self:end; text-align:right; }
+}

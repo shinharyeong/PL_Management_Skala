@@ -271,9 +271,9 @@ function submit() { const text = input.value; input.value = ''; answer(text) }
 </script>
 
 <template>
-  <!-- 열기 버튼과 패널은 오른쪽 아래 한 자리에서 서로 바뀌며 커지고 줄어든다(helper-theme.css). -->
+  <!-- 가장자리의 도움말 탭에서 기존 오버레이 패널을 연다. -->
   <Transition name="hp-launch-motion">
-  <button v-show="!open" ref="launcher" class="hp-launch" type="button" aria-controls="sheetfridge-helper" :aria-expanded="open" aria-label="셀장고 헬퍼 열기" title="셀장고 헬퍼" @click="show"><span aria-hidden="true">?</span></button>
+  <button v-show="!open" ref="launcher" class="hp-launch" type="button" aria-controls="sheetfridge-helper" :aria-expanded="open" aria-label="셀장고 헬퍼 열기" title="셀장고 헬퍼" @click="show"><svg class="hp-launch-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 2-2.5 2-2.5 4M12 16v1"/></svg><span class="hp-launch-label">도움말</span></button>
   </Transition>
   <Transition name="hp-panel-motion">
   <aside v-show="open" id="sheetfridge-helper" ref="panel" class="hp-panel" role="complementary" aria-labelledby="hp-title">
