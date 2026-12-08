@@ -87,7 +87,7 @@ XLSX는 백엔드 메모리에만 제한된 시간 동안 보관하며 업무 DB
 
 ## 남아 있는 개발용 경로
 
-`demo/ai_report_studio.html`과 `AI_PDF_DEV=1`에서 열리는 `/v1/dev/pdf-structure`, `/v1/dev/report-data/*`는 기존 고급 편집·문장 생성 기능을 확인하는 개발 화면입니다. `/v1/chat`, `/v1/report/key-messages`는 동일한 핵심 서비스를 확인하는 개발 입구입니다. 실제 기능이 남은 경로는 유지하고, backend·demo에서 호출이 없던 `/v1/report-authoring/*`, `/v1/dev/report-data/guess`, `/v1/dev/report-data/guess-block`는 제거했습니다. 별도 인증·구형 블록 스키마·직접 Responses 호출을 유지하지 않습니다.
+`AI_PDF_DEV=1`에서 열리는 `/v1/dev/pdf-structure`, `/v1/dev/report-data/*`는 기존 고급 편집·문장 생성 기능을 확인하는 개발 경로입니다(확인용 데모 화면 `demo/ai_report_studio.html`과 그 CORS 설정은 2026-12-08 삭제). 테스트가 이 경로로 `data_select`·문장 생성 로직을 검증하므로, 테스트를 함수 직접 호출로 옮긴 뒤 지웁니다. `/v1/chat`, `/v1/report/key-messages`는 동일한 핵심 서비스를 확인하는 개발 입구입니다. 실제 기능이 남은 경로는 유지하고, backend·demo에서 호출이 없던 `/v1/report-authoring/*`, `/v1/dev/report-data/guess`, `/v1/dev/report-data/guess-block`는 제거했습니다. 별도 인증·구형 블록 스키마·직접 Responses 호출을 유지하지 않습니다.
 
 미연결 `services/narratives.py`와 전용 테스트도 제거했습니다. 실제 화면이 사용하는 핵심 메시지 `key_messages`와 원인 한 줄 요약 `cause_summary`는 유지합니다. 개발 화면의 모든 기능이 새 경로로 이관됐다는 뜻은 아닙니다.
 

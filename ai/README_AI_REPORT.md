@@ -16,7 +16,7 @@ cd ai
 AI_PDF_DEV=1 AI_VLM_MODEL=gpt-4o AI_TIMEOUT_SECONDS=120 AI_DAILY_CALL_LIMIT=1000000 \
   python3.11 -m uvicorn app.main:app --port 8000
 ```
-- 화면: `ai/demo/ai_report_studio.html`을 브라우저로 열기(서버 주소 기본 `http://127.0.0.1:8000`).
+- 화면: 보고서 기능은 셀장고 프론트(`frontend/`의 보고서 생성 Agent)에서 쓴다. 확인용 데모 화면(`ai/demo/ai_report_studio.html`)은 2026-12-08 삭제했다.
 - `.env` 항목 이름: `OPENAI_API_KEY`(필수), 선택 `AI_VLM_MODEL`, `AI_TIMEOUT_SECONDS`, `AI_DAILY_CALL_LIMIT`.
 - 엔드포인트는 `AI_PDF_DEV=1`일 때만 열립니다(`/v1/dev/...`, 아니면 404).
 - 조회 데이터: 백엔드 보고서용 뷰(`AI_DB_SCHEMA=report`). 데이터 묶음·적재기는 #62 에서 삭제했습니다(아래 8차).
@@ -69,7 +69,6 @@ AI_PDF_DEV=1 AI_VLM_MODEL=gpt-4o AI_TIMEOUT_SECONDS=120 AI_DAILY_CALL_LIMIT=1000
 - 전체 PDF 내보내기를 JPEG로 바꾼 뒤에는 다시 돌려 보지 않음. 틀 썸네일은 숫자 없는 뼈대 그림.
 - 5단계 문장 수정: 숫자 조각만 잠그고, 지운 숫자 자리는 코드가 다시 채움.
 - 브라우저 자동 검증에서 끌기는 가짜 DragEvent, 크기 조절은 마우스 이벤트로 확인함(사람 손 조작과 다를 수 있음).
-- `ai/demo/ai_report_studio.html`은 로컬 전용 폴더 `ai/preview_html/`(git-ignored)의 `pdf_structure.html` 사본입니다. 이후 수정은 원본 쪽에서 하고 사본을 갱신해야 합니다.
 - (3차) **숫자의 의미(슬롯 모델) 미구현**: 카드의 `▲ 3.1%` 같은 증감률·%p·건수, 원본 숫자 형식 유지, 비교 기준이 글자에 없는 증감 자리의 노란 표시는 아직 없음. 차트 축 의미·글자 없는 그림칸/막대 박스(도형을 VLM 에 전달)도 미구현. 이어서 할 일은 `docs/handoff_slot_model.md` 참고.
 - (3차) VLM 은 호출마다 다르게 묶을 수 있음(예: 카드 두 장을 한 블록으로). 박스 위치는 정확하지만 묶음이 틀리면 경고만 붙음.
 
@@ -105,7 +104,7 @@ AI_PDF_DEV=1 AI_VLM_MODEL=gpt-4o AI_TIMEOUT_SECONDS=120 AI_DAILY_CALL_LIMIT=1000
 
 ## 8차: 백엔드와 겹치는 파이프라인 정리 (#62 1단계)
 - **삭제:** 업로드 → 파싱 → Gap → 소명 → master 파이프라인(`app/pipeline/`, `services/pipeline_run`·`uploads`·`report_view`), 두 번째 엑셀 파서(`app/generic/`), 적재기·데이터 묶음(`chat/loader*`, `chat/datasets`), 틀 파일 저장소(`report_template/store`, `/v1/templates`, 백엔드 RPT-03~06 으로 대체), 옛 화면(`api/ui`, `web/`), 경로 `/v1/pipeline/*`·`/v1/report/latest`·`/v1/chat/load`·`/v1/dev/report-data/{datasets,dataset,upload}`, 파이프라인 전용 설정.
-- **남김(2단계에서 정리):** 데모 화면(`demo/ai_report_studio.html`)과 데모가 쓰는 `/v1/dev/pdf-structure`·`/v1/dev/report-data/*`. Vue 프론트(`frontend/`)에 보고서 화면을 옮긴 뒤 지운다. `/v1/chat`(그래프 개발 입구), `/v1/report/key-messages`, `report_authoring`(옛 내부 경로, 프론트 #63 정리 때).
+- **남김(2단계에서 정리):** ~~데모 화면(`demo/ai_report_studio.html`)~~(2026-12-08 삭제)과 데모가 쓰던 `/v1/dev/pdf-structure`·`/v1/dev/report-data/*`(테스트가 핵심 로직 검증에 쓰므로 테스트 이관 후 삭제). Vue 프론트(`frontend/`)에 보고서 화면을 옮긴 뒤 지운다. `/v1/chat`(그래프 개발 입구), `/v1/report/key-messages`, `report_authoring`(옛 내부 경로, 프론트 #63 정리 때).
 - 위 1~7차 기록의 적재기·데이터 묶음 설명은 당시 기록이다.
 
 ## 4차: 표 대조 위치 근거 · 문제 영역 확대 재질문

@@ -101,7 +101,7 @@ const orgItems = computed(() => store.comparisonItems(store.activeOrg, applied.v
 const candidates = computed(() => applied.value ? orgItems.value.filter(i => matchesCalculatorConditions(i, applied.value)) : [])
 const counts = computed(() => calculatorStageCounts(candidates.value))
 const rows = computed(() => candidates.value.filter(i => matchesCalculatorStage(i, stage.value) && `${i.name} ${i.group} ${i.cell}`.toLowerCase().includes(search.value.toLowerCase())).sort((a,b) => {
-  const va = valuesFor(a, applied.value.type), vb = valuesFor(b, applied.value.type)
+  const va = valuesFor(a), vb = valuesFor(b)
   const da = sort.value.includes('차이율') ? percent(va.base, va.current) : subtract(va.current,va.base)
   const db = sort.value.includes('차이율') ? percent(vb.base, vb.current) : subtract(vb.current,vb.base)
   return sort.value.includes('오름') ? compare(da,db) : compare(db,da)
@@ -145,7 +145,7 @@ async function calculate() {
 function money(v) { return formatMoney(v, unit.value) }
 function signed(v, displayUnit = unit.value) { return `${v > 0 ? '+' : ''}${formatMoney(String(v), displayUnit)}` }
 function rate(base,current) {const r=percent(base,current);return r===null?'산정 불가':r+'%'}
-function total(items){const values=items.map(i=>valuesFor(i,applied.value?.type||draft.value.type));return {base:sum(values.map(v=>v.base)),current:sum(values.map(v=>v.current))}}
+function total(items){const values=items.map(i=>valuesFor(i));return {base:sum(values.map(v=>v.base)),current:sum(values.map(v=>v.current))}}
 /** AI 칩 카드의 "자세히 보기": 이미 검토 목록에 있으면 바로 열고, 아니면 그 항목만 골라 "선택 항목 검토하기"와 같은 흐름으로 Gap 상세를 연다. */
 function openAiDetail(row) {
   if (store.busy) return

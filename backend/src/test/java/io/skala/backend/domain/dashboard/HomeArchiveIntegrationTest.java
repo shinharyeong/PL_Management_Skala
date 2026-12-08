@@ -120,7 +120,7 @@ class HomeArchiveIntegrationTest extends PostgresIntegrationTest {
         JsonNode annual = read(mvc.perform(auth(get("/api/v1/home/todos").param("tab", "ANNUAL")
                 .param("year", String.valueOf(year)), planner)));
         assertThat(todo(annual, "REQUEST_NEEDED").get("count").asInt()).isEqualTo(1);
-        assertThat(todo(annual, "REQUEST_NEEDED").at("/link/path").asText()).isEqualTo("/planning/annual-plan/new");
+        assertThat(todo(annual, "REQUEST_NEEDED").at("/link/path").asText()).isEqualTo("/annual-request");
 
         mvc.perform(auth(get("/api/v1/home/status").param("month", "13"), planner)).andExpect(status().isBadRequest());
         mvc.perform(auth(get("/api/v1/home/todos").param("tab", "WEEKLY"), planner)).andExpect(status().isBadRequest());

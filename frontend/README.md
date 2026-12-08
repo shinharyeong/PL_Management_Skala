@@ -62,7 +62,7 @@ npm test
 업로드·승인·AI·다운로드까지의 서버 연동 완료를 뜻하지 않습니다. 검사 범위와 한계는
 [전환 검증 기록](../docs/development/frontend-primevue.md#검증과-남은-확인)을 참고하세요.
 
-사용자 파일·DB 백업·비밀번호·토큰·실행 결과는 저장소에 포함하지 않습니다. `scripts/load-business-unit-dataset.py` 등은 별도 로컬 더미 DB 검증용이며 서비스 실행에 필요하지 않습니다. 테스트 계정과 과거 검증 환경은 [BUSINESSUNITS-TEST.md](BUSINESSUNITS-TEST.md)를 참고하세요.
+사용자 파일·DB 백업·비밀번호·토큰·실행 결과는 저장소에 포함하지 않습니다. `scripts/load-business-unit-dataset.py` 등은 별도 로컬 더미 DB 검증용이며 서비스 실행에 필요하지 않습니다. 로컬 테스트 계정은 [로컬 환경 문서](../docs/development/local-environment.md)를 참고하세요.
 
 ## 월간 검토 화면 통합
 

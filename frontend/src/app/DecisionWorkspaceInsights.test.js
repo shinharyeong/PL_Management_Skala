@@ -45,9 +45,9 @@ test('simulation document labels assumptions and preserves decimal effects and e
  */
 test('insight document distinguishes repeated classification, live workflow and escaped explanation evidence', async function explanationsReport() {
   const html = await render([
-    { id: 'detail', label: '소명 상세', tool: 'explanation_detail', status: 'SUCCESS', basis, data: { selectedExplanation: { answer: '<script>합성 원문</script>' }, roundCount: 2, evidenceCount: 1, comparisonRowCount: 1, evidence: [{ sourceSheet: '손익', sourceCell: 'A10', amount: '123456789.123456' }], link: { path: '/planning/gap', query: { requestId: '1', organizationId: '2', reviewItemId: '3' } } } },
+    { id: 'detail', label: '소명 상세', tool: 'explanation_detail', status: 'SUCCESS', basis, data: { selectedExplanation: { answer: '<script>합성 원문</script>' }, roundCount: 2, evidenceCount: 1, comparisonRowCount: 1, evidence: [{ sourceSheet: '손익', sourceCell: 'A10', amount: '123456789.123456' }], link: { path: '/monthly', query: { requestId: '1', organizationId: '2', reviewItemId: '3' } } } },
     { id: 'trends', label: '기간별 소명', tool: 'explanation_trends', status: 'SUCCESS', basis, data: { periods: [{ year: 2026, month: 10, status: 'TRUNCATED' }], complete: false, repetitions: [{ organizationName: '합성 조직', itemName: '외주비', categoryName: '일정 조정', periodCount: 2 }] } },
-    { id: 'workflow', label: '업무 현황', tool: 'workflow_status', status: 'SUCCESS', basis, data: { scope: 'LIVE_MONTHLY_WORKFLOW', executed: false, year: 2026, month: 11, organizations: [{ organizationId: '2', organizationName: '합성 조직', requestedCount: 3, waitingReplyCount: 1, reviewNeededCount: 1, acceptedCount: 1, link: { path: '/planning/gap', query: { requestId: '1', organizationId: '2' } } }] } },
+    { id: 'workflow', label: '업무 현황', tool: 'workflow_status', status: 'SUCCESS', basis, data: { scope: 'LIVE_MONTHLY_WORKFLOW', executed: false, year: 2026, month: 11, organizations: [{ organizationId: '2', organizationName: '합성 조직', requestedCount: 3, waitingReplyCount: 1, reviewNeededCount: 1, acceptedCount: 1, link: { path: '/monthly', query: { requestId: '1', organizationId: '2' } } }] } },
   ])
   assert.ok(!html.includes('<script>합성 원문'))
   assert.match(html, /&lt;script&gt;합성 원문/)
@@ -55,7 +55,9 @@ test('insight document distinguishes repeated classification, live workflow and 
   assert.match(html, /같은 원인이나 향후 개선 효과로 확정하지 않습니다/)
   assert.match(html, /일부 기간이나 항목의 자료가 충분하지 않습니다/)
   assert.match(html, /회신·검토 진행에 따라 바뀔 수 있습니다/)
-  assert.match(html, /href="\/planning\/gap\?requestId=1&amp;organizationId=2&amp;reviewItemId=3"/)
+  // 업무 링크는 주소 이동이 아니라 월간 관리 화면을 여는 버튼이다(예전 /planning/gap 주소는 없다).
+  assert.match(html, /<button type="button" class="insight-work-link">소명 검토 화면 열기/)
+  assert.doesNotMatch(html, /planning\/gap/)
 })
 
 /** 역사 원문의 기간·이전 수정본·현재 메모와 상속 메모를 실제 화면에서 구분한다.
