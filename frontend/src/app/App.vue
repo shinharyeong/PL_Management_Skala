@@ -170,9 +170,9 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
   <BusinessConfirm />
   <FridgeLanding v-if="page === 'landing'" />
   <div v-else-if="page === 'login'" class="auth-page" :class="{'public-auth':!developmentEntry}">
-    <a v-if="developmentEntry" class="brand auth-brand" href="#/" aria-label="셀장고 소개로 돌아가기"><img class="brand-logo" src="/assets/sheetfridge-logo-transparent.svg" alt="셀장고" width="124" height="48"></a>
+    <a v-if="developmentEntry" class="brand auth-brand" href="#/" aria-label="셀장고 소개로 돌아가기"><img class="brand-logo" src="/assets/sheetfridge-logo-transparent.svg?v=2" alt="셀장고" width="124" height="48"></a>
     <main class="auth-main">
-      <a v-if="!developmentEntry" class="brand auth-brand" href="#/" aria-label="셀장고 소개로 돌아가기"><img class="brand-logo" src="/assets/sheetfridge-logo-transparent.svg" alt="셀장고" width="145" height="56"></a>
+      <a v-if="!developmentEntry" class="brand auth-brand" href="#/" aria-label="셀장고 소개로 돌아가기"><img class="brand-logo" src="/assets/sheetfridge-logo-transparent.svg?v=2" alt="셀장고" width="145" height="56"></a>
       <section v-if="developmentEntry" class="auth-form local-account-form"><h1><span data-copy-key="shellText.text003">{{ copy.shellText.text003 }}</span></h1><p class="muted"><span data-copy-key="shellText.text004">{{ copy.shellText.text004 }}</span></p><p class="muted">DB에 있는 계정을 선택하면 이메일 인증 없이 로그인합니다.</p><form v-if="devKeyRequired" class="dev-access-key" @submit.prevent="loadDevAccounts"><label for="dev-access-key">접근 키</label><input id="dev-access-key" v-model="devAccessKey" type="password" autocomplete="off" required><button class="btn primary" type="submit" :disabled="!devAccessKey.trim()">확인</button></form><p v-if="devAccountsError" class="error" role="alert">{{devAccountsError}}</p><p v-if="authError" class="error" role="alert">{{authError}}</p><div class="local-account-list"><button v-for="account in localAccounts" :key="account.email" class="local-account-button" :class="`is-${accountKind(account)}`" :disabled="store.busy" @click="localSignIn(account)"><strong>{{account.name}}</strong><span>{{account.hint}}</span></button></div><p v-if="store.busy" class="muted" role="status"><span data-copy-key="shellText.text005">{{ copy.shellText.text005 }}</span></p><p v-if="store.error" class="error" role="alert">{{store.error}}</p></section>
       <form v-else class="auth-form" @submit.prevent="signIn">
         <LoginArtwork v-if="!developmentEntry" />
@@ -198,7 +198,7 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
   <div v-else-if="store.actor?.role === 'executive'" class="auth-page public-auth executive-page">
     <main class="auth-main">
       <section class="auth-form executive-card" aria-labelledby="executive-title">
-        <img class="brand-logo" src="/assets/sheetfridge-logo-transparent.svg" alt="셀장고" width="145" height="56">
+        <img class="brand-logo" src="/assets/sheetfridge-logo-transparent.svg?v=2" alt="셀장고" width="145" height="56">
         <h1 id="executive-title"><span data-copy-key="executiveText.title">{{ copy.executiveText.title }}</span></h1>
         <p class="muted"><strong>{{ store.actor.name }}</strong> · <span data-copy-key="executiveText.role">{{ copy.executiveText.role }}</span></p>
         <p class="muted auth-description"><span data-copy-key="executiveText.body">{{ copy.executiveText.body }}</span></p>
@@ -210,7 +210,7 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
   <div v-else-if="store.actor" class="app-layout top-layout" :class="{'development-workspace':developmentEntry,'app-busy':store.busy}">
     <a class="skip-link" href="#main-content" @click.prevent="focusMain"><span data-copy-key="shellText.text015">{{ copy.shellText.text015 }}</span></a>
     <div class="topbar-shell">
-      <a class="brand standalone-brand" :href="store.actor.role === 'org' ? '#/org-requests' : '#/home'"><img class="brand-logo" src="/assets/sheetfridge-logo-transparent.svg" alt="셀장고" width="145" height="56"></a>
+      <a class="brand standalone-brand" :href="store.actor.role === 'org' ? '#/org-requests' : '#/home'"><img class="brand-logo" src="/assets/sheetfridge-logo-transparent.svg?v=2" alt="셀장고" width="145" height="56"></a>
     <header class="topbar">
       <nav class="top-nav" aria-label="주 메뉴">
         <a v-for="menu in menus" :key="menu.id" :href="`#/${menu.id}`" class="top-link" :class="{ active: menuSelected(menu.id) }" :aria-current="menuSelected(menu.id) ? 'page' : undefined">
