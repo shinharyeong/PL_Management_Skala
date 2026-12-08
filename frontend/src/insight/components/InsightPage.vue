@@ -12,6 +12,7 @@ import {
 } from '../source/insight-presentation.js'
 import InsightTrackingSummary from './InsightTrackingSummary.vue'
 import '../insight.css'
+import '../insight-workspace.css'
 
 /** 저장된 소명 추적 결과를 상태·기간별로 읽는다. 금액 계산과 반영 판정은 서버 결과를 따른다.
  * Props: 없음. Emits: navigate 기존 월간 시트 이동. Side Effects: 목록·상세 조회만; 모델·업무 변경 호출 없음.
@@ -30,7 +31,7 @@ const PERIODS = [{ key: '3m', label: '최근 3개월' }, { key: '6m', label: '�
 /** 1~12개월을 직접 고르는 목록(12개월은 '최근 1년'). 위 버튼과 같은 값을 쓴다. */
 const MONTH_CHOICES = Array.from({ length: 12 }, (_, index) => ({ key: `${index + 1}m`, label: index === 11 ? '최근 1년' : `최근 ${index + 1}개월` }))
 const period = ref('6m')
-const periodLabel = computed(() => PERIODS.find(item => item.key === period.value)?.label || '선택한 기간')
+const periodLabel = computed(() => MONTH_CHOICES.find(item => item.key === period.value)?.label || '선택한 기간')
 const mode = ref('review'), statusFilter = ref('ALL')
 const MODES = [{ key: 'review', label: '확인 필요' }, { key: 'progress', label: '진행 중' }, { key: 'history', label: '처리 이력' }]
 /** 처리 이력만 완료·제외를 나눠 찾는 드롭다운을 둔다(추적 중은 현재 탭의 건을 모두 보여 준다). */
@@ -286,11 +287,10 @@ onBeforeUnmount(dispose)
 </script>
 
 <template>
-  <section class="page-stack insight-page viewport-screen" v-table-viewport="48" tabindex="0" aria-label="소명 추적 에이전트 콘텐츠">
-    <header class="page-heading"><h1>소명 추적 에이전트</h1>
-      <p>소명에서 말한 내용과 이후 확정 실적의 계획 차이를 함께 확인해요.</p>
+  <section class="page-stack insight-page viewport-screen" v-table-viewport.fill="24" tabindex="0" aria-label="소명 추적 에이전트 콘텐츠">
+    <header class="page-heading"><h1 title="소명에서 말한 내용과 이후 확정 실적의 계획 차이를 함께 확인합니다.">소명 추적 에이전트</h1>
       <div class="insight-seg" role="group" aria-label="기간 선택"><button v-for="p in PERIODS" :key="p.key" type="button" :class="{ on: period === p.key }" :aria-pressed="period === p.key" @click="period = p.key">{{ p.label }}</button>
-        <select class="insight-custom" :class="{ on: !PERIODS.some(p => p.key === period) }" aria-label="기간 직접 선택 (1~12개월)" :value="period" @change="period = $event.target.value"><option v-for="c in MONTH_CHOICES" :key="c.key" :value="c.key">{{ c.label }}</option></select></div></header>
+        <select class="insight-custom" :class="{ on: !PERIODS.some(p => p.key === period) }" aria-label="기간 직접 선택 (1~12개월)" :value="PERIODS.some(p => p.key === period) ? 'custom' : period" @change="period = $event.target.value"><option value="custom" disabled>직접 선택</option><option v-for="c in MONTH_CHOICES" :key="c.key" :value="c.key">{{ c.label }}</option></select></div></header>
 
     <p v-if="listError" class="error" role="alert">{{ listError }}</p>
     <p v-else-if="!signals" class="muted">불러오는 중입니다…</p>
@@ -302,15 +302,7 @@ onBeforeUnmount(dispose)
       <section class="card insight-list" aria-label="추적 건">
         <header class="insight-list-head">
           <h2>추적 건
-            <span class="insight-tip" @mouseenter="showHelp = true" @mouseleave="showHelp = false" @focusin="showHelp = true" @focusout="showHelp = false" @keydown.esc="showHelp = false">
-              <button type="button" class="insight-help" data-helper-target="insights-help" aria-label="상태 설명" aria-describedby="insight-status-help">i</button>
-              <span v-show="showHelp" id="insight-status-help" class="insight-helpbox" role="tooltip">
-                <span><b>확인 필요</b> 처음 등록된 미해결 건이에요. 예정월 실적이 아직 확정 전인 건도 담당자가 계속 추적을 고르기 전에는 여기에 있어요.</span>
-                <span><b>진행 중</b> 담당자가 “계속 추적”을 누른 건이에요. 확정 전인지, 일부 반영인지, 비교 근거가 필요한지는 상세에서 확인해요.</span>
-                <span><b>확인 완료</b> 소명대로 반영되거나 정상화된 것을 시스템이 확정 자료로 검증했어요(처리 이력).</span>
-                <span><b>추적 제외</b> 담당자가 추적을 끝낸 건이에요. 메모 확인과 재개가 가능해요(처리 이력).</span>
-              </span>
-            </span></h2>
+            <button type="button" class="insight-help" data-helper-target="insights-help" aria-label="상태 설명" :aria-expanded="showHelp" aria-controls="insight-status-help" @click="showHelp = !showHelp" @keydown.esc="showHelp = false">i</button></h2>
           <div class="insight-modes" role="group" aria-label="목록 선택">
             <button v-for="m in MODES" :key="m.key" type="button" :data-helper-target="m.key === 'history' ? 'insights-history' : undefined" :class="{ on: mode === m.key }" :aria-pressed="mode === m.key" @click="show(m.key)">{{ m.label }} <b>{{ countOf('ALL', m.key) }}</b></button>
           </div>
@@ -321,6 +313,12 @@ onBeforeUnmount(dispose)
             </select>
           </label>
         </header>
+        <aside v-if="showHelp" id="insight-status-help" class="insight-helpbox insight-status-guide" aria-label="추적 상태 설명">
+          <span><b>확인 필요</b> 처음 등록된 미해결 건이에요. 예정월 실적이 아직 확정 전인 건도 담당자가 계속 추적을 고르기 전에는 여기에 있어요.</span>
+          <span><b>진행 중</b> 담당자가 “계속 추적”을 누른 건이에요. 확정 전인지, 일부 반영인지, 비교 근거가 필요한지는 상세에서 확인해요.</span>
+          <span><b>확인 완료</b> 시스템이 확정 자료로 반영·정상화를 검증했거나 담당자가 확인을 마친 건이에요. 처리 이력에서 근거와 담당자 기록을 확인할 수 있어요.</span>
+          <span><b>추적 제외</b> 담당자가 추적을 끝낸 건이에요. 메모 확인과 재개가 가능해요(처리 이력).</span>
+        </aside>
         <p v-if="!listed.length" class="muted">{{ mode === 'review' ? '확인할 건이 없어요.' : mode === 'progress' ? '계속 추적 중인 건이 없어요. 확인 필요에서 “계속 추적”을 누르면 여기로 옮겨져요.' : '이 종류의 처리 이력이 없어요.' }}</p>
         <button v-for="signal in listed" :key="signal.id" type="button" class="insight-signal" :class="{ active: signal.id === currentId }" :aria-pressed="signal.id === currentId" @click="openSignal(signal.id)">
           <span class="insight-srow"><span class="insight-status" :class="'st-' + STAGE[category(signal)].tone">{{ STAGE[category(signal)].label }}</span></span>
@@ -346,6 +344,7 @@ onBeforeUnmount(dispose)
                 <button type="button" class="insight-action" :disabled="titleEdit.saving" @click="titleEdit = null">취소</button>
                 <small v-if="titleEdit.error" class="error" role="alert">{{ titleEdit.error }}</small>
               </form>
+              <div class="insight-detail-actions">
               <button v-if="!titleEdit" type="button" class="insight-action insight-titlebtn" @click="openTitleEdit">제목 수정</button>
               <template v-if="excluded(detail)">
                 <button type="button" class="insight-action" data-helper-target="insights-action" :disabled="resumingNow" @click="resume">추적 재개</button>
@@ -356,8 +355,9 @@ onBeforeUnmount(dispose)
                 <button v-if="category(detail) === 'REVIEW'" type="button" class="insight-action solid" :disabled="movingNow" @click="move('track')">계속 추적</button>
                 <button v-else type="button" class="insight-action" :disabled="movingNow" @click="move('review')">확인 필요로 이동</button>
                 <button type="button" class="insight-action" :disabled="completingNow" @click="complete">확인 완료</button>
-                <button type="button" class="insight-action" data-helper-target="insights-action" @click="openExclude">추적 제외</button>
+                <button type="button" class="insight-action is-danger" data-helper-target="insights-action" @click="openExclude">추적 제외</button>
               </template>
+              </div>
             </div>
             <div v-if="excluded(detail)" class="insight-exclusion">
               <p v-if="detail.decision.memo" class="insight-memo"><b>제외 메모</b> · {{ detail.decision.memo }}</p>
@@ -370,8 +370,11 @@ onBeforeUnmount(dispose)
             <small v-if="!detail.chips.length" class="muted">아직 분류하지 않은 소명이에요</small>
           </div>
 
-          <aside class="insight-ainote" aria-label="AI 설명"><span v-if="aiNote" class="ai-mark">AI</span>
-            <p>{{ aiNote || reason }}<template v-if="nextAction"> <b>{{ nextAction }}</b></template></p></aside>
+          <aside class="insight-ainote" aria-label="검토 요약">
+            <p class="insight-review-reason">{{ reason }}</p>
+            <p v-if="nextAction && nextAction !== reason" class="insight-next-action">{{ nextAction }}</p>
+            <details v-if="aiNote" class="insight-ai-explanation"><summary><span class="ai-mark">AI</span> 설명</summary><p>{{ aiNote }}</p></details>
+          </aside>
 
           <dl class="insight-meta">
             <div><dt>관련 사업부</dt><dd>{{ detail.relatedOrgs.map(o => o.name).join(' · ') }}</dd></div>

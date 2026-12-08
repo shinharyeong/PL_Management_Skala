@@ -1,0 +1,80 @@
+/* 목록과 상세를 각각 스크롤해 검토 위치와 조직 맥락을 유지한다. */
+#app .main-content .insight-page.viewport-screen { overflow:hidden; gap:12px; }
+#app .main-content .insight-page > .page-heading { position:static; display:flex; flex-direction:row; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 16px; flex:none; padding:0; background:transparent; backdrop-filter:none; }
+#app .main-content .insight-page > .page-heading h1 { font-size:18px; font-weight:600; line-height:1.5; letter-spacing:-.03em; }
+#app .insight-page .insight-seg { flex-wrap:wrap; align-items:center; gap:3px; margin:0; padding:3px; background:#eef2ef; border-radius:8px; }
+#app .insight-page .insight-seg button { padding:5px 10px; border-radius:6px; font-size:12px; font-weight:500; }
+#app .insight-page .insight-seg button.on { background:#fff; color:var(--accent); box-shadow:none; font-weight:600; }
+#app .insight-page .insight-custom { margin:0 0 0 4px; padding:5px 8px; border-color:var(--line); border-radius:6px; font-size:12px; font-weight:500; }
+#app .insight-page .insight-grid { flex:1 1 0; min-height:0; min-width:0; overflow:hidden; grid-template-columns:300px minmax(0,1fr); align-items:stretch; gap:14px; }
+#app .insight-page .insight-list, #app .insight-page .insight-detail { min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:14px; }
+#app .insight-page .insight-list { justify-content:flex-start; gap:10px; }
+#app .insight-page .insight-list-head { flex:none; position:sticky; top:-14px; z-index:3; margin:0; padding:0 0 8px; background:#fff; }
+#app .insight-page .insight-list-head h2 { padding-top:4px; font-size:14px; font-weight:600; }
+#app .insight-page .insight-status-guide { position:static; flex:none; box-shadow:none; background:#f6f8f6; font-size:12px; }
+#app .insight-page .insight-status-guide::before { display:none; }
+#app .insight-page .insight-modes { gap:4px; padding-bottom:8px; }
+#app .insight-page .insight-modes button { padding:5px 7px; border-radius:6px; font-size:11px; font-weight:500; }
+#app .insight-page .insight-modes button.on { font-weight:600; }
+#app .insight-page .insight-modes button b { font-weight:500; }
+#app .insight-page .insight-signal { flex:none; padding:11px 12px; border-radius:8px; gap:5px; }
+#app .insight-page .insight-signal strong { font-size:14px; font-weight:600; }
+#app .insight-page .insight-signal small { font-size:11px; }
+#app .insight-page .insight-speriod { font-weight:500; }
+#app .insight-page .insight-samount { justify-content:space-between; flex-wrap:wrap; }
+#app .insight-page .insight-samount b { font-size:14px; font-weight:600; }
+#app .insight-page .insight-detail { gap:12px; }
+#app .insight-page .insight-dtop { flex-wrap:wrap; align-items:center; gap:8px; }
+#app .insight-page .insight-dtop h2 { flex:1 1 160px; font-size:16px; font-weight:600; }
+#app .insight-page .insight-status { padding:2px 7px; border-radius:5px; font-size:11px; font-weight:500; line-height:1.6; }
+#app .insight-page .insight-detail-actions { display:flex; align-items:center; flex-wrap:wrap; justify-content:flex-end; gap:5px; margin-left:auto; max-width:100%; }
+#app .insight-page .insight-action { margin-left:0; padding:5px 8px; font-size:11px; font-weight:500; }
+#app .insight-page .insight-detail-actions .insight-action:not(.solid) { color:var(--muted); border-color:var(--line); background:#fff; }
+#app .insight-page .insight-detail-actions .insight-action.is-danger { color:#b13c45; }
+#app .insight-page .insight-detail-actions .insight-action.is-danger:hover { border-color:#e8b8be; background:#fff1f2; }
+#app .insight-page .insight-category .insight-chip { border-style:solid; padding:1px 6px; font-size:10px; font-weight:500; }
+#app .insight-page .insight-category .insight-chip.dim { opacity:1; color:#7d8780; border-color:#e2e7e3; background:#f6f8f6; }
+#app .insight-page .insight-ainote { display:flex; flex-direction:column; gap:5px; padding:11px 13px; border-color:#dbe7df; background:#f2f7f4; border-radius:8px; }
+#app .insight-page .insight-ainote p { font-size:12px; line-height:1.65; overflow-wrap:anywhere; }
+#app .insight-page .insight-review-reason { color:var(--text); font-weight:500; }
+#app .insight-page .insight-next-action { color:var(--muted); }
+#app .insight-page .insight-ai-explanation { margin-top:3px; width:100%; }
+#app .insight-page .insight-ai-explanation summary { display:list-item; cursor:pointer; color:var(--muted); font-size:11px; }
+#app .insight-page .insight-ai-explanation p { padding-top:8px; white-space:pre-line; }
+#app .insight-page .insight-ai-explanation .ai-mark { padding:0 5px; margin:0 3px 0 0; font-size:9px; line-height:16px; }
+#app .insight-page .insight-meta { grid-template-columns:1fr 1fr 1.5fr; padding:10px 12px; gap:8px 14px; border-radius:8px; }
+#app .insight-page .insight-meta .wide { grid-column:auto; }
+#app .insight-page .insight-meta dt { font-size:11px; }
+#app .insight-page .insight-meta dd { font-size:12px; font-weight:500; overflow-wrap:anywhere; }
+#app .insight-page .insight-sub { font-size:13px; font-weight:600; }
+#app .insight-page .insight-sub small { font-size:11px; font-weight:400; }
+#app .insight-page .insight-trend th, #app .insight-page .insight-trend td { padding:9px 10px; font-size:12px; }
+#app .insight-page .table-scroll { flex:none; overflow-x:auto; scrollbar-width:thin; }
+#app .insight-page .table-scroll::-webkit-scrollbar { display:block; height:6px; }
+#app .insight-page .table-scroll::-webkit-scrollbar-thumb { background:#c5cec8; border-radius:4px; }
+#app .insight-page .insight-timeline { gap:8px; }
+#app .insight-page .insight-timeline > li { padding:9px 11px; border-radius:8px; }
+#app .insight-page .insight-tl-head b { font-size:12px; font-weight:500; }
+#app .insight-page .insight-role { font-size:10px; font-weight:500; }
+#app .insight-page .insight-timeline p { font-size:12px; line-height:1.65; overflow-wrap:anywhere; }
+#app .insight-page .insight-jump { margin-left:auto; font-size:11px; font-weight:500; }
+#app .insight-page .insight-draft { padding:10px 12px; border-radius:8px; }
+#app .insight-page .insight-draft p { font-size:12px; line-height:1.65; }
+#app .insight-page .insight-open .ai-link { font-size:12px; font-weight:500; }
+@media(max-width:1000px) {
+  #app .insight-page .insight-grid { grid-template-columns:260px minmax(0,1fr); }
+  #app .insight-page .insight-detail-actions { flex-basis:100%; }
+  #app .insight-page .insight-meta { grid-template-columns:1fr 1fr; }
+  #app .insight-page .insight-meta .wide { grid-column:1 / -1; }
+}
+@media(max-width:760px) {
+  #app .main-content .insight-page.viewport-screen { overflow-y:auto; }
+  #app .insight-page .insight-grid { display:block; flex:none; overflow:visible; }
+  #app .insight-page .insight-list { min-height:190px; max-height:260px; }
+  #app .insight-page .insight-detail { margin-top:12px; overflow:visible; }
+  #app .main-content .insight-page > .page-heading { gap:6px; }
+  #app .insight-page .insight-list, #app .insight-page .insight-detail { padding:10px; }
+  #app .insight-page .insight-list-head { top:-10px; }
+  #app .insight-page .insight-seg button { padding:5px 7px; font-size:11px; }
+  #app .insight-page .insight-custom { font-size:11px; }
+}

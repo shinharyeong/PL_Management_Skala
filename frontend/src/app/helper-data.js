@@ -1,4 +1,4 @@
-import { formatMoney } from '../lib/decimal-display.js'
+import { homeMoney } from './home-money.js'
 import { compare, subtract } from './exact-money.js'
 import { dateTime } from './presentation.js'
 import { organizationWorkflowStatus } from './review-status.js'
@@ -42,10 +42,10 @@ function emptyCard(title, basis, description, resolvedScope) {
 
 /** 서버 금액을 억원 단위로 정밀하게 표시한다.
  * Args: value 원 단위 십진 문자열, signed 양수 부호 표시 여부.
- * Returns: 억원 단위 표시 문자열 또는 —. Raises: 없음. Side Effects: 없음; 원값·자릿수를 변경하지 않는다.
+ * Returns: 소수 둘째 자리까지 버림 표시한 억원 문자열 또는 —. Raises: 없음. Side Effects: 없음; 원값은 변경하지 않는다.
  */
 function money(value, signed = false) {
-  const formatted = formatMoney(value, 'HUNDRED_MILLION')
+  const formatted = homeMoney(value)
   return formatted === '—' ? formatted : `${signed && compare(value, '0') > 0 ? '+' : ''}${formatted}억 원`
 }
 
@@ -159,8 +159,10 @@ function submitted(target) {
  * Raises: 없음. Side Effects: 없음; 재제출 요청을 일반 검토 상태와 구별한다.
  */
 function progressRow(target) {
-  const state = target.latestSubmission?.status === 'REJECTED' ? '재제출 필요' : organizationWorkflowStatus(target).label
-  return { organizationId: String(target.organization.id), name: target.organization.name, status: state, due: dateTime(target.dueAt), submissionId: target.latestSubmission?.id || null, submitted: submitted(target) }
+  const workflow = organizationWorkflowStatus(target)
+  const rejected = target.latestSubmission?.status === 'REJECTED'
+  const state = rejected ? '재제출 필요' : workflow.label
+  return { tone: rejected ? 'red' : workflow.tone, organizationId: String(target.organization.id), name: target.organization.name, status: state, due: dateTime(target.dueAt), submissionId: target.latestSubmission?.id || null, submitted: submitted(target) }
 }
 
 /** 현재 선택한 요청의 제출 현황을 기존 요청 API에서 읽는다.
@@ -171,9 +173,9 @@ function progressRow(target) {
  */
 export async function readHelperProgress(api, scope, { pendingOnly = true } = {}) {
   const type = scope?.requestType || 'MONTHLY_ACTUAL'
-  if (!['MONTHLY_ACTUAL', 'ANNUAL_PLAN'].includes(type)) throw new Error('월간 실적 또는 연간 계획 요청을 선택해 주세요.')
+  if (!['MONTHLY_ACTUAL', 'ANNUAL_PLAN'].includes(type)) throw new Error('월간 시트 또는 연간 계획 요청을 선택해 주세요.')
   const selected = { ...checkedScope(scope, type === 'MONTHLY_ACTUAL'), requestType: type }
-  const period = type === 'ANNUAL_PLAN' ? `${selected.year}년 연간 계획` : `${selected.year}년 ${selected.month}월 월간 실적`
+  const period = type === 'ANNUAL_PLAN' ? `${selected.year}년 연간 계획` : `${selected.year}년 ${selected.month}월 월간 시트`
   const title = pendingOnly ? '미제출 조직' : '제출 현황'
   const basis = `${period} · ${selected.organizationName || (selected.organizationId ? '선택 조직' : '요청 대상 조직')}`
   let requestId = selected.requestId
@@ -192,7 +194,7 @@ export async function readHelperProgress(api, scope, { pendingOnly = true } = {}
   const completed = targets.filter(submitted).length
   const shown = pendingOnly ? targets.filter(target => !submitted(target)) : targets
   return {
-    kind: 'data', title, basis: `${basis} · ${request.title || '제출 요청'}`, resolvedScope: { ...selected },
+    kind: 'data', title, basis: request.title && request.title !== period ? `${basis} · ${request.title}` : basis, resolvedScope: { ...selected },
     description: pendingOnly && !shown.length ? '요청 대상 조직이 모두 제출했습니다.' : pendingOnly ? '미제출 및 재제출이 필요한 조직입니다.' : '선택한 요청의 최신 제출 상태입니다.',
     metrics: [{ label: '요청 대상', value: `${targets.length}개 조직` }, { label: '제출 완료', value: `${completed}개 조직` }, { label: '미제출', value: `${targets.length - completed}개 조직` }],
     columns: [{ key: 'name', label: '조직' }, { key: 'status', label: '상태' }, { key: 'due', label: '회신 기한' }],
