@@ -1284,9 +1284,6 @@ HTML 이스케이프와 기준 변경·조회 중 이전 숫자/출처/brief 숨
 | --- | --- |
 | `business.review_evidence_row`, `BusinessClient.review_explanation` | 현재 분석의 실제 insight_signal 행에서 reviewItemId·explanationId를 확인 → GET 검토 상세 → 동일 원문·월·실적 구분·최신 실행 대조. 실제 reviewNote/verdict만 제공하며 기획 검토자/시각·추진 승인·실현 효과는 추정하지 않음. |
 | `graph.schema`, `Agent.tool_node` | 19번째 모델 도구 `review_explanation`으로 조직 원문과 현재 기획 검토 기록을 연결. 읽기만 실행하며 소명 수락을 다른 업무 승인으로 승격하지 않음. |
-| `web/review-cases.js reviewCases/formatWonEok/filterReviewCases/reviewCaseCounts` | 실제 관찰 → 같은 사건의 화면 모델·원값을 보존한 억 단위 정수 표시·확보한 자료 검색·범위 내 건수. API 호출·업무 저장·금융 금액 재계산 없음. |
-| `web/review-cases.js textValue/moneyValue/identifier/caseStatus/sameBasis/caseBalance/caseMonths/acceptedExplanations/baseCase/withDetail/explanationCase/connectPlanningReviews` | 원천 형식·기준·실행·소명 ID를 확인하고 조직 원문/기획 메모/자동 해석을 구분. 계획 차이는 정산 잔액으로 변환하지 않으며, 추정·결측·거래 반영액 미확인을 유지. |
-| `web/review-view.js statusBadge/periodLabel/money/reviewListMarkup/claimMarkup/planningMarkup/monthTableMarkup/approvalMarkup/reviewDetailMarkup/reviewEmptyMarkup/reviewSummaryMarkup` | 정규화 사건 → 이스케이프된 목록·검토 카드·원문·월별 표·독립 승인 단계·임시 메모. 새로운 판정·승인·재무 계산·파일 생성 없음. |
 | `web/app.js renderReviewWorkspace/renderReportFollowup/loadReviewCases/askReviewCase` | 단일 보고서의 소명 선택·접힌 검색·필터, 사건과 연결된 최신 답변 및 후속 질문 표시. 실제 모델 도구 실행은 명시적 조회/검토 동작에서만 시작. 메모는 탭 메모리이며 요청 시 미승인 사용자 문맥으로 전송. |
 | `web/app.js handleClick/handleInput/setBusy/submitGoal/renderAnalysis/clearAnalysisSession` | 새 화면 동작을 기존 인증·revision·실행 복원에 연결. 세션 변경 시 메모·선택을 비우고 실행 중 중복 요청 차단. |
 
@@ -1305,11 +1302,8 @@ HTML 이스케이프와 기준 변경·조회 중 이전 숫자/출처/brief 숨
 | `web/display-numbers.js decimalParts/formatCompactNumber/displayCompactFact` | 정확한 십진 문자열 또는 안전한 정수 → BigInt 계수 → 화면 정수 반올림. 반올림값에 `약`, 비영 소액에 `1단위 미만`과 방향 표시. 숫자 소수·결측·잘못된 입력은 미확인. 원값·원문·JSON·서버 계산 변경 없음. |
 | `web/display-numbers.js isJsonDocument/protectedTextRanges/hasFactBoundaries/longerDisplayFirst` | 모델 표시 문장·일치 위치·fact 표시 문자열 → JSON 여부, 인용/코드 보호 범위, 숫자·부호·식별자 경계, 긴 문자열 우선 순서. 닫히지 않은 인용은 끝까지 보존. 외부 호출·원문 변경·숫자 의미 추론 없음. |
 | `web/display-numbers.js displayFactText` | 검증된 모델 문장·해당 answerFacts → 금융 fact.display와 독립적으로 완전 일치한 위치만 정수 표시한 문자열. 상충한 변환·인용·코드·JSON은 유지하고 일회 치환으로 재처리 방지. text/facts/API 원값 변경, 미확인 수치 보완 없음. |
-| `web/presentation.js formatEok/evidenceFacts`, `web/review-cases.js formatWonEok` | 공통 표시 함수 호출. 근거의 단위가 명시된 경우에만 화면 수치를 정수로 바꾸고, 인용 원문과 기간·건수는 그대로 유지. |
+| `web/presentation.js formatEok/evidenceFacts` | 공통 표시 함수 호출. 근거의 단위가 명시된 경우에만 화면 수치를 정수로 바꾸고, 인용 원문과 기간·건수는 그대로 유지. |
 | `web/app.js money/moneyMarkup/renderAnalysis/renderScenarios/reportMarkup/renderBriefing` | 억 단위 서버 값 → 단위를 포함한 요약 문자열 또는 이스케이프 HTML. 원 입력·API 요청은 그대로 사용. 반올림된 개별 값을 정확한 등식으로 보여 주지 않고 조건부 전망 관계로 설명. |
-| `web/review-view.js connectionEvidence` | 실제 evidenceIds·소명 식별자·조직·대상 월 → 연결된 조직 설명·월별 관찰·같은 소명의 검토 의견. 문장 유사도·계획 차이로 인과관계 또는 효과 확인을 만들지 않음. |
-| `web/review-view.js linkedNumbersMarkup/connectionProofMarkup` | 연결 정보 → 대표 월별 관찰과 펼칠 수 있는 연결 기준. 분석 기준본과 각 월 원천 기준본을 구분하며 금액 합산·상태 변경 없음. |
-| `web/review-view.js reviewSummaryMarkup/reviewDetailMarkup` | 확보한 cases로 연결 건수 계산 → 3단 근거 카드. 조회 목록만 있는 건은 미연결로 표시. 전체 월별 수치·승인 단계는 기본 접힘. |
 
 `moneyMarkup`의 `.money-unit`은 시나리오/브리핑 라벨의 줄바꿈 스타일과 분리한다. 계획·실적 정밀값은 서버에 남고 화면의 정수 표시는 조회 범위와 출처 연결을 읽기 위한 요약이다.
 
@@ -1331,10 +1325,6 @@ HTML 이스케이프와 기준 변경·조회 중 이전 숫자/출처/brief 숨
 
 | 모듈·함수 | 입력·출력·호출 관계·예외·부작용 |
 | --- | --- |
-| `web/keyword-intent.js validatedInput/toggleKeyword` | 문자열·허용 키워드 → 최대 180자의 원문과 독립 칩 추가·제거 결과. 앞뒤 공백 외 원문·숫자를 유지하고 잘못된 형식·길이·키워드는 Error. API·모델 호출, 목표·기간 변경 없음. |
-| `web/keyword-intent.js buildKeywordRequest` | 짧은 요청 → 원문을 JSON으로 구분한 최대 800자 LangGraph 요청. 형식·이스케이프 후 길이 초과는 Error. 고정 기준·숫자 인용·미확인 안내를 요청하되 금액 파싱·도구 라우팅·자동 필터는 하지 않음. |
-| `web/keyword-intent.js validText/verifiedDecisionBrief` | 공개 분석의 선택적 brief → 문장·배열·길이·실제 관찰과 답변 인용 ID를 확인한 복사본 또는 null. 없는 논점·핵심어 생성, 원문 수정, 외부 호출 없음. |
-| `web/keyword-intent.js decisionBriefMarkup` | 검증된 brief → displayFactText로 실제 인용값만 정수 표시한 판단 근거·다음 행동의 이스케이프 HTML 또는 빈 문자열. 출처가 없는 응답을 화면 결론으로 보완하지 않음. |
 | `web/app.js renderIntentWorkspace/submitIntent` | 입력·로그인·분석·실행 상태 → 잠금/상태/허용 후속 버튼 및 실제 검토 요청. 분석 유무로 body.has-analysis를 적용해 상단 UI 압축. 기준이 없으면 입력을 보존해 기존 계정·목표 확인 UI로 이동. 실패 시 입력 유지, API·모델 오류 전파. 키워드 전용 API·모델 호출 없음. |
 | `web/app.js login/submitGoal/clearAnalysisSession/adoptRun/pollRun/renderAnalysis` | 보류 요청·서버 분석·실행 응답 → 기준 확인 후 한 번의 요청, brief 표시 또는 기존 본문 유지, 검증된 action 버튼. 세션 변경 시 요청 상태 초기화, 새 실행 시 이전 후속 버튼 제거. actions는 현재 실행의 UI 동작이며 승인 결과가 아님. |
 | `web/app.js sendPrompt(message, focusSignalId, displayMessage)` | 모델 요청·선택 사건·선택적 사용자 표시 원문 → 기존 startReview와 실행 채택. 표시 원문을 검토 기록에 사용하고 모델에는 실제 요청을 전달. 입력·모델 설정·API 오류 전파. 새 도구·계산 조건 생성 없음. |
