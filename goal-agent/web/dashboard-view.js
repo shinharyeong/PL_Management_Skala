@@ -220,12 +220,12 @@ function controlQueue(organizations, basis, scope, busy) {
  */
 export function dashboardMarkup({ basis, snapshot, status = 'no-basis', message = '', busy = false, organizationMetric = 'actual',
   timeline = null, timelineBasis = basis, timelineStatus = 'no-basis', timelineMessage = '', timelineOrganizationId = '', displayMode = 'company',
-  relation = 'company', relationOrganizationId = '', expanded = false } = {}) {
+  relation = 'company', relationOrganizationId = '', expanded = false, role = 'PLANNER' } = {}) {
   const mode = ['company', 'control', 'organizations', 'explanations'].includes(displayMode) ? displayMode : 'company';
   const current = matchingSnapshot(basis, snapshot);
   if (mode === 'company') return `<div class="erp-dashboard pnl-home-dashboard" data-workspace-mode="company">${pnlHomeMarkup({
     basis, snapshot: current, status, message, busy, timeline, timelineBasis, timelineStatus, timelineMessage,
-    relation, organizationId: relationOrganizationId, expanded
+    relation, organizationId: relationOrganizationId, expanded, role
   })}</div>`;
   const monthly = current?.monthly;
   const annual = current?.annual;

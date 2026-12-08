@@ -122,7 +122,7 @@ function renderDashboard(force = false) {
   const overlay = matching ? workforceProfitMarkup({ result: workspace.result, selectedScenarioId: workspace.profitScenarioId,
     embedded: true, busy: state.busy || Boolean(state.run) }) : '';
   $('dashboardView').innerHTML = overlay + (matching && workspace.view === 'company' ? '' : dashboardMarkup({
-    displayMode: workspace.view, expanded: workspace.homeExpanded, relation: workspace.homeRelation, relationOrganizationId: workspace.homeOrganizationId,
+    role: state.actor?.role, displayMode: workspace.view, expanded: workspace.homeExpanded, relation: workspace.homeRelation, relationOrganizationId: workspace.homeOrganizationId,
     basis, snapshot: dashboard.snapshot, status: dashboard.status, message: dashboard.message,
     busy: state.busy || Boolean(state.run), organizationMetric: dashboard.organizationMetric,
     timeline: timeline.snapshot, timelineBasis: timeline.basis || basis, timelineStatus: timeline.status,
@@ -1765,7 +1765,7 @@ async function perform(action, ...arguments_) {
 async function bootstrap() {
   state.config = await request('/api/config');
   state.year = Number(state.config.year) || new Date().getFullYear();
-  text('connectionStatus', state.config.modelConfigured ? 'LangGraph 연결' : '모델 설정 필요');
+  text('connectionStatus', state.config.modelConfigured ? '연결됨' : '모델 설정 필요');
   const session = await request('/api/auth/session');
   state.actor = session.authenticated ? session.actor : await linkMainSession();
   renderAccount();
@@ -1784,8 +1784,8 @@ function renderAccount() {
   text('accountBtn', state.actor?.name || '계정 연결');
   $('logoutBtn').hidden = !state.actor;
   $('authUser').hidden = !state.actor;
-  text('authUser', state.actor ? `${state.actor.name} · ${state.actor.role || '업무 계정'}` : '');
-  text('authInfo', state.config ? `업무 API: ${state.config.businessUrl} · 독립 Agent: ${state.config.engine} / ${state.config.model}` : '서버 연결 정보를 확인하지 못했습니다.');
+  text('authUser', state.actor ? `${state.actor.name} (${{ EXECUTIVE: '경영진', PLANNER: '경영기획팀', ORG: '조직 담당자' }[state.actor.role] || '업무 계정'})` : '');
+  text('authInfo', state.config ? '업무 계정 연결됨' : '서버 연결 정보를 확인하지 못했습니다.');
 }
 
 /**
