@@ -70,7 +70,7 @@ def test_explicit_two_point_compare_overrides_text_guessing_for_arbitrary_months
             ("revenue_won", 2026, 11, "ACTUAL"): 100, ("revenue_won", 2026, 4, "ACTUAL"): 80,
             ("cost_won", 2026, 11, "ACTUAL"): 68, ("cost_won", 2026, 4, "ACTUAL"): 62}
     monkeypatch.setattr(D, "_val", lambda con, version, y, m, scenario, col, org=None: vals.get((col, y, m, scenario)))
-    block = {"chart_type": "bar", "title": "월별 영업이익 전년 동월 비교", "categories": ["1월", "2월"], "series": ["2026년 실적", "2025년 실적"],
+    block = {"chart_type": "bar", "title": "영업이익 두 시점 비교", "categories": ["비교 시점", "기준 시점"], "series": [],
              "compare": {"a": {"year": 2026, "month": 11, "scenario": "ACTUAL"}, "b": {"year": 2026, "month": 4, "scenario": "ACTUAL"}}}
     r = run(block)
     assert [x["name"] for x in r["rows"]] == ["2026년 11월", "2026년 4월"]
@@ -97,9 +97,30 @@ def test_two_year_monthly_trend_fills_both_series_by_year_not_by_plan_actual(mon
     monkeypatch.setattr(D, "_val", lambda con, version, y, m, scenario, col, org=None: vals.get((y, m)))
     r = run({"chart_type": "line", "title": "월별 영업이익 전년 동월 비교", "categories": ["1월", "2월"], "series": ["2026년 실적", "2025년 실적"]})
     assert [d["label"] for d in r["datasets"]] == ["2026년 실적", "2025년 실적"]
-    assert [x["won"] for x in r["datasets"][0]["rows"]] == ["18", "19"]
-    assert [x["won"] for x in r["datasets"][1]["rows"]] == ["17", "19"]
+    assert [x["won"] for x in r["datasets"][0]["rows"]][:2] == ["18", "19"]          # 월은 기준 월(11월)까지 이어지고 값이 없는 달은 비워 둔다
+    assert [x["won"] for x in r["datasets"][1]["rows"]][:2] == ["17", "19"]
+    assert len(r["datasets"][0]["rows"]) == 11 and r["datasets"][0]["rows"][5]["won"] is None
     assert r["missing"] is False
+
+
+def test_monthly_trend_follows_the_report_base_month(monkeypatch):
+    """기준 월을 9월로 바꾸면 두 해 모두 1~9월까지만, 범례의 연도도 기준 해와 그 전해로 바뀐다."""
+    monkeypatch.setattr(D, "_val", lambda con, version, y, m, scenario, col, org=None: y * 100 + m)
+    r = D._chart_by_meaning(Con(), INFO, {"year": 2026, "month": 9}, {"chart_type": "line", "title": "월별 영업이익 추이", "categories": [f"{i}월" for i in range(1, 12)], "series": ["2026년 실적", "2025년 실적"]}, METRICS, 10)
+    assert [d["label"] for d in r["datasets"]] == ["2026년 실적", "2025년 실적"]
+    assert [len(d["rows"]) for d in r["datasets"]] == [9, 9]
+    assert r["datasets"][1]["rows"][8]["name"] == "9월" and r["datasets"][1]["rows"][8]["won"] == str(2025 * 100 + 9)
+
+
+def test_monthly_trend_uses_the_users_a_and_b_ranges_and_keeps_legends_distinct(monkeypatch):
+    """자료 A=2026년 11월 실적, B=2026년 4월 실적: 같은 해라도 A는 1~11월, B는 1~4월 두 계열이고 범례가 겹치지 않는다."""
+    monkeypatch.setattr(D, "_val", lambda con, version, y, m, scenario, col, org=None: 10 + m)
+    block = {"chart_type": "line", "title": "월별 영업이익 추이", "categories": [f"{i}월" for i in range(1, 12)], "series": ["2026년 실적", "2025년 실적"],
+             "compare": {"a": {"year": 2026, "month": 11, "scenario": "ACTUAL"}, "b": {"year": 2026, "month": 4, "scenario": "ACTUAL"}}}
+    r = D._chart_by_meaning(Con(), INFO, BASE, block, METRICS, 10)
+    assert [d["label"] for d in r["datasets"]] == ["2026년 실적 (1~11월)", "2026년 실적 (1~4월)"]
+    assert [x["won"] for x in r["datasets"][0]["rows"]] == [str(10 + m) for m in range(1, 12)]
+    assert [x["won"] for x in r["datasets"][1]["rows"]] == [str(10 + m) for m in range(1, 5)] + [None] * 7
 
 
 def test_two_year_trend_with_no_data_is_missing_not_crash(monkeypatch):
@@ -171,3 +192,18 @@ def test_identical_two_point_compare_means_one_chosen_month_not_the_report_month
     out = run({"title": "11월 영업이익 변동 요인", "chart_type": "bar", "categories": ["전년 동월 실적", "매출 효과", "비용 효과", "당월 실적"], "compare": {"a": one, "b": dict(one)}})
     assert seen["month"] == (2025, 12)                                                                  # 보고서 공통 월(2026.11)이 아니라 블록이 고른 12월
     assert {r["name"] for r in out["rows"]} == {"가사업부", "나사업부", "다사업부"}                           # 단계 이름이 아니라 조직별 막대
+
+
+def test_two_point_waterfall_with_several_chosen_orgs_sums_the_same_org_set_on_both_sides(monkeypatch):
+    """잠정 달처럼 일부 조직만 있는 달과 비교할 때는 공통 조직을 골라 두 시점 모두 같은 조직 집합의 합으로 단계를 계산한다."""
+    data = {("A", 11): {"revenue_won": 100, "cost_won": 60, "op_won": 40}, ("B", 11): {"revenue_won": 50, "cost_won": 30, "op_won": 20},
+            ("A", 4): {"revenue_won": 80, "cost_won": 50, "op_won": 30}, ("B", 4): {"revenue_won": 40, "cost_won": 25, "op_won": 15}}
+    monkeypatch.setattr(D, "_val", lambda con, version, y, m, scenario, col, org=None: data.get((org, m), {}).get(col))
+    tok = D.SCOPE_ORGS.set(["A", "B"])
+    try:
+        r = run({"chart_type": "waterfall", "title": "영업이익 비교", "categories": ["4월", "매출", "영업비용", "11월"], "series": [],
+                 "compare": {"a": {"year": 2026, "month": 4, "scenario": "ACTUAL"}, "b": {"year": 2026, "month": 11, "scenario": "ACTUAL"}}})
+    finally:
+        D.SCOPE_ORGS.reset(tok)
+    assert [int(x["won"]) for x in r["rows"]] == [45, 30, -15, 60]                    # 45 + 30 − 15 = 60
+    assert "2개 조직" in r["note"]

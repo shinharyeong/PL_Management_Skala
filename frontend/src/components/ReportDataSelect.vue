@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { blockLabel, blockSummary, compareOf, detectOriginalMonth, isTextual, monthCell, needsCompare, nextCompare, nextScope, orgMode, orgSpecIssue, periodLabel, scopeNeeded, scopeOf, SCENARIO_KO, specOf } from '../lib/report-studio.js'
+import { blockLabel, blockSummary, compareOf, defaultCompare, effectiveCompare, detectOriginalMonth, isTextual, monthCell, needsCompare, nextCompare, nextScope, orgMode, orgSpecIssue, periodLabel, scopeNeeded, scopeOf, SCENARIO_KO, specOf } from '../lib/report-studio.js'
 import { kindLabel } from '../lib/structure-review.js'
 
 /** 보고서 만들기 3단계(데이터): 공통 기준 월과 블록별 기간·조직·단위. 서버 호출은 하지 않고 이벤트로 알린다.
@@ -15,7 +15,9 @@ const props = defineProps({
   orgs: { type: Array, default: () => [] },
   busy: { type: Boolean, default: false },
 })
-const emit = defineEmits(['year', 'month', 'period', 'offset', 'scope', 'compare', 'edited', 'addMetric'])
+const emit = defineEmits(['year', 'month', 'period', 'fixed', 'offset', 'scope', 'compare', 'edited', 'addMetric'])
+/** 기준 월을 따르는 값 블록(표·차트·숫자 카드·목록)은 모두 자기만의 연·월을 정할 수 있다(두 시점·추이는 자료 A/B로 따로 정한다). */
+const periodAdjustable = block => ['chart', 'table', 'numbercard', 'list', 'explist'].includes(block.kind) && !needsCompare(block)
 function toggleOrg(block, code) { emit('scope', block, nextScope(block, code)) }
 function setCompare(block, side, patch) { emit('compare', block, nextCompare(block, side, patch, props.base)) }
 const YEARS = Array.from({ length: 5 }, (_, i) => props.base.year - 2 + i)
@@ -102,22 +104,31 @@ const gotoOriginal = () => { if (!original.value) return; if (original.value.yea
               <span>자료 A · B 비교(기본값: {{ periodLabel(block) }})</span>
               <div class="rs-row" v-for="side in ['a', 'b']" :key="side">
                 <b style="width:56px">자료 {{ side.toUpperCase() }}</b>
-                <select :disabled="busy" :value="(compareOf(block)?.[side]?.year) ?? base.year" @change="setCompare(block, side, { year: Number($event.target.value) })">
+                <select :disabled="busy" :value="effectiveCompare(block, base)[side].year" @change="setCompare(block, side, { year: Number($event.target.value) })">
                   <option v-for="y in YEARS" :key="y" :value="y">{{ y }}년</option>
                 </select>
-                <select :disabled="busy" :value="(compareOf(block)?.[side]?.month) ?? base.month" @change="setCompare(block, side, { month: Number($event.target.value) })">
+                <select :disabled="busy" :value="effectiveCompare(block, base)[side].month" @change="setCompare(block, side, { month: Number($event.target.value) })">
                   <option v-for="mo in MONTHS" :key="mo" :value="mo">{{ mo }}월</option>
                 </select>
-                <select :disabled="busy" :value="(compareOf(block)?.[side]?.scenario) ?? 'ACTUAL'" @change="setCompare(block, side, { scenario: $event.target.value })">
+                <select :disabled="busy" :value="effectiveCompare(block, base)[side].scenario" @change="setCompare(block, side, { scenario: $event.target.value })">
                   <option v-for="(label, code) in SCENARIO_KO" :key="code" :value="code">{{ label }}</option>
                 </select>
               </div>
               <div class="rs-cap">YoY·MoM은 원본에서 읽은 기본 추천입니다. 두 자료의 연·월·실적/계획/추정을 자유롭게 바꿀 수 있습니다(예: 2026년 11월 실적 vs 2026년 4월 실적).</div>
             </template>
-            <template v-else-if="specOf(block).period?.allow_user_shift">
-              <span>기준 월과의 관계</span>
-              <button type="button" :class="{ on: (block.period?.rule || 'base') === 'base' }" :disabled="busy" @click="emit('period', block, 'base')">기준 월</button>
-              <button type="button" :class="{ on: block.period?.rule === 'base_offset' }" :disabled="busy" @click="emit('period', block, 'base_offset')">기준 월에서 이동</button>
+            <template v-else-if="periodAdjustable(block)">
+              <span>이 블록의 기간(다른 블록과 따로)</span>
+              <button type="button" :class="{ on: (block.period?.rule || 'base') === 'base' }" :disabled="busy" @click="emit('period', block, 'base')">기준 월 따라가기</button>
+              <button type="button" :class="{ on: block.period?.rule === 'fixed' }" :disabled="busy" @click="emit('fixed', block, block.period?.year ?? base.year, block.period?.month ?? base.month)">이 블록만 연·월 지정</button>
+              <template v-if="block.period?.rule === 'fixed'">
+                <select :id="`rs-fy-${block.id}`" aria-label="이 블록의 연도" :disabled="busy" :value="block.period.year" @change="emit('fixed', block, Number($event.target.value), block.period.month)">
+                  <option v-for="y in YEARS" :key="y" :value="y">{{ y }}년</option>
+                </select>
+                <select :id="`rs-fm-${block.id}`" aria-label="이 블록의 월" :disabled="busy" :value="block.period.month" @change="emit('fixed', block, block.period.year, Number($event.target.value))">
+                  <option v-for="mo in MONTHS" :key="mo" :value="mo">{{ mo }}월</option>
+                </select>
+              </template>
+              <button v-if="specOf(block).period?.allow_user_shift" type="button" :class="{ on: block.period?.rule === 'base_offset' }" :disabled="busy" @click="emit('period', block, 'base_offset')">기준 월에서 이동</button>
               <template v-if="block.period?.rule === 'base_offset'">
                 <label :for="`rs-off-${block.id}`">이동(개월)</label>
                 <input :id="`rs-off-${block.id}`" type="number" min="-24" max="24" step="1" :value="block.period.offset" :disabled="busy" @change="emit('offset', block, $event.target.value === '' ? 0 : Number($event.target.value))" />

@@ -124,6 +124,14 @@ export function shiftMonth(base, offset) {
   return { year: Math.floor(total / 12), month: (total % 12) + 1 }
 }
 
+/** 블록이 실제로 읽을 연·월(기준 월을 따르면 기준 월, 이동·고정이면 그 월). 4단계의 소명 선택은 기준 월 소명이라 다른 달을 읽는 블록에는 쓰지 않는다. */
+export function blockYearMonth(block, base) {
+  const p = block?.period
+  if (p?.rule === 'fixed' && Number.isInteger(p.year) && Number.isInteger(p.month)) return { year: p.year, month: p.month }
+  if (p?.rule === 'base_offset') return shiftMonth(base, p.offset)
+  return { year: Number(base.year), month: Number(base.month) }
+}
+
 /** 블록이 실제로 읽을 기간: 기준 월을 따르면 그 월('2026년 10월'), 이동하면 옮긴 월('2026년 8월 · 기준 월 −2개월'). 다른 규칙은 periodText 그대로. */
 export function periodWhen(block, base) {
   const p = block?.period
@@ -144,6 +152,7 @@ export function periodLabel(block) {
   const p = specOf(block).period || {}
   if (p.mode === 'trend') return `최근 ${p.trend_months || ''}개월 추이`
   if (p.mode === 'compare' && p.compare_basis) return `기준 월 · ${COMPARE_LABEL[p.compare_basis] || p.compare_basis}`
+  if (block?.period?.rule === 'fixed' && block.period.year) return `${block.period.year}년 ${block.period.month}월 · 이 블록만`
   return '기준 월'
 }
 
@@ -187,7 +196,7 @@ export function orgSpecIssue(block) {
   if (!spec) return null
   const now = scopeOf(block)
   const name = block.title || block.id || '이 블록'
-  if (spec.mode === 'company' && now.length) return `'${name}'은 전사 범위입니다. 조직 선택을 모두 해제해 주세요.`
+  if (spec.mode === 'company' && now.length && !(['list', 'explist', 'chart'].includes(block.kind) || scopeNeeded(block))) return `'${name}'은 전사 범위입니다. 조직 선택을 모두 해제해 주세요.`
   if (spec.mode === 'single' && now.length > 1) return `'${name}'은 조직을 1개만 선택할 수 있습니다. ${now.length}개 중 1개만 남겨 주세요.`
   if (Number.isInteger(spec.max_count) && now.length > spec.max_count) return `'${name}'은 최대 ${spec.max_count}개까지 선택할 수 있습니다. ${now.length - spec.max_count}개를 빼 주세요.`
   return null
@@ -213,9 +222,30 @@ export function compareOf(block) {
   return c && c.a && c.b ? c : null
 }
 
-/** 자료 A 또는 B의 연·월·시나리오 중 일부를 바꾼 다음 값(없던 쪽은 같은 기준 월로 시작). */
+/** 비교 기준(원본에서 읽은 YoY·MoM·계획 대비 등)에서 만든 자료 A/B 추천값. A=비교 대상(이전 시점), B=보고서 기준 월. 월별 추이는 기준이 없으면 YoY.
+ * 사용자가 아직 고르지 않았을 때 화면이 보여 주는 값이며, 서버가 원문으로 추정하는 기본 비교와 같은 뜻이다(두 칸이 같은 달로 보이지 않게 한다). */
+export function defaultCompare(block, base) {
+  const p = specOf(block).period || {}
+  const basis = p.compare_basis || (p.mode === 'trend' ? 'yoy' : null)
+  const y = Number(base?.year), m = Number(base?.month)
+  const cur = { year: y, month: m, scenario: 'ACTUAL' }
+  const back = n => { const t = y * 12 + (m - 1) - n; return { year: Math.floor(t / 12), month: (t % 12) + 1, scenario: 'ACTUAL' } }
+  if (basis === 'yoy') return { a: back(12), b: cur }
+  if (basis === 'mom') return { a: back(1), b: cur }
+  if (basis === 'qoq') return { a: back(3), b: cur }
+  if (basis === 'plan') return { a: { ...cur, scenario: 'PLAN' }, b: cur }
+  if (basis === 'previous_estimate') return { a: { ...cur, scenario: 'ESTIMATE' }, b: cur }
+  return { a: { ...cur }, b: { ...cur } }
+}
+
+/** 화면에 보일 자료 A/B: 사용자가 고른 값이 있으면 그것, 없으면 추천값. */
+export function effectiveCompare(block, base) {
+  return compareOf(block) || defaultCompare(block, base)
+}
+
+/** 자료 A 또는 B의 연·월·시나리오 중 일부를 바꾼 다음 값(고르지 않은 쪽은 지금 화면에 보이는 추천값을 그대로 쓴다). */
 export function nextCompare(block, side, patch, base) {
-  const now = compareOf(block) || { a: { year: base?.year, month: base?.month, scenario: 'ACTUAL' }, b: { year: base?.year, month: base?.month, scenario: 'ACTUAL' } }
+  const now = effectiveCompare(block, base)
   return { ...now, [side]: { ...now[side], ...patch } }
 }
 

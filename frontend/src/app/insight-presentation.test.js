@@ -199,3 +199,18 @@ test('예정월 이후 늦게 완료된 건은 예정월 결과와 확인 월을
   assert.match(text, /4월/); assert.match(text, /5월/); assert.match(text, /정상화되지 않았지만/)
   assert.doesNotMatch(insightReason({ status: 'NORMALIZED', track: { ...track, confirmedMonth: '2026-04' } }), /정상화되지 않았지만/)
 })
+
+test('확인 완료 결정은 추적 제외와 따로 처리 이력의 확인 완료로 간다', () => {
+  const open = { id: 1, status: 'NEEDS_REVIEW', decision: null }
+  assert.equal(insightCategory(open), 'REVIEW')
+  assert.equal(insightCategory({ ...open, decision: { action: 'COMPLETE' } }), 'DONE')
+  assert.equal(insightCategory({ ...open, decision: { action: 'EXCLUDE' } }), 'EXCLUDED')
+  assert.equal(insightCategory({ ...open, decision: { action: 'RESUME' } }), 'REVIEW')      // 다시 열면 원래 판정 목록으로
+  assert.deepEqual(insightListOf({ ...open, decision: { action: 'COMPLETE' } }), { mode: 'history', filter: 'DONE' })
+})
+
+test('담당자 처리 기록은 결정 종류마다 실제로 한 일을 보여 준다', async () => {
+  const { insightDecisionLabel } = await import('../insight/source/insight-presentation.js')
+  assert.deepEqual(['EXCLUDE', 'RESUME', 'TRACK', 'REVIEW', 'COMPLETE'].map(insightDecisionLabel), ['추적 제외', '추적 재개', '계속 추적', '확인 필요로 이동', '확인 완료'])
+  assert.equal(insightDecisionLabel('NEW'), 'NEW')
+})

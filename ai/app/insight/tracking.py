@@ -576,11 +576,13 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
             facts_out.setdefault(str(i), {"sha": text_sha(text), "version": EXTRACT_VERSION, "fact": claims.get(i)})
             facts_out[str(i)].update(embedding=v, model=model)
 
+    fresh_by_key = {tk: (followups(t) if t["carried"] else []) for tk, t in tracks.items()}
+    absorbed = absorb_chains(tracks, fresh_by_key)                  # 앞선 추적이 후속으로 검증한 소명에서 시작한 추적은 그 추적에 합친다(후속 근거·바뀐 약속까지 함께)
     results = []
     for tk, t in tracks.items():
-        if not t["carried"] and t["originExplanationId"] in used_as_followup:
+        if tk in absorbed or (not t["carried"] and t["originExplanationId"] in used_as_followup):
             continue
-        fresh = followups(t) if t["carried"] else []
+        fresh = fresh_by_key[tk]
         update_target(t, fresh, claims)
         claim = t["claim"]
         fol_by_id = {f["explanationId"]: f for f in t.get("followups", [])}
@@ -639,10 +641,61 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
             "confirmedMonth": late["month"] if late else (claim["targetMonth"] if status in ("REFLECTED", "NORMALIZED") else None),
             "explanation": explanation, "explanationSource": "ai" if ex and ex.get("source") == "ai" else "rule", "questionDraft": draft,
         })
+    results = drop_absorbed(results)
     return {"masterId": master_id, "month": _ym(master["year"], master["month"]), "candidates": len(cand), "explanations": len(exps),
             "facts": facts_out, "embeddingModel": model, "tracks": results,
             "inputSha256": hashlib.sha256(json.dumps({"m": master_id, "e": sorted((e["id"], text_sha(e["text"])) for e in exps),
                                                       "o": sorted(t["trackKey"] for t in open_tracks)}).encode()).hexdigest()}
+
+
+def absorb_chains(tracks: dict, fresh_by_key: dict) -> set:
+    """같은 이야기를 두 건으로 보이지 않게 하되, 뒤 건이 가진 최신 후속 근거를 잃지 않는다.
+
+    더 이른 추적 o 가 뒤 추적 r 의 시작 소명을 같은 건(검증됨)으로 이미 연결했다면 r 은 o 의 이어진 이야기다. r 이 가진 후속 회신(이전 실행에서 이어받은 것과 이번에 찾은 것)과 근거 ID 를
+    o 에 합쳐서(o 의 후속 목록 fresh_by_key[o] 에 추가) 나중에 o 의 약속 변경·상태 판정에 쓰이게 한다. 예: A 가 B 를 참조하고 B 가 새로운 C 를 참조하면 C 도 A 의 근거가 된다.
+    Args: tracks 추적 키 → 추적(orgId·reportItemId·claim.baseMonth·originExplanationId·evidenceIds·followups), fresh_by_key 이번 실행에서 찾은 후속(키별 리스트, 제자리에서 늘어난다).
+    Returns: o 에 합쳐져 따로 판정하지 않을 추적 키 집합. Side Effects: fresh_by_key 와 합친 대상 추적의 evidenceIds 를 바꾼다.
+    """
+    def same_ids(tr: dict, fresh: list) -> set:
+        return {f["explanationId"] for f in list(tr.get("followups") or []) + list(fresh) if f.get("result") == "same" and f.get("verified")}
+
+    order = sorted(tracks, key=lambda k: (tracks[k]["claim"]["baseMonth"], k))
+    absorbed: set = set()
+    for tk in order:
+        r = tracks[tk]
+        for ok in order:
+            o = tracks[ok]
+            if ok == tk or ok in absorbed or (o["orgId"], o["reportItemId"]) != (r["orgId"], r["reportItemId"]) or not o["claim"]["baseMonth"] < r["claim"]["baseMonth"]:
+                continue
+            if r["originExplanationId"] not in set(o.get("evidenceIds") or []) | same_ids(o, fresh_by_key[ok]):
+                continue
+            have = {f["explanationId"] for f in list(o.get("followups") or []) + fresh_by_key[ok]}
+            for f in list(r.get("followups") or []) + fresh_by_key[tk]:
+                if f["explanationId"] not in have:
+                    have.add(f["explanationId"])
+                    fresh_by_key[ok].append(f)
+            o["evidenceIds"] = list(dict.fromkeys(list(o.get("evidenceIds") or [o["originExplanationId"]]) + list(r.get("evidenceIds") or [r["originExplanationId"]])))
+            absorbed.add(tk)
+            break
+    return absorbed
+
+
+def drop_absorbed(results: list[dict]) -> list[dict]:
+    """같은 이야기를 두 건으로 보이지 않게 한다: 이미 더 이른 추적이 '같은 건 후속 회신'으로 검증해 근거에 넣은 소명에서 시작한 추적은 뺀다.
+
+    Args: results 이번 실행의 추적 결과. Returns: 흡수된 건을 뺀 목록(순서 유지).
+    Raises: 없음. Side Effects: 없음; 근거는 이미 앞선 건의 evidenceIds 에 들어 있어 잃는 정보가 없다.
+    예: 5월 '20억 6월 이연' 건이 7월 '남은 13억 8월 일정' 회신을 후속으로 확인했다면, 7월 회신으로 따로 시작된 건은 중복이다.
+    """
+    def key(r):
+        return r["orgId"], r["reportItemId"]
+    out = []
+    for r in results:
+        absorbed = any(o is not r and key(o) == key(r) and o["claim"]["baseMonth"] < r["claim"]["baseMonth"]
+                       and r["originExplanationId"] in (o.get("evidenceIds") or []) for o in results)
+        if not absorbed:
+            out.append(r)
+    return out
 
 
 def _jsonable(v):

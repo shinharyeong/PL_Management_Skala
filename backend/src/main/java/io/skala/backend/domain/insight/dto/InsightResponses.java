@@ -15,7 +15,7 @@ public final class InsightResponses {
     public record Impact(String kind, String amountWon) {
     }
 
-    /** 경영기획팀의 추적 제외·재개 결정 한 건. action: EXCLUDE · RESUME. 자료 판정(status)과 별개다. */
+    /** 경영기획팀의 추적 제외·재개 결정 한 건. action: EXCLUDE · RESUME · TRACK · REVIEW · COMPLETE. 자료 판정(status)과 별개다. */
     public record Decision(String action, String memo, String decidedBy, String decidedAt) {
     }
 

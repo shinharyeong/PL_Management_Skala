@@ -219,7 +219,9 @@ def r_chart(blocks: list, c: _C) -> tuple[list, list]:
         srcs = [blocks[i] for i in take]
         if ex is not None:
             nb = _cp(blocks[ex])
-            nb["bbox"], nb["line_ids"] = box, sorted(set(nb.get("line_ids") or []) | set(ids), key=_key)
+            vb = nb.get("visual_bbox")                                 # VLM 이 보고 검증한 차트 그림 영역은 막대·글자 박스보다 넓을 수 있다: 덮어쓰지 않고 합친다
+            nb["bbox"] = [round(min(box[0], vb[0]), 1), round(min(box[1], vb[1]), 1), round(max(box[2], vb[2]), 1), round(max(box[3], vb[3]), 1)] if vb else box
+            nb["line_ids"] = sorted(set(nb.get("line_ids") or []) | set(ids), key=_key)
             if "_g" in nb or any("_g" in x for x in srcs):
                 nb["_g"] = sorted({*nb.get("_g", []), *[g_ for x in srcs for g_ in x.get("_g", [])]})
             old = set(take) | {ex}

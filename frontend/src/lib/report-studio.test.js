@@ -172,10 +172,10 @@ test('두 시점 비교가 필요한 차트는 자료 A/B를 임의로 고를 �
   assert.equal(compareOf(trendChart), null)                                       // 아직 직접 고르지 않음(원문 글자로 자동 추정 중)
   const base = { year: 2026, month: 11 }
   const first = nextCompare(trendChart, 'b', { year: 2026, month: 4 }, base)
-  assert.deepEqual(first, { a: { year: 2026, month: 11, scenario: 'ACTUAL' }, b: { year: 2026, month: 4, scenario: 'ACTUAL' } })
+  assert.deepEqual(first, { a: { year: 2025, month: 11, scenario: 'ACTUAL' }, b: { year: 2026, month: 4, scenario: 'ACTUAL' } })
   const withCompare = { ...trendChart, compare: first }
   const second = nextCompare(withCompare, 'a', { month: 10 }, base)
-  assert.deepEqual(second.a, { year: 2026, month: 10, scenario: 'ACTUAL' })
+  assert.deepEqual(second.a, { year: 2025, month: 10, scenario: 'ACTUAL' })
   assert.deepEqual(second.b, { year: 2026, month: 4, scenario: 'ACTUAL' })          // b 쪽은 안 바꿨으니 그대로
 })
 
@@ -219,4 +219,35 @@ test('두 시점 비교 차트와 단계 이름이 남은 막대는 조직 선�
   assert.equal(stepsLikeChart(bar), true); assert.equal(needsCompare(bar), true); assert.equal(scopeNeeded(bar), true)
   assert.equal(stepsLikeChart({ ...bar, chart_type: 'waterfall' }), false)          // 워터폴이면 단계 그대로
   assert.equal(needsCompare({ kind: 'chart', chart_type: 'bar', categories: ['매출', '영업비용'] }), false)
+})
+
+test('자료 A/B 추천값은 비교 기준에서 만들어 두 칸이 같은 달로 보이지 않는다', async () => {
+  const { defaultCompare, effectiveCompare, nextCompare } = await import('./report-studio.js')
+  const base = { year: 2026, month: 9 }
+  const yoy = { kind: 'chart', data_spec: { period: { mode: 'compare', compare_basis: 'yoy' } } }
+  assert.deepEqual(defaultCompare(yoy, base), { a: { year: 2025, month: 9, scenario: 'ACTUAL' }, b: { year: 2026, month: 9, scenario: 'ACTUAL' } })
+  const trend = { kind: 'chart', data_spec: { period: { mode: 'trend', trend_months: 11 } } }
+  assert.equal(defaultCompare(trend, base).a.year, 2025)                                  // 월별 추이는 기본이 YoY
+  const plan = { kind: 'chart', data_spec: { period: { mode: 'compare', compare_basis: 'plan' } } }
+  assert.equal(defaultCompare(plan, base).a.scenario, 'PLAN')
+  assert.equal(defaultCompare({ ...yoy, data_spec: { period: { mode: 'compare', compare_basis: 'mom' } } }, { year: 2026, month: 1 }).a.month, 12)   // 연 경계
+  // 한 칸만 바꿔도 다른 칸은 보이던 추천값을 그대로 유지한다
+  const next = nextCompare(yoy, 'b', { month: 4 }, base)
+  assert.deepEqual(next.a, { year: 2025, month: 9, scenario: 'ACTUAL' })
+  assert.deepEqual(next.b, { year: 2026, month: 4, scenario: 'ACTUAL' })
+  assert.equal(effectiveCompare({ ...yoy, compare: next }, base).b.month, 4)
+})
+
+test('이 블록만 고정한 기간은 목록에 연·월로 보인다', async () => {
+  const { periodLabel } = await import('./report-studio.js')
+  assert.equal(periodLabel({ kind: 'chart', period: { rule: 'fixed', year: 2026, month: 5 } }), '2026년 5월 · 이 블록만')
+})
+
+test('블록이 실제로 읽는 달: 기준 월 따라가기·이동·고정', async () => {
+  const { blockYearMonth } = await import('./report-studio.js')
+  const base = { year: 2026, month: 10 }
+  assert.deepEqual(blockYearMonth({ kind: 'list' }, base), { year: 2026, month: 10 })
+  assert.deepEqual(blockYearMonth({ period: { rule: 'base_offset', offset: -1 } }, base), { year: 2026, month: 9 })
+  assert.deepEqual(blockYearMonth({ period: { rule: 'fixed', year: 2025, month: 12 } }, base), { year: 2025, month: 12 })
+  assert.deepEqual(blockYearMonth({ period: { rule: 'base_offset', offset: -10 } }, base), { year: 2025, month: 12 })
 })

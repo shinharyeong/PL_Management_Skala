@@ -205,6 +205,7 @@ function send(text) {
                   <div v-if="block.kind === 'image'" class="rs-empty5">이미지 · 원본 영역을 그대로 두고 자료를 채우지 않아요.</div>
                   <div v-else-if="block.kind === 'other'" class="rs-empty5">기타 · 종류를 정하기 전에는 자료를 채우지 않아요.</div>
                   <ul v-if="dataOf(block).items"><li v-for="(item, i) in dataOf(block).items" :key="i">{{ reportCell(item) }}</li></ul>
+                  <ul v-if="dataOf(block).list?.length" class="rs-llist"><li v-for="(item, i) in dataOf(block).list" :key="i" :class="`lv${item.level}`"><b>{{ item.marker }}</b> {{ item.text }}</li></ul>
                 </template>
                 <div v-else class="rs-empty5">{{ block.kind === 'chart' ? '차트' : block.kind === 'numbercard' ? '숫자 카드' : '표' }} · 자료를 채우는 중이에요. 잠시만 기다려 주세요.</div>
               </template>
