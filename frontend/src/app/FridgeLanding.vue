@@ -155,7 +155,7 @@ onUnmounted(() => {
       <div class="voxel3d" ref="holder" aria-hidden="true"></div>
       <div class="voxel" aria-hidden="true"><div class="voxel-grid" id="voxel"></div></div>
       <div class="hero-copy">
-        <span class="pill-eyebrow">경영기획팀 손익 관리 서비스</span>
+        <span class="pill-eyebrow">경영팀을 부탁해</span>
         <h1>경영기획 관리·조회 에이전트</h1>
         <p class="hero-sub">조직은 시트를 올리고 달라진 숫자에 이유를 적습니다.<br>경영기획팀은 그걸 검토해 <em>셀장고</em>에서 전사 손익을 확정합니다.</p>
         <div class="ctas"><a class="btn primary" href="#/login" @click.prevent="start">셀장고 시작하기 <span aria-hidden="true">↗</span></a><a class="btn ghost" href="#/" @click.prevent="explore">서비스 살펴보기</a></div>
@@ -171,8 +171,7 @@ onUnmounted(() => {
 
 
     <section class="scene center" data-name="누가 쓰나요">
-      <span class="eyebrow reveal">사용자</span>
-      <h2 class="lead reveal" style="margin-top:14px;line-height:1.35">조직 담당자, 경영기획팀, 경영진이<br>같은 숫자를 봅니다.</h2>
+      <h2 class="lead reveal" style="line-height:1.35">조직 담당자, 경영기획팀, 경영진이<br>같은 숫자를 봅니다.</h2>
       <div class="sides reveal">
         <div class="side"><h3>조직 담당자</h3><p class="muted">요청받은 시트를 올리고, <br>달라진 숫자에 이유를 적습니다.</p></div>
         <div class="link"><div class="node">제출·소명</div></div>
@@ -183,8 +182,7 @@ onUnmounted(() => {
     </section>
 
     <section class="scene" data-name="월간 마감 흐름">
-      <span class="eyebrow reveal">월간 마감</span>
-      <h2 class="lead reveal" style="margin-top:12px">한 달 마감은 이렇게 진행됩니다</h2>
+      <h2 class="lead reveal">월간 마감</h2>
       <div class="timeline reveal">
         <div class="step top" style="left:10%"><span class="eyebrow">단계 01</span><h3>제출 요청</h3><p class="muted">조직마다 양식과 기한을 보냅니다</p></div>
         <div class="step bot" style="left:30%"><span class="eyebrow">단계 02</span><h3>엑셀 제출</h3><p class="muted">올린 시트의 형식과 숫자를 먼저 검사합니다</p></div>
@@ -197,8 +195,7 @@ onUnmounted(() => {
     <section class="scene" data-name="기능 살펴보기">
       <div class="show">
         <div>
-          <span class="eyebrow">기능</span>
-          <h2 class="lead" style="font-size:34px;margin-top:10px">역할마다 쓰는 화면</h2>
+          <h2 class="lead" style="font-size:34px">역할마다 쓰는 화면</h2>
           <div class="actors" role="tablist" aria-label="역할 선택">
             <button v-for="(a, i) in actors" :key="a.name" type="button" role="tab" :aria-selected="i === actorIndex" :class="{ on: i === actorIndex }" @click="pickActor(i)">{{ a.name }}</button>
           </div>

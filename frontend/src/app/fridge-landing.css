@@ -86,7 +86,7 @@ h1,h2,h3,p{margin:0}
 .step.top{bottom:calc(50% + 26px)} .step.top::before{bottom:-33px}
 .step.bot{top:calc(50% + 26px)} .step.bot::before{top:-33px;background:var(--green)}
 .step h3{font-size:19px;margin:6px 0}
-.step p{font-size:14px;line-height:1.6}
+.step p{font-size:14px;line-height:1.6;word-break:keep-all}
 
 .show{display:grid;grid-template-columns:360px minmax(0,1fr);gap:56px;align-items:start}
 .show .shot{margin-top:56px}
