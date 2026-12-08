@@ -21,16 +21,17 @@ export function workspaceInsights(response) {
   return result
 }
 
-/** 기존 업무 화면의 허용 경로와 숫자 식별자만 링크로 만든다.
- * Args: link 서버 업무 링크. Returns: 내부 상대 URL 또는 null. Raises: 없음. Side Effects: 탐색이나 업무 실행 없음.
+/** 서버 업무 링크(월간 관리 화면 /monthly)에서 숫자 식별자만 골라 이동 대상으로 만든다.
+ * Args: link 서버 업무 링크. Returns: { requestId, organizationId, submissionId?, reviewItemId? } 또는 null.
+ * Raises: 없음. Side Effects: 탐색이나 업무 실행 없음. 다른 경로·불완전한 대상은 열지 않는다.
  */
-export function workflowHref(link) {
-  if (link?.path !== '/planning/gap' || !link.query || typeof link.query !== 'object') return null
-  const query = new URLSearchParams()
+export function workflowTarget(link) {
+  if (link?.path !== '/monthly' || !link.query || typeof link.query !== 'object') return null
+  const target = {}
   for (const key of ['requestId', 'organizationId', 'submissionId', 'reviewItemId']) {
     const value = link.query[key]
     if (value != null && !/^[1-9]\d*$/.test(String(value))) return null
-    if (value != null) query.set(key, String(value))
+    if (value != null) target[key] = String(value)
   }
-  return query.has('requestId') && query.has('organizationId') ? `/planning/gap?${query}` : null
+  return target.requestId && target.organizationId ? target : null
 }

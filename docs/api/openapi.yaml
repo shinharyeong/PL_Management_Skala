@@ -577,7 +577,8 @@ components:
           - type: 'null'
         homePath:
           type: string
-          example: /planning
+          description: 프론트 해시 라우트 경로(#/home 등). 경영진만 별도 앱 경로 /pl-agent/
+          example: /home
         menus:
           type: array
           items:
@@ -597,7 +598,8 @@ components:
       properties:
         path:
           type: string
-          example: /planning/gap
+          description: 프론트 해시 라우트 경로(/monthly·/annual·/annual-request·/monthly-request 등)
+          example: /monthly
         query:
           type: object
           additionalProperties:
@@ -1573,14 +1575,14 @@ paths:
                   id: '4'
                   code: D100
                   name: 네트워크인프라부문
-                homePath: /requests
+                homePath: /org-requests
                 menus:
                 - key: INBOX
                   label: 요청함
-                  path: /requests
+                  path: /org-requests
                 - key: HISTORY
                   label: 제출 이력 관리
-                  path: /history
+                  path: /org-history
         '401':
           $ref: '#/components/responses/Unauthorized'
   /me/badges:
@@ -3876,7 +3878,7 @@ paths:
                   dueAt: '2026-12-03T09:00:00Z'
                   action: START_SUBMISSION
                   link:
-                    path: /requests/31/upload
+                    path: /org-upload
                 - kind: SUBMISSION
                   title: 2027년 연간 계획 제출
                   requestId: '30'
@@ -3884,7 +3886,7 @@ paths:
                   dueAt: '2026-12-19T09:00:00Z'
                   action: START_SUBMISSION
                   link:
-                    path: /requests/30/upload
+                    path: /org-upload
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':

@@ -125,7 +125,7 @@ class NotificationIntegrationTest extends PostgresIntegrationTest {
         assertThat(reply.get("type").asText()).isEqualTo("REPLY");
         assertThat(submission.at("/actor/name").asText()).isEqualTo("박담당");
         assertThat(submission.at("/organization/id").asText()).isEqualTo(String.valueOf(orgA));
-        assertThat(submission.at("/link/path").asText()).isEqualTo("/planning/gap");
+        assertThat(submission.at("/link/path").asText()).isEqualTo("/monthly");
         assertThat(submission.at("/link/query/submissionId").asText()).isEqualTo(String.valueOf(submissionId));
         assertThat(submission.get("read").asBoolean()).isFalse();
 
@@ -134,7 +134,7 @@ class NotificationIntegrationTest extends PostgresIntegrationTest {
         assertThat(overdue.get("title").asText()).endsWith("연간 계획 제출 기한 경과");
         assertThat(overdue.get("actor").isNull()).isTrue();
         assertThat(OffsetDateTime.parse(overdue.get("occurredAt").asText()).toInstant()).isEqualTo(annualDue.toInstant());
-        assertThat(overdue.at("/link/path").asText()).isEqualTo("/planning/annual-plan");
+        assertThat(overdue.at("/link/path").asText()).isEqualTo("/annual");
         assertThat(overdue.at("/link/query/requestId").asText()).isEqualTo(String.valueOf(annualRequest));
 
         mvc.perform(auth(get("/api/v1/notifications").param("type", "OVERDUE"), planner))

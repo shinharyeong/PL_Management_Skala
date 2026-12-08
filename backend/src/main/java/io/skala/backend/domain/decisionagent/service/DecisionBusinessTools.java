@@ -124,7 +124,7 @@ public class DecisionBusinessTools {
         data.put("offset", offset); data.put("limit", limit); data.put("nextOffset", offset + limit < total ? offset + limit : null);
         data.put("hasMore", offset + limit < total); data.put("complete", true); data.put("truncated", false);
         data.put("scopeKey", "detail:" + id + ":" + sources);
-        data.put("link", Map.of("path", "/planning/gap", "query", Map.of("requestId", link.requestId(), "organizationId", link.organizationId(), "submissionId", link.sourceSubmissionId(), "reviewItemId", link.reviewItemId())));
+        data.put("link", Map.of("path", "/monthly", "query", Map.of("requestId", link.requestId(), "organizationId", link.organizationId(), "submissionId", link.sourceSubmissionId(), "reviewItemId", link.reviewItemId())));
         return value(data, "실제 관찰한 수락 소명의 고정 제출본과 조회 시점 회차·원천 셀",
                 List.of("수락된 회차와 이후 보완·검토 중 회차를 구분합니다. 설명·분류만으로 인과관계나 개선 가능액을 확정하지 않습니다.",
                         "이전 소명과 비교 기준은 기존 업무 API가 제공하는 조회 시점 값입니다. 첨부는 메타데이터만 표시하며 내용은 읽지 않았습니다.",

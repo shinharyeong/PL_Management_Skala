@@ -21,16 +21,17 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class MeService {
 
+    // 경로는 프론트 해시 라우트(#/home 등)의 path다. 경영진 홈만 별도 앱 경로(/pl-agent/)다.
     private static final List<MeResponse.Menu> PLANNER_MENUS = List.of(
-            new MeResponse.Menu("NOTIFICATIONS", "알림 모아보기", "/planning/notifications"),
-            new MeResponse.Menu("HOME", "전사 손익 현황", "/planning"),
-            new MeResponse.Menu("MONTHLY", "월간 시트 관리", "/planning/monthly"),
-            new MeResponse.Menu("ANNUAL", "연간 계획 관리", "/planning/annual"),
-            new MeResponse.Menu("ORGANIZATIONS", "조직별 현황", "/planning/organizations"),
-            new MeResponse.Menu("REPORT", "보고서 생성", "/planning/reports"));
+            new MeResponse.Menu("NOTIFICATIONS", "알림 모아보기", "/notifications"),
+            new MeResponse.Menu("HOME", "전사 손익 현황", "/home"),
+            new MeResponse.Menu("MONTHLY", "월간 시트 관리", "/monthly"),
+            new MeResponse.Menu("ANNUAL", "연간 계획 관리", "/annual"),
+            new MeResponse.Menu("ORGANIZATIONS", "아카이브", "/organizations"),
+            new MeResponse.Menu("REPORT", "보고서 생성", "/reports"));
     private static final List<MeResponse.Menu> ORG_MENUS = List.of(
-            new MeResponse.Menu("INBOX", "요청함", "/requests"),
-            new MeResponse.Menu("HISTORY", "제출 이력 관리", "/history"));
+            new MeResponse.Menu("INBOX", "요청함", "/org-requests"),
+            new MeResponse.Menu("HISTORY", "제출 이력 관리", "/org-history"));
 
     /** 경영진은 본 서비스 메뉴 없이 P&L Agent(/pl-agent/)만 쓴다 */
     static final String EXECUTIVE_HOME = "/pl-agent/";
@@ -52,7 +53,7 @@ public class MeService {
                 user.getRole(),
                 organization == null ? null : new MeResponse.OrganizationRef(
                         String.valueOf(organization.getId()), organization.getCode(), organization.getName()),
-                planner ? "/planning" : executive ? EXECUTIVE_HOME : "/requests",
+                planner ? "/home" : executive ? EXECUTIVE_HOME : "/org-requests",
                 planner ? PLANNER_MENUS : executive ? List.of() : ORG_MENUS);
     }
 

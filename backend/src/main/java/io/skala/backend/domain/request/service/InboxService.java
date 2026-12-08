@@ -64,7 +64,7 @@ public class InboxService {
                             String.valueOf(requestId), resubmit ? String.valueOf(rs.getLong("sub_id")) : null,
                             rs.getObject("draft_id") == null ? null : String.valueOf(rs.getLong("draft_id")),
                             utc(rs.getObject("due_at", OffsetDateTime.class)), "START_SUBMISSION",
-                            new InboxResponse.Link(resubmit ? "/submissions/" + rs.getLong("sub_id") : "/requests/" + requestId + "/upload"), rs.getString("message"), SubmissionRequestService.criteria(rs),
+                            new InboxResponse.Link("/org-upload"), rs.getString("message"), SubmissionRequestService.criteria(rs),
                             utc(rs.getObject("received_at", OffsetDateTime.class))));
                 }, org.getId());
         jdbc.query("""
@@ -82,7 +82,7 @@ public class InboxService {
                             title(rs.getString("type"), rs.getInt("year"), (Integer) rs.getObject("month")) + " 소명 요청",
                             String.valueOf(rs.getLong("id")), String.valueOf(submissionId), null,
                             utc(rs.getObject("due_at", OffsetDateTime.class)), "START_EXPLANATION",
-                            new InboxResponse.Link("/submissions/" + submissionId), null, null,
+                            new InboxResponse.Link("/org-explanation"), null, null,
                             utc(rs.getObject("received_at", OffsetDateTime.class))));
                 }, org.getId());
         items.sort(Comparator.comparing(InboxResponse.Item::dueAt, Comparator.nullsLast(Comparator.naturalOrder())));

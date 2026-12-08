@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { differentRequestedYears, fetchWorkspaceArtifact, recalledWorkspace, rememberWorkspace, runFinished, workspaceReport, validWorkspaceBasis, waitForWorkspace } from './decision-workspace-api.js'
-import { workflowHref, workspaceInsights } from './decision-workspace-insights.js'
+import { workflowTarget, workspaceInsights } from './decision-workspace-insights.js'
 
 const basis = { masterId: '101', label: '11월 확정본', year: 2026, month: 11 }
 const context = { masterId: '101', masterLabel: basis.label, year: 2026, baseMonth: 11, analysisId: null, revision: null }
@@ -123,8 +123,9 @@ test('new insights preserve unverified assumptions and reject mismatched observa
  * Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: 탐색 없음.
  */
 test('workflow links reject arbitrary navigation and incomplete workflow targets', function links() {
-  assert.equal(workflowHref({ path: '/planning/gap', query: { requestId: '1', organizationId: '2', reviewItemId: '3' } }), '/planning/gap?requestId=1&organizationId=2&reviewItemId=3')
-  assert.equal(workflowHref({ path: 'https://example.com', query: { requestId: '1', organizationId: '2' } }), null)
-  assert.equal(workflowHref({ path: '/planning/gap', query: { reviewItemId: '3' } }), null)
-  assert.equal(workflowHref({ path: '/planning/gap', query: { requestId: '1', organizationId: '2<script>' } }), null)
+  assert.deepEqual(workflowTarget({ path: '/monthly', query: { requestId: '1', organizationId: '2', reviewItemId: '3' } }), { requestId: '1', organizationId: '2', reviewItemId: '3' })
+  assert.equal(workflowTarget({ path: 'https://example.com', query: { requestId: '1', organizationId: '2' } }), null)
+  assert.equal(workflowTarget({ path: '/planning/gap', query: { requestId: '1', organizationId: '2' } }), null)
+  assert.equal(workflowTarget({ path: '/monthly', query: { reviewItemId: '3' } }), null)
+  assert.equal(workflowTarget({ path: '/monthly', query: { requestId: '1', organizationId: '2<script>' } }), null)
 })

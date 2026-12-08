@@ -5,9 +5,28 @@ import PTag from 'primevue/tag'
 import ReportDataTable from '../components/ReportDataTable.vue'
 import { formatMoney } from '../lib/decimal-display.js'
 import { exclusionText } from './decision-agent-api.js'
-import { workspaceInsights, workflowHref } from './decision-workspace-insights.js'
+import { useRouter } from 'vue-router'
+import { useAppStore } from './live-store.js'
+import { workspaceInsights, workflowTarget } from './decision-workspace-insights.js'
 const props = defineProps({ response: Object })
 const emit = defineEmits(['source'])
+const router = useRouter()
+/** 소명 검토 대상 조직을 알림과 같은 방식으로 월간 관리 화면에서 연다(요청 연월로 기간을 맞추고 조직 행을 펼침).
+ * Args: link 서버 업무 링크. Returns: Promise<void>. Raises: 없음(store.run이 오류 표시). Side Effects: 요청 조회·월간 목록 조회·화면 이동.
+ */
+async function openWorkflow(link) {
+  const target = workflowTarget(link)
+  if (!target) return
+  const store = useAppStore()   // 누를 때 꺼낸다(보고서 미리보기 테스트는 Pinia 없이 렌더링한다)
+  await store.run(async () => {
+    const request = await store.api('/api/v1/submission-requests/' + target.requestId)
+    store.activeOrg = target.organizationId
+    store.notificationTarget = { ...target, year: request?.request.year, month: request?.request.month }
+    if (request?.request.year && request?.request.month) store.monthlyPeriod = { year: request.request.year, month: request.request.month }
+    await store.loadMonthly()
+    await router.push({ name: 'monthly' })
+  })
+}
 /** 현재 기준에서 검증된 심층 자료를 반환한다.
  * Args: 없음. Returns: 관찰 배열. Raises: 없음. Side Effects: 없음.
  */
@@ -78,11 +97,11 @@ function openSource(id) { emit('source', id) }
         <div v-if="insight.data.evidence?.length" class="insight-table"><ReportDataTable :data="evidenceTable(insight.data)" /></div>
       </details>
       <p v-if="insight.data.nextOffset != null" class="insight-missing"><i class="pi pi-info-circle" aria-hidden="true" />증빙 일부를 표시했습니다. 남은 증빙도 확인해 달라고 요청할 수 있습니다.</p>
-      <a v-if="workflowHref(insight.data.link)" :href="workflowHref(insight.data.link)" class="insight-work-link">소명 검토 화면 열기 <i class="pi pi-arrow-up-right" aria-hidden="true" /></a>
+      <button v-if="workflowTarget(insight.data.link)" type="button" class="insight-work-link" @click="openWorkflow(insight.data.link)">소명 검토 화면 열기 <i class="pi pi-arrow-up-right" aria-hidden="true" /></button>
     </template>
     <template v-else-if="insight.tool === 'explanation_trends'"><p>같은 조직·손익 항목·저장된 소명 분류가 여러 기간에 나타난 경우입니다. 같은 원인이나 향후 개선 효과로 확정하지 않습니다.</p><ReportDataTable v-if="insight.data.repetitions.length" :data="repetitionTable(insight.data)" /><p v-else>현재 페이지에서 여러 기간에 반복된 저장 분류가 확인되지 않았습니다.</p><p v-if="insight.data.complete === false" class="insight-missing">일부 기간이나 항목의 자료가 충분하지 않습니다. 조회 범위 밖까지 반복 여부를 일반화할 수 없습니다.</p><details><summary>기간별 조회 범위</summary><ul><li v-for="period in insight.data.periods" :key="`${period.year}-${period.month}`">{{ period.year }}년 {{ period.month }}월 · {{ period.masterLabel || '확정본 확인 필요' }} · {{ period.status }}</li></ul></details></template>
     <template v-else-if="insight.tool === 'historical_explanations'"><p>{{ insight.data.fromMonth }} ~ {{ insight.data.toMonth }}의 승인 소명 이력입니다. 이전 수정본과 현재 검토 대상에서 제외된 이력을 포함하며, 같은 사건의 회신 건수를 독립 사건 수로 해석하지 않습니다.</p><p v-if="insight.data.sourceType === 'ANNUAL_PLAN' || insight.data.sourceType === 'ALL_CONFIRMED'">연간계획 확정본의 회신은 해당 연도 계획의 근거입니다. 현재 기준의 실적·추정 소명 및 이익 개선 실적과 구분합니다.</p><p v-if="!insight.data.complete" class="insight-missing">요청한 기간의 확정본이나 조직 원천이 일부 없습니다. 확인한 범위의 원문만 표시합니다.</p><details v-if="insight.data.annualPeriods?.length"><summary>연간계획 확정본 확인 범위</summary><ul><li v-for="period in insight.data.annualPeriods" :key="period.year">{{ period.year }}년 · <template v-if="period.masterId">확정 {{ period.seq }}차 · 원천 ID {{ period.masterId }} · </template>{{ period.complete ? '요청 조직 원천 확인' : '확정본 또는 조직 원천 일부 미확인' }}</li></ul></details></template>
-    <template v-else-if="insight.tool === 'workflow_status'"><p>{{ insight.data.year }}년 {{ insight.data.month }}월의 현재 업무 상태입니다. 고정한 손익 전망과 달리 회신·검토 진행에 따라 바뀔 수 있습니다.</p><ReportDataTable v-if="insight.data.organizations.length" :data="workflowTable(insight.data)" /><p v-else>조회한 범위에 해당하는 업무 항목이 없습니다.</p><div class="insight-work-links"><template v-for="item in insight.data.organizations" :key="item.organizationId"><a v-if="workflowHref(item.link)" :href="workflowHref(item.link)" class="insight-work-link">{{ item.organizationName }} 업무 확인 <i class="pi pi-arrow-up-right" aria-hidden="true" /></a></template></div><p>요청 전달·소명 수락·승인은 업무 화면에서 내용을 확인한 뒤 직접 실행합니다.</p></template>
+    <template v-else-if="insight.tool === 'workflow_status'"><p>{{ insight.data.year }}년 {{ insight.data.month }}월의 현재 업무 상태입니다. 고정한 손익 전망과 달리 회신·검토 진행에 따라 바뀔 수 있습니다.</p><ReportDataTable v-if="insight.data.organizations.length" :data="workflowTable(insight.data)" /><p v-else>조회한 범위에 해당하는 업무 항목이 없습니다.</p><div class="insight-work-links"><template v-for="item in insight.data.organizations" :key="item.organizationId"><button v-if="workflowTarget(item.link)" type="button" class="insight-work-link" @click="openWorkflow(item.link)">{{ item.organizationName }} 업무 확인 <i class="pi pi-arrow-up-right" aria-hidden="true" /></button></template></div><p>요청 전달·소명 수락·승인은 업무 화면에서 내용을 확인한 뒤 직접 실행합니다.</p></template>
     <template v-if="['historical_explanations', 'explanation_trends'].includes(insight.tool)">
       <p v-if="Number.isSafeInteger(insight.data.total)" class="insight-page-scope">현재 원문 페이지 {{ insight.data.returned }}건 / 해당 범위 전체 {{ insight.data.total }}건<span v-if="insight.data.hasMore"> · 다음 페이지 있음</span>. 기간 자료의 존재와 원문 전체 검토는 구분합니다.</p>
       <details v-if="insight.explanationRows.length" class="insight-dossier"><summary>조직 회신과 기록된 검토 의견 {{ insight.explanationRows.length }}건 보기</summary>
@@ -127,7 +146,7 @@ function openSource(id) { emit('source', id) }
 .insight-meta>span{display:flex;align-items:center;gap:10px;font-size:13px;color:#6a8078;padding:10px 13px;background:#f0f6f3;border-radius:6px}
 .insight-meta strong{font-size:17px;font-weight:700;color:#2d4a44;font-variant-numeric:tabular-nums}
 .insight-work-links{display:flex;flex-wrap:wrap;gap:10px 20px;margin:18px 0 0}
-.insight-work-link{display:inline-flex;align-items:center;gap:10px;font-size:14px;font-weight:600;color:#0e8448;line-height:1.6;text-decoration:none;padding:10px 0;min-height:44px}
+.insight-work-link{border:0;background:none;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:10px;font-size:14px;font-weight:600;color:#0e8448;line-height:1.6;text-decoration:none;padding:10px 0;min-height:44px}
 .insight-work-link:hover{color:#0b6f3c;text-decoration:none}.insight-work-link i{font-size:11px}
 .workspace-insight p.insight-missing{display:flex;align-items:flex-start;gap:9px;font-size:14px!important;line-height:1.8;color:#a35500!important;padding:14px 16px;background:#fff3e0;border:1px solid #f5cf99;border-radius:7px;margin:16px 0!important;word-break:keep-all;overflow-wrap:anywhere;max-width:none}
 .insight-missing>i{margin-top:5px;flex-shrink:0}

@@ -204,7 +204,7 @@ public class DecisionBusinessReadStore {
             row.put("dueAt", rs.getString("due_at")); row.put("responseDueAt", rs.getString("response_due_at"));
             row.put("requestedCount", rs.getInt("requested")); row.put("waitingReplyCount", rs.getInt("waiting"));
             row.put("reviewNeededCount", rs.getInt("review_needed")); row.put("acceptedCount", rs.getInt("accepted"));
-            row.put("link", Map.of("path", "/planning/gap", "query", Map.of("requestId", rs.getString("request_id"), "organizationId", rs.getString("organization_id"))));
+            row.put("link", Map.of("path", "/monthly", "query", Map.of("requestId", rs.getString("request_id"), "organizationId", rs.getString("organization_id"))));
             return row;
         });
     }
