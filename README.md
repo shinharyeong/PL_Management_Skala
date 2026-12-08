@@ -62,23 +62,7 @@
 
 ## 어떻게 동작하나요?
 
-```mermaid
-flowchart LR
-  A[경영기획팀<br/>요청 발송] --> B[조직 담당자<br/>엑셀 제출]
-  B --> C[파서<br/>셀 단위 검증]
-  C -->|오류| B
-  C --> D[백엔드<br/>계획·전월 추정 대비 Gap 계산]
-  D --> E{Gap 기준 초과?}
-  E -->|예| F[소명 요청]
-  F --> G[조직 담당자<br/>소명 회신]
-  G --> H{기획팀 검토}
-  H -->|재요청| G
-  H -->|수락| I[제출본 승인]
-  E -->|아니요| I
-  I --> J[(취합본 master 발행)]
-  J --> K[전사 손익 현황]
-  J --> L[AI 보고서 · 소명 추적<br/>P&L Agent]
-```
+<p align="center"><img src="docs/readme/how-it-works.png" width="1000" alt="동작 흐름: 요청 발송, 엑셀 제출, 셀 단위 검증, Gap 계산, 기준 초과 시 소명 요청과 회신·검토, 제출본 승인, 취합본 발행, 전사 손익과 AI"></p>
 
 <details>
 <summary><strong>제출본 상태와 역할별 유즈케이스 보기</strong></summary>
