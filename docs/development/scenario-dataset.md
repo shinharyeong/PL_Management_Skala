@@ -69,7 +69,6 @@
 | `run_insights.py` | 지정한 단계 master의 실제 추적 실행·결과 조회와 OTT 잔여 차이 검증. 이전 실행을 삭제하지 않음 |
 | `report_catalog.py` | 보고서 틀 3개, 월간 추가 버전, SQL 지표 2개, 분류 요청 본문의 순수 생성 |
 | `seed_reports.py` | `--apply`에서 보고서 API 등록·실제 채우기·XLSX 다운로드. `--pdf`에서 실제 PDF 분석, `--register-pdf-template`에서 작업에 연결된 네 번째 틀 등록, `--pdf-only`에서 수동 틀 재검증 생략 |
-| `seed_agent.py` | 기본은 무네트워크 계산만. `--apply`에서 12월 분석 → 실행당 실제 조사 최대 한 번 → 검증된 저장 가설의 미발송 DRAFT. 같은 제목·revision 재사용, 실패 조사의 재시도는 `--retry-discovery`로 명시하며 이전 결과 영수증 보존 |
 
 기존 성공 migration 12개에 허용된 pending 5개를 적용해 성공 이력 17개와 insight 테이블 4개를 구성했다. 적용 전 계획 백필 대상 50개를 확인하고 기존 계획 기준을 보존한 상태로 새 시나리오를 적재했다. 실행기는 `clean`, 자동 baseline, 미허용 migration을 사용하지 않는다.
 
@@ -97,10 +96,7 @@ PDF의 `계획 / 합성 실적 / 계획 대비` 표는 별도 오류가 발견�
 
 PDF 추출 정의는 원문 그대로 `reports/pdf-definition-<job>-<hash>.json`에 보존하고, 지원 블록·식별자·실제 채우기 검사를 통과하면 `SCN26-OTT-20261130 PDF 추출 손익 검토`로 저장한다. 생성 API에 실제 `sourcePdfJobId`를 전달하며 서버가 정규화하는 id/name 이외에는 정의를 바꾸지 않는다. `needs_review`와 채우기 누락은 영수증에 남겨 검토 완료로 위장하지 않는다. 현재 추출의 `list`는 데이터 채우기 코드가 처리하지 않으므로 자동으로 문단에 바꾸지 않고 중단한다. 조회 DTO에 PDF 연결 ID가 없으므로 동일 이름 재사용에는 이전 생성 영수증이 필요하며 최종 DB FK 대사는 별도 실행 검증이다.
 
-분석·research·work item은 기존 공개 API를 통해서만 생성한다. 분석은 12개월 원천이 완전한 master를 요구하고, research는 실제 조회 근거와 MODEL/TEMPLATE 모드를 보존한다. work item 초안은 저장된 후보 또는 가설 하나와 미래 기한을 요구한다. 실제 회신·검토·추진 결정 상태는 각 역할의 명시적 API 작업을 통해 기록하며 행 수를 채우려고 결과를 위조하지 않는다.
-
-`seed_agent.py`는 수정 확정 시나리오의 연간 영업이익 1,116억원과 검토 목표 1,166억원을 모델에서 계산하고 실제 snapshot의 10개 조직별 금액을 대조했다. 앞선 두 차례 MODEL 미완료 영수증을 보존한 뒤, 최종 `agent-receipt-182dc78717031d4e.json`에서 분석 ID 1·research `MODEL`·work item ID 1 `DRAFT`의 `VERIFIED_MODEL_AND_DRAFT`를 확인했다. `reference_plan`, `evidence_read`, `hypothesis_proposal` 단계가 모두 `COMPLETED`이고, 저장 근거 84개·검증 가설 1개를 연결했다. 가설 금액·인식 시점은 미확정이며 조직 요청을 발송하거나 추진 승인하지 않았다. 이 결과는 합성 원천에 대한 조회·검토 초안 흐름 검증이지 경영 목표 달성이나 실제 거래 증빙 검증을 뜻하지 않는다.
 
 `request_template`는 요청 문구 사전이 아니라 요청별 제출 파일의 object key·파일명 메타데이터다. 현재 등록 API는 없고 `/api/v1/submission-template/file`에서 설정된 단일 제출 양식을 다운로드한다. 월간 마감·이연 확인·수정 재제출 문구 3종은 순수 함수가 만드는 **미발송 초안**으로만 영수증에 포함하며, DB에 등록됐거나 실제 요청을 보냈다고 표시하지 않는다.
 
-관련 설계: [소명 추적](insight-pipeline.md), [함수 명세](function-reference.md), [보고서 작업공간](agent-report-workspace.md).
+관련 설계: [소명 추적](insight-pipeline.md), [함수 명세](function-reference.md).

@@ -16,7 +16,7 @@ info:
 
     - 금액은 원 단위 십진수 문자열, 값이 없으면 `null`(0으로 바꾸지 않음). 기준값이 0이면 비율은 `null`.
 
-    - 상태 변경 명령(POST·PUT·PATCH·DELETE)은 `Idempotency-Key` 헤더가 필수이고, 기존 리소스를 바꾸는 명령은 본문에 `expectedStateToken`을 넣습니다. 의사결정 에이전트는 분석/요청의 `expectedRevision`과 분석 변경을 동반할 때 `expectedAnalysisRevision`을 사용합니다.
+    - 상태 변경 명령(POST·PUT·PATCH·DELETE)은 `Idempotency-Key` 헤더가 필수이고, 기존 리소스를 바꾸는 명령은 본문에 `expectedStateToken`을 넣습니다.
 
     - 오류는 RFC 9457 Problem Details(`application/problem+json`)에 `code`·`requestId`·`errors`를 더해 내려줍니다. 화면 분기는 `code`로 합니다.
 
@@ -53,8 +53,6 @@ tags:
   description: FR-HIST, FR-RESUB-001 (조직 담당자)
 - name: AI 보고서
   description: FR-RPT (경영기획팀)
-- name: 경영 의사결정 에이전트
-  description: 확정 기준·목표·근거 조회·개선 가설·조직 검토·의사결정서·후속 전망 비교
 - name: 파일
   description: 서버 경유 업로드·다운로드(현재 로컬/PVC 저장)
 components:
@@ -1347,62 +1345,6 @@ paths:
     $ref: './insight-analysis.yaml#/paths/~1insight~1signals~1{id}~1exclusion'
   /insight/signals/{id}/resumption:
     $ref: './insight-analysis.yaml#/paths/~1insight~1signals~1{id}~1resumption'
-  /decision-agent/workspace/basis:
-    $ref: './decision-workspace.yaml#/paths/~1decision-agent~1workspace~1basis'
-  /decision-agent/workspace/sessions:
-    $ref: './decision-workspace.yaml#/paths/~1decision-agent~1workspace~1sessions'
-  /decision-agent/workspace/sessions/{id}:
-    $ref: './decision-workspace.yaml#/paths/~1decision-agent~1workspace~1sessions~1{id}'
-  /decision-agent/workspace/sessions/{id}/runs:
-    $ref: './decision-workspace.yaml#/paths/~1decision-agent~1workspace~1sessions~1{id}~1runs'
-  /decision-agent/workspace/runs/{id}:
-    $ref: './decision-workspace.yaml#/paths/~1decision-agent~1workspace~1runs~1{id}'
-  /decision-agent/workspace/sessions/{id}/export:
-    $ref: './decision-workspace.yaml#/paths/~1decision-agent~1workspace~1sessions~1{id}~1export'
-  /decision-agent/report-artifacts/{artifactId}:
-    $ref: './decision-assistant.yaml#/paths/~1decision-agent~1report-artifacts~1{artifactId}'
-  /decision-agent/assistant:
-    $ref: './decision-assistant.yaml#/paths/~1decision-agent~1assistant'
-  /internal/decision-agent/tools/call:
-    $ref: './decision-assistant.yaml#/paths/~1internal~1decision-agent~1tools~1call'
-  /decision-agent/goal-proposals:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1goal-proposals'
-  /decision-agent/analyses/{id}/research:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1analyses~1{id}~1research'
-  /decision-agent/analyses/{id}/discover:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1analyses~1{id}~1discover'
-  /internal/decision-agent/evidence/read:
-    $ref: './decision-workflow.yaml#/paths/~1internal~1decision-agent~1evidence~1read'
-  /decision-agent/work-items:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1work-items'
-  /decision-agent/analyses/{analysisId}/work-items:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1analyses~1{analysisId}~1work-items'
-  /decision-agent/work-items/{id}:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1work-items~1{id}'
-  /decision-agent/work-items/{id}/followup-baselines:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1work-items~1{id}~1followup-baselines'
-  /decision-agent/work-items/{id}/issue:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1work-items~1{id}~1issue'
-  /decision-agent/work-items/{id}/replies:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1work-items~1{id}~1replies'
-  /decision-agent/work-items/{id}/reviews:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1work-items~1{id}~1reviews'
-  /decision-agent/work-items/{id}/decisions:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1work-items~1{id}~1decisions'
-  /decision-agent/work-items/{id}/progress:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1work-items~1{id}~1progress'
-  /decision-agent/work-items/{id}/cancel:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1work-items~1{id}~1cancel'
-  /decision-agent/baselines:
-    $ref: './decision-agent.yaml#/paths/~1decision-agent~1baselines'
-  /decision-agent/analyses:
-    $ref: './decision-agent.yaml#/paths/~1decision-agent~1analyses'
-  /decision-agent/analyses/{id}:
-    $ref: './decision-agent.yaml#/paths/~1decision-agent~1analyses~1{id}'
-  /decision-agent/analyses/{id}/candidates:
-    $ref: './decision-agent.yaml#/paths/~1decision-agent~1analyses~1{id}~1candidates'
-  /decision-agent/analyses/{id}/runs:
-    $ref: './decision-agent.yaml#/paths/~1decision-agent~1analyses~1{id}~1runs'
   /annual-masters:
     get:
       operationId: listAnnualMasters

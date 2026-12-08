@@ -317,11 +317,6 @@
 #app .main-content:not(.home-overview) .p-button { border-radius: 999px; font-weight: 600; }
 #app .main-content:not(.home-overview) .p-button:not(.p-button-secondary):not(.p-button-text):not(.p-button-outlined):hover:not(:disabled) { background: var(--lp-green-hover); border-color: var(--lp-green-hover); }
 
-/* 목표 의사결정: 질문 입력 카드·빈 화면 카드 */
-#app .main-content:not(.home-overview) .workspace-composer { border-color: var(--lp-line); border-radius: var(--lp-radius); box-shadow: var(--lp-shadow); }
-#app .main-content:not(.home-overview) .workspace-composer:focus-within { border-color: var(--lp-green); }
-#app .main-content:not(.home-overview) .workspace-empty { border: 1px solid var(--lp-line); border-radius: var(--lp-radius); background: #ffffff; box-shadow: var(--lp-shadow); }
-
 /* 소명 추적: 따라다니는 제목 줄은 흰 반투명, 기간 고르기는 알약 그룹 */
 #app .main-content:not(.home-overview) .insight-page > .page-heading { background: rgba(255, 255, 255, .86); backdrop-filter: blur(10px); }
 #app .main-content:not(.home-overview) .insight-seg { background: var(--lp-soft); border: 1px solid var(--lp-line); border-radius: 999px; padding: 3px; }

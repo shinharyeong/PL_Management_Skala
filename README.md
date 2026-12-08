@@ -82,7 +82,7 @@ flowchart LR
   E -->|아니요| I
   I --> J[(취합본 master 발행)]
   J --> K[전사 손익 현황]
-  J --> L[AI 보고서 · 소명 추적<br/>의사결정 · P&L Agent]
+  J --> L[AI 보고서 · 소명 추적<br/>P&L Agent]
 ```
 
 <details>
@@ -107,7 +107,7 @@ flowchart LR
 | | 소명 수락·재요청, 제출본 승인·반려 | `#/monthly`, `#/annual` | `POST /api/v1/review-items/{id}/decisions`, `POST /api/v1/submissions/{id}/decisions` |
 | | 전사 손익·사업부·워터폴 | `#/home` | `GET /api/v1/home/pnl`, `/home/divisions`, `/home/waterfall` |
 | | 버전 원본·취합본 아카이브 | `#/organizations` | `GET /api/v1/organizations/{id}/versions`, `GET /api/v1/masters` |
-| | AI 보고서·소명 추적·의사결정 | `#/reports`, `#/insights`, `#/decision-agent` | `/api/v1/report/*`, `/api/v1/insight/*`, `/api/v1/decision-agent/*` |
+| | AI 보고서·소명 추적 | `#/reports`, `#/insights` | `/api/v1/report/*`, `/api/v1/insight/*` |
 | **조직 담당자** | 요청 확인·양식 다운로드 | `#/org-requests` | `GET /api/v1/inbox`, `GET /api/v1/submission-template/file` |
 | | 엑셀 업로드·검증 결과 확인 | `#/org-upload` | `POST /api/v1/submission-requests/{id}/submissions`, `GET /api/v1/submissions/{id}/diagnostics` |
 | | 소명 작성·첨부·최종 제출 | `#/org-explanation` | `PUT /api/v1/review-items/{id}/answer`, `POST /api/v1/submissions/{id}/submit` |
@@ -122,7 +122,6 @@ flowchart LR
 |:--|:--|:--|
 | **보고서 생성 Agent** | 숫자를 가린 PDF에서 제목·표·차트·문장 구조를 읽어 틀로 만들고, 확정 데이터로 채운 뒤 소명을 분류해 XLSX로 내보냅니다 | 숫자는 보고서용 DB 뷰와 검사된 SQL이 계산. 구조가 불확실한 블록은 `needs_review`로 남김 |
 | **소명 추적 에이전트** | 월간 취합본이 발행되면 자동 실행. 소명 속 약속("다음 달 반영", "일시적")을 찾아 이후 확정 실적의 계획 차이로 추적합니다 | 금액·개월 수는 백엔드가 계산, AI는 문장 비교·설명만. 담당자가 추적 제외·완료를 결정 |
-| **목표 의사결정 Agent** | 자연어 요청에 맞춰 손익·조직·워터폴·버전 비교 도구를 골라 근거와 함께 한 장 보고서로 정리하고, 가정 시나리오를 비교합니다 | 고정한 확정본 기준만 조회. 조직 발송·추진 승인은 사람이 직접 실행 |
 | **도움말 Agent** | 화면 오른쪽 도움말에서 질문을 해석해 실제 API로 손익·미제출 조직·소명 위치를 찾고 해당 화면으로 연결합니다 | 질문 해석만 AI, 조회는 기존 API와 사용자 권한 그대로 |
 | **P&L Agent** | 경영진·기획팀이 월별 영업이익 대시보드를 보며 대화로 조직 비교·소명을 묻고, 인력 증감 시나리오의 인건비·영업이익 영향을 계산합니다 | 계산은 Decimal 코드가 담당. 인력 기준은 "목업"으로 표시. 경영진은 조회 전용 |
 
@@ -149,11 +148,7 @@ flowchart LR
 </tr>
 </table>
 
-### ② 경영기획팀: 목표 의사결정 Agent
-
-<p align="center"><img src="docs/readme/planner-decision.png" width="820" alt="목표 의사결정 Agent: 확정본 기준을 자동 제안하고 자연어 요청으로 보고서 작성"></p>
-
-### ③ 조직 담당자: 제출과 이력
+### ② 조직 담당자: 제출과 이력
 
 <table>
 <tr>
@@ -166,7 +161,7 @@ flowchart LR
 </tr>
 </table>
 
-### ④ 경영진: P&L Agent
+### ③ 경영진: P&L Agent
 
 <p align="center"><img src="docs/readme/executive-pl-agent.png" width="820" alt="P&L Agent: 전사 손익을 중심으로 조직·계획 차이·수락 소명·인력 가정을 잇는 관계도와 대화창"></p>
 
@@ -179,7 +174,7 @@ flowchart LR
 | [`frontend/`](frontend/) | 셀장고 웹 앱(경영기획팀·조직 담당자 화면, 소개 화면) | Vue 3, Vite, PrimeVue, Pinia |
 | [`backend/`](backend/) | 업무 API: 인증·요청·제출·Gap·소명·승인·취합본·홈·보고서·인사이트 | Spring Boot 3.4, Java 21, Flyway |
 | [`parser/`](parser/) | 경영기획 엑셀(.xlsx·.xlsb) 파싱·검증. backend가 자식 프로세스로 실행 | Python 3.11 표준 라이브러리 |
-| [`ai/`](ai/) | 보고서·자연어 조회·소명 추적·의사결정·도움말 AI 서버(backend만 호출) | FastAPI, LangGraph, OpenAI |
+| [`ai/`](ai/) | 보고서·자연어 조회·소명 추적·도움말 AI 서버(backend만 호출) | FastAPI, LangGraph, OpenAI |
 | [`goal-agent/`](goal-agent/) | P&L Agent(경영진·기획팀용 손익 관제와 대화) | FastAPI, LangGraph, Python 3.12 |
 | [`k8s/`](k8s/) | EKS 배포 매니페스트(kustomize), 모니터링 | Kubernetes, Prometheus, Grafana |
 | [`scripts/`](scripts/) | 로컬 실행·smoke·시연 데이터 적재·검증 | Bash, Python |
@@ -211,19 +206,16 @@ flowchart LR
   ING -->|/pl-agent| GA[goal-agent<br/>P&L Agent]
   ING -->|/grafana| GF[Grafana]
   BE -->|보고서 · 인사이트 · 도움말| AI[ai<br/>FastAPI]
-  BE -->|의사결정 Agent| AIA[ai-agent<br/>같은 이미지 전용 Pod]
   GA -->|조회 · 업무 API| BE
   BE --> DB[(RDS PostgreSQL)]
   AI -->|읽기 전용 report 뷰| DB
   AI --> OAI[OpenAI API]
-  AIA --> OAI
   GA --> OAI
   PR[Prometheus] -.-> BE
 ```
 
 - 브라우저는 frontend와 backend(`/api`), P&L Agent(`/pl-agent/`)만 부릅니다. ai 서버는 클러스터 안에서 backend만 호출합니다(NetworkPolicy, 내부 토큰).
 - 엑셀 파싱은 backend Pod 안에서 parser를 자식 프로세스로 실행합니다. 업로드 원본은 PVC에 보관합니다.
-- 의사결정 Agent 요청은 오래 걸려서(최대 180초) 같은 AI 이미지의 `ai-agent` Pod로 나눠 챗봇·인사이트가 막히지 않게 합니다.
 - 상세: [인프라 구성](docs/infrastructure.md) · [ERD(DBML)](docs/erd/physical-erd.dbml) · [API 명세](docs/api/api-spec.md) · [OpenAPI](docs/api/openapi.yaml)
 
 </details>
@@ -293,7 +285,7 @@ bash scripts/dev-down.sh          # DB 볼륨은 보존
 ## 문서
 
 - [문서 목록](docs/README.md) — PRD·인프라·ERD·API 명세·개발 문서
-- [경영진 역할과 P&L Agent](docs/development/executive-pl-agent.md) · [경영 의사결정 에이전트](docs/development/pnl-decision-agent.md) · [소명 인사이트 파이프라인](docs/development/insight-pipeline.md) · [플랫폼 도움말](docs/development/platform-helper.md)
+- [경영진 역할과 P&L Agent](docs/development/executive-pl-agent.md) · [소명 인사이트 파이프라인](docs/development/insight-pipeline.md) · [플랫폼 도움말](docs/development/platform-helper.md)
 - [협업 규칙](CONTRIBUTING.md) — 브랜치 전략, 커밋·이슈·PR 규칙. 입력 데이터, 실행 결과, `.env` 등 비밀 정보는 커밋하지 않습니다.
 
 ## 용어 사전
