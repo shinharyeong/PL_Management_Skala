@@ -299,3 +299,63 @@ body.chat-first.dashboard-view.enterprise-workspace {
   body.chat-first.dashboard-view.enterprise-workspace { background: #fff; }
   .enterprise-workspace .workforce-executive-export :is(.wf-report, .wc-executive-brief, .wc-scenario-card) { box-shadow: none; break-inside: avoid; }
 }
+
+/* Compact executive workspace: preserve original numbers and explanation text. */
+.enterprise-workspace .pnl-home[data-pnl-expanded="true"] .pnl-spatial-world { align-items: center; }
+.enterprise-workspace .pnl-home[data-pnl-expanded="true"] .pnl-relation-nodes { grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); }
+.enterprise-workspace .pnl-home[data-pnl-expanded="true"] :is(.pnl-core-node, .pnl-relation-node) { min-height: 42px; padding: 8px; display: flex; justify-content: center; gap: 6px; }
+.enterprise-workspace .pnl-home[data-pnl-expanded="true"] :is(.pnl-node-icon, .pnl-core-dot) { display: none; }
+.enterprise-workspace .pnl-home[data-pnl-expanded="true"] .pnl-core-node[aria-pressed="false"] { background: transparent; }
+.enterprise-workspace :is(.pnl-home-chart, .pnl-relation-detail) { margin-top: 12px; padding: 16px; }
+.enterprise-workspace .pnl-detail-heading { margin-bottom: 12px; gap: 10px; }
+.enterprise-workspace :is(.pnl-detail-heading h3, .pnl-home-chart .timeline-header h2) { font-size: 18px; margin: 4px 0; }
+.enterprise-workspace .pnl-home-case { padding: 14px 16px; }
+.enterprise-workspace .pnl-home-case h4 { font-size: 17px; margin-top: 3px; }
+.enterprise-workspace .pnl-case-facts { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 10px 0; padding: 8px 12px; }
+.enterprise-workspace .pnl-case-facts > div { display: flex; align-items: baseline; gap: 10px; }
+.enterprise-workspace .pnl-case-facts dd { margin: 0; font-weight: 500; }
+.enterprise-workspace .pnl-home-case blockquote { margin-top: 6px; font-size: 14px; line-height: 1.65; max-width: none; }
+.enterprise-workspace .pnl-case-reason { padding-bottom: 10px; }
+.enterprise-workspace .pnl-home-case footer { padding-top: 8px; }
+.enterprise-workspace .pnl-home-case footer button { min-height: 34px; padding: 6px 12px; }
+.enterprise-workspace .pnl-explanation-list { gap: 12px; }
+.enterprise-workspace :is(.workforce-heading h2, .workforce-basis-step h3, .ws-studio-heading h3) { font-size: 19px; }
+.enterprise-workspace .workforce-basis-step { padding: 16px; }
+.enterprise-workspace .workforce-baseline-summary { padding: 12px 16px; }
+.enterprise-workspace .workforce-baseline-summary dl { margin: 12px 0; gap: 12px; }
+.enterprise-workspace .workforce-baseline-summary dd { margin-top: 4px; font-size: 22px; font-weight: 600; }
+.enterprise-workspace .workforce-baseline-summary > p { padding-top: 8px; }
+.enterprise-workspace .workforce-heading { margin-bottom: 12px; }
+.enterprise-workspace .workforce-scenario-studio { padding: 16px; }
+.enterprise-workspace .workforce-scenario-studio :is(input, select) { min-height: 40px; font-size: 16px; }
+.enterprise-workspace .ws-thought-card { min-height: 68px; padding: 10px; }
+.enterprise-workspace.workforce-mode #chatEmpty { display: none; }
+@media (max-width: 600px) {
+ .enterprise-workspace .pnl-home[data-pnl-expanded="true"] .pnl-core-zone { width: 90px; flex-basis: 90px; }
+ .enterprise-workspace .pnl-home[data-pnl-expanded="true"] .pnl-relation-nodes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+ .enterprise-workspace .workforce-baseline-summary dl { grid-template-columns: 1fr; }
+}
+.enterprise-workspace .pnl-detail-heading .focus-panel-open { margin-left: auto; }
+.enterprise-workspace .pnl-home-table caption { text-align: right; padding: 6px 0; font-size: 12px; color: var(--ep-muted); }
+.enterprise-workspace .pnl-home-table [data-pnl-amount] { white-space: nowrap; }
+.enterprise-workspace .pnl-home-table [data-pnl-amount]:focus-visible { outline: 2px solid var(--ep-accent); outline-offset: 3px; }
+
+
+/* Keep the radial scene; reserve a readable canvas instead of compressing labels. */
+.enterprise-workspace .pnl-home[data-pnl-expanded="false"] .pnl-relation-map { overflow-x: auto; }
+.enterprise-workspace .pnl-home[data-pnl-expanded="false"] .pnl-spatial-world { display: block; position: relative; width: 100%; min-width: var(--scene-width, 900px); height: var(--scene-height, 740px); min-height: var(--scene-height, 740px); padding: 0; }
+.enterprise-workspace .pnl-home[data-pnl-expanded="false"] .pnl-relation-lines { display: block; }
+.enterprise-workspace .pnl-home[data-pnl-expanded="false"] .pnl-core-zone { position: absolute; left: 69%; top: 48%; width: 172px; transform: translate(-50%, -50%); }
+.enterprise-workspace .pnl-home[data-pnl-expanded="false"] .pnl-core-node { padding: 14px 10px; gap: 6px; }
+.enterprise-workspace .pnl-home[data-pnl-expanded="false"] .pnl-core-node strong { font-size: 24px; }
+.enterprise-workspace .pnl-home[data-pnl-expanded="false"] :is(.pnl-relation-nodes, .pnl-organization-nodes) { display: block; position: absolute; inset: 0; width: 100%; max-height: none; overflow: visible; pointer-events: none; }
+.enterprise-workspace .pnl-home[data-pnl-expanded="false"] .pnl-relation-branch { position: absolute; width: 148px; transform: translate(-50%, -50%); }
+.enterprise-workspace .pnl-home[data-pnl-expanded="false"] .pnl-relation-branch.is-organizations { inset: 50% auto auto 30% !important; }
+.enterprise-workspace .pnl-home[data-pnl-expanded="false"] .pnl-relation-branch.is-gap { inset: 18% auto auto 82% !important; }
+.enterprise-workspace .pnl-home[data-pnl-expanded="false"] .pnl-relation-branch.is-explanations { inset: 53% auto auto 90% !important; }
+.enterprise-workspace .pnl-home[data-pnl-expanded="false"] .pnl-relation-branch.is-workforce { inset: 84% auto auto 79% !important; }
+.enterprise-workspace .pnl-home[data-pnl-expanded="false"] .pnl-relation-branch.is-workflow { inset: 8% auto auto 60% !important; }
+.enterprise-workspace .pnl-home[data-pnl-expanded="false"] .pnl-edge-label { display: block; margin-bottom: 6px; }
+.enterprise-workspace .pnl-home[data-pnl-expanded="false"] .pnl-relation-node { min-height: 100px; padding: 12px 8px; gap: 6px; pointer-events: auto; }
+.enterprise-workspace .pnl-home[data-pnl-expanded="false"] .pnl-organization-node { position: absolute; inset: var(--node-y) auto auto var(--node-x); width: 110px; min-height: 80px; padding: 7px 4px; transform: translate(-50%, -50%); translate: none; line-height: 1.4; pointer-events: auto; }
+.enterprise-workspace .pnl-home[data-pnl-expanded="false"] .pnl-organization-status { line-height: 1.4; }
