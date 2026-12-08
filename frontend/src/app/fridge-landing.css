@@ -36,8 +36,7 @@ main{position:relative;z-index:1}
 
 .scene{min-height:100vh;min-height:100svh;display:flex;flex-direction:column;justify-content:center;padding:120px 7vw 80px;position:relative}
 .eyebrow{display:inline-block;font-size:13px;font-weight:600;color:var(--green);letter-spacing:.2px}
-.pill-eyebrow{display:inline-flex;align-items:center;gap:10px;font-size:16px;font-weight:700;letter-spacing:-.01em;color:var(--green);text-shadow:0 0 12px rgba(255,255,255,.9)}
-.pill-eyebrow::before{content:'';width:24px;height:2px;border-radius:2px;background:currentColor}
+.pill-eyebrow{display:inline-block;font-size:16px;font-weight:700;letter-spacing:-.01em;color:var(--green);text-shadow:0 0 12px rgba(255,255,255,.9)}
 h1,h2,h3,p{margin:0}
 .muted{color:var(--ink-2)}
 .reveal{opacity:.15;transform:scale(.97);transition:opacity .9s ease,transform .9s ease}
