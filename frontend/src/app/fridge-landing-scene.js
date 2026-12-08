@@ -255,7 +255,7 @@ export async function mountFridgeHero({ hero, holder, gate, onReady = () => {}, 
   // 실사 재질: 유광 흰 도장(클리어코트), 안쪽 무광 + 전등에 밝아지는 면, 유리 선반, 금속 받침, 플라스틱 서류철
   const inside = new THREE.MeshStandardMaterial({ color: '#f1f4f3', roughness: .5, emissive: '#e6f2ff', emissiveIntensity: 0 })
   const led = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#eef6ff', emissiveIntensity: 0 })
-  const plastic = c => new THREE.MeshPhysicalMaterial({ color: c, roughness: .42, clearcoat: .35, clearcoatRoughness: .3 })
+  const plastic = c => new THREE.MeshStandardMaterial({ color: c, roughness: .72 })
   // 헤어라인: 한 방향으로 긴 가는 줄을 촘촘히 그어 스테인리스 결을 만든다
   const brush = document.createElement('canvas')
   brush.width = brush.height = 512
@@ -263,19 +263,18 @@ export async function mountFridgeHero({ hero, holder, gate, onReady = () => {}, 
   const brushNormal = normalFrom(brush, 512, 1.4)
   brushNormal.repeat.set(3, 3)
   const finish = {
-    // 실버 스테인리스 몸통·문: 헤어라인 결(노멀 맵) + 결 방향으로 늘어나는 반사(anisotropy) + 지문 방지 코팅 한 겹
-    Body: new THREE.MeshPhysicalMaterial({
-      color: '#c8d1d8', metalness: .72, roughness: .36, normalMap: brushNormal, normalScale: new THREE.Vector2(.12, .12),
-      anisotropy: .6, anisotropyRotation: Math.PI / 2, clearcoat: .35, clearcoatRoughness: .2,
+    // 무광 실버 몸통·문: 코팅 없이 거칠게 빛을 흩는 매트 도장. 헤어라인 결은 아주 옅게만 남긴다
+    Body: new THREE.MeshStandardMaterial({
+      color: '#c3ccd2', metalness: .3, roughness: .78, normalMap: brushNormal, normalScale: new THREE.Vector2(.05, .05),
     }),
     Inside: inside,
     Led: led,
     Shelf: new THREE.MeshPhysicalMaterial({ color: '#f3fbf7', roughness: .04, transmission: 1, thickness: .08, ior: 1.5, metalness: 0 }),
-    Steel: new THREE.MeshPhysicalMaterial({ color: '#dfe2e3', metalness: 1, roughness: .18, anisotropy: .5, anisotropyRotation: Math.PI / 2 }), // 손잡이: 몸통보다 매끈한 광택 스테인리스
+    Steel: new THREE.MeshStandardMaterial({ color: '#d4d8da', metalness: .55, roughness: .6 }), // 손잡이: 몸통과 맞춘 무광 금속
     Rubber: new THREE.MeshStandardMaterial({ color: '#3a3f3d', roughness: .82 }),
     Grille: new THREE.MeshStandardMaterial({ color: '#2b302e', roughness: .55 }),
     Paper: new THREE.MeshStandardMaterial({ color: '#fbfbf7', roughness: .9 }),
-    Green: new THREE.MeshPhysicalMaterial({ color: '#0e7a42', roughness: .28, clearcoat: .8, clearcoatRoughness: .1 }),
+    Green: new THREE.MeshStandardMaterial({ color: '#0e7a42', roughness: .7 }),
     Lime: plastic('#9fd9b1'), Cream: plastic('#eef4ef'), Ink: plastic('#28453b'),
     Logo: new THREE.MeshStandardMaterial({ color: '#d9dddf', metalness: .6, roughness: .62 }), // 문에 붙인 '경영팀을 부탁해' 양각 엠블럼(무광 금속)
   }
