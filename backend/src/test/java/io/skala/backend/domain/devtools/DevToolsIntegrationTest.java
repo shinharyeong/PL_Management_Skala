@@ -9,9 +9,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.skala.backend.domain.user.service.LoginAttemptLimiter;
 import io.skala.backend.support.PostgresIntegrationTest;
 import java.util.Map;
 import org.hamcrest.Matchers;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -38,11 +40,18 @@ class DevToolsIntegrationTest extends PostgresIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired ObjectMapper json;
+    @Autowired LoginAttemptLimiter limiter;
 
     @BeforeEach
     void seed() {
         jdbc.update("insert into app_user(email,name,role,active) values ('dev-copy-test@sk.com','개발검증','PLANNER',true),"
                 + "('inactive-copy-test@sk.com','비활성','PLANNER',false)");
+    }
+
+    /** 잠금 기록은 메모리 빈에 남으므로 다른 테스트에 번지지 않게 지운다. */
+    @AfterEach
+    void clearLock() {
+        limiter.reset(DevToolsService.LIMIT_KEY);
     }
 
     @Test
@@ -64,6 +73,21 @@ class DevToolsIntegrationTest extends PostgresIntegrationTest {
         String token = login();
         mvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + token)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("PLANNER"));
+    }
+
+    @Test
+    void empty_operator_headers_do_not_count_toward_lock_but_wrong_ones_do() throws Exception {
+        // /dev 첫 화면은 빈 값으로 확인한다. 몇 번을 열어도 잠기지 않아야 한다
+        for (int i = 0; i < 7; i++) {
+            mvc.perform(get("/api/v1/dev/accounts")).andExpect(status().isForbidden());
+            mvc.perform(get("/api/v1/dev/accounts").header(ID_HEADER, ID).header(KEY_HEADER, "")).andExpect(status().isForbidden());
+        }
+        mvc.perform(get("/api/v1/dev/accounts").header(ID_HEADER, ID).header(KEY_HEADER, KEY)).andExpect(status().isOk());
+        // 값을 넣고 5번 틀리면 맞는 값도 5분 동안 막힌다
+        for (int i = 0; i < 5; i++) {
+            mvc.perform(get("/api/v1/dev/accounts").header(ID_HEADER, ID).header(KEY_HEADER, "wrong")).andExpect(status().isForbidden());
+        }
+        mvc.perform(get("/api/v1/dev/accounts").header(ID_HEADER, ID).header(KEY_HEADER, KEY)).andExpect(status().isTooManyRequests());
     }
 
     @Test
