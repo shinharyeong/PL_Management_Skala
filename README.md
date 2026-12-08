@@ -25,7 +25,7 @@
 
 <br>
 
-<p align="center"><img src="docs/readme/landing.gif" width="820" alt="셀장고 소개 화면 영상: 3D 냉장고 인트로, 업무 흐름, 기능 6개와 각 기능의 실제 화면"></p>
+<p align="center"><img src="docs/readme/landing.gif" width="820" alt="셀장고 소개 화면 영상: 3D 냉장고 인트로, 업무 흐름, 기능 7개와 각 기능의 실제 화면"></p>
 <p align="center"><sub>소개 화면 · <a href="docs/readme/landing.mp4">고화질 영상(mp4) 보기</a></sub></p>
 
 <br>

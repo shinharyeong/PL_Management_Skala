@@ -186,8 +186,9 @@ onUnmounted(() => {
             <li data-shot="monthly" data-label="월간 관리 화면"><small>02</small><div><h3>월간 관리 · Gap 소명</h3><p>조직별 제출 상태를 확인하고, 기준을 넘은 Gap 셀에 소명을 요청해 수락하거나 다시 묻습니다.</p></div></li>
             <li data-shot="annual" data-label="연간 계획 화면"><small>03</small><div><h3>연간 계획</h3><p>조직별 연간 계획을 받아 승인하고, 월간 비교의 기준이 될 계획을 확정합니다.</p></div></li>
             <li data-shot="notifications" data-label="알림 모아보기 화면"><small>04</small><div><h3>알림 모아보기</h3><p>제출·소명 도착·기한 경과를 날짜별로 모아 보고, 누르면 해당 조직의 검토 화면으로 바로 이동합니다.</p></div></li>
-            <li data-shot="ai" data-label="목표 의사결정 Agent 화면"><small>05</small><div><h3>AI Agent</h3><p>확정 숫자와 수락된 소명을 근거로 보고서를 채우고, 소명 속 약속을 추적하고, 경영 판단을 한 장으로 정리합니다.</p></div></li>
-            <li data-shot="pl-agent" data-label="경영진 P&amp;L Agent 화면"><small>06</small><div><h3>경영진 P&amp;L Agent</h3><p>경영진은 로그인하면 손익·조직·수락 소명을 잇는 관계도와 대화창으로 바로 묻고 확인합니다. 조회 전용입니다.</p></div></li>
+            <li data-shot="insights" data-label="소명 추적 에이전트 화면"><small>05</small><div><h3>소명 추적 에이전트</h3><p>수락된 소명 속 “다음 달 반영”, “일회성” 같은 약속을 찾아, 이후 확정 실적에서 실제로 지켜졌는지 월별로 확인합니다.</p></div></li>
+            <li data-shot="reports" data-label="보고서 자료 생성 에이전트 화면"><small>06</small><div><h3>보고서 자료 생성 에이전트</h3><p>저장한 틀이나 PDF로 시작하면 확정 숫자와 수락된 소명으로 보고서를 채웁니다. 대화로 표·차트를 더하고 PDF·XLSX로 내보냅니다.</p></div></li>
+            <li data-shot="pl-agent" data-label="경영진 P&amp;L Agent 화면"><small>07</small><div><h3>경영진 P&amp;L Agent</h3><p>경영진은 로그인하면 손익·조직·수락 소명을 잇는 관계도와 대화창으로 바로 묻고 확인합니다. 조회 전용입니다.</p></div></li>
           </ol>
         </div>
         <figure class="shot">
