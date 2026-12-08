@@ -286,8 +286,8 @@ onBeforeUnmount(dispose)
 </script>
 
 <template>
-  <section class="page-stack insight-page viewport-screen" v-table-viewport="48" tabindex="0" aria-label="AI 소명 추적 에이전트 콘텐츠">
-    <header class="page-heading"><h1>AI 소명 추적 에이전트</h1>
+  <section class="page-stack insight-page viewport-screen" v-table-viewport="48" tabindex="0" aria-label="소명 추적 에이전트 콘텐츠">
+    <header class="page-heading"><h1>소명 추적 에이전트</h1>
       <p>소명에서 말한 내용과 이후 확정 실적의 계획 차이를 함께 확인해요.</p>
       <div class="insight-seg" role="group" aria-label="기간 선택"><button v-for="p in PERIODS" :key="p.key" type="button" :class="{ on: period === p.key }" :aria-pressed="period === p.key" @click="period = p.key">{{ p.label }}</button>
         <select class="insight-custom" :class="{ on: !PERIODS.some(p => p.key === period) }" aria-label="기간 직접 선택 (1~12개월)" :value="period" @change="period = $event.target.value"><option v-for="c in MONTH_CHOICES" :key="c.key" :value="c.key">{{ c.label }}</option></select></div></header>

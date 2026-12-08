@@ -80,7 +80,7 @@ const plannerMenus = [{ id: 'notifications', label: '알림 모아보기' }, { i
 const aiMenu = ref(null), aiMenuOpen = ref(false)
 const aiPages = ['insights', 'reports', 'decision-agent']
 const aiMenuModel = computed(() => [
-  {label:'AI 소명 추적 에이전트',command:()=>navigate('insights')},
+  {label:'소명 추적 에이전트',command:()=>navigate('insights')},
   {label:'보고서 자료 생성 에이전트',command:()=>navigate('reports')},
   {label:'목표 의사결정 에이전트',command:()=>navigate('decision-agent')},
 ])
@@ -90,7 +90,7 @@ const userMenu = ref(null), userMenuOpen = ref(false)
 const userMenuModel = [{ id: 'logout', command: () => logoutDialog.value?.showModal() }]
 watch(page,()=>userMenu.value?.hide())
 const orgMenus = [{ id: 'org-requests', label: '요청함', icon: 'inbox' }, { id: 'org-improvements', label: '개선 검토·실행 과제' }, { id: 'org-history', label: '제출 이력 관리', icon: 'history' }]
-/** AI 소명 추적 에이전트 화면에서만 인증된 기획자의 배지 데이터를 요청한다.
+/** 소명 추적 에이전트 화면에서만 인증된 기획자의 배지 데이터를 요청한다.
  * Args: 없음. Returns: 활성 사용자 ID 또는 null. Raises: 없음.
  * Side Effects: 없음; Agent 등 다른 화면의 진입으로 인사이트 API를 호출하지 않는다.
  */
