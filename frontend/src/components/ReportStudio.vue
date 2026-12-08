@@ -50,16 +50,25 @@ function pick(block) { selected.value = block.id }
 /* 블록 편집: 연필 버튼(또는 글 블록 더블클릭)으로 편집기를 열고 '저장'을 눌러야 반영한다. 취소하면 저장 전 내용으로 돌아간다.
  * 글 블록은 지금 보이는 글을 고치고(숫자·날짜는 계속 DB 값으로 이어진다), 표·차트·카드 등은 제목을 고친다. DB 계산 금액은 고칠 수 없다. */
 /* AI 대화 패널: 기본을 넓게 두고, 왼쪽 가장자리를 끌어 너비를 바꾸거나 확대·복원할 수 있다(너비는 브라우저에 기억). */
-const chatW = ref(420), chatBig = ref(false), inputBox = ref(null)
+const chatW = ref(420), chatBig = ref(false), inputBox = ref(null), chatPanel = ref(null), exportMenu = ref(null)
 try { const saved = Number(localStorage.getItem('rs-chat-w')); if (saved >= 320 && saved <= 760) chatW.value = saved } catch { /* 저장소를 못 쓰면 기본 너비 */ }
 const chatStyle = computed(() => ({ '--rs-chat-w': `${chatBig.value ? Math.max(chatW.value, 640) : chatW.value}px` }))
+function setChatWidth(width) { chatW.value = Math.max(320, Math.min(760, Math.round(width))); chatBig.value = false }
+function rememberChatWidth() { try { localStorage.setItem('rs-chat-w', String(chatW.value)) } catch { /* 저장소를 못 쓰면 현재 화면에만 반영 */ } }
 function chatResizeStart(event) {
-  const startX = event.clientX, start = chatW.value, target = event.currentTarget
+  const startX = event.clientX, start = chatPanel.value?.getBoundingClientRect().width || chatW.value, target = event.currentTarget
   target.setPointerCapture?.(event.pointerId)
-  const move = e => { chatW.value = Math.max(320, Math.min(760, Math.round(start + (startX - e.clientX)))); chatBig.value = false }
-  const up = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); try { localStorage.setItem('rs-chat-w', String(chatW.value)) } catch { /* 무시 */ } }
-  target.addEventListener('pointermove', move); target.addEventListener('pointerup', up)
+  const move = e => setChatWidth(start + startX - e.clientX)
+  const up = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', up); rememberChatWidth() }
+  target.addEventListener('pointermove', move); target.addEventListener('pointerup', up); target.addEventListener('pointercancel', up)
 }
+function chatResizeKey(event) {
+  const width = chatPanel.value?.getBoundingClientRect().width || chatW.value
+  const next = { ArrowLeft: width + 24, ArrowRight: width - 24, Home: 320, End: 760 }[event.key]
+  if (next === undefined) return
+  event.preventDefault(); setChatWidth(next); rememberChatWidth()
+}
+function exportReport(format) { exportMenu.value?.removeAttribute('open'); emit(format) }
 /** 여러 줄 입력: 입력 줄 수에 맞춰 높이를 늘린다(최대 약 5줄). Enter 로 보내고 Shift+Enter 로 줄을 바꾼다. */
 function growInput() { const el = inputBox.value; if (!el) return; el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 130)}px` }
 
@@ -146,37 +155,50 @@ function send(text) {
 </script>
 
 <template>
-  <div>
+  <div class="rs-studio">
     <div class="rs-bar">
       <div class="rs-brand"><b>{{ definition.name }}</b><span>{{ base.year }}년 {{ base.month }}월<template v-if="statusText"> · {{ statusText }}</template></span></div>
       <div class="rs-bar-acts">
         <button type="button" class="back-link" :disabled="busy" @click="emit('back')">소명 분류</button>
         <button v-if="canUndo" type="button" class="rs-btn ghost" :disabled="busy" @click="emit('undo')">되돌리기</button>
-        <button type="button" class="rs-btn ghost" :disabled="busy || !results" @click="emit('png')">전체 PNG</button>
-        <button type="button" class="rs-btn ghost" :disabled="busy || !results" @click="emit('print')">인쇄 · PDF</button>
-        <button type="button" class="rs-btn ghost" :disabled="busy || !dirty" @click="emit('save')">{{ saved ? '새 버전 저장' : '틀 저장' }}</button>
-        <button type="button" class="rs-btn ghost" :disabled="busy || !saved || dirty" @click="emit('xlsx')">XLSX</button>
+        <button type="button" class="rs-btn" :disabled="busy || !dirty" @click="emit('save')">{{ saved ? '새 버전 저장' : '틀 저장' }}</button>
+        <details ref="exportMenu" class="rs-export" @keydown.esc="exportMenu.removeAttribute('open')">
+          <summary>내보내기 <span aria-hidden="true">⌄</span></summary>
+          <div class="rs-export-options">
+            <button type="button" :disabled="busy || !results" @click="exportReport('png')">전체 PNG</button>
+            <button type="button" :disabled="busy || !results" @click="exportReport('print')">인쇄 · PDF</button>
+            <button type="button" :disabled="busy || !saved || dirty" @click="exportReport('xlsx')">XLSX</button>
+          </div>
+        </details>
       </div>
     </div>
 
     <div class="rs-fbar" role="toolbar" aria-label="서식">
-      <span class="rs-cap">{{ current ? `선택: ${current.title || current.kind}` : '블록을 눌러 서식을 바꾸세요' }}</span>
+      <span class="rs-cap rs-selection" :title="current ? current.title || current.kind : ''">{{ current ? `선택: ${current.title || current.kind}` : '블록을 눌러 서식을 바꾸세요' }}</span>
+      <div class="rs-format-tools">
+      <div class="rs-format-group" role="group" aria-label="글꼴과 크기">
       <select aria-label="글꼴" :disabled="!current || busy" :value="style.family || 'gothic'" @change="setStyle({ family: $event.target.value === 'serif' ? 'serif' : '' })"><option value="gothic">고딕</option><option value="serif">명조</option></select>
-      <input type="number" aria-label="글자 크기(pt)" min="8" max="40" step="1" style="width:64px;height:34px;border:1px solid var(--rs-line);border-radius:8px;padding:0 6px" :disabled="!current || busy" :value="style.size || ''" placeholder="크기" @change="setStyle({ size: $event.target.value === '' ? '' : Math.max(8, Math.min(40, Math.round(Number($event.target.value)))) })" />
+      <input type="number" class="rs-font-size" aria-label="글자 크기(pt)" min="8" max="40" step="1" :disabled="!current || busy" :value="style.size || ''" placeholder="크기" @change="setStyle({ size: $event.target.value === '' ? '' : Math.max(8, Math.min(40, Math.round(Number($event.target.value)))) })" />
       <input type="color" aria-label="글자 색" :disabled="!current || busy" :value="style.color || '#131b17'" @input="setStyle({ color: $event.target.value })" />
+      </div>
+      <div class="rs-format-group" role="group" aria-label="글자 꾸미기">
       <button type="button" class="tb" :class="{ on: style.bold }" :disabled="!current || busy" aria-label="굵게" @click="toggle('bold')">B</button>
       <button type="button" class="tb" :class="{ on: style.italic }" :disabled="!current || busy" aria-label="기울임" style="font-style:italic" @click="toggle('italic')">I</button>
       <button type="button" class="tb" :class="{ on: style.underline }" :disabled="!current || busy" aria-label="밑줄" style="text-decoration:underline" @click="toggle('underline')">U</button>
       <button type="button" class="tb" :class="{ on: style.strike }" :disabled="!current || busy" aria-label="취소선" style="text-decoration:line-through" @click="toggle('strike')">S</button>
+      </div>
+      <div class="rs-format-group" role="group" aria-label="문단 정렬">
       <button v-for="a in [['left', '≡'], ['center', '☰'], ['right', '≣']]" :key="a[0]" type="button" class="tb" :class="{ on: style.align === a[0] }" :disabled="!current || busy" :aria-label="`${{ left: '왼쪽', center: '가운데', right: '오른쪽' }[a[0]]} 정렬`" @click="setStyle({ align: style.align === a[0] ? '' : a[0] })">{{ a[1] }}</button>
-      <button type="button" class="rs-btn ghost" style="height:34px" :disabled="!current || busy" @click="current.style = undefined; delete current.style">서식 지우기</button>
+      </div>
+      <button type="button" class="rs-clear-format" :disabled="!current || busy" @click="current.style = undefined; delete current.style">서식 지우기</button>
+      </div>
     </div>
 
     <div class="rs-rep" :style="chatStyle">
       <div>
-        <div class="rs-hl-legend"><span><span class="sw" style="background:rgba(86,116,79,.25)"></span>파랑 = 데이터에서 가져온 값</span><span><span class="sw" style="background:var(--rs-warn-chip)"></span>노랑 = 아직 채우지 못한 값</span>
+        <div class="rs-hl-legend"><span><span class="sw rs-value-swatch" aria-hidden="true"></span>데이터에서 가져온 값</span><span><span class="sw rs-missing-swatch" aria-hidden="true"></span>아직 채우지 못한 값</span>
           <label><input v-model="highlight" type="checkbox" /> 값 표시</label>
-          <span>· 블록을 끌어 순서 바꾸기, 모서리를 끌어 크기 조절, 글자 블록은 더블클릭으로 직접 고치기</span></div>
+          <details class="rs-edit-help"><summary>편집 도움말</summary><p>블록을 끌어 순서를 바꾸고, 모서리를 끌어 크기를 조절하세요. 글자 블록은 더블클릭해서 직접 고칠 수 있어요.</p></details></div>
         <div ref="docEl" class="rs-doc report-preview" :class="{ 'hl-off': !highlight }">
           <div v-if="!definition.blocks.length" class="rs-empty5" style="width:100%">블록이 없습니다. 아래에서 항목을 추가하세요.</div>
           <article v-for="block in definition.blocks" :key="block.id" :data-bid="block.id" class="rs-rb" :class="[{ sel: selected === block.id, dragging: dragId === block.id, side: layoutWidth(block) < 100 }, markClass(block)]" :style="boxCss(block)"
@@ -218,9 +240,9 @@ function send(text) {
           <button type="button" class="rs-btn ghost" style="height:32px" :disabled="busy" @click="emit('add', { kind: addKind, metric: addMetric })">+ 추가</button></div>
       </div>
 
-      <aside class="rs-panel rs-ai rs-chat" aria-label="AI 편집 대화">
-        <span class="rs-chat-grip" role="separator" aria-orientation="vertical" aria-label="대화 창 너비 조절" title="끌어서 너비 조절" @pointerdown.prevent="chatResizeStart"></span>
-        <header class="rs-chat-head"><span class="rs-avatar" aria-hidden="true">AI</span><b>AI 어시스턴트</b><span class="rs-online"><i aria-hidden="true"></i>온라인</span><button type="button" class="rs-chat-big" :aria-pressed="chatBig" :title="chatBig ? '원래 크기로' : '크게 보기'" :aria-label="chatBig ? '대화 창 원래 크기로' : '대화 창 크게 보기'" @click="chatBig = !chatBig">{{ chatBig ? '⤡' : '⤢' }}</button></header>
+      <aside id="rs-ai-conversation" ref="chatPanel" class="rs-panel rs-ai rs-chat" aria-label="AI 편집 대화">
+        <span class="rs-chat-grip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="대화 창 너비 조절" aria-controls="rs-ai-conversation" aria-valuemin="320" aria-valuemax="760" :aria-valuenow="chatBig ? Math.max(chatW, 640) : chatW" title="끌거나 방향키로 너비 조절" @pointerdown.prevent="chatResizeStart" @keydown="chatResizeKey"></span>
+        <header class="rs-chat-head"><span class="rs-avatar" aria-hidden="true">AI</span><b>AI 어시스턴트</b><span class="rs-chat-mode">AI 편집</span><button type="button" class="rs-chat-big" :aria-pressed="chatBig" :title="chatBig ? '원래 크기로' : '크게 보기'" :aria-label="chatBig ? '대화 창 원래 크기로' : '대화 창 크게 보기'" @click="chatBig = !chatBig">{{ chatBig ? '⤡' : '⤢' }}</button></header>
         <div ref="threadBox" class="rs-aimsgs" aria-live="polite">
           <div class="rs-datesep">{{ today }}</div>
           <div class="rs-row bot">

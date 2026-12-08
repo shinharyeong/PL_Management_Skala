@@ -1,0 +1,90 @@
+/* Report setup uses the app's compact controls; generated document styles live separately. */
+@media screen {
+  /* Report navigation scrolls with its content so it cannot cover editing controls. */
+  #app .main-content .rs.rs-report-shell.viewport-screen { overflow:auto; }
+  #app .main-content .rs.rs-report-shell .rs-top {
+    position:static;
+    z-index:auto;
+    display:flex;
+    flex-shrink:0;
+    align-items:center;
+    gap:8px 12px;
+    min-height:0;
+    padding:0 0 10px;
+    overflow:visible;
+    background:var(--canvas,#f5f7f6);
+  }
+  #app .main-content .rs.rs-report-shell .rs-heading { flex:1; min-width:240px; }
+  #app .main-content .rs.rs-report-shell .rs-heading h1 { margin:0; font-size:18px; font-weight:600; line-height:1.5; letter-spacing:-.4px; }
+  #app .main-content .rs.rs-report-shell .rs-heading p { margin:2px 0 0; font-size:12px; line-height:1.5; color:var(--rs-sub); }
+  #app .main-content .rs.rs-report-shell .rs-steps { flex-basis:100%; gap:4px; }
+  #app .main-content .rs.rs-report-shell .rs-step { border-radius:6px; padding:5px 10px; font-size:12px; line-height:20px; }
+  #app .main-content .rs.rs-report-shell .rs-bar { padding:8px 0; }
+  #app .main-content .rs.rs-report-shell :is(.rs-start,.rs-structure-review,.rs-data-select) { padding:12px 0; gap:12px; }
+  #app .main-content .rs.rs-report-shell .rs-start { align-items:start; }
+  #app .main-content .rs.rs-report-shell :is(.rs-data-select,.rs-classify,.rs-review-summary) h2 { margin:0; font-size:14px; font-weight:600; line-height:22px; }
+  #app .main-content .rs.rs-report-shell :is(.rs-data-select,.rs-classify,.rs-review-summary) h2 small { font-weight:400; }
+
+  /* A common period occupies one row so block conditions keep the full work area. */
+  #app .main-content .rs.rs-report-shell .rs-data-select { grid-template-columns:minmax(0,1fr); }
+  #app .main-content .rs.rs-report-shell .rs-period-panel { gap:6px; }
+  #app .main-content .rs.rs-report-shell .rs-period-row { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; }
+  #app .main-content .rs.rs-report-shell .rs-period-field { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--rs-sub); }
+  #app .main-content .rs.rs-report-shell .rs-period-field select { width:auto; min-width:100px; border-radius:7px; }
+  #app .main-content .rs.rs-report-shell .rs-period-field #rs-base-month { min-width:170px; }
+  #app .main-content .rs.rs-report-shell .rs-period-state { white-space:nowrap; }
+  #app .main-content .rs.rs-report-shell .rs-period-panel > .rs-cap { margin:0; font-size:12px; line-height:1.6; }
+  #app .main-content .rs.rs-report-shell .rs-period-panel .rs-orig { margin:0; padding:6px 10px; font-size:12px; }
+  #app .main-content .rs.rs-report-shell .rs-block-periods > .rs-cap { font-size:12px; }
+  #app .main-content .rs.rs-report-shell .rs-block-periods .rs-tr { padding:8px 12px; }
+
+  /* Original images and the editor only reserve columns when there is content. */
+  #app .main-content .rs.rs-report-shell .rs-structure-review { grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(250px,.7fr); }
+  #app .main-content .rs.rs-report-shell .rs-structure-review.rs-work-unselected { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+  #app .main-content .rs.rs-report-shell .rs-structure-review.rs-work-without-pages { grid-template-columns:minmax(0,1fr) minmax(260px,340px); }
+  #app .main-content .rs.rs-report-shell .rs-structure-review.rs-work-without-pages.rs-work-unselected { grid-template-columns:minmax(0,1fr); }
+  #app .main-content .rs.rs-report-shell .rs-review-summary { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:4px 12px; }
+  #app .main-content .rs.rs-report-shell .rs-review-summary .rs-cap { font-size:12px; }
+  #app .main-content .rs.rs-report-shell .rs-structure-review .rs-legend { gap:4px; }
+  #app .main-content .rs.rs-report-shell .rs-structure-review .rs-legend span { padding:3px 8px; font-size:11px; }
+  #app .main-content .rs.rs-report-shell .rs-structure-review .rs-blk { padding:10px 12px; }
+
+  /* Completed classification gives the bins the space previously held by an empty list. */
+  #app .main-content .rs.rs-report-shell .rs-classify .rs-cbanner { margin:10px 0; padding:8px 12px; line-height:1.6; font-size:12px; }
+  #app .main-content .rs.rs-report-shell .rs-classify-toolbar { padding:0 0 10px; }
+  #app .main-content .rs.rs-report-shell .rs-classify .rs-cls { padding:0 0 12px; gap:12px; grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr); }
+  #app .main-content .rs.rs-report-shell .rs-classify .rs-cls-complete { grid-template-columns:minmax(0,1fr); }
+  #app .main-content .rs.rs-report-shell .rs-cls-complete .rs-classify-pending { order:2; }
+  #app .main-content .rs.rs-report-shell .rs-classify-bins { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
+  #app .main-content .rs.rs-report-shell .rs-cls-complete .rs-classify-bins { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #app .main-content .rs.rs-report-shell .rs-classify .rs-bin { min-height:0; padding:10px 12px; gap:6px; border-radius:8px; }
+  #app .main-content .rs.rs-report-shell .rs-classify .rs-bin .ph { padding:7px; }
+  #app .main-content .rs.rs-report-shell .rs-classify .rs-chip > span { flex:1; min-width:0; overflow-wrap:anywhere; }
+  #app .main-content .rs.rs-report-shell .rs-classify .rs-chip > label { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; font-size:12px; }
+  #app .main-content .rs.rs-report-shell .rs-classify .rs-chip > button { flex:none; }
+}
+
+@media screen and (max-width:1100px) {
+  #app .main-content .rs.rs-report-shell .rs-structure-review,
+  #app .main-content .rs.rs-report-shell .rs-structure-review.rs-work-unselected { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+  #app .main-content .rs.rs-report-shell .rs-structure-review:not(.rs-work-without-pages) .rs-edit { grid-column:1/-1; }
+  #app .main-content .rs.rs-report-shell .rs-structure-review.rs-work-without-pages { grid-template-columns:minmax(0,1fr) minmax(250px,.7fr); }
+  #app .main-content .rs.rs-report-shell .rs-structure-review.rs-work-without-pages.rs-work-unselected { grid-template-columns:minmax(0,1fr); }
+}
+
+@media screen and (max-width:760px) {
+  #app .main-content .rs.rs-report-shell .rs-heading { min-width:0; flex-basis:calc(100% - 110px); }
+  #app .main-content .rs.rs-report-shell .rs-steps { overflow-x:auto; flex-wrap:nowrap; padding-bottom:2px; }
+  #app .main-content .rs.rs-report-shell .rs-period-row h2 { flex-basis:100%; }
+  #app .main-content .rs.rs-report-shell .rs-period-row { gap:8px; }
+  #app .main-content .rs.rs-report-shell .rs-period-field { gap:4px; }
+  #app .main-content .rs.rs-report-shell .rs-period-field #rs-base-month { min-width:150px; }
+  #app .main-content .rs.rs-report-shell .rs-structure-review,
+  #app .main-content .rs.rs-report-shell .rs-structure-review.rs-work-unselected,
+  #app .main-content .rs.rs-report-shell .rs-structure-review.rs-work-without-pages,
+  #app .main-content .rs.rs-report-shell .rs-classify .rs-cls,
+  #app .main-content .rs.rs-report-shell .rs-cls-complete .rs-classify-bins { grid-template-columns:minmax(0,1fr); }
+  #app .main-content .rs.rs-report-shell .rs-block-periods .rs-tbl { overflow-x:auto; }
+  #app .main-content .rs.rs-report-shell .rs-block-periods .rs-tr { min-width:600px; }
+  #app .main-content .rs.rs-report-shell .rs-structure-review .rs-mid { max-height:none; }
+}
