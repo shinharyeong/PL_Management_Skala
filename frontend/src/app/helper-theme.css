@@ -23,17 +23,15 @@
 
 /* 기준 정보가 추가돼도 대화만 스크롤하고 입력창은 같은 자리에 유지한다. */
 .hp-panel {
-  display:flex; flex-direction:column; width:min(420px,calc(100vw - 32px)); height:min(680px,calc(100dvh - 48px));
-  border:1px solid #d8e2db; border-radius:14px; background:#fff; color:var(--hl-ink);
+  right:46px; display:flex; flex-direction:column; width:min(420px,calc(100vw - 62px)); height:min(680px,calc(100dvh - 48px));
+  border:1px solid #d8e2db; border-radius:14px; background:radial-gradient(ellipse at 100% 0%,#e8e4fa 0%,transparent 52%),radial-gradient(ellipse at 0% 80%,#ddf2e8 0%,transparent 58%),linear-gradient(155deg,#f7fafc,#f6f5fb 58%,#f0faf6); color:var(--hl-ink);
   box-shadow:0 3px 12px #18271e0a,0 20px 56px #18271e24; transform-origin:right center; isolation:isolate;
 }
-.hp-head { flex:none; align-items:flex-start; padding:17px 18px 15px; background:#fff; color:var(--hl-ink); border-bottom:1px solid var(--hl-line); }
+.hp-head { flex:none; align-items:flex-start; padding:17px 18px 15px; background:#ffffffb8; color:var(--hl-ink); border-bottom:1px solid var(--hl-line); }
 .hp-head h2 { color:var(--hl-ink); font-size:16px; font-weight:700; letter-spacing:-.35px; }
 .hp-head h2::before { content:none; }
 .hp-head p { margin-top:3px; color:var(--hl-ink-3); font-size:12px; }
-.hp-close { display:grid; place-items:center; flex:none; width:32px; height:32px; border:1px solid transparent; border-radius:7px; background:transparent; color:var(--hl-ink-2); transition:background-color .15s ease; }
-.hp-close:hover { background:var(--hl-soft); }
-.hp-chat { flex:1; min-height:0; min-width:0; padding:16px; gap:13px; background:#f8faf8; scrollbar-width:thin; overscroll-behavior:contain; }
+.hp-chat { flex:1; min-height:0; min-width:0; padding:16px; gap:13px; background:transparent; scrollbar-width:thin; overscroll-behavior:contain; }
 .hp-bubble { flex:none; min-width:0; max-width:100%; padding:12px 13px; border:1px solid var(--hl-line); border-radius:10px; background:#fff; color:var(--hl-ink); box-shadow:none; font-size:13px; line-height:1.65; word-break:keep-all; overflow-wrap:anywhere; }
 .hp-user { max-width:88%; border-color:#d8e8dd; border-radius:10px 10px 3px 10px; background:var(--hl-green-tint); color:#224732; }
 .hp-choices { gap:7px; }
@@ -50,38 +48,30 @@
 .hp-steps li:last-child { margin-bottom:0; }
 .hp-busy { padding:0 3px; }
 
-/* 현재 화면과 조회 기준은 답변보다 낮은 시각적 위계로 상시 노출한다. */
-.helper-context-strip { flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; padding:9px 18px; border-bottom:1px solid var(--hl-line); background:#fff; color:var(--hl-ink-2); font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
-.helper-context-strip :is(strong,b) { font-weight:600; color:var(--hl-ink); }
-.helper-context-strip small { color:var(--hl-ink-3); font-size:11px; }
-.helper-context-note { margin:0; color:var(--hl-ink-3); font-size:12px; line-height:1.6; }
+/* 조회 기준은 헤더 안에 배치해 별도의 행을 차지하지 않는다. */
+.helper-heading { min-width:0; flex:1; }
+.helper-title-row { display:flex; align-items:baseline; flex-wrap:nowrap; gap:12px; }
+.helper-title-row h2 { flex:none; }
+.helper-header-basis { flex:1; min-width:0; color:var(--hl-ink-3); font-size:11px; line-height:1.5; text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .helper-shortcuts { display:flex; flex-wrap:wrap; align-items:flex-start; gap:7px; }
 .hp-panel > .helper-shortcuts { flex:none; padding:10px 16px; border-bottom:1px solid var(--hl-line); background:#fff; }
 .helper-shortcuts .hp-quick { flex:0 1 auto; }
 .helper-empty-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
 .helper-empty-actions :is(.hp-go,.hp-quick) { margin:0; }
 
-/* 첫 진입에서는 질문 선택이 중심이고, 대화가 시작되면 같은 목록을 짧은 서랍으로 연다. */
-.helper-suggestions { flex:1 1 auto; min-height:0; padding:16px; overflow-y:auto; border-bottom:1px solid var(--hl-line); background:#f8faf8; scrollbar-width:thin; overscroll-behavior:contain; }
-.helper-suggestions-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 13px; }
-.helper-suggestions-heading strong { color:var(--hl-ink); font-size:14px; font-weight:650; line-height:1.5; letter-spacing:-.2px; }
-.helper-suggestions-close { display:grid; place-items:center; flex:none; width:30px; height:30px; padding:0; border:1px solid transparent; border-radius:7px; background:transparent; color:var(--hl-ink-3); cursor:pointer; transition:background-color .15s ease,color .15s ease; }
-.helper-suggestions-close:hover { background:#eaf0ec; color:var(--hl-ink); }
-.helper-suggestions-close svg { width:16px; height:16px; }
-.helper-question-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; gap:10px; }
-.helper-question { display:flex; flex-direction:column; align-items:flex-start; gap:11px; min-width:0; min-height:112px; padding:14px; border:1px solid #dce5df; border-radius:10px; background:#fff; color:var(--hl-ink); font:inherit; text-align:left; cursor:pointer; transition:border-color .15s ease,background-color .15s ease,box-shadow .15s ease; }
-.helper-question:hover:not(:disabled) { border-color:#9fc4ac; background:#f4faf6; box-shadow:0 3px 10px #183c240b; }
-.helper-question:active:not(:disabled) { border-color:var(--hl-green); background:var(--hl-green-tint); box-shadow:none; }
+/* 화면별 추천과 공통 질문은 하나의 작은 서랍에 모아 대화 영역을 확보한다. */
+.helper-suggestions { flex:0 1 auto; min-height:0; max-height:38%; padding:8px 14px; overflow-y:auto; border-bottom:1px solid var(--hl-line); background:linear-gradient(110deg,#dfede7db,#e9e5f4db); scrollbar-width:thin; overscroll-behavior:contain; }
+.helper-question-toolbar { display:flex; align-items:center; justify-content:space-between; flex:none; min-height:38px; padding:0 14px; border-bottom:1px solid var(--hl-line); background:#ffffffa6; }
+.helper-question-toggle { display:flex; align-items:center; align-self:stretch; flex:none; min-height:38px; padding:0 2px; border:0; border-bottom:2px solid transparent; border-radius:0; background:transparent; color:var(--hl-ink-3); font:inherit; font-size:12px; font-weight:500; cursor:pointer; transition:color .15s ease,border-color .15s ease; }
+.helper-question-toggle:hover, .helper-question-toggle.is-active { border-bottom-color:var(--hl-green); color:var(--hl-green-dark); }
+.helper-question-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; column-gap:18px; row-gap:0; }
+.helper-question { display:flex; align-items:center; min-width:0; min-height:32px; padding:6px 2px; border:0; border-bottom:1px solid #d4dfd7; border-radius:0; background:transparent; color:var(--hl-ink-2); font:inherit; text-align:left; cursor:pointer; transition:color .15s ease,background-color .15s ease; }
+.helper-question:hover:not(:disabled) { color:var(--hl-green-dark); background:#dce8df; }
+.helper-question:active:not(:disabled) { background:#d1e1d6; }
 .helper-question:disabled { opacity:.5; cursor:default; }
-.helper-question-icon { display:grid; place-items:center; flex:none; width:28px; height:28px; border:1px solid #deebe2; border-radius:8px; background:var(--hl-green-tint); color:var(--hl-green-dark); font-size:11px; font-weight:650; line-height:1; font-variant-numeric:tabular-nums; }
-.helper-question-icon svg { display:block; width:16px; height:16px; }
 .helper-question-copy { display:block; min-width:0; width:100%; }
-.helper-question-copy strong { display:block; color:var(--hl-ink); font-size:13px; font-weight:650; line-height:1.45; letter-spacing:-.25px; word-break:keep-all; overflow-wrap:anywhere; }
-.helper-question-copy span { display:block; margin-top:4px; color:var(--hl-ink-3); font-size:11px; line-height:1.5; word-break:keep-all; overflow-wrap:anywhere; }
+.helper-question-copy strong { display:block; color:inherit; font-size:12px; font-weight:500; line-height:1.45; letter-spacing:-.25px; word-break:keep-all; overflow-wrap:anywhere; }
 .hp-chat { min-height:80px; }
-.helper-question-toggle { display:flex; align-items:center; justify-content:center; flex:none; gap:7px; width:100%; min-height:39px; margin:0; padding:9px 16px; border:0; border-top:1px solid var(--hl-line); border-radius:0; background:#fff; color:var(--hl-ink-2); font:inherit; font-size:12px; font-weight:500; line-height:1.5; cursor:pointer; transition:background-color .15s ease,color .15s ease; }
-.helper-question-toggle:hover, .helper-question-toggle.is-active { background:var(--hl-green-tint); color:var(--hl-green-dark); }
-.helper-question-toggle svg { width:14px; height:14px; }
 
 /* 조회 결과는 주요 값과 비교표를 분리하고 숫자를 줄바꿈하거나 말줄임하지 않는다. */
 .helper-result { min-width:0; width:100%; }
@@ -97,18 +87,40 @@
 .helper-metric.is-positive :is(strong,b), .helper-metric[data-state="positive"] :is(strong,b) { color:#146b40; }
 .helper-metric.is-negative :is(strong,b), .helper-metric[data-state="negative"] :is(strong,b) { color:#b43c35; }
 .helper-metric.is-warning :is(strong,b), .helper-metric[data-state="warning"] :is(strong,b) { color:#8d611a; }
-.helper-data-table { min-width:0; max-width:100%; margin:11px 0 0; overflow-x:auto; border:1px solid var(--hl-line); border-radius:7px; scrollbar-width:thin; }
-.helper-data-table table { width:100%; border-collapse:collapse; table-layout:auto; font-size:12px; font-variant-numeric:tabular-nums; }
-.helper-data-table :is(th,td) { padding:9px 11px; border-bottom:1px solid var(--hl-line); white-space:nowrap; text-align:right; }
-.helper-data-table th { background:var(--hl-soft); color:var(--hl-ink-2); font-size:11px; font-weight:500; }
-.helper-data-table :is(th,td):first-child { text-align:left; }
-.helper-data-table tbody tr:last-child td { border-bottom:0; }
-.helper-data-table caption { padding:9px 11px; color:var(--hl-ink-3); font-size:11px; text-align:left; }
+/* 좁은 패널에서는 가로 표 대신 값과 조직을 세로로 읽는다. */
+.helper-financial-values { margin:12px 0 8px; padding:0; font-variant-numeric:tabular-nums; }
+.helper-financial-values > div { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:4px 12px; padding:9px 0; border-bottom:1px solid var(--hl-line); }
+.helper-financial-values dt { flex:none; font-size:12px; color:var(--hl-ink-3); }
+.helper-financial-values dd { min-width:0; max-width:100%; margin:0 0 0 auto; font-size:14px; font-weight:600; text-align:right; overflow-wrap:anywhere; }
+.helper-financial-values > div:first-child dd { font-size:19px; }
+.helper-financial-values .is-positive dd { color:#146b40; }
+.helper-financial-values .is-negative dd { color:#b43c35; }
+.helper-result-description { margin:8px 0; color:var(--hl-ink-3); font-size:11px; }
+.helper-progress-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; }
+.helper-progress-metrics .helper-metric { padding:8px 6px; }
+.helper-progress-metrics .helper-metric strong { font-size:13px; }
+.helper-progress-list { list-style:none; margin:12px 0 0; padding:0; }
+.helper-progress-list li + li { border-top:1px solid var(--hl-line); }
+.helper-progress-row { display:grid; width:100%; gap:5px; min-width:0; padding:10px 0; border:0; border-radius:0; background:transparent; color:var(--hl-ink); font:inherit; text-align:left; cursor:pointer; }
+.helper-progress-row:hover { background:var(--hl-soft); }
+.helper-progress-line { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:4px 8px; }
+.helper-progress-line strong { min-width:0; font-size:12px; font-weight:500; overflow-wrap:anywhere; }
+.helper-progress-status { flex:none; padding:2px 6px; border-radius:4px; font-size:10px; background:#eff1f0; color:#56635a; }
+.helper-progress-status[data-tone="amber"] { color:#87580b; background:#fff2d5; }
+.helper-progress-status[data-tone="green"] { color:#146b40; background:#e8f5ed; }
+.helper-progress-status[data-tone="red"] { color:#a92f39; background:#ffedf0; }
+.helper-progress-status[data-tone="purple"] { color:#705095; background:#f0eafa; }
+.helper-progress-status[data-tone="blue"] { color:#33618c; background:#edf3fa; }
+.helper-progress-due { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px 8px; font-size:11px; color:var(--hl-ink-3); }
+.helper-progress-due time { font-variant-numeric:tabular-nums; }
+.helper-org-code { margin-left:6px; font-size:10px; font-weight:400; color:var(--hl-ink-3); }
+.helper-results-toggle { display:block; width:100%; margin:10px 0 0; padding:7px; border:0; border-top:1px solid var(--hl-line); border-radius:0; background:transparent; color:var(--hl-green-dark); font:inherit; font-size:12px; cursor:pointer; }
+.helper-results-toggle:hover { background:var(--hl-green-tint); }
 
 /* 이동한 화면의 대상은 색과 외곽선으로 표시해 위치를 즉시 알 수 있게 한다. */
 .helper-focus-highlight { outline:2px solid #0e8448 !important; outline-offset:5px; scroll-margin-block:80px; }
 
-.hp-compose { flex:none; gap:8px; padding:13px; border-top-color:var(--hl-line); background:#fff; }
+.hp-compose { flex:none; gap:8px; padding:13px; border-top-color:var(--hl-line); background:#ffffffc9; }
 .hp-compose input { padding:10px 12px; border-color:#d8e2db; border-radius:8px; background:#fff; color:var(--hl-ink); transition:border-color .15s ease; }
 .hp-compose input::placeholder { color:#738078; }
 .hp-compose input:focus { border-color:var(--hl-green); }
@@ -129,15 +141,13 @@
 
 @media (max-width:640px) {
   .hp-launch { right:0; bottom:20%; }
-  .hp-panel { right:8px; bottom:max(8px,env(safe-area-inset-bottom)); width:calc(100vw - 16px); height:min(620px,calc(100dvh - 24px)); border-radius:12px; }
+  .hp-panel { right:46px; bottom:max(8px,env(safe-area-inset-bottom)); width:calc(100vw - 54px); height:min(620px,calc(100dvh - 24px)); border-radius:12px; }
   .hp-chat { padding:12px; }
   .hp-head { padding:14px; }
-  .helper-context-strip { padding:8px 14px; }
-  .helper-suggestions { padding:12px; }
-  .helper-suggestions-heading { margin-bottom:10px; }
-  .helper-question-grid { gap:8px; }
-  .helper-question { min-height:104px; padding:12px; gap:9px; }
-  .helper-question-toggle { padding:8px 12px; }
+  .helper-suggestions { padding:8px 12px; }
+  .helper-question-grid { column-gap:14px; row-gap:0; }
+  .helper-question { min-height:32px; padding:6px 2px; }
+  .helper-question-toolbar { padding:0 12px; }
   .hp-compose input { font-size:16px; }
   .hp-compose { padding:10px; }
 }

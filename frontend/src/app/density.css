@@ -222,7 +222,7 @@
   .app-layout .main-content :is(.rs-work,.rs-dsel,.rs-rep) { padding:14px; gap:12px; }
   .app-layout .main-content .rs-work { grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(240px,.85fr); }
   .app-layout .main-content .rs-dsel { grid-template-columns:300px minmax(0,1fr); }
-  .app-layout .main-content .rs-rep { grid-template-columns:minmax(0,1fr) 290px; }
+  .app-layout .main-content .rs-rep { --rs-rep-gap:12px; }
   .app-layout .main-content .rs-panel { padding:12px; gap:8px; border-radius:9px; }
   .app-layout .main-content .rs-mgrid { gap:6px; }
   .app-layout .main-content .rs-mbtn { padding:7px 5px; font-size:15px; }
@@ -255,8 +255,7 @@
 
 @media(max-width:1100px) {
   .app-layout .main-content .rs-work { grid-template-columns:minmax(0,1fr); }
-  .app-layout .main-content :is(.rs-dsel,.rs-rep) { grid-template-columns:minmax(0,1fr); }
-  .app-layout .main-content .rs-ai { height:360px; }
+  .app-layout .main-content .rs-dsel { grid-template-columns:minmax(0,1fr); }
   .app-layout .main-content:not(.home-overview) { padding-inline:18px; }
   .app-layout .main-content:not(.home-overview) .version-controls { grid-template-columns:1fr 1fr; }
   .app-layout .main-content:not(.home-overview) .version-controls > select { grid-column:1/-1; }
