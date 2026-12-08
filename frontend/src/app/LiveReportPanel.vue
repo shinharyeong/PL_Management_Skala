@@ -87,15 +87,15 @@ async function showTemplates(view) { templateView.value = view === 'archived' ? 
 async function moveTemplate(id, to) {
   await reportRequest(api, to === 'archive' ? 'templateArchive' : 'templateRestore', { id })
   await loadTemplates(true)
-  notice.value = to === 'archive' ? '보관함으로 옮겼어요. 보관함에서 복원하거나 삭제할 수 있어요.' : '사용 중 목록으로 되돌렸어요.'
+  notice.value = to === 'archive' ? '자료 틀 보관 완료(보관함에서 복원 또는 삭제 가능)' : '자료 틀 복원 완료'
 }
 /** 보관함의 틀을 완전히 지운다. 되돌릴 수 없으므로 먼저 확인한다. */
 async function deleteTemplate(id) {
   const item = templates.value.find(t => t.id === id)
-  try { await confirmBusinessAction({ title: '이 틀을 완전히 삭제할까요?', confirmLabel: '삭제', message: '삭제한 틀은 목록과 불러오기에서 사라지고 되돌릴 수 없어요.', impact: '이미 만든 보고서 파일에는 영향이 없어요.', details: [{ label: '틀', value: item?.name || '' }] }) } catch { return }
+  try { await confirmBusinessAction({ title: '자료 틀 완전 삭제', confirmLabel: '삭제', message: '목록과 불러오기에서 제거, 삭제 후 복구 불가', impact: '이미 생성한 보고서 파일은 유지', details: [{ label: '틀', value: item?.name || '' }] }) } catch { return }
   await reportRequest(api, 'templateDelete', { id })
   await loadTemplates(true)
-  notice.value = '삭제했어요.'
+  notice.value = '자료 틀 삭제 완료'
 }
 
 /** 화면 초기 목록과 기본 기준 월을 서버에서 읽는다.
@@ -164,7 +164,7 @@ async function loadTemplate(id) {
 async function refreshJob() {
   if (!job.value?.id) return
   job.value = await reportRequest(api, 'job', { id: job.value.id })
-  if (job.value.status === 'FAILED') throw new Error(job.value.errorMessage || 'PDF 분석에 실패했습니다. 다시 시도하거나 직접 만들어 주세요.')
+  if (job.value.status === 'FAILED') throw new Error(job.value.errorMessage || 'PDF 분석 실패(PDF 재업로드 필요)')
   if (job.value.status !== 'SUCCEEDED') return
   openDefinition(job.value.definition)
   clearImages()
@@ -199,7 +199,7 @@ async function pollJob() {
     try { job.value = await reportRequest(api, 'job', { id: job.value.id }) } catch { continue }   // 진행 중에는 조용히 조회(화면을 잠그지 않는다)
     if (job.value?.status !== 'RUNNING') await run(refreshJob)
   }
-  if (job.value?.status === 'RUNNING' && step.value === 0 && !controller.signal.aborted) notice.value = 'PDF 분석이 평소보다 오래 걸리고 있습니다. 잠시 뒤 “상태 새로고침”을 눌러 확인해 주세요.'
+  if (job.value?.status === 'RUNNING' && step.value === 0 && !controller.signal.aborted) notice.value = 'PDF 분석 지연. 상태 새로고침으로 처리 상태 확인 가능'
 }
 
 /** 편집한 정의의 이전 데이터·AI 제안을 무효화한다.
@@ -226,7 +226,7 @@ function changeMonth(month) { base.value.month = month; invalidate(); explanatio
  */
 /** 이 블록만 고정 연·월을 쓰게 한다(다른 블록·기준 월과 따로). Args: block 블록, year·month 고른 연월. Side Effects: 블록 기간 변경, 오래된 결과 무효화. */
 function changeFixed(block, year, month) {
-  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) { error.value = '연·월을 다시 골라 주세요.'; return }
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) { error.value = '연도 또는 월 입력 형식 오류(정수 연도, 1~12월만 가능)'; return }
   block.period = { rule: 'fixed', year, month }
   invalidate()
 }
@@ -238,7 +238,7 @@ function changePeriod(block, rule) { block.period = rule === 'base' ? { rule: 'b
  */
 function changeOffset(block, offset) {
   const months = offset ?? 0
-  if (!Number.isInteger(months) || months < -24 || months > 24) { error.value = '월 이동 값은 -24부터 24까지의 정수로 입력해 주세요.'; return }
+  if (!Number.isInteger(months) || months < -24 || months > 24) { error.value = '월 이동 값 입력 오류(-24~24 범위의 정수만 가능)'; return }
   block.period = months ? { rule: 'base_offset', offset: months } : { rule: 'base' }
   invalidate()
 }
@@ -308,7 +308,7 @@ async function changeYear() { periods.value = await reportRequest(api, 'periods'
  * Side Effects: 2000~9999 정수 연도만 변경·조회하며, 아니면 오류만 표시한다. blur 이후 모델 갱신을 사용한다.
  */
 function changeYearValue(year) {
-  if (!Number.isInteger(year) || year < 2000 || year > 9999) { error.value = '연도는 2000부터 9999까지의 정수로 입력해 주세요.'; return Promise.resolve(false) }
+  if (!Number.isInteger(year) || year < 2000 || year > 9999) { error.value = '연도 입력 오류(2000~9999 범위의 정수만 가능)'; return Promise.resolve(false) }
   base.value.year = year
   return run(changeYear)
 }
@@ -323,7 +323,7 @@ async function loadExplanations() {
   const settled = await Promise.allSettled(COMPARISONS.map(comparison => reportRequest(api, 'explanations', { ...base.value, comparison })))
   const got = settled.map((result, i) => ({ comparison: COMPARISONS[i], result })).filter(entry => entry.result.status === 'fulfilled')
   explanations.value=null
-  if(got.length!==COMPARISONS.length)throw new Error('일부 소명을 불러오지 못했습니다. 새로고침으로 실적·추정 소명을 모두 불러온 뒤 진행해 주세요.')
+  if(got.length!==COMPARISONS.length)throw new Error('실적 또는 추정 소명 조회 실패. 새로고침으로 두 소명 목록 재조회 필요')
   const total = key => got.reduce((sum, entry) => sum + (Number(entry.result.value[key]) || 0), 0)
   const seen = new Set()
   const overrides = definition.value?.explanationClassification || {}                 // 이 초안에서만 바꾼 분류(전사 공통 상태는 그대로 둔다)
@@ -351,7 +351,7 @@ function classifyLocally(item, categoryId) {
  * Side Effects: 서버 조회와 미리보기 교체.
  */
 async function fill() {
-  if(!validBase.value)throw new Error('데이터가 있는 기준 월을 선택해 주세요.')
+  if(!validBase.value)throw new Error('선택 월에 조회 가능한 손익 자료 없음(확정 또는 잠정 자료가 있는 월 필요)')
   await loadExplanations()
   const catOf = new Map(categories.value.map((c, i) => [String(c.id), { name: c.name, rank: i }]))     // 4단계에서 정한 분류 이름·순서(목록이 분류별로 묶이게). 값·조직·원문은 서버가 DB 에서 다시 읽는다
   const confirmed = (explanations.value?.items || []).map(item => { const c = catOf.get(String(item.categoryId ?? '')); return { id: item.explanationId, included: !excludedExplanations.value.has(item.explanationId), ...(c ? { category: c.name, rank: c.rank } : {}) } })
@@ -427,11 +427,11 @@ async function requestEdit() {
  * Side Effects: 정의 변경·되돌리기 상태 보관·데이터 조회.
  */
 async function acceptEdit() {
-  if (JSON.stringify(definition.value) !== editSource.value) throw new Error('자료 구성이 바뀌었습니다. 편집안을 다시 요청해 주세요.')
+  if (JSON.stringify(definition.value) !== editSource.value) throw new Error('자료 구성이 변경되어 기존 편집안 적용 불가(편집안 재요청 필요)')
   const proposals=editResult.value?.proposals||[]
-  if(!proposals.length)throw new Error('적용할 편집안이 없습니다.')
-  await confirmBusinessAction({title:'AI 편집안을 적용할까요?',confirmLabel:'편집안 적용',message:'확인한 변경안을 현재 보고서에 적용합니다.',impact:'적용 후 되돌리기로 이전 구성으로 돌아갈 수 있습니다.',details:[{label:'보고서',value:definition.value.name},{label:'변경',value:proposals.map(p=>({add_block:'블록 추가',remove_block:'블록 삭제',move_block:'블록 이동',set_style:'서식 변경',update_block:'블록 수정'}[p.op]||'블록 변경')+' · '+(definition.value.blocks.find(b=>b.id===p.target)?.title||'선택한 블록')).join('\n')}]})
-  if (JSON.stringify(definition.value) !== editSource.value) throw new Error('자료 구성이 바뀌었습니다. 편집안을 다시 요청해 주세요.')
+  if(!proposals.length)throw new Error('적용할 편집안 없음')
+  await confirmBusinessAction({title:'AI 편집안 적용',confirmLabel:'편집안 적용',message:'현재 보고서에 변경안 적용',impact:'적용 후 실행 취소 가능',details:[{label:'보고서',value:definition.value.name},{label:'변경',value:proposals.map(p=>({add_block:'블록 추가',remove_block:'블록 삭제',move_block:'블록 이동',set_style:'서식 변경',update_block:'블록 수정'}[p.op]||'블록 변경')+': '+(definition.value.blocks.find(b=>b.id===p.target)?.title||'선택한 블록')).join('\n')}]})
+  if (JSON.stringify(definition.value) !== editSource.value) throw new Error('자료 구성이 변경되어 기존 편집안 적용 불가(편집안 재요청 필요)')
   const next = numberBlocks(applyReportProposals(definition.value, proposals))
   undo.value = JSON.stringify(definition.value); definition.value = next; invalidate(); await fill()
 }
@@ -452,11 +452,11 @@ async function undoEdit() {
  * Side Effects: 서버에 불변 틀 버전 저장.
  */
 async function saveTemplate() {
-  await confirmBusinessAction({title:'자료 틀을 저장할까요?',confirmLabel:'새 버전 저장',message:'현재 구성을 새 버전으로 저장합니다. 이전 버전은 유지됩니다.',details:[{label:'자료 틀',value:definition.value?.name||draftName.value}]})
+  await confirmBusinessAction({title:'자료 틀 저장',confirmLabel:'새 버전 저장',message:'현재 구성을 새 버전으로 저장(이전 버전 유지)',details:[{label:'자료 틀',value:definition.value?.name||draftName.value}]})
   if(controller.signal.aborted)return
   const record = await reportRequest(api, 'save', { definition: definition.value, id: saved.value?.id, expectedVersion: saved.value?.latestVersion, sourcePdfJobId: job.value?.status === 'SUCCEEDED' ? job.value.id : null })
   saved.value = record; definition.value = record.definition; savedContent.value = JSON.stringify(record.definition)
-  await loadTemplates(true); notice.value = `자료 틀 ${record.version}버전을 저장했습니다.`; store.notify(notice.value)
+  await loadTemplates(true); notice.value = `자료 틀 ${record.version}버전 저장 완료`; store.notify(notice.value)
 }
 
 /** 저장된 현재 버전과 기준 월을 XLSX로 내려받는다.
@@ -464,7 +464,7 @@ async function saveTemplate() {
  * Side Effects: 서버 조회와 사용자 브라우저 다운로드.
  */
 async function exportExcel() {
-  if (!saved.value || dirty.value) throw new Error('현재 구성을 먼저 저장한 뒤 내보내 주세요.')
+  if (!saved.value || dirty.value) throw new Error('XLSX 내보내기 전 현재 구성 저장 필요')
   const file = await reportRequest(api, 'export', { id: saved.value.id, version: saved.value.version, base: { ...base.value } })
   saveFile(file, `보고서_${base.value.year}-${String(base.value.month).padStart(2, '0')}.xlsx`)
 }
@@ -483,7 +483,7 @@ async function exportPng() {
  */
 function printReport() {
   const source=document.querySelector('.report-preview')
-  if(!source)throw new Error('인쇄할 보고서를 먼저 생성해 주세요.')
+  if(!source)throw new Error('생성된 보고서가 없어 인쇄 불가(보고서 생성 필요)')
   const output=source.cloneNode(true);output.classList.add('report-print-root')
   output.removeAttribute('id')
   const canvases=source.querySelectorAll('canvas')
@@ -501,7 +501,7 @@ function printReport() {
  */
 async function restart() {
   if (busy.value) return
-  if (dirty.value) try { await confirmBusinessAction({ title: '처음으로 돌아갈까요?', confirmLabel: '처음으로', message: '저장하지 않은 변경은 사라집니다. 저장한 틀과 서버 데이터는 그대로예요.', impact: '시작 화면에서 PDF나 저장한 틀을 다시 고를 수 있습니다.', details: [{ label: '보고서', value: definition.value?.name || '' }] }) } catch { return }       // 확인 창에서 취소하면 그대로 둔다
+  if (dirty.value) try { await confirmBusinessAction({ title: '시작 화면으로 이동', confirmLabel: '처음으로', message: '저장하지 않은 변경은 삭제됩니다. 저장한 틀과 서버 데이터는 유지됩니다.', impact: 'PDF 또는 저장한 틀 재선택', details: [{ label: '보고서', value: definition.value?.name || '' }] }) } catch { return }       // 확인 창에서 취소하면 그대로 둔다
   definition.value = null; saved.value = null; savedContent.value = ''; results.value = null; editResult.value = null; undo.value = null
   explanations.value = null; editPreview.value = []; error.value = ''; notice.value = ''; step.value = 0
 }
@@ -512,7 +512,7 @@ async function restart() {
  */
 function goto(next) {
   if (busy.value || (next > 0 && !definition.value)) return
-  if(next>=3&&!validBase.value){error.value='데이터가 있는 기준 월을 선택해 주세요.';return}
+  if(next>=3&&!validBase.value){error.value='선택 월에 조회 가능한 손익 자료 없음(확정 또는 잠정 자료가 있는 월 필요)';return}
   step.value = next
   if (next === 3 && !explanations.value) run(loadExplanations)   // 소명 분류 단계에 처음 들어오면 쌓인 승인 소명을 불러온다
   if (next === 4 && !results.value && validBase.value) run(fill)  // 위 단계 탭으로 바로 5단계에 와도(4단계 '보고서 생성'을 거치지 않아도) 빈 화면 대신 바로 채운다
@@ -534,15 +534,15 @@ useHelperScreenContext('reports', helperContext)
 <template>
   <section class="rs rs-report-shell viewport-screen" v-table-viewport="48" tabindex="0" aria-label="보고서 자료 생성 에이전트 콘텐츠">
     <header class="rs-top">
-      <div class="rs-heading"><h1>보고서 자료 생성 에이전트</h1><p>PDF나 저장한 틀로 시작해 확인한 데이터로 채웁니다.</p></div>
-      <button v-if="step > 0" type="button" class="rs-home" :disabled="busy" title="지금 작업을 닫고 PDF·저장한 틀 고르는 첫 화면으로 돌아갑니다" @click="restart">↺ 처음으로</button>
+      <div class="rs-heading"><h1>보고서 자료 생성 에이전트</h1></div>
+      <button v-if="step > 0" type="button" class="rs-home" :disabled="busy" title="시작 화면(PDF 또는 저장한 틀)" @click="restart">↺ 처음으로</button>
       <nav class="rs-steps" aria-label="보고서 작성 단계">
         <button v-for="(label, i) in steps" :key="label" type="button" class="rs-step" :class="{ on: step === i, done: step > i }" :disabled="busy || (i > 0 && !definition)" :aria-current="step === i ? 'step' : undefined" @click="goto(i)">{{ i + 1 }}. {{ label }}</button>
       </nav>
     </header>
     <div v-if="error" class="rs-msg err" role="alert">{{ error }}</div>
     <div v-if="notice" class="rs-msg info" role="status">{{ notice }}</div>
-    <div v-if="busy && !uploading" class="rs-msg info" role="status">처리 중입니다…</div>
+    <div v-if="busy && !uploading" class="rs-msg info" role="status">처리 중…</div>
 
     <fieldset :disabled="busy" :aria-busy="busy">
       <ReportStart v-if="step === 0" :templates="templates" :hasMore="!!cursor" :job="job" :busy="busy" :uploading="uploading"
@@ -552,9 +552,9 @@ useHelperScreenContext('reports', helperContext)
       <template v-else-if="definition">
         <template v-if="step === 1">
           <div class="rs-bar">
-            <div class="rs-bar-acts"><button type="button" class="back-link" :disabled="busy" @click="goto(0)">다시 올리기</button>
+            <div class="rs-bar-acts"><button type="button" class="back-link" :disabled="busy" @click="goto(0)">PDF 재업로드</button>
               <input v-model="definition.name" class="rs-input" style="width:260px" maxlength="120" aria-label="자료 틀 이름" :disabled="busy || !!saved" @input="invalidate" /></div>
-            <div class="rs-bar-acts"><button type="button" class="rs-btn" :disabled="busy" @click="goto(2)">구성 확정 → 데이터 선택</button></div>
+            <div class="rs-bar-acts"><button type="button" class="rs-btn" :disabled="busy" @click="goto(2)">구성 확정 후 데이터 선택</button></div>
           </div>
           <StructureReview :blocks="definition.blocks" :pages="pageImages" :sizes="pageSizeMap" :busy="busy" @edited="invalidate" @move="changeBlock($event.id, $event.dir)" @remove="changeBlock($event, 'remove')" @acknowledge="acknowledgeBlock" />
         </template>
@@ -579,7 +579,7 @@ useHelperScreenContext('reports', helperContext)
           @edit="instruction = $event; run(requestEdit)" @accept="run(acceptEdit)" @dismiss="editResult = null" />
       </template>
     </fieldset>
-    <p v-if="step === 4" class="rs-foot">{{ saved ? `저장 버전 ${saved.version}${dirty ? ' · 저장하지 않은 변경 있음' : ''}` : 'XLSX 내보내기 전에 자료 틀을 저장해 주세요.' }}</p>
+    <p v-if="step === 4" class="rs-foot">{{ saved ? `저장 버전 ${saved.version}${dirty ? '(미저장 변경 있음)' : ''}` : 'XLSX 내보내기 전 자료 틀 저장 필요' }}</p>
   </section>
 </template>
 

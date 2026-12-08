@@ -7,7 +7,7 @@ import { helperTarget, helperTargetFresh, settleHelperTarget } from '../../app/h
 import { reasonChipClass } from '../format.js'
 import {
   INSIGHT_STAGE as STAGE, amountState, filteredInsightSignals, insightAmount as amount, insightAmountTitle as amountTitle, insightCardAmount, insightCategory as category,
-  insightArchiveQuery, insightEvidenceList, insightEvidenceRole, insightMonthPeriod, insightNextAction, insightListOf, insightMonthState, insightPeriodLine, insightReason, isInsightExcluded as excluded, isInsightCompleted as completed, insightDecisionLabel as decisionLabel,
+  insightArchiveQuery, insightEvidenceList, insightEvidenceRole, insightMonthPeriod, insightListOf, insightMonthState, insightPeriodLine, insightReason, isInsightExcluded as excluded, isInsightCompleted as completed, insightDecisionLabel as decisionLabel,
   parseSignalSummary, readableMonths, selectedInsightSignal,
 } from '../source/insight-presentation.js'
 import InsightTrackingSummary from './InsightTrackingSummary.vue'
@@ -42,7 +42,7 @@ const evidence = computed(() => insightEvidenceList(detail.value?.evidences))
 /** AI가 확정 숫자와 소명 원문만으로 쓴 설명 문장(AI 호출이 성공했을 때만 보인다. 실패해 코드 문장으로 대신한 것은 판정 이유와 겹쳐 숨긴다). */
 const aiNote = computed(() => (detail.value?.explanationSource === 'ai' && detail.value.aiExplanation ? readableMonths(detail.value.aiExplanation) : ''))
 const reason = computed(() => (detail.value ? insightReason(detail.value) : ''))
-const nextAction = computed(() => (detail.value ? insightNextAction(detail.value) : ''))
+const stateLabel = item => completed(item) ? '담당자 확인 완료' : STAGE[category(item)].label
 const periodLine = computed(() => (track.value ? insightPeriodLine(track.value.claim, track.value.originClaim) : ''))
 /** 제외한 건이 마지막으로 받은 시스템 판정(근거 영역에서만 보여 준다). Args: 없음. Returns: 이름·이유 또는 null. Raises: 없음. Side Effects: 없음. */
 const lastSystemJudgement = computed(() => (detail.value && excluded(detail.value) ? { label: STAGE[category({ status: detail.value.status })].label, reason: insightReason({ ...detail.value, decision: null }) } : null))
@@ -72,7 +72,7 @@ async function openSignal(id) {
   const generation = ++detailGeneration
   currentId.value = id; detail.value = null; detailError.value = ''; loadingDetail.value = true
   try { const value = await source.signal(id); if (generation === detailGeneration && currentId.value === id) detail.value = value }
-  catch (cause) { if (generation === detailGeneration) detailError.value = cause?.message || '불러오지 못했습니다.' }
+  catch (cause) { if (generation === detailGeneration) detailError.value = cause?.message || '조회 실패' }
   finally { if (generation === detailGeneration) loadingDetail.value = false }
 }
 /** 탭·이력 필터 변경 후 실제 표시 목록 안에서만 상세를 유지한다(없으면 첫 건, 목록이 비면 상세를 비운다).
@@ -104,7 +104,7 @@ async function load() {
   const generation = ++listGeneration
   mode.value = 'review'; statusFilter.value = 'ALL'; toast.value = null; listError.value = ''; signals.value = null; clearDetail()
   try { const list = await source.signals(period.value); if (generation !== listGeneration) return; signals.value = list }
-  catch (cause) { if (generation === listGeneration) listError.value = cause?.message || '불러오지 못했습니다.'; return }
+  catch (cause) { if (generation === listGeneration) listError.value = cause?.message || '조회 실패'; return }
   const wanted = pendingSignalId.value
   if (wanted && openPendingSignal(wanted)) return
   if (applyHelperTarget()) return
@@ -144,13 +144,13 @@ async function submitExclude() {
     const before = listed.value.map(item => item.id), at = before.indexOf(box.id)
     applyDecision(box.id, decision)
     dialog.value = null
-    toast.value = { text: '추적에서 제외했어요. 처리 이력에서 볼 수 있어요.', id: box.id, history: true }
+    toast.value = { text: '추적 제외 완료', id: box.id, history: true }
     if (currentId.value === box.id) {
       const after = listed.value
       const next = after[Math.min(Math.max(at, 0), after.length - 1)]?.id
       if (next) openSignal(next); else clearDetail()
     }
-  } catch (cause) { box.error = cause?.message || '저장하지 못했어요. 다시 시도해 주세요.'; box.saving = false }
+  } catch (cause) { box.error = cause?.message || '저장 실패'; box.saving = false }
 }
 /** 방금 제외한 건을 처리 이력 → 추적 제외에서 연다. Args: 없음. Returns: 없음. Raises: 없음. Side Effects: 탭·선택 변경. */
 function openHistory() {
@@ -174,8 +174,8 @@ async function move(kind) {
     if (detail.value?.id === item.id) detail.value = { ...detail.value, decision: decision || null }
     const list = insightListOf(current.value)
     mode.value = list.mode; statusFilter.value = 'ALL'
-    toast.value = { text: kind === 'track' ? '계속 추적으로 옮겼어요. 진행 중 탭에서 볼 수 있어요.' : '확인 필요로 옮겼어요.' }
-  } catch (cause) { toast.value = { text: cause?.message || '저장하지 못했어요. 다시 시도해 주세요.', error: true } }
+    toast.value = { text: kind === 'track' ? '진행 중으로 이동' : '확인 필요로 이동' }
+  } catch (cause) { toast.value = { text: cause?.message || '저장 실패', error: true } }
   finally { moving = false; movingNow.value = false }
 }
 let completing = false
@@ -193,9 +193,9 @@ async function complete() {
     applyDecision(item.id, decision || null)
     if (detail.value?.id === item.id) detail.value = { ...detail.value, decision: decision || null }
     mode.value = 'history'; statusFilter.value = 'DONE'
-    toast.value = { text: '확인 완료로 처리했어요. 처리 이력 → 확인 완료에서 볼 수 있어요.' }
+    toast.value = { text: '확인 완료 처리' }
     await openSignal(item.id)
-  } catch (cause) { toast.value = { text: cause?.message || '저장하지 못했어요. 다시 시도해 주세요.', error: true } }
+  } catch (cause) { toast.value = { text: cause?.message || '저장 실패', error: true } }
   finally { completing = false; completingNow.value = false }
 }
 let resuming = false
@@ -212,9 +212,9 @@ async function resume() {
     applyDecision(item.id, decision || null)
     const list = insightListOf(current.value)
     mode.value = list.mode; statusFilter.value = list.mode === 'history' ? list.filter : 'ALL'
-    toast.value = { text: '추적을 재개했어요.' }
+    toast.value = { text: '추적 재개' }
     await openSignal(item.id)
-  } catch (cause) { toast.value = { text: cause?.message || '재개하지 못했어요. 다시 시도해 주세요.', error: true } }
+  } catch (cause) { toast.value = { text: cause?.message || '추적 재개 실패', error: true } }
   finally { resuming = false; resumingNow.value = false }
 }
 /** 목록·상세에 보일 제목. 담당자가 고친 제목이 있으면 그것을 쓴다. Args: item 신호 카드. Returns: 제목. */
@@ -236,15 +236,15 @@ async function saveTitle(reset = false) {
   const box = titleEdit.value
   if (!box || box.saving) return
   const text = reset ? '' : box.text.trim()
-  if (text.length > TITLE_MAX) { box.error = `제목은 ${TITLE_MAX}자까지 입력할 수 있어요.`; return }
+  if (text.length > TITLE_MAX) { box.error = `제목 최대 ${TITLE_MAX}자`; return }
   box.saving = true; box.error = ''
   try {
     const saved = await source.retitleSignal(box.id, text)
     signals.value = signals.value.map(item => item.id === box.id ? { ...item, customTitle: saved } : item)
     if (detail.value?.id === box.id) detail.value = { ...detail.value, customTitle: saved }
     titleEdit.value = null
-    toast.value = { text: saved ? '제목을 바꿨어요.' : '자동 제목으로 되돌렸어요.' }
-  } catch (cause) { box.error = cause?.message || '제목을 저장하지 못했어요. 다시 시도해 주세요.'; box.saving = false }
+    toast.value = { text: saved ? '제목 수정 완료' : '자동 제목 복원' }
+  } catch (cause) { box.error = cause?.message || '제목 저장 실패'; box.saving = false }
 }
 /** 아카이브의 해당 소명 칸으로 간다. 제출 ID를 찾지 못하면 그 달의 사업부 아카이브까지만 연다.
  * Args: ref {organizationId, month, explanationId, quote}. Returns: Promise<void>. Raises: 검색 오류는 알림으로 보이고 이동하지 않는다. Side Effects: 읽기 전용 검색 후 화면 이동.
@@ -257,7 +257,7 @@ async function openArchive(ref) {
   try {
     const hit = ref.explanationId != null ? await source.archiveHit(ref).catch(() => null) : null
     const query = insightArchiveQuery(ref, hit)
-    if (!query) { toast.value = { text: '이 소명의 아카이브 위치를 알 수 없어요.', error: true }; return }
+    if (!query) { toast.value = { text: '아카이브 위치 없음', error: true }; return }
     emit('navigate', 'organizations', query)
   } finally { jumping.value = '' }
 }
@@ -288,15 +288,14 @@ onBeforeUnmount(dispose)
 
 <template>
   <section class="page-stack insight-page viewport-screen" v-table-viewport.fill="24" tabindex="0" aria-label="소명 추적 에이전트 콘텐츠">
-    <header class="page-heading"><h1 title="소명에서 말한 내용과 이후 확정 실적의 계획 차이를 함께 확인합니다.">소명 추적 에이전트</h1>
+    <header class="page-heading"><h1>소명 추적 에이전트</h1>
       <div class="insight-seg" role="group" aria-label="기간 선택"><button v-for="p in PERIODS" :key="p.key" type="button" :class="{ on: period === p.key }" :aria-pressed="period === p.key" @click="period = p.key">{{ p.label }}</button>
         <select class="insight-custom" :class="{ on: !PERIODS.some(p => p.key === period) }" aria-label="기간 직접 선택 (1~12개월)" :value="PERIODS.some(p => p.key === period) ? 'custom' : period" @change="period = $event.target.value"><option value="custom" disabled>직접 선택</option><option v-for="c in MONTH_CHOICES" :key="c.key" :value="c.key">{{ c.label }}</option></select></div></header>
 
     <p v-if="listError" class="error" role="alert">{{ listError }}</p>
-    <p v-else-if="!signals" class="muted">불러오는 중입니다…</p>
+    <p v-else-if="!signals" class="muted">조회 중…</p>
     <section v-else-if="!signals.length" class="card insight-empty" aria-live="polite">
-      <strong>{{ periodLabel }}에는 추적 중인 소명 약속이 없어요.</strong>
-      <p>실적이 확정되면 소명에서 "다음 달 반영", "일시적" 같은 약속을 찾아 추적을 시작해요.</p>
+      <strong>{{ periodLabel }} 추적 0건</strong>
     </section>
     <div v-else class="insight-grid">
       <section class="card insight-list" aria-label="추적 건">
@@ -314,14 +313,14 @@ onBeforeUnmount(dispose)
           </label>
         </header>
         <aside v-if="showHelp" id="insight-status-help" class="insight-helpbox insight-status-guide" aria-label="추적 상태 설명">
-          <span><b>확인 필요</b> 처음 등록된 미해결 건이에요. 예정월 실적이 아직 확정 전인 건도 담당자가 계속 추적을 고르기 전에는 여기에 있어요.</span>
-          <span><b>진행 중</b> 담당자가 “계속 추적”을 누른 건이에요. 확정 전인지, 일부 반영인지, 비교 근거가 필요한지는 상세에서 확인해요.</span>
-          <span><b>확인 완료</b> 시스템이 확정 자료로 반영·정상화를 검증했거나 담당자가 확인을 마친 건이에요. 처리 이력에서 근거와 담당자 기록을 확인할 수 있어요.</span>
-          <span><b>추적 제외</b> 담당자가 추적을 끝낸 건이에요. 메모 확인과 재개가 가능해요(처리 이력).</span>
+          <span><b>확인 필요</b> 담당자 확인 전(실적 미확정 포함)</span>
+          <span><b>진행 중</b> 담당자가 계속 추적으로 지정한 건</span>
+          <span><b>확인 완료</b> 시스템 검증 또는 담당자 확인 완료</span>
+          <span><b>추적 제외</b> 담당자가 추적 제외한 건(재개 가능)</span>
         </aside>
-        <p v-if="!listed.length" class="muted">{{ mode === 'review' ? '확인할 건이 없어요.' : mode === 'progress' ? '계속 추적 중인 건이 없어요. 확인 필요에서 “계속 추적”을 누르면 여기로 옮겨져요.' : '이 종류의 처리 이력이 없어요.' }}</p>
+        <p v-if="!listed.length" class="muted">{{ mode === 'review' ? '확인 필요 0건' : mode === 'progress' ? '진행 중 0건' : '처리 이력 0건' }}</p>
         <button v-for="signal in listed" :key="signal.id" type="button" class="insight-signal" :class="{ active: signal.id === currentId }" :aria-pressed="signal.id === currentId" @click="openSignal(signal.id)">
-          <span class="insight-srow"><span class="insight-status" :class="'st-' + STAGE[category(signal)].tone">{{ STAGE[category(signal)].label }}</span></span>
+          <span class="insight-srow"><span class="insight-status" :class="'st-' + STAGE[category(signal)].tone">{{ stateLabel(signal) }}</span></span>
           <strong>{{ listTitle(signal) }}</strong>
           <small>{{ parseSignalSummary(signal.orgSummary).text }}</small>
           <small v-if="parseSignalSummary(signal.orgSummary).baseMonth" class="insight-speriod">{{ insightPeriodLine({ baseMonth: parseSignalSummary(signal.orgSummary).baseMonth, targetMonth: parseSignalSummary(signal.orgSummary).targetMonth }) }}</small>
@@ -331,16 +330,16 @@ onBeforeUnmount(dispose)
 
       <article class="card insight-detail" aria-live="polite">
         <p v-if="detailError" class="error" role="alert">{{ detailError }}</p>
-        <p v-else-if="loadingDetail && !detail" class="muted">불러오는 중입니다…</p>
+        <p v-else-if="loadingDetail && !detail" class="muted">조회 중…</p>
         <template v-else-if="detail">
           <header class="insight-dhead">
             <div class="insight-dtop">
-              <span class="insight-status big" :class="'st-' + STAGE[category(detail)].tone">{{ STAGE[category(detail)].label }}</span>
+              <span class="insight-status big" :class="'st-' + STAGE[category(detail)].tone">{{ stateLabel(detail) }}</span>
               <h2 v-if="!titleEdit">{{ detailTitle }}</h2>
               <form v-else class="insight-titleform" @submit.prevent="saveTitle()">
                 <input ref="titleBox" v-model="titleEdit.text" type="text" :maxlength="TITLE_MAX" aria-label="추적 건 제목" @keydown.esc="titleEdit = null">
                 <button type="submit" class="insight-action solid" :disabled="titleEdit.saving">저장</button>
-                <button v-if="detail.customTitle" type="button" class="insight-action" :disabled="titleEdit.saving" @click="saveTitle(true)">자동 제목으로</button>
+                <button v-if="detail.customTitle" type="button" class="insight-action" :disabled="titleEdit.saving" @click="saveTitle(true)">자동 제목</button>
                 <button type="button" class="insight-action" :disabled="titleEdit.saving" @click="titleEdit = null">취소</button>
                 <small v-if="titleEdit.error" class="error" role="alert">{{ titleEdit.error }}</small>
               </form>
@@ -348,36 +347,35 @@ onBeforeUnmount(dispose)
               <button v-if="!titleEdit" type="button" class="insight-action insight-titlebtn" @click="openTitleEdit">제목 수정</button>
               <template v-if="excluded(detail)">
                 <button type="button" class="insight-action" data-helper-target="insights-action" :disabled="resumingNow" @click="resume">추적 재개</button>
-                <button type="button" class="insight-action solid" :disabled="completingNow" @click="complete">확인 완료로 이동</button>
+                <button type="button" class="insight-action solid" :disabled="completingNow" @click="complete">확인 완료</button>
               </template>
-              <button v-else-if="completed(detail)" type="button" class="insight-action" :disabled="resumingNow" @click="resume">다시 열기</button>
+              <button v-else-if="completed(detail)" type="button" class="insight-action" :disabled="resumingNow" @click="resume">재개</button>
               <template v-else-if="category(detail) !== 'DONE'">
                 <button v-if="category(detail) === 'REVIEW'" type="button" class="insight-action solid" :disabled="movingNow" @click="move('track')">계속 추적</button>
-                <button v-else type="button" class="insight-action" :disabled="movingNow" @click="move('review')">확인 필요로 이동</button>
+                <button v-else type="button" class="insight-action" :disabled="movingNow" @click="move('review')">확인 필요</button>
                 <button type="button" class="insight-action" :disabled="completingNow" @click="complete">확인 완료</button>
                 <button type="button" class="insight-action is-danger" data-helper-target="insights-action" @click="openExclude">추적 제외</button>
               </template>
               </div>
             </div>
             <div v-if="excluded(detail)" class="insight-exclusion">
-              <p v-if="detail.decision.memo" class="insight-memo"><b>제외 메모</b> · {{ detail.decision.memo }}</p>
-              <p v-if="detail.decision.decidedBy || detail.decision.decidedAt" class="insight-memo"><b>처리</b> · {{ [detail.decision.decidedBy, when(detail.decision.decidedAt)].filter(Boolean).join(' · ') }}</p>
+              <p v-if="detail.decision.memo" class="insight-memo"><b>제외 메모</b>: {{ detail.decision.memo }}</p>
+              <p v-if="detail.decision.decidedBy || detail.decision.decidedAt" class="insight-memo"><b>처리</b>: {{ [detail.decision.decidedBy, when(detail.decision.decidedAt)].filter(Boolean).join(' / ') }}</p>
             </div>
           </header>
           <div class="insight-tagrow insight-category" role="group" aria-label="보고서 분류(사람이 분류한 것만 강조)">
             <span class="insight-category-label">보고서 분류</span>
             <span v-for="t in TAGS" :key="t.type" class="insight-chip" :class="[reasonChipClass(t.type), { dim: !lit(detail.chips).has(t.type) }]">{{ t.name }}</span>
-            <small v-if="!detail.chips.length" class="muted">아직 분류하지 않은 소명이에요</small>
+            <small v-if="!detail.chips.length" class="muted">미분류</small>
           </div>
 
           <aside class="insight-ainote" aria-label="검토 요약">
-            <p class="insight-review-reason">{{ reason }}</p>
-            <p v-if="nextAction && nextAction !== reason" class="insight-next-action">{{ nextAction }}</p>
+            <p class="insight-review-reason"><template v-if="completed(detail)">시스템 검증: </template>{{ reason }}</p>
             <details v-if="aiNote" class="insight-ai-explanation"><summary><span class="ai-mark">AI</span> 설명</summary><p>{{ aiNote }}</p></details>
           </aside>
 
           <dl class="insight-meta">
-            <div><dt>관련 사업부</dt><dd>{{ detail.relatedOrgs.map(o => o.name).join(' · ') }}</dd></div>
+            <div><dt>관련 사업부</dt><dd>{{ detail.relatedOrgs.map(o => o.name).join(', ') }}</dd></div>
             <div><dt>항목</dt><dd>{{ detail.itemPath || track?.item }}</dd></div>
             <div class="wide"><dt>추적 기간</dt><dd :title="track ? `${track.claim.baseMonth} → ${track.claim.targetMonth || '미정'}` : ''">{{ track ? (periodLine || '기간 미확인') : detail.periodText }}</dd></div>
           </dl>
@@ -385,22 +383,22 @@ onBeforeUnmount(dispose)
           <InsightTrackingSummary v-if="track" :track="track" />
           <dl v-else class="insight-meta"><div><dt>전사 영향</dt><dd :title="amountTitle(detail.companyImpact?.amountWon)">{{ detail.impact && amountState(detail.companyImpact?.amountWon) !== 'missing' ? amount(detail.companyImpact.amountWon, { sign: true }) : '확정 전' }}</dd></div></dl>
 
-          <section v-if="evidence.length || lastSystemJudgement" class="insight-evidence-block" aria-label="근거 소명">
-            <h3 class="insight-sub">근거 소명 <small class="muted">{{ evidence.length }}건 · 원문 인용 그대로, 시간순</small></h3>
-            <p v-if="lastSystemJudgement" class="insight-last"><b>제외 당시 시스템 판정</b> · {{ lastSystemJudgement.label }} — {{ lastSystemJudgement.reason }}</p>
+          <section v-if="evidence.length || lastSystemJudgement" class="insight-evidence-block" data-helper-target="insights-evidence" aria-label="근거 소명">
+            <h3 class="insight-sub">근거 <small class="muted">{{ evidence.length }}건</small></h3>
+            <p v-if="lastSystemJudgement" class="insight-last"><b>제외 당시 시스템 판정</b>: {{ lastSystemJudgement.label }} ({{ lastSystemJudgement.reason }})</p>
             <ol v-if="evidence.length" class="insight-timeline">
               <li v-for="e in evidence" :key="e.explanationId ?? (e.role + e.month + e.text)" :class="e.role === 'ORIGIN' ? 'origin' : e.role === 'FOLLOWUP' ? 'follow' : 'related'">
-                <div class="insight-tl-head"><span class="insight-role">{{ insightEvidenceRole(e.role) }}</span><b>{{ e.orgName }} · {{ readableMonths(e.month) }}분</b>
+                <div class="insight-tl-head"><span class="insight-role">{{ insightEvidenceRole(e.role) }}</span><b>{{ e.orgName }} ({{ readableMonths(e.month) }}분)</b>
                   <span v-if="e.category" class="insight-chip sm" :class="reasonChipClass(TAG_BY_NAME[e.category])">{{ e.category }}</span>
-                  <small class="muted">소명 {{ e.explanationId }}</small>
-                  <button v-if="e.organizationId && e.explanationId != null" type="button" class="insight-jump" :disabled="!!jumping" @click="openArchive({ organizationId: e.organizationId, month: e.month, explanationId: e.explanationId, quote: e.text })">아카이브 소명칸 ›</button></div>
+
+                  <button v-if="e.organizationId && e.explanationId != null" type="button" class="insight-jump" :disabled="!!jumping" @click="openArchive({ organizationId: e.organizationId, month: e.month, explanationId: e.explanationId, quote: e.text })">아카이브</button></div>
                 <p>“{{ e.text }}”</p>
               </li>
             </ol>
           </section>
 
           <template v-if="track">
-            <details class="insight-monthly"><summary>월별 차이 보기 <small class="muted">이후 월은 참고용 · 이 소명의 누계에 더하지 않아요</small></summary>
+            <details class="insight-monthly"><summary>월별 차이</summary>
               <div class="table-scroll"><table class="insight-trend"><thead><tr><th>월</th><th class="number">계획</th><th class="number">확정 실적</th><th class="number">차이</th><th class="number">누계</th><th>구분</th><th>자료</th><th></th></tr></thead>
                 <tbody><tr v-for="m in track.months" :key="m.month" :class="{ target: m.month === track.claim.targetMonth, pending: m.state !== 'CONFIRMED', outside: !inScope(m) }">
                   <td>{{ ymFull(m.month) }}</td>
@@ -410,37 +408,37 @@ onBeforeUnmount(dispose)
                   <td class="number" :title="amountTitle(m.cumulative)">{{ m.state === 'CONFIRMED' && inScope(m) ? amount(m.cumulative, { sign: true }) : '—' }}</td>
                   <td><span class="insight-mperiod" :class="{ out: !inScope(m) }">{{ insightMonthPeriod(m.month, track.claim).label }}</span></td>
                   <td><span class="insight-mnote">{{ insightMonthState(m) }}</span></td>
-                  <td><button v-if="m.state === 'CONFIRMED' && sourceRef(m).organizationId" type="button" class="insight-jump" :disabled="!!jumping" @click="openArchive(sourceRef(m))">아카이브 ›</button></td>
+                  <td><button v-if="m.state === 'CONFIRMED' && sourceRef(m).organizationId" type="button" class="insight-jump" :disabled="!!jumping" @click="openArchive(sourceRef(m))">아카이브</button></td>
                 </tr></tbody></table></div></details>
           </template>
 
           <section v-if="showDraft" class="insight-draft">
-            <small>다음 소명 요청 때 쓸 질문 초안 · 자동으로 보내지 않아요</small>
+            <small>질문 초안</small>
             <p>{{ track.questionDraft }}</p>
           </section>
-          <div v-if="track" class="insight-open"><button type="button" class="ai-link" @click="emit('navigate', 'monthly')">월간 시트에서 열기</button></div>
+          <div v-if="track" class="insight-open"><button type="button" class="ai-link" @click="emit('navigate', 'monthly')">월간 관리</button></div>
 
-          <details v-if="detail.decisions?.length" class="insight-decisions"><summary>담당자 처리 기록 {{ detail.decisions.length }}건</summary>
-            <ol><li v-for="(d, i) in detail.decisions" :key="i">{{ when(d.decidedAt) }} · {{ d.decidedBy }} · {{ decisionLabel(d.action) }}<template v-if="d.memo"> · {{ d.memo }}</template></li></ol></details>
+          <details v-if="detail.decisions?.length" class="insight-decisions"><summary>처리 기록 {{ detail.decisions.length }}건</summary>
+            <ol><li v-for="(d, i) in detail.decisions" :key="i">{{ when(d.decidedAt) }} {{ d.decidedBy }}: {{ decisionLabel(d.action) }}<template v-if="d.memo"> ({{ d.memo }})</template></li></ol></details>
         </template>
       </article>
     </div>
 
     <div v-if="toast" class="insight-toast" :class="{ err: toast.error }" :role="toast.error ? 'alert' : 'status'">
       <span>{{ toast.text }}</span>
-      <button v-if="toast.history" type="button" class="insight-action solid" @click="openHistory">처리 이력 보기</button>
+      <button v-if="toast.history" type="button" class="insight-action solid" @click="openHistory">처리 이력</button>
       <button type="button" class="insight-action" @click="toast = null">닫기</button>
     </div>
 
     <div v-if="dialog" class="insight-modal" @click.self="closeExclude" @keydown.esc="closeExclude">
       <form class="insight-dialog" role="dialog" aria-modal="true" aria-labelledby="insight-exclude-title" @submit.prevent="submitExclude">
-        <h2 id="insight-exclude-title">추적 대상에서 제외</h2>
-        <p class="muted">이 건은 처리 이력으로 이동해요. 메모는 필요할 때 남겨 주세요.</p>
+        <h2 id="insight-exclude-title">추적 제외</h2>
+        <p class="muted">처리 이력으로 이동</p>
         <label>메모 (선택)<textarea ref="memoBox" v-model="dialog.memo" rows="3" :maxlength="MEMO_MAX" placeholder="예: 사업부 소명 확인. 추가 확인 불필요." :disabled="dialog.saving"></textarea></label>
         <p v-if="dialog.error" class="error" role="alert">{{ dialog.error }}</p>
         <div class="insight-dialog-actions">
           <button type="button" class="insight-action" :disabled="dialog.saving" @click="closeExclude">취소</button>
-          <button type="submit" class="insight-action solid" :disabled="dialog.saving">{{ dialog.saving ? '저장 중…' : dialog.error ? '다시 시도' : '추적 제외' }}</button>
+          <button type="submit" class="insight-action solid" :disabled="dialog.saving">{{ dialog.saving ? '저장 중…' : dialog.error ? '재시도' : '추적 제외' }}</button>
         </div>
       </form>
     </div>

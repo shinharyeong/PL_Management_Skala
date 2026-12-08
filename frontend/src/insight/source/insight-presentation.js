@@ -79,7 +79,7 @@ export function selectedInsightSignal(listed, currentId) {
  * Raises: 없음. Side Effects: 없음; 누계 0이나 현재 예정월로 반영·지연을 추정하지 않는다.
  */
 export function insightMonthState(row) {
-  return { CONFIRMED: '확정', UNCONFIRMED: '미확정 · 추정 참고', MISSING: '확정 자료 없음' }[row?.state] || '상태 확인 필요'
+  return { CONFIRMED: '확정', UNCONFIRMED: '추정 자료(미확정)', MISSING: '확정 자료 없음' }[row?.state] || '상태 확인 필요'
 }
 
 /** 월별 표의 한 달이 추적 기간(소명 기준월 ~ 반영 예정월)에서 어디에 놓이는지. 기간 밖 월은 참고용이다.
@@ -93,7 +93,7 @@ export function insightMonthPeriod(month, claim) {
   if (!target) return { label: '추적 중', inPeriod: true }
   if (month === target) return { label: '반영 예정월', inPeriod: true }
   if (month < target) return { label: '추적 기간', inPeriod: true }
-  return { label: '예정월 이후 · 참고', inPeriod: false }
+  return { label: '예정월 이후(참고)', inPeriod: false }
 }
 
 /** 아카이브로 가는 라우트 쿼리. 제출 ID까지 찾았으면 그 소명 행까지, 못 찾았으면 사업부·연월까지만 연다.
@@ -133,7 +133,7 @@ export function unconfirmedFollowups(track) {
 
 /** 근거 소명의 역할 이름. Args: role 서버 역할. Returns: 화면 문구. Raises: 없음. Side Effects: 없음. */
 export function insightEvidenceRole(role) {
-  return { ORIGIN: '처음 소명', FOLLOWUP: '후속 소명 · 같은 건으로 확인', RELATED: '같은 문장으로 다시 적힌 소명' }[role] || '소명'
+  return { ORIGIN: '처음 소명', FOLLOWUP: '후속 소명', RELATED: '동일 문장' }[role] || '소명'
 }
 
 // ---------------------------------------------------------------- 기간·금액·판정 이유 표시(서버 값을 모양만 바꾼다)
@@ -157,7 +157,7 @@ export function readableMonths(text) {
 export function insightPeriodLine(claim, originClaim) {
   const base = claim?.baseMonth, target = claim?.targetMonth
   if (!base) return ''
-  if (!target) return `${monthLabel(base)} 소명 · 반영 예정월 미확인`
+  if (!target) return `${monthLabel(base)} 소명(반영 예정월 미확인)`
   const years = base.slice(0, 4) !== target.slice(0, 4)
   let line = `${monthLabel(base, years)} 소명 → ${monthLabel(target, years)} 반영 예정`
   const first = originClaim?.targetMonth
@@ -172,8 +172,8 @@ export function insightPeriodLine(claim, originClaim) {
 export function parseSignalSummary(orgSummary) {
   const parts = String(orgSummary || '').split(' · ')
   const m = parts.length >= 2 ? /^(\d{4}-\d{2}) → (\d{4}-\d{2})$/.exec(parts[parts.length - 1]) : null
-  if (!m) return { text: String(orgSummary || ''), baseMonth: null, targetMonth: null }
-  return { text: parts.slice(0, -1).join(' · '), baseMonth: m[1], targetMonth: m[2] }
+  if (!m) return { text: String(orgSummary || '').replaceAll(' · ', ' / '), baseMonth: null, targetMonth: null }
+  return { text: parts.slice(0, -1).join(' / '), baseMonth: m[1], targetMonth: m[2] }
 }
 
 /** 금액이 0인지, 값이 있는지, 없는지(미제공·계산 불가)를 구분한다. Args: won 원 단위 십진 문자열. Returns: 'value'|'zero'|'missing'. Raises: 없음. Side Effects: 없음. */
@@ -211,7 +211,7 @@ export function insightCardAmount(signal) {
 const late = track => !!track?.confirmedMonth && !!track?.claim?.targetMonth && track.confirmedMonth !== track.claim.targetMonth
 function lateReason(track, word) {
   const t = monthLabel(track.claim.targetMonth), c = monthLabel(track.confirmedMonth)
-  return `예정월(${t})에는 ${word}되지 않았지만, ${c}에 같은 건의 후속 소명과 확정 실적으로 ${word}를 확인했어요.`
+  return `${t} ${word} 미확인 → ${c} ${word} 확인`
 }
 
 /** 상세 제목 아래 판정 이유 한 문장. 같은 상태 태그라도 실제 판정값·근거에 따라 이유가 달라진다.
@@ -220,36 +220,37 @@ function lateReason(track, word) {
  */
 export function insightReason(detail) {
   const track = detail?.track, status = detail?.status, claim = track?.claim || {}
-  const server = readableMonths(track?.statusReason || '')
+  const server = readableMonths(track?.statusReason || '').replace(/확정 실적 자료가 없어.*$/, '확정 실적 없음')
   const target = claim.targetMonth ? monthLabel(claim.targetMonth, claim.baseMonth && claim.baseMonth.slice(0, 4) !== claim.targetMonth.slice(0, 4)) : ''
-  if (isInsightExcluded(detail)) return '담당자가 추적을 제외했어요. 아래 메모를 확인하고 필요하면 다시 추적할 수 있어요.'
+  if (isInsightExcluded(detail)) return '담당자 추적 제외'
   switch (status) {
     case 'WAITING':
-      if (!target) return server || '예정한 달의 실적이 확정되면 시스템이 다시 확인해요.'
+      if (!target) return server || '예정월 실적 확정 대기'
       return track?.balance?.progress === 'PARTIAL'
-        ? `같은 건의 후속 소명과 일부 차이 감소는 확인됐어요. 새 예정월(${target})의 실적이 확정되면 시스템이 다시 확인해요.`
-        : `예정월 실적 확정 전 · ${target} 실적이 확정되면 시스템이 다시 확인해요.`
+        ? `일부 반영 후 ${target} 실적 확정 대기`
+        : `${target} 실적 확정 대기`
     case 'REFLECTED':
       if (late(track)) return lateReason(track, '반영')
-      return `후속 소명이 같은 건을 말하고, ${target || '대상 월'}까지 누계 차이가 Gap 기준 안으로 상쇄돼 반영이 확인됐어요.`
+      return `${target || '대상 월'} 반영 확인(누적 계획 차이 Gap 기준 이내)`
     case 'NORMALIZED':
       if (late(track)) return lateReason(track, '정상화')
-      return `${target || '대상 월'}의 차이가 Gap 기준 안으로 돌아와 정상화가 확인됐어요.`
+      return `${target || '대상 월'} 정상화 확인(계획 차이 Gap 기준 이내)`
     case 'PARTIAL':
-      return `같은 건의 후속 소명과 차이 감소는 확인됐지만, ${target || '대상 월'}까지 남은 차이가 있어요. 남은 부분의 반영 일정을 확인해 주세요.`
+      return `${target || '대상 월'} 일부 반영, 누적 계획 차이 잔존`
     case 'OPPOSITE_OBSERVED':
-      return '계획 대비 차이가 반대 방향으로 바뀐 것은 보이지만, 후속 소명으로 같은 건임을 확인하지 못했어요. 같은 거래인지 확인해 주세요.'
+      return '계획 차이는 반대 방향으로 변동, 동일 거래 여부 미확인'
     case 'NOT_REFLECTED':
-      return `${target || '대상 월'}에 반대 방향 차이가 확인되지 않았어요. 반영이 늦어지는지 확인해 주세요.`
+      return `${target || '대상 월'} 반대 방향 차이 미확인`
     case 'NOT_NORMALIZED':
-      return `${target || '대상 월'}에도 Gap 기준을 넘는 차이가 남아 있어요. 정상화 일정을 확인해 주세요.`
+      return `${target || '대상 월'} 계획 차이가 Gap 기준을 초과해 정상화 미확인`
     case 'NEEDS_REVIEW':
-      if (claim.comparedTo === 'PREVIOUS') return '소명이 계획이 아닌 직전 추정을 기준으로 말해, 계획 대비 확정 실적으로는 반영 여부를 확인할 근거가 부족해요.'
-      if (/비교 기준/.test(track?.statusReason || '')) return '소명에 비교 기준(계획 대비 등)이 적혀 있지 않아, 반영 여부를 확인할 근거가 부족해요.'
-      if (/기준 월의 확정 차이/.test(track?.statusReason || '')) return '소명 기준월의 확정 차이를 알 수 없어, 반영 여부를 확인할 근거가 부족해요.'
-      return server || '확인할 근거가 부족해요.'
+      if (claim.comparedTo === '불명' || (claim.comparisonSource === 'UNSPECIFIED' && claim.comparedTo !== 'PLAN')) return '소명의 비교 기준 미확인으로 반영 판단 불가'
+      if (claim.comparedTo === 'PREVIOUS') return '직전 추정 기준 소명으로 계획 대비 검증 불가'
+      if (/비교 기준/.test(track?.statusReason || '')) return '소명의 비교 기준 미확인으로 반영 판단 불가'
+      if (/기준 월의 확정 차이/.test(track?.statusReason || '')) return '기준월 계획 차이 미확인으로 반영 판단 불가'
+      return server || '판정 근거 부족'
     default:
-      return server || '확인할 근거가 부족해요.'
+      return server || '판정 근거 부족'
   }
 }
 
@@ -259,9 +260,9 @@ export function insightReason(detail) {
 export function insightNextAction(item) {
   switch (insightCategory(item)) {
     case 'DONE': return ''
-    case 'EXCLUDED': return '다시 확인하려면 추적을 재개하세요.'
-    case 'PROGRESS': return item?.status === 'WAITING' ? '예정월 실적이 확정되면 시스템이 다시 확인해요. 검토가 필요하면 확인 필요로 옮기세요.' : '검토가 필요해지면 확인 필요로 옮기세요.'
-    default: return item?.status === 'WAITING' ? '예정월 실적 확정 전이에요. 계속 지켜보려면 “계속 추적”을 누르세요.' : '소명과 확정 실적을 확인하고, 계속 지켜볼지 제외할지 정하세요.'
+    case 'EXCLUDED': return '추적 재개 가능'
+    case 'PROGRESS': return item?.status === 'WAITING' ? '실적 확정 후 자동 재확인' : '담당자 추적 중'
+    default: return item?.status === 'WAITING' ? '예정월 실적 확정 대기' : '담당자 검토 필요'
   }
 }
 
@@ -281,30 +282,57 @@ export function insightRelatedRows(track) {
     if (row.month === claim.targetMonth) kinds.push('예정월')
     if (track?.confirmedMonth === row.month && row.month !== claim.targetMonth) kinds.push('확인 월')
     if (followed.has(row.month)) kinds.push('후속 확인')
-    return { month: row.month, label: monthLabel(row.month, true), plan: row.plan ?? null, kind: kinds.join(' · ') || '검증 사용',
+    return { month: row.month, label: monthLabel(row.month, true), plan: row.plan ?? null, kind: kinds.join(', ') || '검증 사용',
       state: row.state, actual: row.state === 'CONFIRMED' ? row.actual : null, diff: row.state === 'CONFIRMED' ? row.diff : null }
   })
 }
 
-/** 남은 계획 차이(유형별 검증값). 서버가 준 verification 을 쓰고, 이전 실행 결과에는 이연 건만 기존 잔여 차이를 쓴다.
- * 정상화·일회성 건은 대상 월(또는 확인 월) 차이이고, 이연 건은 남은 누계 차이다. 값이 없으면 0으로 채우지 않는다.
- * Args: track 서버 추적. Returns: {label, state: value|zero|waiting|need, won, basis} 또는 null(검증값을 보일 수 없는 옛 건).
- * Raises: 없음. Side Effects: 없음; 조회 날짜가 아니라 값이 기대는 확정 기준월을 basis 로 알려 준다.
+/** 산정 불가 사유는 제공된 비교 기준과 월별 상태로만 구분한다. 원문에서 금액을 추측하지 않는다. */
+function verificationMissingReason(track, kind, month) {
+  const claim = track.claim, rows = track.months || []
+  if (kind === 'REMAINING_CUMULATIVE') {
+    if (claim.comparedTo === 'PREVIOUS') return '직전 추정 기준 소명으로 계획 대비 검증 불가'
+    if (claim.comparedTo === '불명' || (claim.comparisonSource === 'UNSPECIFIED' && claim.comparedTo !== 'PLAN')) return '소명의 비교 기준 미확인'
+    if (/비교 기준/.test(track.statusReason || '')) return '소명의 비교 기준 미확인'
+  }
+  const checkMonth = kind === 'TARGET_MONTH_DIFF' ? month || claim.targetMonth : claim.baseMonth
+  const row = rows.find(item => item.month === checkMonth)
+  const prefix = checkMonth ? monthLabel(checkMonth, true) : '대상 월'
+  if (row?.state === 'MISSING') return `${prefix} ${row.missing === '계획' ? '계획 자료 없음' : row.missing === '실적' ? '확정 실적 자료 없음' : '확정 자료 없음'}`
+  if (row?.state === 'UNCONFIRMED') return `${prefix} 실적 미확정`
+  if (row?.state === 'CONFIRMED') {
+    if (amountState(row.diff) === 'missing') return `${prefix} 계획 대비 차이 미제공`
+    if (kind === 'REMAINING_CUMULATIVE' && amountState(row.diff) === 'zero') return '기준월 계획 차이 0원으로 이연 검증 불가'
+  }
+  if (/기준 월의 확정 차이/.test(track.statusReason || '')) return '기준월 계획 차이 미확인'
+  return '검증 금액 미제공'
+}
+
+/** 계획 차이 검증값의 표시. 누적 계획 차이는 거래별 미반영 잔액이 아니며, 금액 제공과 반영 판정은 별개다.
+ * Returns: {label, state, won, basis, statusLabel}. 서버 금액을 재계산하거나 누락 값을 0으로 바꾸지 않는다.
  */
 export function insightVerification(track) {
   const claim = track?.claim
   if (!claim?.baseMonth) return null
   const v = track.verification
   const settles = SETTLE_TYPES.has(claim.claimType)
-  let label = v?.label, state = v?.state, won = v?.valueWon ?? null, month = v?.month ?? null
+  const kind = v?.kind || (settles ? 'TARGET_MONTH_DIFF' : 'REMAINING_CUMULATIVE')
+  const label = kind === 'REMAINING_CUMULATIVE' ? '누적 계획 차이' : kind === 'TARGET_MONTH_DIFF' ? '확인 월 계획 차이' : v?.label || '계획 차이'
+  let state = v?.state, won = v?.valueWon ?? null, month = v?.month ?? null
   if (!v) {
     const balance = track?.balance?.scope === 'ITEM_PLAN_VARIANCE_REFERENCE' ? track.balance : null
-    label = settles ? '정상화 검증(확인 월 차이)' : '남은 누계 차이'
     const confirmed = (track?.months || []).filter(row => row.state === 'CONFIRMED' && (!claim.targetMonth || row.month <= claim.targetMonth))
     if (!settles && balance?.remainingGapWon != null) { state = 'VALUE'; won = balance.remainingGapWon; month = confirmed.at(-1)?.month ?? null }
     else state = 'NEED_BASIS'
   }
-  if (state === 'VALUE') return { label, state: amountState(won) === 'zero' ? 'zero' : 'value', won, basis: month ? `${monthLabel(month, true)} 확정 기준` : '확정 자료 기준' }
-  if (state === 'WAITING') return { label, state: 'waiting', won: null, basis: '예정월 실적 확정 후 계산' }
-  return { label, state: 'need', won: null, basis: '기준월 계획 차이와 비교할 확정 근거가 아직 부족해요' }
+  if (state === 'VALUE' && amountState(won) !== 'missing') return {
+    label, state: amountState(won) === 'zero' ? 'zero' : 'value', won,
+    basis: month ? `${monthLabel(month, true)}${kind === 'REMAINING_CUMULATIVE' ? '까지' : ''} 확정 실적 기준` : '확정 실적 기준', statusLabel: '',
+  }
+  if (state === 'WAITING') return {
+    label, state: 'waiting', won: null, statusLabel: '실적 확정 대기',
+    basis: claim.targetMonth ? `${monthLabel(claim.targetMonth, true)} 실적 미확정` : '반영 예정월 실적 미확정',
+  }
+  return { label, state: 'need', won: null, statusLabel: '산정 불가',
+    basis: state === 'VALUE' ? '검증 금액 미제공' : verificationMissingReason(track, kind, month) }
 }

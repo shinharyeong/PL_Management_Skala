@@ -41,7 +41,7 @@ function exactTooltip(context) {
   <div class="report-chart-view">
     <PChart :type="model.type" :data="data" :options="options" class="report-chart-canvas" :canvasProps="{ role: 'img', 'aria-label': slotless(block.title) || block.metric || '보고서 차트' }" />
     <PPanel header="차트 데이터" toggleable collapsed>
-      <PDataTable :value="tableRows" data-key="id" size="small"><PColumn field="name" header="항목" /><template v-if="model.sets"><PColumn v-for="(set, k) in model.sets" :key="k" :field="`v${k}`" :header="set.label" /></template><PColumn v-else field="text" header="금액" /><template #empty>조회된 데이터가 없습니다.</template></PDataTable>
+      <PDataTable :value="tableRows" data-key="id" size="small"><PColumn field="name" header="항목" /><template v-if="model.sets"><PColumn v-for="(set, k) in model.sets" :key="k" :field="`v${k}`" :header="set.label" /></template><PColumn v-else field="text" header="금액" /><template #empty>조회 결과 없음</template></PDataTable>
     </PPanel>
   </div>
 </template>
