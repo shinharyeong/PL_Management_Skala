@@ -145,7 +145,7 @@ onUnmounted(() => {
   <div class="intro" ref="intro" aria-hidden="true"><div class="intro-word"><b data-ch="셀" style="--i:0">셀</b><b data-ch="장" style="--i:1">장</b><b data-ch="고" style="--i:2">고</b></div></div>
 
   <nav class="nav" aria-label="주 메뉴">
-    <img class="logo" src="/assets/sheetfridge-logo-transparent.svg" alt="셀장고" width="78" height="30">
+    <img class="logo" src="/assets/sheetfridge-logo-transparent.svg?v=2" alt="셀장고" width="78" height="30">
     <div class="ticker" aria-live="polite"><i>→</i><span id="tick">서비스 소개</span><span class="caret" aria-hidden="true"></span></div>
     <a class="btn primary" href="#/login" @click.prevent="start">시작하기</a>
   </nav>
@@ -205,7 +205,7 @@ onUnmounted(() => {
         </div>
         <figure class="shot">
           <div class="shot-top"><i></i><i></i><i></i></div>
-          <img id="feat-shot" :src="`/assets/landing/${feature.shot}.png`" :alt="`${actors[actorIndex].name} · ${feature.title} 화면`" width="1440" height="900" loading="lazy">
+          <img id="feat-shot" :src="`/assets/landing/${feature.shot}.png?v=2`" :alt="`${actors[actorIndex].name} · ${feature.title} 화면`" width="1440" height="900" loading="lazy">
         </figure>
       </div>
     </section>
