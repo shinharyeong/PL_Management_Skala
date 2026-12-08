@@ -40,17 +40,19 @@ const developmentEntry = isDevelopmentEntry(window.location.pathname)
 const localAccounts=ref([]), devAccountsError=ref('')
 /** 개발용 계정 선택에서 경영진·경영기획팀·조직 담당자를 색으로 나눈다. 계정 이름(소속 조직명)이 글자로도 구분해 준다. */
 const accountKind=account=>account.name==='경영진'?'executive':account.name==='경영기획팀'?'planner':'org'
-// 배포 환경은 접근 키가 있어야 계정 목록·로그인이 열린다(로컬은 키 없이 열림). 키는 메모리에만 둔다.
-const devAccessKey=ref(''), devKeyRequired=ref(false)
+// 배포 환경은 운영자 아이디·비밀번호가 맞아야 계정 목록·로그인이 열린다(로컬은 확인 없이 열림). 값은 메모리에만 둔다.
+const devOperatorId=ref(''), devOperatorPassword=ref(''), devKeyRequired=ref(false)
+const devOperator=()=>({id:devOperatorId.value.trim(),password:devOperatorPassword.value})
 async function loadDevAccounts() {
   devAccountsError.value=''
   try {
-    localAccounts.value=await store.developmentAccounts(devAccessKey.value.trim())
+    localAccounts.value=await store.developmentAccounts(devOperator())
     devKeyRequired.value=false
     if(!localAccounts.value.length) devAccountsError.value='DB에 활성 계정이 없습니다.'
   } catch(e) {
     localAccounts.value=[]
-    if(e.status===403) { devKeyRequired.value=true; if(devAccessKey.value) devAccountsError.value='접근 키가 맞지 않습니다.' }
+    if(e.status===403) { devKeyRequired.value=true; if(devOperatorId.value||devOperatorPassword.value) devAccountsError.value='운영자 아이디 또는 비밀번호가 맞지 않습니다.' }
+    else if(e.status===429) { devKeyRequired.value=true; devAccountsError.value='여러 번 틀려서 5분 동안 막혔습니다. 잠시 뒤 다시 시도해 주세요.' }
     else devAccountsError.value='개발용 계정 목록을 불러오지 못했습니다. 서버의 개발 도구 활성화 설정을 확인해 주세요.'
   }
 }
@@ -61,7 +63,7 @@ onMounted(()=>{ if(developmentEntry) loadDevAccounts() })
  */
 async function localSignIn(account) {
   if(!developmentEntry || store.busy) return
-  if(await store.run(()=>store.developmentLogin(account.email,devAccessKey.value.trim()))) navigate(homeOf(store.actor.role))
+  if(await store.run(()=>store.developmentLogin(account.email,devOperator()))) navigate(homeOf(store.actor.role))
 }
 
 const plannerMenus = [{ id: 'notifications', label: '알림 모아보기' }, { id: 'home', label: '전사 손익 현황' }, { id: 'monthly', label: '월간 시트 관리' }, { id: 'annual', label: '연간 계획 관리' }, { id: 'organizations', label: '아카이브' }]
@@ -173,7 +175,7 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
     <a v-if="developmentEntry" class="brand auth-brand" href="#/" aria-label="셀장고 소개로 돌아가기"><img class="brand-logo" src="/assets/sheetfridge-logo-transparent.svg" alt="셀장고" width="124" height="48"></a>
     <main class="auth-main">
       <a v-if="!developmentEntry" class="brand auth-brand" href="#/" aria-label="셀장고 소개로 돌아가기"><img class="brand-logo" src="/assets/sheetfridge-logo-transparent.svg" alt="셀장고" width="145" height="56"></a>
-      <section v-if="developmentEntry" class="auth-form local-account-form"><h1><span data-copy-key="shellText.text003">{{ copy.shellText.text003 }}</span></h1><p class="muted"><span data-copy-key="shellText.text004">{{ copy.shellText.text004 }}</span></p><p class="muted">DB에 있는 계정을 선택하면 이메일 인증 없이 로그인합니다.</p><form v-if="devKeyRequired" class="dev-access-key" @submit.prevent="loadDevAccounts"><label for="dev-access-key">접근 키</label><input id="dev-access-key" v-model="devAccessKey" type="password" autocomplete="off" required><button class="btn primary" type="submit" :disabled="!devAccessKey.trim()">확인</button></form><p v-if="devAccountsError" class="error" role="alert">{{devAccountsError}}</p><p v-if="authError" class="error" role="alert">{{authError}}</p><div class="local-account-list"><button v-for="account in localAccounts" :key="account.email" class="local-account-button" :class="`is-${accountKind(account)}`" :disabled="store.busy" @click="localSignIn(account)"><strong>{{account.name}}</strong><span>{{account.hint}}</span></button></div><p v-if="store.busy" class="muted" role="status"><span data-copy-key="shellText.text005">{{ copy.shellText.text005 }}</span></p><p v-if="store.error" class="error" role="alert">{{store.error}}</p></section>
+      <section v-if="developmentEntry" class="auth-form local-account-form"><h1><span data-copy-key="shellText.text003">{{ copy.shellText.text003 }}</span></h1><p class="muted"><span data-copy-key="shellText.text004">{{ copy.shellText.text004 }}</span></p><p class="muted">DB에 있는 계정을 선택하면 이메일 인증 없이 로그인합니다.</p><form v-if="devKeyRequired" class="dev-access-key" @submit.prevent="loadDevAccounts"><label for="dev-operator-id">운영자 아이디</label><input id="dev-operator-id" v-model="devOperatorId" type="text" autocomplete="username" required><label for="dev-operator-password">비밀번호</label><input id="dev-operator-password" v-model="devOperatorPassword" type="password" autocomplete="current-password" required><button class="btn primary" type="submit" :disabled="!devOperatorId.trim() || !devOperatorPassword">확인</button></form><p v-if="devAccountsError" class="error" role="alert">{{devAccountsError}}</p><p v-if="authError" class="error" role="alert">{{authError}}</p><div class="local-account-list"><button v-for="account in localAccounts" :key="account.email" class="local-account-button" :class="`is-${accountKind(account)}`" :disabled="store.busy" @click="localSignIn(account)"><strong>{{account.name}}</strong><span>{{account.hint}}</span></button></div><p v-if="store.busy" class="muted" role="status"><span data-copy-key="shellText.text005">{{ copy.shellText.text005 }}</span></p><p v-if="store.error" class="error" role="alert">{{store.error}}</p></section>
       <form v-else class="auth-form" @submit.prevent="signIn">
         <LoginArtwork v-if="!developmentEntry" />
         <h1>로그인</h1>

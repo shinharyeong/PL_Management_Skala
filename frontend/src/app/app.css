@@ -15,3 +15,4 @@
   background-attachment: fixed;
 }
 #app .app-layout.top-layout .workspace-shell { background: transparent; }
+.dev-access-key{display:grid;gap:8px;max-width:340px;margin:14px 0}.dev-access-key .btn{justify-self:start;margin-top:4px}
