@@ -66,8 +66,9 @@ class Api:
         request = Request(API_BASE + path, data=data, method=method)
         if self.token:
             request.add_header("Authorization", "Bearer " + self.token)
-        if path == "/dev/sessions" and os.environ.get("SCENARIO_DEV_ACCESS_KEY"):
-            request.add_header("X-Dev-Access-Key", os.environ["SCENARIO_DEV_ACCESS_KEY"])
+        if path == "/dev/sessions" and os.environ.get("SCENARIO_DEV_OPERATOR_ID"):
+            request.add_header("X-Dev-Operator-Id", os.environ["SCENARIO_DEV_OPERATOR_ID"])
+            request.add_header("X-Dev-Operator-Password", os.environ.get("SCENARIO_DEV_OPERATOR_PASSWORD", ""))
         if data is not None:
             request.add_header("Content-Type", content_type or "application/json")
         if method not in {"GET", "HEAD"}:
