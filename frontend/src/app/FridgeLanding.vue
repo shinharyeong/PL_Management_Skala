@@ -1,7 +1,7 @@
 <script setup>
 // 새 랜딩(냉장고 시안): 인트로 → 냉장고 문이 열리며 엑셀 문서가 쏟아지는 3D 히어로 → 소개 장면들.
 // '시작하기'를 누르면 문서가 냉장고로 돌아가고 문으로 줌인한 뒤 로그인으로 넘어간다.
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import './fridge-landing.css'
 
@@ -12,6 +12,32 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
 const wait = ms => new Promise(done => setTimeout(done, ms))
 let scene = null, busy = false, unmounted = false
 const cleanups = []
+
+// 기능 살펴보기: 입장(액터)을 고르면 그 입장에서 쓰는 기능 목록이, 기능을 고르면 실제 화면 캡처(시연용 합성 데이터)가 나온다.
+const actors = [
+  { name: '조직 담당자', features: [
+    { shot: 'org-requests', title: '요청함', text: '경영기획팀이 보낸 제출·소명 요청을 회신 기한과 함께 한곳에서 확인합니다.' },
+    { shot: 'org-upload', title: '엑셀 제출 · 검증', text: '받은 양식으로 시트를 올리면 셀 단위로 읽고 검증한 뒤 제출합니다.' },
+    { shot: 'org-explanation', title: '변경 확인 · 소명', text: '승인 기준과 달라진 셀을 원본 셀 위치와 함께 보고, 항목마다 이유를 답합니다.' },
+    { shot: 'org-history', title: '제출 이력', text: '월간 시트와 연간 계획 제출본의 처리 상태를 연월별로 찾아봅니다.' },
+  ] },
+  { name: '경영기획팀', features: [
+    { shot: 'home', title: '전사 손익 현황', text: '매출·영업비용·영업이익을 계획과 전월 추정에 비교하고, 손익 흐름과 이번 달 마감 진행을 한 화면에서 봅니다.' },
+    { shot: 'monthly', title: '월간 관리 · Gap 소명', text: '조직별 제출 상태를 확인하고, 기준을 넘은 Gap 셀에 소명을 요청해 수락하거나 다시 묻습니다.' },
+    { shot: 'annual', title: '연간 계획', text: '조직별 연간 계획을 받아 승인하고, 월간 비교의 기준이 될 계획을 확정합니다.' },
+    { shot: 'notifications', title: '알림 모아보기', text: '제출·소명 도착·기한 경과를 날짜별로 모아 보고, 누르면 해당 조직의 검토 화면으로 바로 이동합니다.' },
+    { shot: 'insights', title: '소명 추적 에이전트', text: '수락된 소명 속 “다음 달 반영”, “일회성” 같은 약속을 찾아, 이후 확정 실적에서 실제로 지켜졌는지 월별로 확인합니다.' },
+    { shot: 'reports', title: '보고서 자료 생성 에이전트', text: '저장한 틀이나 PDF로 시작하면 확정 숫자와 수락된 소명으로 보고서를 채웁니다. 대화로 표·차트를 더하고 PDF·XLSX로 내보냅니다.' },
+  ] },
+  { name: '경영진', features: [
+    { shot: 'pl-agent', title: '손익 관계도', text: '로그인하면 전사 손익을 가운데 두고 조직·계획 차이·수락 소명을 잇는 관계도로 이번 달 손익을 봅니다.' },
+    { shot: 'pl-agent-chat', title: 'P&L Agent 대화', text: '미달 조직, 월별 흐름처럼 궁금한 것을 물으면 확정 숫자와 수락된 소명을 근거로 답합니다.' },
+  ] },
+]
+const actorIndex = ref(1), featureIndex = ref(0)
+const features = computed(() => actors[actorIndex.value].features)
+const feature = computed(() => features.value[featureIndex.value])
+function pickActor(i) { actorIndex.value = i; featureIndex.value = 0 }
 
 /** 시작하기: 3D가 있으면 문서를 냉장고에 넣고 문으로 줌인한 뒤, 없으면 바로 로그인으로 간다. */
 function start() {
@@ -85,14 +111,6 @@ function watchScenes() {
   }), { threshold: .45 })
   page.value.querySelectorAll('.scene').forEach(s => io.observe(s))
   cleanups.push(() => { io.disconnect(); clearInterval(typing) })
-  // 기능 목록: 누른 항목만 밝게 펼치고 오른쪽 화면을 바꾼다
-  const items = [...page.value.querySelectorAll('#feat li')]
-  const shot = page.value.querySelector('#feat-shot')
-  items.forEach(li => li.addEventListener('click', () => {
-    items.forEach(x => x.classList.toggle('on', x === li))
-    // 누른 기능의 실제 화면 캡처(시연용 합성 데이터)로 바꾼다
-    if (shot && li.dataset.shot) { shot.src = `/assets/landing/${li.dataset.shot}.png`; shot.alt = li.dataset.label || '' }
-  }))
 }
 
 onMounted(async () => {
@@ -156,11 +174,13 @@ onUnmounted(() => {
 
     <section class="scene center" data-name="함께 쓰는 업무">
       <span class="eyebrow reveal">문제 정의</span>
-      <h2 class="lead reveal" style="margin-top:14px;line-height:1.35">보내는 사람도,<br>확인하는 사람도 편하게.</h2>
+      <h2 class="lead reveal" style="margin-top:14px;line-height:1.35">보내는 사람도, 확인하는 사람도,<br>판단하는 사람도 편하게.</h2>
       <div class="sides reveal">
-        <div class="side"><span class="eyebrow">입장 1</span><h3>조직 담당자</h3><p class="muted">요청을 확인하고, 시트를 올리고,<br>차이에 이유를 답합니다.</p></div>
-        <div class="link"><div class="node">셀장고</div></div>
-        <div class="side"><span class="eyebrow">입장 2</span><h3>경영기획팀</h3><p class="muted">요청을 보내고, Gap을 검토하고,<br>전사 손익을 확정합니다.</p></div>
+        <div class="side"><span class="eyebrow">입장 1</span><h3>조직 담당자</h3><p class="muted">요청을 확인하고, 시트를 올리고, <br>차이에 이유를 답합니다.</p></div>
+        <div class="link"><div class="node">제출·소명</div></div>
+        <div class="side"><span class="eyebrow">입장 2</span><h3>경영기획팀</h3><p class="muted">요청을 보내고, Gap을 검토하고, <br>전사 손익을 확정합니다.</p></div>
+        <div class="link"><div class="node">확정 손익</div></div>
+        <div class="side"><span class="eyebrow">입장 3</span><h3>경영진</h3><p class="muted">확정 손익과 수락된 소명을 <br>P&amp;L Agent에 묻고 확인합니다.</p></div>
       </div>
     </section>
 
@@ -180,20 +200,17 @@ onUnmounted(() => {
       <div class="show">
         <div>
           <span class="eyebrow">솔루션</span>
-          <h2 class="lead" style="font-size:34px;margin-top:10px">기능과 이용 흐름</h2>
+          <h2 class="lead" style="font-size:34px;margin-top:10px">입장별로 쓰는 기능</h2>
+          <div class="actors" role="tablist" aria-label="입장 선택">
+            <button v-for="(a, i) in actors" :key="a.name" type="button" role="tab" :aria-selected="i === actorIndex" :class="{ on: i === actorIndex }" @click="pickActor(i)"><small>입장 {{ i + 1 }}</small>{{ a.name }}</button>
+          </div>
           <ol class="feat" id="feat">
-            <li class="on" data-shot="home" data-label="전사 손익 현황 화면"><small>01</small><div><h3>전사 손익 현황</h3><p>매출·영업비용·영업이익을 계획과 전월 추정에 비교하고, 손익 흐름과 이번 달 마감 진행을 한 화면에서 봅니다.</p></div></li>
-            <li data-shot="monthly" data-label="월간 관리 화면"><small>02</small><div><h3>월간 관리 · Gap 소명</h3><p>조직별 제출 상태를 확인하고, 기준을 넘은 Gap 셀에 소명을 요청해 수락하거나 다시 묻습니다.</p></div></li>
-            <li data-shot="annual" data-label="연간 계획 화면"><small>03</small><div><h3>연간 계획</h3><p>조직별 연간 계획을 받아 승인하고, 월간 비교의 기준이 될 계획을 확정합니다.</p></div></li>
-            <li data-shot="notifications" data-label="알림 모아보기 화면"><small>04</small><div><h3>알림 모아보기</h3><p>제출·소명 도착·기한 경과를 날짜별로 모아 보고, 누르면 해당 조직의 검토 화면으로 바로 이동합니다.</p></div></li>
-            <li data-shot="insights" data-label="소명 추적 에이전트 화면"><small>05</small><div><h3>소명 추적 에이전트</h3><p>수락된 소명 속 “다음 달 반영”, “일회성” 같은 약속을 찾아, 이후 확정 실적에서 실제로 지켜졌는지 월별로 확인합니다.</p></div></li>
-            <li data-shot="reports" data-label="보고서 자료 생성 에이전트 화면"><small>06</small><div><h3>보고서 자료 생성 에이전트</h3><p>저장한 틀이나 PDF로 시작하면 확정 숫자와 수락된 소명으로 보고서를 채웁니다. 대화로 표·차트를 더하고 PDF·XLSX로 내보냅니다.</p></div></li>
-            <li data-shot="pl-agent" data-label="경영진 P&amp;L Agent 화면"><small>07</small><div><h3>경영진 P&amp;L Agent</h3><p>경영진은 로그인하면 손익·조직·수락 소명을 잇는 관계도와 대화창으로 바로 묻고 확인합니다. 조회 전용입니다.</p></div></li>
+            <li v-for="(f, i) in features" :key="f.shot" :class="{ on: i === featureIndex }" @click="featureIndex = i"><small>{{ String(i + 1).padStart(2, '0') }}</small><div><h3>{{ f.title }}</h3><p>{{ f.text }}</p></div></li>
           </ol>
         </div>
         <figure class="shot">
           <div class="shot-top"><i></i><i></i><i></i></div>
-          <img id="feat-shot" src="/assets/landing/home.png" alt="전사 손익 현황 화면" width="1440" height="900" loading="lazy">
+          <img id="feat-shot" :src="`/assets/landing/${feature.shot}.png`" :alt="`${actors[actorIndex].name} · ${feature.title} 화면`" width="1440" height="900" loading="lazy">
           <figcaption>시연용 합성 데이터 화면</figcaption>
         </figure>
       </div>
