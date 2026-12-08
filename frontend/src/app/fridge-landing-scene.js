@@ -263,6 +263,7 @@ export async function mountFridgeHero({ hero, holder, gate, onReady = () => {}, 
   const brushNormal = normalFrom(brush, 512, 1.4)
   brushNormal.repeat.set(3, 3)
   const finish = {
+    // 냉장고 안 바인더·라벨은 색 대비를 낮춰 작은 줄무늬가 자글자글해 보이지 않게 한다
     // 무광 실버 몸통·문: 코팅 없이 거칠게 빛을 흩는 매트 도장. 헤어라인 결은 아주 옅게만 남긴다
     Body: new THREE.MeshStandardMaterial({
       color: '#c3ccd2', metalness: .3, roughness: .78, normalMap: brushNormal, normalScale: new THREE.Vector2(.05, .05),
@@ -273,9 +274,9 @@ export async function mountFridgeHero({ hero, holder, gate, onReady = () => {}, 
     Steel: new THREE.MeshStandardMaterial({ color: '#d4d8da', metalness: .55, roughness: .6 }), // 손잡이: 몸통과 맞춘 무광 금속
     Rubber: new THREE.MeshStandardMaterial({ color: '#3a3f3d', roughness: .82 }),
     Grille: new THREE.MeshStandardMaterial({ color: '#2b302e', roughness: .55 }),
-    Paper: new THREE.MeshStandardMaterial({ color: '#fbfbf7', roughness: .9 }),
-    Green: new THREE.MeshStandardMaterial({ color: '#0e7a42', roughness: .7 }),
-    Lime: plastic('#9fd9b1'), Cream: plastic('#eef4ef'), Ink: plastic('#28453b'),
+    Paper: new THREE.MeshStandardMaterial({ color: '#e6ebe7', roughness: .9 }),
+    Green: new THREE.MeshStandardMaterial({ color: '#4c8d68', roughness: .7 }),
+    Lime: plastic('#a7cfb4'), Cream: plastic('#e3ebe5'), Ink: plastic('#5d7a6d'),
     Logo: new THREE.MeshStandardMaterial({ color: '#d9dddf', metalness: .6, roughness: .62 }), // 문에 붙인 '경영팀을 부탁해' 양각 엠블럼(무광 금속)
   }
   const frosted = new THREE.MeshStandardMaterial({ color: '#f2f7f4', roughness: .75, transparent: true, opacity: .7 })
