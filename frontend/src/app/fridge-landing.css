@@ -90,12 +90,13 @@ h1,h2,h3,p{margin:0}
 
 .show{display:grid;grid-template-columns:360px minmax(0,1fr);gap:56px;align-items:start}
 .show .shot{margin-top:56px}
-.actors{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
-.actors button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 16px;border-radius:14px;border:1px solid var(--line);background:#fff;font:inherit;font-size:16px;font-weight:700;color:var(--ink-2);cursor:pointer;transition:border-color .2s,background .2s,color .2s}
-.actors button small{font-size:11px;font-weight:600;color:var(--ink-3)}
-.actors button:hover{border-color:var(--green)}
-.actors button.on{border-color:var(--green);background:rgba(47,214,123,.09);color:var(--ink)}
-.actors button.on small{color:var(--green)}
+.actors{display:flex;gap:28px;margin-top:22px;border-bottom:1px solid var(--line)}
+.actors button{position:relative;padding:10px 0 12px;border:0;background:none;font:inherit;font-size:17px;font-weight:700;color:#a1a6a3;cursor:pointer;transition:color .2s}
+.actors button::after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--green);transform:scaleX(0);transition:transform .25s}
+.actors button:hover{color:var(--ink-2)}
+.actors button.on{color:var(--ink)}
+.actors button.on::after{transform:scaleX(1)}
+.actors button:focus-visible{outline:2px solid var(--green);outline-offset:4px;border-radius:4px}
 .feat{list-style:none;margin:18px 0 0;padding:0}
 .feat li{display:grid;grid-template-columns:34px 1fr;padding:16px 0;color:#a1a6a3;cursor:pointer;transition:color .3s}
 .feat li small{font-size:13px;padding-top:9px}
