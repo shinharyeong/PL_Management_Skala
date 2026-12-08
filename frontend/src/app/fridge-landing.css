@@ -100,14 +100,11 @@ h1,h2,h3,p{margin:0}
 .feat li{display:grid;grid-template-columns:34px 1fr;padding:16px 0;color:#a1a6a3;cursor:pointer;transition:color .3s}
 .feat li small{font-size:13px;padding-top:9px}
 .feat li h3{font-size:26px;font-weight:700;letter-spacing:-.02em}
-.feat li p{display:none;margin-top:10px;font-size:15px;line-height:1.7;color:var(--ink-2)}
+.feat li p{display:none;margin-top:10px;font-size:15px;line-height:1.7;color:var(--ink-2);word-break:keep-all}
 .feat li.on{color:var(--ink);border-left:2px solid var(--green);padding-left:16px;margin-left:-18px}
 .feat li.on small{color:var(--green)}
 .feat li.on p{display:block}
 
-.dots{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:60px 4vw 40px}
-.dots i{width:5px;height:5px;border-radius:1px;background:#e3e7e5}
-.dots i.g{background:var(--green-glow)}
 
 
 /* 데스크톱 웹 기준 폭: 내용은 최대 1360px로 모아 가운데, 큰 모니터에서는 글자·여백을 조금 키운다 */

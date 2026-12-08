@@ -16,22 +16,22 @@ const cleanups = []
 // 기능 살펴보기: 입장(액터)을 고르면 그 입장에서 쓰는 기능 목록이, 기능을 고르면 실제 화면 캡처(시연용 합성 데이터)가 나온다.
 const actors = [
   { name: '조직 담당자', features: [
-    { shot: 'org-requests', title: '요청함', text: '경영기획팀이 보낸 제출·소명 요청을 회신 기한과 함께 한곳에서 확인합니다.' },
-    { shot: 'org-upload', title: '엑셀 제출 · 검증', text: '받은 양식으로 시트를 올리면 셀 단위로 읽고 검증한 뒤 제출합니다.' },
-    { shot: 'org-explanation', title: '변경 확인 · 소명', text: '승인 기준과 달라진 셀을 원본 셀 위치와 함께 보고, 항목마다 이유를 답합니다.' },
-    { shot: 'org-history', title: '제출 이력', text: '월간 시트와 연간 계획 제출본의 처리 상태를 연월별로 찾아봅니다.' },
+    { shot: 'org-requests', title: '요청함', text: '경영기획팀이 보낸 제출 요청과 소명 요청을 회신 기한과 함께 봅니다.' },
+    { shot: 'org-upload', title: '엑셀 제출', text: '받은 양식에 맞춰 작성한 시트를 올리면 형식과 숫자를 먼저 검사합니다.' },
+    { shot: 'org-explanation', title: '소명 작성', text: '지난 승인본과 달라진 셀을 확인하고, 항목마다 이유를 적어 보냅니다.' },
+    { shot: 'org-history', title: '제출 이력', text: '지금까지 낸 월간 시트와 연간 계획이 어떻게 처리됐는지 찾아봅니다.' },
   ] },
   { name: '경영기획팀', features: [
-    { shot: 'home', title: '전사 손익 현황', text: '매출·영업비용·영업이익을 계획과 전월 추정에 비교하고, 손익 흐름과 이번 달 마감 진행을 한 화면에서 봅니다.' },
-    { shot: 'monthly', title: '월간 관리 · Gap 소명', text: '조직별 제출 상태를 확인하고, 기준을 넘은 Gap 셀에 소명을 요청해 수락하거나 다시 묻습니다.' },
-    { shot: 'annual', title: '연간 계획', text: '조직별 연간 계획을 받아 승인하고, 월간 비교의 기준이 될 계획을 확정합니다.' },
-    { shot: 'notifications', title: '알림 모아보기', text: '제출·소명 도착·기한 경과를 날짜별로 모아 보고, 누르면 해당 조직의 검토 화면으로 바로 이동합니다.' },
-    { shot: 'insights', title: '소명 추적 에이전트', text: '수락된 소명 속 “다음 달 반영”, “일회성” 같은 약속을 찾아, 이후 확정 실적에서 실제로 지켜졌는지 월별로 확인합니다.' },
-    { shot: 'reports', title: '보고서 자료 생성 에이전트', text: '저장한 틀이나 PDF로 시작하면 확정 숫자와 수락된 소명으로 보고서를 채웁니다. 대화로 표·차트를 더하고 PDF·XLSX로 내보냅니다.' },
+    { shot: 'home', title: '전사 손익 현황', text: '매출, 비용, 영업이익을 계획·지난 전망과 비교하고 이번 달 마감이 어디까지 왔는지 봅니다.' },
+    { shot: 'monthly', title: '월간 관리', text: '조직별 제출 상태를 보고, 기준을 넘는 차이에 소명을 요청합니다. 답이 오면 수락하거나 다시 묻습니다.' },
+    { shot: 'annual', title: '연간 계획', text: '조직별 연간 계획을 받아 승인합니다. 여기서 확정한 계획이 월간 비교의 기준이 됩니다.' },
+    { shot: 'notifications', title: '알림 모아보기', text: '제출, 소명 도착, 기한 초과 알림을 날짜순으로 보고, 누르면 그 조직의 검토 화면으로 갑니다.' },
+    { shot: 'insights', title: '소명 추적 에이전트', text: '“다음 달 반영”, “일회성”처럼 소명에서 한 말이 이후 실적에서 지켜졌는지 달마다 확인합니다.' },
+    { shot: 'reports', title: '보고서 자료 생성 에이전트', text: '저장한 틀이나 PDF를 고르면 확정된 숫자와 소명으로 보고서를 채웁니다. 표나 차트는 말로 요청해 넣고, PDF나 XLSX로 받습니다.' },
   ] },
   { name: '경영진', features: [
-    { shot: 'pl-agent', title: '손익 관계도', text: '로그인하면 전사 손익을 가운데 두고 조직·계획 차이·수락 소명을 잇는 관계도로 이번 달 손익을 봅니다.' },
-    { shot: 'pl-agent-chat', title: 'P&L Agent 대화', text: '미달 조직, 월별 흐름처럼 궁금한 것을 물으면 확정 숫자와 수락된 소명을 근거로 답합니다.' },
+    { shot: 'pl-agent', title: '손익 관계도', text: '전사 손익을 가운데 두고 조직별 계획 차이와 소명을 이어서 보여 줍니다.' },
+    { shot: 'pl-agent-chat', title: 'P&L Agent 대화', text: '“계획에 못 미친 조직은?”처럼 물으면 확정된 숫자와 소명을 근거로 답합니다.' },
   ] },
 ]
 const actorIndex = ref(1), featureIndex = ref(0)
@@ -82,7 +82,7 @@ function playIntro(heroReady) {
 }
 
 function buildDecor() {
-  // 3D가 못 뜰 때 대신 보이는 복셀 격자, 맨 아래 점 장식
+  // 3D가 못 뜰 때 대신 보이는 복셀 격자
   const v = page.value.querySelector('#voxel')
   for (let i = 0; i < 900; i++) {
     const x = i % 30, y = Math.floor(i / 30), h = Math.sin(x / 3) + Math.cos(y / 4)
@@ -91,8 +91,6 @@ function buildDecor() {
     else if (h > .6) el.className = 'up'
     v.appendChild(el)
   }
-  const dots = page.value.querySelector('#dots')
-  for (let i = 0; i < 160; i++) { const d = document.createElement('i'); if (i % 23 === 5) d.className = 'g'; dots.appendChild(d) }
 }
 
 function watchScenes() {
@@ -157,9 +155,9 @@ onUnmounted(() => {
       <div class="voxel3d" ref="holder" aria-hidden="true"></div>
       <div class="voxel" aria-hidden="true"><div class="voxel-grid" id="voxel"></div></div>
       <div class="hero-copy">
-        <span class="pill-eyebrow">경영기획 손익 관리 · 경영팀을 부탁해</span>
-        <h1>숫자와 그 이유를, 한곳에.</h1>
-        <p class="hero-sub">조직별 엑셀 취합부터 Gap 소명, 전사 손익 확정까지<br><em>셀장고</em>에서 한 흐름으로 마감합니다.</p>
+        <span class="pill-eyebrow">경영기획팀 손익 관리 서비스</span>
+        <h1>손익 마감, 엑셀 메일 없이</h1>
+        <p class="hero-sub">조직은 시트를 올리고 달라진 숫자에 이유를 적습니다.<br>경영기획팀은 그걸 검토해 <em>셀장고</em>에서 전사 손익을 확정합니다.</p>
         <div class="ctas"><a class="btn primary" href="#/login" @click.prevent="start">셀장고 시작하기 <span aria-hidden="true">↗</span></a><a class="btn ghost" href="#/" @click.prevent="explore">서비스 살펴보기</a></div>
       </div>
       <div class="mouse" aria-hidden="true"></div>
@@ -167,40 +165,40 @@ onUnmounted(() => {
     </section>
 
     <section class="scene center" data-name="셀장고">
-      <p class="muted reveal" style="font-size:20px;margin-bottom:20px">엑셀 제출부터 Gap 비교, 소명 검토와 전사 손익까지</p>
+      <p class="muted reveal" style="font-size:20px;margin-bottom:20px">엑셀 셀을 넣어 두는 냉장고</p>
       <div class="wordmark reveal"><b>셀</b>장고</div>
     </section>
 
 
-    <section class="scene center" data-name="함께 쓰는 업무">
-      <span class="eyebrow reveal">문제 정의</span>
-      <h2 class="lead reveal" style="margin-top:14px;line-height:1.35">보내는 사람도, 확인하는 사람도,<br>판단하는 사람도 편하게.</h2>
+    <section class="scene center" data-name="누가 쓰나요">
+      <span class="eyebrow reveal">사용자</span>
+      <h2 class="lead reveal" style="margin-top:14px;line-height:1.35">조직 담당자, 경영기획팀, 경영진이<br>같은 숫자를 봅니다.</h2>
       <div class="sides reveal">
-        <div class="side"><span class="eyebrow">입장 1</span><h3>조직 담당자</h3><p class="muted">요청을 확인하고, 시트를 올리고, <br>차이에 이유를 답합니다.</p></div>
+        <div class="side"><span class="eyebrow">입장 1</span><h3>조직 담당자</h3><p class="muted">요청받은 시트를 올리고, <br>달라진 숫자에 이유를 적습니다.</p></div>
         <div class="link"><div class="node">제출·소명</div></div>
-        <div class="side"><span class="eyebrow">입장 2</span><h3>경영기획팀</h3><p class="muted">요청을 보내고, Gap을 검토하고, <br>전사 손익을 확정합니다.</p></div>
+        <div class="side"><span class="eyebrow">입장 2</span><h3>경영기획팀</h3><p class="muted">요청을 보내고 차이가 큰 항목을 <br>검토해 전사 손익을 확정합니다.</p></div>
         <div class="link"><div class="node">확정 손익</div></div>
-        <div class="side"><span class="eyebrow">입장 3</span><h3>경영진</h3><p class="muted">확정 손익과 수락된 소명을 <br>P&amp;L Agent에 묻고 확인합니다.</p></div>
+        <div class="side"><span class="eyebrow">입장 3</span><h3>경영진</h3><p class="muted">확정된 손익을 보고, 궁금한 건 <br>P&amp;L Agent에 바로 묻습니다.</p></div>
       </div>
     </section>
 
     <section class="scene" data-name="월간 마감 흐름">
       <span class="eyebrow reveal">월간 마감</span>
-      <h2 class="lead reveal" style="margin-top:12px">매달의 손익 관리, 흐름은 더 단순하게.</h2>
+      <h2 class="lead reveal" style="margin-top:12px">한 달 마감은 이렇게 진행됩니다</h2>
       <div class="timeline reveal">
-        <div class="step top" style="left:10%"><span class="eyebrow">단계 01</span><h3>제출 요청</h3><p class="muted">대상 조직에 기한과 양식을 한 번에 보냅니다</p></div>
-        <div class="step bot" style="left:30%"><span class="eyebrow">단계 02</span><h3>엑셀 제출</h3><p class="muted">올리면 바로 셀 단위로 읽고 검증합니다</p></div>
-        <div class="step top" style="left:50%"><span class="eyebrow">단계 03</span><h3>Gap 비교</h3><p class="muted">계획·전월 추정과 달라진 셀만 골라 봅니다</p></div>
-        <div class="step bot" style="left:70%"><span class="eyebrow">단계 04</span><h3>소명·검토</h3><p class="muted">이유를 받고 승인하거나 되묻습니다</p></div>
-        <div class="step top" style="left:90%"><span class="eyebrow">단계 05</span><h3>전사 손익</h3><p class="muted">승인한 제출본이 취합본과 홈에 반영됩니다</p></div>
+        <div class="step top" style="left:10%"><span class="eyebrow">단계 01</span><h3>제출 요청</h3><p class="muted">조직마다 양식과 기한을 보냅니다</p></div>
+        <div class="step bot" style="left:30%"><span class="eyebrow">단계 02</span><h3>엑셀 제출</h3><p class="muted">올린 시트의 형식과 숫자를 먼저 검사합니다</p></div>
+        <div class="step top" style="left:50%"><span class="eyebrow">단계 03</span><h3>Gap 비교</h3><p class="muted">계획이나 지난 전망과 달라진 셀만 봅니다</p></div>
+        <div class="step bot" style="left:70%"><span class="eyebrow">단계 04</span><h3>소명·검토</h3><p class="muted">이유를 받아 수락하거나 다시 묻습니다</p></div>
+        <div class="step top" style="left:90%"><span class="eyebrow">단계 05</span><h3>전사 손익</h3><p class="muted">모든 조직이 승인되면 전사 손익이 확정됩니다</p></div>
       </div>
     </section>
 
     <section class="scene" data-name="기능 살펴보기">
       <div class="show">
         <div>
-          <span class="eyebrow">솔루션</span>
-          <h2 class="lead" style="font-size:34px;margin-top:10px">입장별로 쓰는 기능</h2>
+          <span class="eyebrow">기능</span>
+          <h2 class="lead" style="font-size:34px;margin-top:10px">역할마다 쓰는 화면</h2>
           <div class="actors" role="tablist" aria-label="입장 선택">
             <button v-for="(a, i) in actors" :key="a.name" type="button" role="tab" :aria-selected="i === actorIndex" :class="{ on: i === actorIndex }" @click="pickActor(i)"><small>입장 {{ i + 1 }}</small>{{ a.name }}</button>
           </div>
@@ -215,7 +213,6 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <div class="dots" id="dots" aria-hidden="true"></div>
   </main>
   <div ref="exit" class="fl-exit" aria-hidden="true"></div>
 </div>
