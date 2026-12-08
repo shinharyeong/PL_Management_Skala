@@ -158,7 +158,7 @@ function paperFibers(size) {
 
 /** 필름 그레인·비네팅·살짝 따뜻한 색 보정(출력 뒤 sRGB 단계). */
 const FilmShader = {
-  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, grain: { value: .03 }, vignette: { value: .16 } },
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, grain: { value: .018 }, vignette: { value: .16 } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float time, grain, vignette; varying vec2 vUv;
     float rnd(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -269,7 +269,7 @@ export async function mountFridgeHero({ hero, holder, gate, onReady = () => {}, 
     }),
     Inside: inside,
     Led: led,
-    Shelf: new THREE.MeshPhysicalMaterial({ color: '#f3fbf7', roughness: .04, transmission: 1, thickness: .08, ior: 1.5, metalness: 0 }),
+    Shelf: new THREE.MeshStandardMaterial({ color: '#eef4f1', roughness: .7, transparent: true, opacity: .55, depthWrite: false }), // 선반: 반짝이지 않는 젖빛 무광
     Steel: new THREE.MeshStandardMaterial({ color: '#d4d8da', metalness: .55, roughness: .6 }), // 손잡이: 몸통과 맞춘 무광 금속
     Rubber: new THREE.MeshStandardMaterial({ color: '#3a3f3d', roughness: .82 }),
     Grille: new THREE.MeshStandardMaterial({ color: '#2b302e', roughness: .55 }),
@@ -278,7 +278,7 @@ export async function mountFridgeHero({ hero, holder, gate, onReady = () => {}, 
     Lime: plastic('#9fd9b1'), Cream: plastic('#eef4ef'), Ink: plastic('#28453b'),
     Logo: new THREE.MeshStandardMaterial({ color: '#d9dddf', metalness: .6, roughness: .62 }), // 문에 붙인 '경영팀을 부탁해' 양각 엠블럼(무광 금속)
   }
-  const frosted = new THREE.MeshPhysicalMaterial({ color: '#f2f7f4', roughness: .38, transmission: .7, thickness: .12, ior: 1.45 })
+  const frosted = new THREE.MeshStandardMaterial({ color: '#f2f7f4', roughness: .75, transparent: true, opacity: .7 })
   const fridge = fridgeModel.scene
   fridge.scale.setScalar(FRIDGE.scale)
   fridge.position.set(FRIDGE.x, 0, FRIDGE.z)
@@ -499,7 +499,6 @@ export async function mountFridgeHero({ hero, holder, gate, onReady = () => {}, 
     if (!landed && clock >= T.copy) { landed = true; hero.classList.add('landed') }
     focusAt.copy(dive ? doorFace : mouth)
     bokeh.uniforms.focus.value = camera.position.distanceTo(focusAt)
-    film.uniforms.time.value = t
     composer.render()
   }
   function loop(time) {

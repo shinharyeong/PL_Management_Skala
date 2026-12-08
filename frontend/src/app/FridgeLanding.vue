@@ -211,7 +211,6 @@ onUnmounted(() => {
         <figure class="shot">
           <div class="shot-top"><i></i><i></i><i></i></div>
           <img id="feat-shot" :src="`/assets/landing/${feature.shot}.png`" :alt="`${actors[actorIndex].name} · ${feature.title} 화면`" width="1440" height="900" loading="lazy">
-          <figcaption>시연용 합성 데이터 화면</figcaption>
         </figure>
       </div>
     </section>
