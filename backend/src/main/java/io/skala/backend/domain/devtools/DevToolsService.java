@@ -99,7 +99,8 @@ public class DevToolsService {
     }
 
     /** 목적: 운영자 아이디·비밀번호를 확인한다. Args: 요청 헤더의 아이디·비밀번호. Returns: 없음.
-     * Raises: 꺼짐 404, 잠금 LOGIN_LOCKED(429), 불일치 FORBIDDEN(403). Side Effects: 실패 횟수 기록·성공 시 초기화. */
+     * Raises: 꺼짐 404, 잠금 LOGIN_LOCKED(429), 빈 값·불일치 FORBIDDEN(403).
+     * Side Effects: 값을 넣고 틀린 경우만 실패 횟수 기록, 성공 시 초기화. */
     private void requireOperator(String providedId, String providedPassword) {
         requireEnabled();
         if (!requireAccessKey) {
@@ -109,9 +110,16 @@ public class DevToolsService {
         if (operatorId.isEmpty() || operatorPassword.isEmpty()) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
+        // 아이디·비밀번호를 아직 넣지 않은 요청(/dev 첫 화면의 확인 요청)은 시도가 아니므로 실패로 세지 않는다.
+        // 세면 화면을 다섯 번 여는 것만으로 모든 운영자가 5분 동안 막힌다.
+        String id = providedId == null ? "" : providedId.trim();
+        String password = providedPassword == null ? "" : providedPassword;
+        if (id.isEmpty() || password.isEmpty()) {
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
         if (limiter != null) limiter.checkNotLocked(LIMIT_KEY);
-        boolean idOk = same(operatorId, providedId == null ? "" : providedId.trim());
-        boolean passwordOk = same(operatorPassword, providedPassword == null ? "" : providedPassword);
+        boolean idOk = same(operatorId, id);
+        boolean passwordOk = same(operatorPassword, password);
         if (!(idOk & passwordOk)) {
             if (limiter != null) limiter.recordFailure(LIMIT_KEY);
             throw new BusinessException(ErrorCode.FORBIDDEN);
