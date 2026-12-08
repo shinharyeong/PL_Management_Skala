@@ -54,8 +54,8 @@ function remove(id) { if (selected.value === id) selected.value = null; emit('re
 <template>
   <div class="rs-work rs-structure-review" :class="{ 'rs-work-without-pages': !pages.length, 'rs-work-unselected': !current }">
     <div v-if="pages.length" class="rs-panel">
-      <div class="rs-cap">원본 쪽 그림(숫자는 가려져 있습니다). 번호 박스를 누르면 오른쪽에서 고칠 수 있어요.</div>
-      <div v-if="pages.length && !positioned" class="rs-hint">이 분석 결과에는 블록 위치 정보가 없어 박스를 그리지 못했습니다. 그림과 블록 목록을 나란히 보고 확인해 주세요.</div>
+      <div class="rs-cap">원본 PDF(숫자 가림 처리)</div>
+      <div v-if="pages.length && !positioned" class="rs-hint">블록 위치 정보가 없어 번호 박스 표시 불가. 원본과 블록 목록 비교 필요</div>
       <div class="rs-pages" role="group" aria-label="숫자를 가린 원본 페이지">
         <figure v-for="page in pages" :key="page.no" class="rs-page">
           <img :src="page.url" :alt="`숫자를 가린 원본 ${page.no}쪽`" />
@@ -69,13 +69,13 @@ function remove(id) { if (selected.value === id) selected.value = null; emit('re
     </div>
 
     <div class="rs-mid">
-      <div class="rs-review-summary"><h2>보고서 구성 <small class="rs-cap">{{ blocks.length }}개</small></h2><span class="rs-cap">{{ pages.length ? '번호 박스나 목록에서 블록을 골라 종류와 내용을 수정하세요.' : '목록에서 블록을 골라 종류와 내용을 수정하세요.' }}</span></div>
-      <div class="rs-legend"><span style="background:var(--rs-blue-bg);color:var(--rs-blue-d)">파랑 = 문제 표시 없음</span><span style="background:var(--rs-warn-chip);color:var(--rs-warn-ink)">노랑 = 확인 필요 {{ reviews }}개</span><span style="background:var(--rs-ok-bg);color:var(--rs-ok)">초록 = 확인함</span></div>
+      <div class="rs-review-summary"><h2>보고서 구성 <small class="rs-cap">{{ blocks.length }}개</small></h2></div>
+      <div class="rs-legend"><span style="background:var(--rs-blue-bg);color:var(--rs-blue-d)">파랑: 검토 요청 없음</span><span style="background:var(--rs-warn-chip);color:var(--rs-warn-ink)">노랑: 확인 필요 {{ reviews }}개</span><span style="background:var(--rs-ok-bg);color:var(--rs-ok)">초록: 확인 완료</span></div>
       <div v-for="item in indexed" :key="item.block.id" :ref="el => { if (el) cards[item.block.id] = el }" role="button" tabindex="0" class="rs-blk"
         :class="{ rev: item.reasons.length, sel: selected === item.block.id }" @click="select(item.block.id)" @keydown.enter.self.prevent="select(item.block.id)">
         <div class="h"><b>{{ item.n }}. {{ label(item.block) }}</b>
-          <span v-if="item.reasons.length" class="rs-st rev">확인 필요</span><span v-else-if="item.done" class="rs-st ok">확인함</span><span v-else class="rs-st ok">확인됨</span></div>
-        <div v-if="item.reasons.length" class="s">{{ item.reasons.map(r => r.label).join(' · ') }}</div>
+          <span v-if="item.reasons.length" class="rs-st rev">확인 필요</span><span v-else-if="item.done" class="rs-st ok">확인 완료</span><span v-else class="rs-st ok">검토 요청 없음</span></div>
+        <div v-if="item.reasons.length" class="s">{{ item.reasons.map(r => r.label).join(', ') }}</div>
         <div v-if="isText(item.block)" class="s" style="color:var(--rs-ink)">{{ (item.block.text || '').slice(0, 120) }}</div>
         <div v-else-if="item.block.kind === 'table'" class="rs-scroll">
           <table class="rs-mini"><thead><tr v-for="(line, li) in tableView(item.block).head" :key="li"><th v-for="(cell, ci) in line" :key="ci" :colspan="cell.colspan" :rowspan="cell.rowspan">{{ cell.text }}</th></tr></thead>
@@ -83,7 +83,7 @@ function remove(id) { if (selected.value === id) selected.value = null; emit('re
           <small v-if="tableView(item.block).body.length > 4" class="s">… 외 {{ tableView(item.block).body.length - 4 }}행</small>
         </div>
         <ul v-else-if="item.block.kind === 'list'" class="rs-items"><li v-for="(row, ri) in listRows(item.block.items).slice(0, 5)" :key="ri" :style="{ paddingLeft: `${row.depth * 16}px` }"><span class="mk">{{ row.marker }}</span>{{ row.text }}</li></ul>
-        <div v-else-if="item.block.kind === 'chart'" class="s">{{ shapeLabel(item.block) }} 차트{{ item.block.title ? ` · ${item.block.title}` : '' }}{{ item.block.categories?.length ? ` · 항목 ${item.block.categories.length}개: ${item.block.categories.slice(0, 6).join(', ')}` : '' }}</div>
+        <div v-else-if="item.block.kind === 'chart'" class="s">{{ shapeLabel(item.block) }} 차트{{ item.block.title ? `, 제목: ${item.block.title}` : '' }}{{ item.block.categories?.length ? `, 항목 ${item.block.categories.length}개: ${item.block.categories.slice(0, 6).join(', ')}` : '' }}</div>
         <div v-else-if="item.block.kind === 'numbercard'" class="s">숫자 카드 {{ item.block.cards?.length || 0 }}개: {{ (item.block.cards || []).map(c => c.label).join(', ') }}</div>
         <div v-else-if="item.block.title" class="s">{{ item.block.title }}</div>
       </div>
@@ -91,33 +91,33 @@ function remove(id) { if (selected.value === id) selected.value = null; emit('re
 
     <div v-if="current" class="rs-panel rs-edit">
       <template v-if="current">
-        <div class="t"><b>이 블록 고치기</b><span>{{ current.n }}번 · {{ label(current.block) }}</span></div>
+        <div class="t"><b>블록 편집</b><span>{{ current.n }}번({{ label(current.block) }})</span></div>
         <div v-if="current.reasons.length">
           <div v-for="(r, ri) in current.reasons" :key="ri" class="rs-reason" role="alert" style="margin-bottom:6px">
             <b>{{ r.label }}</b><span v-if="r.reason"> — {{ r.reason }}</span>
-            <details v-if="r.help"><summary>이 표시는 무슨 뜻인가요?</summary>{{ r.help }}</details>
+            <details v-if="r.help"><summary>검토 사유</summary>{{ r.help }}</details>
           </div>
         </div>
-        <div v-else-if="current.done" class="rs-okbox">확인한 블록입니다.</div>
-        <div v-else class="rs-okbox">문제 표시가 없는 블록입니다.</div>
+        <div v-else-if="current.done" class="rs-okbox">확인 완료</div>
+        <div v-else class="rs-okbox">검토 요청 없음</div>
         <div><label class="l" :for="`sr-kind-${current.block.id}`">종류</label>
           <select :id="`sr-kind-${current.block.id}`" :value="current.block.kind" :disabled="busy" @change="setKind(current.block, $event.target.value)">
             <option v-for="c in kindChoices(current.block)" :key="c.value" :value="c.value">{{ c.value === current.block.kind ? label(current.block) : c.label }}</option></select></div>
         <div v-if="current.block.kind === 'chart'"><label class="l" :for="`sr-shape-${current.block.id}`">차트 모양</label>
           <select :id="`sr-shape-${current.block.id}`" :value="shapeOf(current.block)" :disabled="busy" @change="setShape(current.block, $event.target.value)">
             <option v-for="c in chartShapeChoices(current.block)" :key="c.value" :value="c.value" :disabled="c.disabled">{{ c.label }}{{ c.disabled ? ` — ${c.reason}` : '' }}</option></select></div>
-        <div v-if="current.block.kind === 'image'" class="rs-hint">이미지는 원본 영역을 그대로 두고, 데이터 조회 대상에서 빠집니다.</div>
+        <div v-if="current.block.kind === 'image'" class="rs-hint">이미지 원본 유지(데이터 조회 대상 아님)</div>
         <div v-if="isText(current.block)"><label class="l" :for="`sr-text-${current.block.id}`">본문</label>
           <textarea :id="`sr-text-${current.block.id}`" v-model="current.block.text" rows="5" :disabled="busy" @input="emit('edited')"></textarea></div>
-        <div v-else><label class="l" :for="`sr-title-${current.block.id}`">제목(다음 단계에서 이 이름으로 보입니다)</label>
+        <div v-else><label class="l" :for="`sr-title-${current.block.id}`">제목</label>
           <input :id="`sr-title-${current.block.id}`" v-model="current.block.title" type="text" :disabled="busy" @input="emit('edited')" /></div>
-        <div v-if="tidyNotes(current.block).length" class="rs-hint">자동으로 정리한 내용: {{ tidyNotes(current.block).join(' · ') }}</div>
+        <div v-if="tidyNotes(current.block).length" class="rs-hint">자동 정리: {{ tidyNotes(current.block).join(', ') }}</div>
         <div class="rs-acts">
-          <button v-if="current.reasons.length" type="button" class="rs-btn" :disabled="busy" @click="confirm(current)">확인했습니다</button>
+          <button v-if="current.reasons.length" type="button" class="rs-btn" :disabled="busy" @click="confirm(current)">확인 완료</button>
           <button v-else-if="current.done" type="button" class="rs-btn ghost" :disabled="busy" @click="unconfirm(current)">확인 취소</button>
           <button type="button" class="rs-btn ghost" :disabled="busy" :aria-label="`블록 ${current.n} 위로`" @click="emit('move', { id: current.block.id, dir: 'up' })">↑ 위로</button>
           <button type="button" class="rs-btn ghost" :disabled="busy" :aria-label="`블록 ${current.n} 아래로`" @click="emit('move', { id: current.block.id, dir: 'down' })">↓ 아래로</button>
-          <button type="button" class="rs-btn ghost" :disabled="busy" @click="remove(current.block.id)">빼기</button>
+          <button type="button" class="rs-btn ghost" :disabled="busy" @click="remove(current.block.id)">블록 제거</button>
         </div>
       </template>
     </div>

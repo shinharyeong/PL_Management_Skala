@@ -25,13 +25,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 @AutoConfigureMockMvc
 @EnabledIfEnvironmentVariable(named = "TEST_DB_URL", matches = ".+")
-@TestPropertySource(properties = {"app.dev-tools.enabled=true", "app.dev-tools.access-key=test-dev-key",
+@TestPropertySource(properties = {"app.dev-tools.enabled=true", "app.dev-tools.operator-id=test-operator", "app.dev-tools.operator-password=test-dev-pass",
         "app.parser.sweeper.enabled=false"})
 @Transactional
 class DevToolsIntegrationTest extends PostgresIntegrationTest {
 
-    private static final String KEY_HEADER = DevToolsService.ACCESS_KEY_HEADER;
-    private static final String KEY = "test-dev-key";
+    private static final String ID_HEADER = DevToolsService.OPERATOR_ID_HEADER;
+    private static final String ID = "test-operator";
+    private static final String KEY_HEADER = DevToolsService.OPERATOR_PASSWORD_HEADER;
+    private static final String KEY = "test-dev-pass";
 
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
@@ -45,16 +47,17 @@ class DevToolsIntegrationTest extends PostgresIntegrationTest {
 
     @Test
     void lists_active_db_users_only_with_access_key_and_issues_real_session() throws Exception {
-        // 키가 없거나 틀리면 계정 목록도 보이지 않는다
+        // 운영자 아이디·비밀번호가 없거나 틀리면 계정 목록도 보이지 않는다
         mvc.perform(get("/api/v1/dev/accounts")).andExpect(status().isForbidden());
-        mvc.perform(get("/api/v1/dev/accounts").header(KEY_HEADER, "wrong")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/dev/accounts").header(ID_HEADER, ID).header(KEY_HEADER, "wrong")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/dev/accounts").header(ID_HEADER, "other").header(KEY_HEADER, KEY)).andExpect(status().isForbidden());
         // 허용 목록 없이 DB의 활성 사용자를 보여 준다(비활성은 제외)
-        mvc.perform(get("/api/v1/dev/accounts").header(KEY_HEADER, KEY)).andExpect(status().isOk())
+        mvc.perform(get("/api/v1/dev/accounts").header(ID_HEADER, ID).header(KEY_HEADER, KEY)).andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("dev-copy-test@sk.com")))
                 .andExpect(content().string(Matchers.not(Matchers.containsString("inactive-copy-test@sk.com"))));
-        mvc.perform(post("/api/v1/dev/sessions").header(KEY_HEADER, KEY).contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/v1/dev/sessions").header(ID_HEADER, ID).header(KEY_HEADER, KEY).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"inactive-copy-test@sk.com\"}")).andExpect(status().isForbidden());
-        mvc.perform(post("/api/v1/dev/sessions").header(KEY_HEADER, KEY).contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/v1/dev/sessions").header(ID_HEADER, ID).header(KEY_HEADER, KEY).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"outsider@sk.com\"}")).andExpect(status().isForbidden());
         mvc.perform(post("/api/v1/dev/sessions").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"dev-copy-test@sk.com\"}")).andExpect(status().isForbidden());
@@ -84,7 +87,7 @@ class DevToolsIntegrationTest extends PostgresIntegrationTest {
     }
 
     private String login() throws Exception {
-        String response = mvc.perform(post("/api/v1/dev/sessions").header(KEY_HEADER, KEY).contentType(MediaType.APPLICATION_JSON)
+        String response = mvc.perform(post("/api/v1/dev/sessions").header(ID_HEADER, ID).header(KEY_HEADER, KEY).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"dev-copy-test@sk.com\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         return json.readTree(response).get("token").asText();

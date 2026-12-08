@@ -16,7 +16,7 @@ const cell = (won, sign = false) => insightAmount(won, { sign })
 <template>
   <div class="tracking-summary">
     <section v-if="rows.length" class="tracking-related" aria-label="관련 표">
-      <h3 class="insight-sub">관련 표 <small class="muted">판정에 쓴 월만 · 확정 실적 기준</small></h3>
+      <h3 class="insight-sub">관련 표</h3>
       <div class="table-scroll"><table class="insight-trend related">
         <thead><tr><th>월</th><th class="number">계획</th><th class="number">확정 실적</th><th class="number">차이</th><th>구분</th></tr></thead>
         <tbody><tr v-for="r in rows" :key="r.month" :class="{ pending: r.state !== 'CONFIRMED' }">
@@ -29,20 +29,19 @@ const cell = (won, sign = false) => insightAmount(won, { sign })
     </section>
 
     <section v-if="check" class="tracking-remaining" aria-label="남은 계획 차이">
-      <h3 class="insight-sub">남은 계획 차이</h3>
+      <h3 class="insight-sub">{{ check.label }}</h3>
       <div class="tracking-figure" :class="check.state">
-        <b>{{ check.label }}</b>
         <strong v-if="check.state === 'value' || check.state === 'zero'" :title="insightAmountTitle(check.won)">{{ cell(check.won, true) }}</strong>
-        <strong v-else>{{ check.state === 'waiting' ? '확정 대기' : '비교 근거 필요' }}</strong>
+        <strong v-else>{{ check.statusLabel }}</strong>
         <small>{{ check.basis }}</small>
       </div>
     </section>
 
     <details v-if="changes.length" class="tracking-changes">
-      <summary>예정월 변경 근거 {{ changes.length }}건</summary>
+      <summary>예정월 변경 {{ changes.length }}건</summary>
       <ol><li v-for="(change, index) in changes" :key="`${change.explanationId}-${index}`">
         <strong>{{ readableMonths(change.previousTargetMonth) }} → {{ readableMonths(change.targetMonth) }}</strong>
-        <span>{{ readableMonths(change.sourceMonth) }} 회신 · 소명 {{ change.explanationId }}</span>
+        <span>{{ readableMonths(change.sourceMonth) }} 회신(소명 {{ change.explanationId }})</span>
         <p>“{{ change.quote }}”</p>
       </li></ol>
     </details>

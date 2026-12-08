@@ -16,6 +16,10 @@ import {calculatorRows} from './calculator-values.js'
 
 // 요청 세대와 API 클라이언트는 로그인·스토어별로 격리한다. 늦게 도착한 응답은 최신 화면을 덮지 않는다.
 const runtimes = new WeakMap()
+/** /dev 운영자 확인 헤더. 운영자 아이디·비밀번호는 화면 메모리에만 두고 요청마다 보낸다. 로컬은 빈 값이어도 서버가 확인하지 않는다. */
+export function operatorHeaders(operator) {
+  return {'X-Dev-Operator-Id':operator?.id||'','X-Dev-Operator-Password':operator?.password||''}
+}
 function runtime(store) {
   if (!runtimes.has(store)) runtimes.set(store, { requests: new Map(), client: null })
   return runtimes.get(store)
@@ -57,8 +61,8 @@ export const useAppStore = defineStore('connected-frontend', {
     async pages(path){const rows=[];let cursor;do{const p=await this.api(path+(path.includes('?')?'&':'?')+'limit=100'+(cursor?'&cursor='+encodeURIComponent(cursor):''));rows.push(...(p.items||[]));cursor=p.nextCursor}while(cursor);return rows},
     syncSession(session){const m=session.actor;this.token=session.token;this.actor={id:m.id,name:m.name,email:m.email,role:m.role==='PLANNER'?'planner':m.role==='EXECUTIVE'?'executive':'org',orgId:m.organization?.id,orgCode:m.organization?.code,department:m.organization?.name||'경영기획팀'}},
     async restoreLogin(){const session=useSession();if(!await session.restore())return false;this.syncSession(session);return true},
-    developmentAccounts(accessKey){return this.api('/api/v1/dev/accounts',{headers:{'X-Dev-Access-Key':accessKey}})},
-    async developmentLogin(email,accessKey){const result=await this.api('/api/v1/dev/sessions',{method:'POST',body:{email},headers:{'X-Dev-Access-Key':accessKey}});const session=useSession();const saved=session.accept(result);this.syncSession(session);if(!saved)this.notify('이 브라우저에서는 새로고침 후 다시 계정을 선택해야 합니다.','error')},
+    developmentAccounts(operator){return this.api('/api/v1/dev/accounts',{headers:operatorHeaders(operator)})},
+    async developmentLogin(email,operator){const result=await this.api('/api/v1/dev/sessions',{method:'POST',body:{email},headers:operatorHeaders(operator)});const session=useSession();const saved=session.accept(result);this.syncSession(session);if(!saved)this.notify('이 브라우저에서는 새로고침 후 다시 계정을 선택해야 합니다.','error')},
     async login(email,password){const r=await this.api('/api/v1/auth/sessions',{method:'POST',body:{email,password}});const session=useSession();const saved=session.accept(r);this.syncSession(session);if(!saved)this.notify('이 브라우저에서는 로그인 유지 정보를 저장할 수 없습니다. 새로고침하면 다시 로그인해야 합니다.','error')},
     async logout(){await this.api('/api/v1/auth/session',{method:'DELETE'});this.clear()},
     async refreshBadge(){if(this.actor?.role==='planner'){const r=await this.api('/api/v1/me/badges');this.unreadCount=r.unreadNotifications}},

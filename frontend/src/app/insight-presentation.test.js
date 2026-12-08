@@ -45,7 +45,7 @@ test('selection never points outside the visible filter and clears an empty list
 test('monthly rows show source confirmation without reconstructing realization or delay', function sourceStateOnly() {
   assert.equal(insightMonthState({ state: 'CONFIRMED', cumulative: '0', month: '2026-12' }), '확정')
   assert.equal(insightMonthState({ state: 'CONFIRMED', cumulative: '-1200000000', month: '2026-10' }), '확정')
-  assert.equal(insightMonthState({ state: 'UNCONFIRMED', cumulative: '0' }), '미확정 · 추정 참고')
+  assert.equal(insightMonthState({ state: 'UNCONFIRMED', cumulative: '0' }), '추정 자료(미확정)')
   assert.equal(insightMonthState({ state: 'MISSING' }), '확정 자료 없음')
 })
 
@@ -91,7 +91,7 @@ test('period line shows one sentence with years only across years and the origin
   assert.equal(insightPeriodLine({ baseMonth: '2026-04', targetMonth: '2026-06' }, { targetMonth: '2026-06' }), '4월 소명 → 6월 반영 예정')
   assert.equal(insightPeriodLine({ baseMonth: '2026-09', targetMonth: '2026-12' }, { targetMonth: '2026-10' }), '9월 소명 → 12월 반영 예정 (최초 예정 10월)')
   assert.equal(insightPeriodLine({ baseMonth: '2025-12', targetMonth: '2026-01' }, null), '25년 12월 소명 → 26년 1월 반영 예정')
-  assert.equal(insightPeriodLine({ baseMonth: '2026-04', targetMonth: null }, null), '4월 소명 · 반영 예정월 미확인')
+  assert.equal(insightPeriodLine({ baseMonth: '2026-04', targetMonth: null }, null), '4월 소명(반영 예정월 미확인)')
   assert.equal(insightPeriodLine({}, null), '')
 })
 
@@ -100,7 +100,7 @@ test('period line shows one sentence with years only across years and the origin
  */
 test('card amount is labeled as the plan difference of the claim month and distinguishes zero from missing', function cardAmount() {
   const summary = '미디어사업부 · 제휴상품 · 2026-07 → 2026-08'
-  assert.deepEqual(parseSignalSummary(summary), { text: '미디어사업부 · 제휴상품', baseMonth: '2026-07', targetMonth: '2026-08' })
+  assert.deepEqual(parseSignalSummary(summary), { text: '미디어사업부 / 제휴상품', baseMonth: '2026-07', targetMonth: '2026-08' })
   assert.deepEqual(parseSignalSummary('모양이 다른 요약'), { text: '모양이 다른 요약', baseMonth: null, targetMonth: null })
   assert.deepEqual(insightCardAmount({ orgSummary: summary, impact: { kind: 'MONTHLY', amountWon: '0' } }), { label: '7월 계획 차이', won: '0', zero: true })
   assert.equal(insightCardAmount({ orgSummary: summary, impact: { kind: 'MONTHLY', amountWon: '-2100000000' } }).zero, false)
@@ -114,7 +114,7 @@ test('card amount is labeled as the plan difference of the claim month and disti
  * Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: 메모리 검증만.
  */
 test('review reasons differ by the real verdict and never claim non-reflection for missing evidence', function reasons() {
-  const claim = { baseMonth: '2026-07', targetMonth: '2026-08', comparedTo: '불명' }
+  const claim = { baseMonth: '2026-07', targetMonth: '2026-08', comparedTo: 'PLAN' }
   const make = (status, statusReason = '', extra = {}) => ({ status, track: { claim: { ...claim, ...extra }, statusReason, balance: null } })
   const texts = {
     noBasis: insightReason(make('NEEDS_REVIEW', '이 추적은 확정 계획 비교만 지원합니다. 소명의 비교 기준을 확인해야 해요.')),
@@ -124,14 +124,17 @@ test('review reasons differ by the real verdict and never claim non-reflection f
     notReflected: insightReason(make('NOT_REFLECTED')), notNormalized: insightReason(make('NOT_NORMALIZED')),
   }
   assert.equal(new Set(Object.values(texts)).size, 7)
-  assert.match(texts.noBasis, /근거가 부족/); assert.match(texts.missing, /26년 8월 확정 실적 자료가 없어/)
-  assert.match(texts.opposite, /같은 건임을 확인하지 못했어요/)
+  assert.match(texts.noBasis, /비교 기준 미확인/); assert.match(texts.missing, /26년 8월 확정 실적 없음/)
+  assert.match(texts.opposite, /동일 거래 여부 미확인/)
+  const missingBaseline = insightReason(make('NEEDS_REVIEW', '기준 월의 확정 차이를 알 수 없어 확인이 필요해요.'))
+  assert.match(missingBaseline, /기준월 계획 차이 미확인/)
+  assert.doesNotMatch(missingBaseline, /차이 없음/)
   assert.ok(!/반영되지 않았|반영 안 됨/.test(Object.values(texts).join(' ')))
-  assert.match(insightReason(make('WAITING')), /8월 실적이 확정되면 시스템이 다시 확인해요/)
-  assert.match(insightReason({ ...make('WAITING'), track: { claim, balance: { progress: 'PARTIAL' } } }), /일부 차이 감소는 확인됐어요/)
-  assert.match(insightReason(make('REFLECTED')), /반영이 확인됐어요/); assert.match(insightReason(make('NORMALIZED')), /정상화가 확인됐어요/)
-  assert.match(insightReason({ ...make('NOT_REFLECTED'), decision: { action: 'EXCLUDE' } }), /담당자가 추적을 제외했어요/)
-  assert.match(insightReason({ status: 'UNKNOWN_STATUS', track: null }), /확인할 근거가 부족해요/)
+  assert.match(insightReason(make('WAITING')), /8월 실적 확정 대기/)
+  assert.match(insightReason({ ...make('WAITING'), track: { claim, balance: { progress: 'PARTIAL' } } }), /일부 반영/)
+  assert.match(insightReason(make('REFLECTED')), /반영 확인/); assert.match(insightReason(make('NORMALIZED')), /정상화 확인/)
+  assert.match(insightReason({ ...make('NOT_REFLECTED'), decision: { action: 'EXCLUDE' } }), /담당자 추적 제외/)
+  assert.match(insightReason({ status: 'UNKNOWN_STATUS', track: null }), /판정 근거 부족/)
 })
 
 /** 담당자 제외가 자료 판정보다 우선해 처리 이력으로 가고, 판정과 재개 후 분류는 그대로 유지된다.
@@ -163,7 +166,7 @@ test('월별 표의 각 달이 추적 기간 안인지 구분한다', () => {
   assert.deepEqual(insightMonthPeriod('2026-03', claim), { label: '소명 기준월', inPeriod: true })
   assert.deepEqual(insightMonthPeriod('2026-04', claim), { label: '추적 기간', inPeriod: true })
   assert.deepEqual(insightMonthPeriod('2026-05', claim), { label: '반영 예정월', inPeriod: true })
-  assert.deepEqual(insightMonthPeriod('2026-06', claim), { label: '예정월 이후 · 참고', inPeriod: false })
+  assert.deepEqual(insightMonthPeriod('2026-06', claim), { label: '예정월 이후(참고)', inPeriod: false })
   assert.equal(insightMonthPeriod('2026-06', { baseMonth: '2026-03' }).label, '추적 중')
   assert.equal(insightMonthPeriod('2026-06', null).label, '')
 })
@@ -188,16 +191,16 @@ test('계속 추적한 건만 진행 중이고, 완료·제외가 항상 우선�
   assert.equal(insightCategory(items[0]), 'PROGRESS')
   assert.equal(insightListOf(items[0]).mode, 'progress')
   assert.equal(insightListOf({ ...items[5], decision: { action: 'RESUME' } }).mode, 'review')       // 재개 후 미해결이면 확인 필요
-  assert.match(insightNextAction(items[0]), /예정월 실적이 확정되면/)
-  assert.match(insightNextAction({ id: 'w', status: 'WAITING' }), /계속 추적/)
+  assert.match(insightNextAction(items[0]), /실적 확정 후 자동 재확인/)
+  assert.match(insightNextAction({ id: 'w', status: 'WAITING' }), /예정월 실적 확정 대기/)
   assert.equal(insightNextAction(items[4]), '')
 })
 
 test('예정월 이후 늦게 완료된 건은 예정월 결과와 확인 월을 구분해 설명한다', () => {
   const track = { claim: { baseMonth: '2026-03', targetMonth: '2026-04' }, confirmedMonth: '2026-05' }
   const text = insightReason({ status: 'NORMALIZED', track })
-  assert.match(text, /4월/); assert.match(text, /5월/); assert.match(text, /정상화되지 않았지만/)
-  assert.doesNotMatch(insightReason({ status: 'NORMALIZED', track: { ...track, confirmedMonth: '2026-04' } }), /정상화되지 않았지만/)
+  assert.match(text, /4월/); assert.match(text, /5월/); assert.match(text, /4월 정상화 미확인/)
+  assert.doesNotMatch(insightReason({ status: 'NORMALIZED', track: { ...track, confirmedMonth: '2026-04' } }), /4월 정상화 미확인/)
 })
 
 test('확인 완료 결정은 추적 제외와 따로 처리 이력의 확인 완료로 간다', () => {

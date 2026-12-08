@@ -3,6 +3,7 @@ package io.skala.backend.domain.devtools;
 import io.skala.backend.domain.user.dto.LoginResponse;
 import io.skala.backend.domain.user.entity.AppUser;
 import io.skala.backend.domain.user.repository.AppUserRepository;
+import io.skala.backend.domain.user.service.LoginAttemptLimiter;
 import io.skala.backend.domain.user.service.MeService;
 import io.skala.backend.domain.user.value.UserRole;
 import io.skala.backend.global.exception.BusinessException;
@@ -17,31 +18,40 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 개발용 계정 선택 로그인(/dev). DB의 활성 사용자를 그대로 보여 주고 이메일 인증 없이 세션을 발급한다.
- * 인증을 건너뛰는 기능이라 기본은 꺼져 있고(app.dev-tools.enabled), 켜도 접근 키(X-Dev-Access-Key)가 맞아야 한다.
- * 로컬(local 프로필)만 require-access-key=false로 키 없이 쓴다. 운영 클러스터는 꺼 둔다(k8s/backend.yaml).
+ * 운영자용 계정 선택 로그인(/dev). DB의 활성 사용자를 그대로 보여 주고 이메일 인증 없이 세션을 발급한다.
+ * 인증을 건너뛰는 기능이라 기본은 꺼져 있고(app.dev-tools.enabled), 켜도 운영자 아이디·비밀번호
+ * (X-Dev-Operator-Id·X-Dev-Operator-Password)가 서버 설정과 같아야 한다. 5번 연속 틀리면 5분 동안 막는다.
+ * 로컬(local 프로필)만 require-access-key=false로 운영자 확인 없이 쓴다.
  */
 @Service
 public class DevToolsService {
 
-    public static final String ACCESS_KEY_HEADER = "X-Dev-Access-Key";
+    public static final String OPERATOR_ID_HEADER = "X-Dev-Operator-Id";
+    public static final String OPERATOR_PASSWORD_HEADER = "X-Dev-Operator-Password";
+    static final String LIMIT_KEY = "dev-operator";
     private static final String PLANNER_TEAM = "경영기획팀";
     private static final String EXECUTIVE_TEAM = "경영진";
 
     private final boolean enabled;
     private final boolean requireAccessKey;
-    private final String accessKey;
+    private final String operatorId;
+    private final String operatorPassword;
+    private final LoginAttemptLimiter limiter;
     private final AppUserRepository users;
     private final SessionTokenStore sessions;
     private final MeService profiles;
 
     public DevToolsService(@Value("${app.dev-tools.enabled:false}") boolean enabled,
                            @Value("${app.dev-tools.require-access-key:true}") boolean requireAccessKey,
-                           @Value("${app.dev-tools.access-key:}") String accessKey,
-                           AppUserRepository users, SessionTokenStore sessions, MeService profiles) {
+                           @Value("${app.dev-tools.operator-id:}") String operatorId,
+                           @Value("${app.dev-tools.operator-password:}") String operatorPassword,
+                           AppUserRepository users, SessionTokenStore sessions, MeService profiles,
+                           LoginAttemptLimiter limiter) {
         this.enabled = enabled;
         this.requireAccessKey = requireAccessKey;
-        this.accessKey = accessKey == null ? "" : accessKey.trim();
+        this.operatorId = operatorId == null ? "" : operatorId.trim();
+        this.operatorPassword = operatorPassword == null ? "" : operatorPassword;
+        this.limiter = limiter;
         this.users = users;
         this.sessions = sessions;
         this.profiles = profiles;
@@ -51,8 +61,8 @@ public class DevToolsService {
 
     /** DB의 활성 사용자 전체. 경영기획팀(조직 없음)을 먼저, 그다음 조직 코드·이메일 순. */
     @Transactional(readOnly = true)
-    public List<Account> accounts(String providedKey) {
-        requireAccess(providedKey);
+    public List<Account> accounts(String providedId, String providedPassword) {
+        requireOperator(providedId, providedPassword);
         return users.findAll().stream()
                 .filter(u -> Boolean.TRUE.equals(u.getActive()))
                 .sorted(Comparator.comparing((AppUser u) -> u.getOrganization() == null ? "" : u.getOrganization().getCode())
@@ -62,8 +72,8 @@ public class DevToolsService {
     }
 
     @Transactional(readOnly = true)
-    public LoginResponse login(String email, String providedKey) {
-        requireAccess(providedKey);
+    public LoginResponse login(String email, String providedId, String providedPassword) {
+        requireOperator(providedId, providedPassword);
         AppUser user = activeUser(email.trim());
         SessionTokenStore.Issued issued = sessions.issue(user.getId());
         return new LoginResponse(issued.token(), issued.expiresAt(), profiles.me(user.getId()));
@@ -88,17 +98,29 @@ public class DevToolsService {
         }
     }
 
-    private void requireAccess(String providedKey) {
+    /** 목적: 운영자 아이디·비밀번호를 확인한다. Args: 요청 헤더의 아이디·비밀번호. Returns: 없음.
+     * Raises: 꺼짐 404, 잠금 LOGIN_LOCKED(429), 불일치 FORBIDDEN(403). Side Effects: 실패 횟수 기록·성공 시 초기화. */
+    private void requireOperator(String providedId, String providedPassword) {
         requireEnabled();
         if (!requireAccessKey) {
             return;
         }
-        // 키를 설정하지 않았으면 누구도 들어올 수 없다(빈 키로 열리지 않게).
-        if (accessKey.isEmpty() || providedKey == null
-                || !MessageDigest.isEqual(accessKey.getBytes(StandardCharsets.UTF_8),
-                providedKey.trim().getBytes(StandardCharsets.UTF_8))) {
+        // 운영자 계정을 설정하지 않았으면 누구도 들어올 수 없다(빈 값으로 열리지 않게).
+        if (operatorId.isEmpty() || operatorPassword.isEmpty()) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
+        if (limiter != null) limiter.checkNotLocked(LIMIT_KEY);
+        boolean idOk = same(operatorId, providedId == null ? "" : providedId.trim());
+        boolean passwordOk = same(operatorPassword, providedPassword == null ? "" : providedPassword);
+        if (!(idOk & passwordOk)) {
+            if (limiter != null) limiter.recordFailure(LIMIT_KEY);
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
+        if (limiter != null) limiter.reset(LIMIT_KEY);
+    }
+
+    private static boolean same(String expected, String provided) {
+        return MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), provided.getBytes(StandardCharsets.UTF_8));
     }
 
     private static String organizationName(AppUser user) {

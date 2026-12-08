@@ -31,11 +31,11 @@ export const DESTINATIONS = [
   { id: 'archive-annual-master', page: 'organizations', place: '연간 취합본', aliases: ['연간취합본'], target: { text: '연간 취합본', tags: 'button' } },
   { id: 'insights-history', page: 'insights', place: '처리 이력', aliases: ['처리이력', '반영완료이력', '추적제외한건', '제외한건'], how: { steps: ['왼쪽 목록 위의 ‘처리 이력’ 탭을 눌러요.', '확인 완료한 건과 추적 제외한 건은 ‘이력 종류’ 드롭다운으로 나눠 볼 수 있어요.'], also: ['insights-exclude'] }, target: { attr: 'insights-history' }, state: 'insights-history' },
   { id: 'insights-exclude', page: 'insights', place: '추적 제외·재개 버튼', aliases: ['추적제외', '추적재개', '제외버튼', '재개버튼', '제외하려면', '제외하는', '제외방법', '재개하려면', '제외'], how: { steps: ['추적 제외 버튼은 상세 카드 우측 상단에 있어요.', '누르면 메모(선택)만 입력하는 창이 열리고, 메모 없이도 저장할 수 있어요.', '제외한 건은 처리 이력 › 추적 제외에서 다시 볼 수 있고, 같은 자리의 ‘추적 재개’로 되돌릴 수 있어요.'], also: ['insights-history'] }, target: { attr: 'insights-action' }, note: '헬퍼는 위치만 안내해요. 추적 제외·재개는 상세 카드에서 직접 눌러 주세요.' },
-  { id: 'insights-evidence', page: 'insights', place: '근거 소명 보기', aliases: ['추적근거', '근거소명', '근거'], how: { steps: ['상세 카드의 ‘근거 소명’ 영역에서 처음 소명과 같은 건으로 확인된 후속 소명을 날짜순으로 볼 수 있어요.'], also: [] }, target: { text: '근거 소명 보기', tags: 'summary' } },
-  { id: 'insights-status', page: 'insights', place: '상태 설명', aliases: ['상태설명', '상태의미'], how: { steps: ['목록 제목 옆 ‘i’에 마우스를 올리거나 키보드로 초점을 주면 상태별 의미가 떠요.'], also: [] }, target: { attr: 'insights-help' } },
-  { id: 'reports-pnl', page: 'reports', place: '손익 참고자료', aliases: ['손익참고자료', '참고자료'], how: { steps: ['보고서 시작 화면의 ‘손익 참고자료’를 펼쳐요.', '기간과 사업부, 비교 대상을 고르면 확정 손익을 비교해 볼 수 있어요.', '보고서 작성 단계에는 영향을 주지 않아요.'], also: [] }, target: { text: '손익 참고자료', tags: 'summary' } },
-  { id: 'reports-template', page: 'reports', place: '내 틀로 시작', aliases: ['내틀로시작', '저장한틀', '저장된틀'], how: { steps: ['‘내 틀로 시작’에서 저장해 둔 틀을 골라 보고서를 시작해요.'], also: ['reports-pdf'] }, target: { text: '내 틀로 시작', tags: 'h2' } },
-  { id: 'reports-pdf', page: 'reports', place: 'PDF에서 틀 만들기', aliases: ['pdf에서틀', 'pdf틀', 'pdf업로드', '보고서업로드'], how: { steps: ['‘PDF에서 틀 만들기’에 보고서 PDF를 올리면 보고서 틀을 만들어요.', '만든 틀은 ‘내 틀로 시작’에서 다시 골라 쓸 수 있어요.'], also: ['reports-template'] }, target: { text: 'PDF에서 틀 만들기', tags: 'h2' } },
+  { id: 'insights-evidence', page: 'insights', place: '근거', aliases: ['추적근거', '근거소명', '근거소명보기'], how: { steps: ['상세 근거 목록의 최초 소명과 후속 소명'], also: [] }, target: { attr: 'insights-evidence' } },
+  { id: 'insights-status', page: 'insights', place: '상태 설명', aliases: ['상태설명', '상태의미'], how: { steps: ['목록 제목 옆 i 클릭 시 상태 설명 표시'], also: [] }, target: { attr: 'insights-help' } },
+  { id: 'reports-pnl', page: 'reports', place: '손익 참고자료', aliases: ['손익참고자료', '참고자료'], how: { steps: ['보고서 시작 화면의 손익 참고자료', '기간, 사업부, 비교 대상 선택'], also: [] }, target: { text: '손익 참고자료', tags: 'summary' } },
+  { id: 'reports-template', page: 'reports', place: '저장한 틀', aliases: ['내틀로시작', '저장한틀', '저장된틀'], how: { steps: ['저장한 틀 선택 후 틀 적용'], also: ['reports-pdf'] }, target: { text: '저장한 틀', tags: 'h2' } },
+  { id: 'reports-pdf', page: 'reports', place: 'PDF 분석', aliases: ['pdf분석', 'pdf에서틀', 'pdf틀', 'pdf업로드', '보고서업로드'], how: { steps: ['PDF 업로드(최대 30MB)', '저장한 틀에서 재사용'], also: ['reports-template'] }, target: { text: 'PDF 분석', tags: 'h2' } },
   { id: 'notifications-list', page: 'notifications', place: '업무 알림', aliases: ['업무알림', '소명회신알림'], target: { text: '', tags: 'main h2' } },
 ]
 
@@ -47,7 +47,7 @@ export const CONTEXTS = {
   annual: { hint: '연도를 선택해 조직별 연간 계획 제출 상태를 확인해요.', asks: ['연간 계획 요청은 어디서 해?', '아카이브는 어디 있어?'] },
   organizations: { hint: '사업부·월·항목을 알려 주면 승인본과 소명 위치를 찾아 드려요.', asks: ['B2B사업부 2024년 4월 공공 SI 검수 소명 어디 있어?', '월별 취합본은 어디 있어?'] },
   insights: { hint: '왼쪽에서 추적 건과 처리 이력을 고르고, 오른쪽에서 근거를 확인해요.', asks: ['처리 이력은 어디 있어?', '추적 근거는 어디 있어?'] },
-  reports: { hint: '시작 화면에서 PDF나 저장한 틀을 고를 수 있어요.', asks: ['손익 참고자료는 어디 있어?', '내 틀로 시작은 어디 있어?'] },
+  reports: { hint: '시작 화면에서 PDF나 저장한 틀을 고를 수 있어요.', asks: ['손익 참고자료는 어디 있어?', '저장한 틀은 어디 있어?'] },
 }
 const DEFAULT_CONTEXT = { hint: '화면 위치를 안내해 드려요. 메뉴 이름이나 찾는 소명을 입력해 보세요.', asks: ['아카이브는 어디 있어?', '손익 참고자료는 어디 있어?'] }
 const ROUTE_GROUPS = { 'monthly-request': 'monthly', calculator: 'monthly', workspace: 'monthly', cell: 'monthly', 'annual-request': 'annual' }
