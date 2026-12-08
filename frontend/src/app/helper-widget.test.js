@@ -7,7 +7,7 @@ import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { useAppStore } from './live-store.js'
 import { helperScreenContext } from './helper-context.js'
-import { helperIntent, helperReadBase } from './helper-assistance.js'
+import { helperIntent, helperReadBase, helperScopeLabel } from './helper-assistance.js'
 
 const widgetUrl = new URL('./HelperWidget.vue', import.meta.url)
 const descriptor = parse(readFileSync(widgetUrl, 'utf8')).descriptor
@@ -160,13 +160,13 @@ async function mountHelper(t, initial = {}) {
       ] }
     }
     if (control.failNext) { control.failNext = false; throw new Error('fixture read failure') }
-    const values = ['OP', 'REVENUE', 'COST'].map(key => ({ key, actual: '1200000000', plan: '1000000000', vsPlanAmount: '200000000' }))
+    const values = control.values || ['OP', 'REVENUE', 'COST'].map(key => ({ key, actual: '1200000000', plan: '1000000000', vsPlanAmount: '200000000' }))
     if (url.pathname === '/api/v1/home/pnl') return { dataStatus: 'CONFIRMED', kpis: values }
     if (url.pathname === '/api/v1/home/division-pnl') return { dataStatus: 'CONFIRMED', included: true, values }
     if (url.pathname === '/api/v1/home/divisions') return { dataStatus: 'CONFIRMED', columns: organizations.map(org => ({
       organization: org, op: '1200000000', revenue: '1200000000', vsPlanAmount: '200000000',
     })) }
-    if (url.pathname === '/api/v1/archive/explanations') return { items: [], years: [2026] }
+    if (url.pathname === '/api/v1/archive/explanations') return control.explanations || { items: [], years: [2026] }
     throw new Error(`unexpected API: ${url.pathname}`)
   }
   const app = renderer.createApp(HelperWidget)
@@ -385,4 +385,70 @@ test('화면이 A에서 B를 거쳐 A로 돌아와도 이전 요청의 늦은 �
   assert.equal(helper.texts('helper-result-title').length, 0)
   await helper.ask('그럼 매출은?')
   assert.equal(helper.lastRead().month, '11')
+})
+
+
+test('손익은 두 자리로 줄여 표시하고 원금액은 바꾸지 않는다', async t => {
+  const helper = await mountHelper(t)
+  const values = [{ key: 'OP', actual: '185707889000', vsPlanAmount: '-7905370000' }]
+  helper.control.values = values
+  await helper.ask('영업이익 알려줘')
+  const display = helper.texts('helper-financial-values').at(-1)
+  assert.match(display, /1,857\.07억 원/)
+  assert.match(display, /1,936\.13억 원/)
+  assert.match(display, /-79\.05억 원/)
+  assert.equal(values[0].actual, '185707889000')
+  assert.equal(values[0].vsPlanAmount, '-7905370000')
+})
+
+test('소명 결과는 세 개로 시작하고 더보기와 접기는 검색을 다시 하지 않는다', async t => {
+  const helper = await mountHelper(t)
+  helper.control.explanations = { years: [2026], items: Array.from({ length: 5 }, (_, index) => ({
+    explanationId: String(index + 1), organizationName: '플랫폼부문', itemName: `조회항목${index + 1}`,
+    year: 2026, submissionMonth: 11, targetMonth: 11, approvedLabel: 'ver11.01', round: 1,
+    scenario: 'ACTUAL', explanation: `소명 원문 ${index + 1}`,
+  })) }
+  await helper.ask('소명 찾아줘')
+  assert.equal(helper.texts('hp-snippet').length, 3)
+  const count = helper.calls.length
+  await helper.click('더보기 (2)')
+  assert.equal(helper.texts('hp-snippet').length, 5)
+  await helper.click('접기')
+  assert.equal(helper.texts('hp-snippet').length, 3)
+  assert.equal(helper.calls.length, count)
+})
+
+test('사용 방법 제목은 같은 화면 이름을 반복하지 않는다', async t => {
+  const helper = await mountHelper(t)
+  await helper.ask('월간 시트 요청 어떻게 해?')
+  assert.doesNotMatch(helper.texts('hp-bubble').at(-1), /월간 시트 요청 작성 › 월간 시트 요청 작성/)
+})
+
+test('헤더 버전은 화면의 공통 버전 표기를 사용한다', () => {
+  assert.equal(helperScopeLabel({year:2026, month:11, versionLabel:'2026-11-01', organizationName:'MNO사업부'}),
+    '2026년 11월 · ver11.01 · MNO사업부')
+})
+
+
+test('가장자리 버튼으로 최소화해도 대화가 유지되고 같은 버튼으로 다시 열린다', async t => {
+  const helper = await mountHelper(t)
+  await helper.ask('현재 기준 알려줘')
+  const answers = helper.texts('hp-bubble')
+  await helper.click('최소화')
+  assert.deepEqual(helper.texts('hp-launch-label'), ['도움말'])
+  await helper.click('도움말')
+  assert.deepEqual(helper.texts('hp-launch-label'), ['최소화'])
+  assert.deepEqual(helper.texts('hp-bubble'), answers)
+})
+
+test('첫 질문 목록도 탭으로 닫고 다시 열 수 있으며 대화와 함께 표시된다', async t => {
+  const helper = await mountHelper(t)
+  assert.ok(helper.texts('helper-question-copy').length)
+  await helper.click('자주 쓰는 질문')
+  assert.equal(helper.texts('helper-question-copy').length, 0)
+  await helper.ask('현재 기준 알려줘')
+  const answers = helper.texts('hp-bubble')
+  await helper.click('자주 쓰는 질문')
+  assert.ok(helper.texts('helper-question-copy').length)
+  assert.deepEqual(helper.texts('hp-bubble'), answers)
 })

@@ -19,7 +19,10 @@ const scope = computed(() => helperScope(route, store, helperScreenContext.value
 const scopeKey = computed(() => helperScopeKey(scope.value))
 const scopeLabel = computed(() => helperScopeLabel(scope.value))
 const shortcuts = computed(() => helperActions(String(route.name || '')))
-const frequentQuestions = computed(() => helperFrequentQuestions(String(route.name || '')))
+const frequentQuestions = computed(() => {
+  const questions = [...shortcuts.value, ...helperFrequentQuestions(String(route.name || ''))]
+  return questions.filter((item, index) => !questions.slice(0, index).some(previous => previous.question === item.question || previous.label === item.label))
+})
 const suggestionsOpen = ref(true)
 const busyVisible = ref(false), lastRead = ref(null), contextChanged = ref(false)
 let activeTurn = null, scopeRevision = 0
@@ -51,13 +54,15 @@ function turnCurrent() {
   return !activeTurn || (activeTurn.revision === scopeRevision && activeTurn.key === scopeKey.value && activeTurn.actor === store.actor?.id)
 }
 
-/** 대화 한 줄을 추가하고 아래로 내린다. 기준 변경 뒤 늦은 응답은 버린다.
+/** 대화 한 줄을 추가하고 새 답변의 시작 부분을 보여 준다. 기준 변경 뒤 늦은 응답은 버린다.
  * Args: item 응답 카드. Returns: Promise<void>. Raises: 없음. Side Effects: 메모리 대화·스크롤 갱신. */
 async function push(item) {
   if (!turnCurrent()) return
-  log.value.push({ id: nextId++, ...item })
+  const id = nextId++
+  log.value.push({ id, ...item })
   await nextTick()
-  if (chat.value) chat.value.scrollTop = chat.value.scrollHeight
+  const message = chat.value?.querySelector?.(`[data-helper-message="${id}"]`)
+  if (message) chat.value.scrollTop += message.getBoundingClientRect().top - chat.value.getBoundingClientRect().top - 16
 }
 async function show() {
   open.value = true
@@ -74,7 +79,7 @@ async function organizations() {
   try {
     if (!store.organizations.length) await store.loadOrganizations()
   } catch { /* 사업부를 모르면 소명 질문은 사업부를 되묻는다 */ }
-  return (store.organizations || []).map(org => ({ id: String(org.id), name: org.name }))
+  return (store.organizations || []).map(org => ({ id: String(org.id), name: org.name, code: org.code }))
 }
 
 /** 화면 안 요소를 ID·등록된 속성·제목으로 찾는다.
@@ -131,20 +136,23 @@ async function go(dest) {
   if (!sameLocation(dest.page, dest.query)) await router.push({ name: dest.page, query: dest.query })
   if (ticket !== generation) return
   requestHelperTarget({ page: dest.page, id: dest.id, ...(dest.params || {}) })
-  if (matchMedia('(max-width: 900px)').matches) open.value = false
-  const found = await focusTarget(dest.target, ticket)
-  if (!found && dest.target && ticket === generation) push({ kind: 'text', text: '화면은 열었지만 해당 위치를 찾지 못했어요. 화면 위쪽부터 확인해 주세요.' })
+  open.value = false
+  const found = dest.target ? await focusTarget(dest.target, ticket) : true
+  if (!found && dest.target && ticket === generation) {
+    open.value = true
+    await push({ kind: 'text', text: '화면은 열었지만 해당 위치를 찾지 못했어요. 화면 위쪽부터 확인해 주세요.' })
+  }
 }
 
 const destById = id => DESTINATIONS.find(dest => dest.id === id)
 function destinationReply(dest) {
   const pageTitle = contextFor(dest.page).title
-  push({ kind: 'place', path: `${pageTitle}${dest.target || !dest.place ? ' › ' + dest.place : ''}`, label: `${dest.place} 위치로 이동`, dest, note: dest.note || '' })
+  push({ kind: 'place', path: pageTitle === dest.place || !dest.place ? pageTitle : `${pageTitle} › ${dest.place}`, label: `${dest.place} 위치로 이동`, dest, note: dest.note || '' })
 }
 /** 등록된 절차 설명(짧은 문장들)과 바로가기. 바로가기는 화면 이동·펼치기·포커스까지만 한다. */
 function procedureReply(dest) {
   const buttons = [dest, ...(dest.how.also || []).map(destById).filter(Boolean)].map(item => ({ label: `${item.place} 위치로 이동`, dest: item }))
-  push({ kind: 'procedure', title: `${contextFor(dest.page).title} › ${dest.place}`, steps: dest.how.steps, buttons, note: dest.note || '' })
+  push({ kind: 'procedure', title: contextFor(dest.page).title === dest.place ? dest.place : `${contextFor(dest.page).title} › ${dest.place}`, steps: dest.how.steps, buttons, note: dest.note || '' })
 }
 /** 수치 질문은 기존 API로 읽고 반영 판정은 근거 화면에 연결한다.
  * Args: kind 질문 종류, text 원문. Returns: Promise<void>. Raises: 조회 오류. Side Effects: 읽기 요청·대화 갱신. */
@@ -456,75 +464,80 @@ function submit() { if (busy.value || !input.value.trim()) return; const text = 
 <template>
   <!-- 가장자리의 도움말 탭에서 기존 오버레이 패널을 연다. -->
   <Transition name="hp-launch-motion">
-  <button v-show="!open" ref="launcher" class="hp-launch" type="button" aria-controls="sheetfridge-helper" :aria-expanded="open" aria-label="셀장고 헬퍼 열기" title="셀장고 헬퍼" @click="show"><svg class="hp-launch-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 2-2.5 2-2.5 4M12 16v1"/></svg><span class="hp-launch-label">도움말</span></button>
+  <button ref="launcher" class="hp-launch" type="button" aria-controls="sheetfridge-helper" :aria-expanded="open" :aria-label="open ? '헬퍼 최소화' : '셀장고 헬퍼 열기'" :title="open ? '최소화' : '셀장고 헬퍼'" @click="open ? hide() : show()"><svg class="hp-launch-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 2-2.5 2-2.5 4M12 16v1"/></svg><span class="hp-launch-label">{{ open ? '최소화' : '도움말' }}</span></button>
   </Transition>
   <Transition name="hp-panel-motion">
   <aside v-show="open" id="sheetfridge-helper" ref="panel" class="hp-panel" role="complementary" aria-labelledby="hp-title">
-    <div class="hp-head"><div><h2 id="hp-title">셀장고 헬퍼</h2><p>{{ context.title }}</p></div><button class="hp-close" type="button" aria-label="헬퍼 닫기" @click="hide"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg></button></div>
-    <div v-if="scopeLabel" class="helper-context-strip"><span>{{ scopeLabel }}</span><small v-if="contextChanged" class="helper-context-note">현재 기준이 변경되었습니다</small></div>
-    <div v-if="!suggestionsOpen" class="helper-shortcuts" aria-label="현재 화면 도움">
-      <button v-for="action in shortcuts" :key="action.label" type="button" class="hp-quick" :disabled="busy" @click="answer(action.question)">{{ action.label }}</button>
+    <div class="hp-head"><div class="helper-heading"><div class="helper-title-row"><h2 id="hp-title">셀장고 헬퍼</h2><span v-if="scopeLabel" class="helper-header-basis" :title="scopeLabel + (contextChanged ? ' · 현재 기준이 변경되었습니다' : '')">{{ scopeLabel }}</span><span v-if="contextChanged" class="helper-context-note sr-only" role="status">현재 기준이 변경되었습니다</span></div><p>{{ context.title }}</p></div></div>
+    <div class="helper-question-toolbar">
+      <button id="helper-frequent-title" type="button" class="helper-question-toggle" :class="{'is-active':suggestionsOpen}" :aria-expanded="suggestionsOpen" aria-controls="helper-frequent-questions" @click="suggestionsOpen=!suggestionsOpen">자주 쓰는 질문</button>
     </div>
     <section v-if="suggestionsOpen" id="helper-frequent-questions" class="helper-suggestions" aria-labelledby="helper-frequent-title">
-      <div class="helper-suggestions-heading"><strong id="helper-frequent-title">자주 쓰는 질문</strong><button v-if="log.length" type="button" class="helper-suggestions-close" aria-label="대화로 돌아가기" title="대화로 돌아가기" @click="suggestionsOpen=false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+
       <div class="helper-question-grid">
         <button v-for="action in frequentQuestions" :key="action.label" type="button" class="helper-question" :disabled="busy" @click="answer(action.question)">
-          <span class="helper-question-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path :d="action.icon"/></svg></span>
-          <span class="helper-question-copy"><strong>{{ action.label }}</strong><span>{{ action.description }}</span></span>
+          <span class="helper-question-copy"><strong>{{ action.label }}</strong></span>
         </button>
       </div>
     </section>
-    <div v-show="!suggestionsOpen" ref="chat" class="hp-chat" role="log" :aria-hidden="suggestionsOpen" :aria-live="suggestionsOpen ? 'off' : 'polite'" aria-label="안내 대화">
+    <div ref="chat" class="hp-chat" role="log" aria-live="polite" aria-label="안내 대화">
       <template v-for="item in log" :key="item.id">
-        <div v-if="item.kind === 'user'" class="hp-bubble hp-user">{{ item.text }}</div>
-        <div v-else-if="item.kind === 'text'" class="hp-bubble">{{ item.text }}</div>
-        <div v-else-if="item.kind === 'basis'" class="hp-bubble helper-result"><b class="helper-result-title">{{ item.title }}</b><p>{{ item.text }}</p></div>
-        <div v-else-if="item.kind === 'help'" class="hp-bubble">{{ item.text }}<div class="helper-empty-actions"><button v-for="action in item.actions" :key="action.label" class="hp-quick" type="button" :disabled="busy" @click="answer(action.question)">{{ action.label }}</button></div></div>
-        <div v-else-if="item.kind === 'error'" class="hp-bubble helper-result" data-state="error"><p>{{ item.text }}</p><small v-if="item.basis" class="helper-result-basis">{{ item.basis }}</small><div v-if="item.retry" class="helper-empty-actions"><button class="hp-go" type="button" :disabled="busy" @click="answer(item.retry)">다시 시도</button></div></div>
-        <div v-else-if="item.kind === 'data'" class="hp-bubble helper-result">
+        <div v-if="item.kind === 'user'" :data-helper-message="item.id" class="hp-bubble hp-user">{{ item.text }}</div>
+        <div v-else-if="item.kind === 'text'" :data-helper-message="item.id" class="hp-bubble">{{ item.text }}</div>
+        <div v-else-if="item.kind === 'basis'" :data-helper-message="item.id" class="hp-bubble helper-result"><b class="helper-result-title">{{ item.title }}</b><p>{{ item.text }}</p></div>
+        <div v-else-if="item.kind === 'help'" :data-helper-message="item.id" class="hp-bubble">{{ item.text }}<div class="helper-empty-actions"><button v-for="action in item.actions" :key="action.label" class="hp-quick" type="button" :disabled="busy" @click="answer(action.question)">{{ action.label }}</button></div></div>
+        <div v-else-if="item.kind === 'error'" :data-helper-message="item.id" class="hp-bubble helper-result" data-state="error"><p>{{ item.text }}</p><small v-if="item.basis" class="helper-result-basis">{{ item.basis }}</small><div v-if="item.retry" class="helper-empty-actions"><button class="hp-go" type="button" :disabled="busy" @click="answer(item.retry)">다시 시도</button></div></div>
+        <div v-else-if="item.kind === 'data'" :data-helper-message="item.id" class="hp-bubble helper-result">
           <b class="helper-result-title">{{ item.title }}</b>
           <small class="helper-result-basis">{{ item.basis }}</small>
-          <div v-if="item.metrics?.length" class="helper-metrics" :class="{'helper-metrics-pnl':item.queryKind === 'pnl'}">
-            <div v-for="metric in item.queryKind === 'pnl' ? item.metrics.slice(0,1) : item.metrics" :key="metric.label" class="helper-metric" :class="metric.tone ? 'is-' + metric.tone : ''"><span>{{ metric.label }}</span><strong :title="metric.raw != null ? metric.raw + '원' : undefined">{{ metric.value }}</strong></div>
+          <dl v-if="item.queryKind === 'pnl' && item.metrics?.length" class="helper-financial-values">
+            <div v-for="metric in item.metrics" :key="metric.label" :class="metric.tone ? 'is-' + metric.tone : ''"><dt>{{ metric.label }}</dt><dd :title="metric.raw != null ? metric.raw + '원' : undefined">{{ metric.value }}</dd></div>
+          </dl>
+          <div v-else-if="item.metrics?.length" class="helper-metrics helper-progress-metrics">
+            <div v-for="metric in item.metrics" :key="metric.label" class="helper-metric"><span>{{ metric.label }}</span><strong>{{ metric.value }}</strong></div>
           </div>
-          <p v-if="item.description">{{ item.description }}</p>
-          <div v-if="item.rows?.length" class="helper-data-table" role="region" :aria-label="item.title + ' 비교표'" tabindex="0">
-            <table><thead><tr><th v-for="column in item.columns" :key="column.key" scope="col" :class="{numeric:column.numeric}">{{ column.label }}</th><th v-if="item.queryKind === 'progress'" scope="col">상세</th></tr></thead>
-              <tbody><tr v-for="(row, index) in item.rows" :key="row.organizationId || index"><td v-for="column in item.columns" :key="column.key" :class="[{numeric:column.numeric},column.key === 'diff' ? 'is-' + row.tone : '']" :title="row.raw?.[column.key] != null ? row.raw[column.key] + '원' : undefined">{{ row[column.key] }}</td><td v-if="item.queryKind === 'progress'"><button type="button" class="hp-go" :aria-label="row.name + ' 제출 현황 열기'" @click="go(progressDestination(item,row))">열기</button></td></tr></tbody>
-            </table>
-          </div>
+          <p v-if="item.description" class="helper-result-description">{{ item.description }}</p>
+          <ul v-if="item.queryKind === 'progress' && item.rows?.length" class="helper-progress-list" :aria-label="item.title">
+            <li v-for="row in item.rows" :key="row.organizationId">
+              <button type="button" class="helper-progress-row" :aria-label="row.name + ' 제출 현황 열기'" @click="go(progressDestination(item,row))">
+                <span class="helper-progress-line"><strong>{{ row.name }}</strong><span class="helper-progress-status" :data-tone="row.tone">{{ row.status }}</span></span>
+                <span class="helper-progress-due">회신 기한 <time>{{ row.due }}</time></span>
+              </button>
+            </li>
+          </ul>
           <div class="helper-empty-actions">
             <template v-if="item.queryKind === 'pnl'"><button type="button" class="hp-go" :disabled="busy" @click="relatedExplanations(item)">관련 소명</button><button type="button" class="hp-go" @click="go(destById('home-summary'))">현재 손익 화면</button></template>
             <button v-else type="button" class="hp-go" @click="go({page:item.queryScope.requestType==='ANNUAL_PLAN'?'annual':'monthly',id:'helper-period',params:item.queryScope})">진행 현황 열기</button>
           </div>
         </div>
-        <div v-else-if="item.kind === 'place'" class="hp-bubble"><b>{{ item.path }}</b><div class="hp-result"><button type="button" class="hp-go" @click="go(item.dest)">{{ item.label }} →</button></div><small v-if="item.note" class="hp-more">{{ item.note }}</small></div>
-        <div v-else-if="item.kind === 'procedure'" class="hp-bubble"><b>{{ item.title }}</b>
+        <div v-else-if="item.kind === 'place'" :data-helper-message="item.id" class="hp-bubble"><b>{{ item.path }}</b><div class="hp-result"><button type="button" class="hp-go" @click="go(item.dest)">{{ item.label }}</button></div><small v-if="item.note" class="hp-more">{{ item.note }}</small></div>
+        <div v-else-if="item.kind === 'procedure'" :data-helper-message="item.id" class="hp-bubble"><b>{{ item.title }}</b>
           <ol class="hp-steps"><li v-for="step in item.steps" :key="step">{{ step }}</li></ol>
-          <div class="hp-result"><button v-for="button in item.buttons" :key="button.label" type="button" class="hp-go" @click="go(button.dest)">{{ button.label }} →</button></div>
+          <div class="hp-result"><button v-for="button in item.buttons" :key="button.label" type="button" class="hp-go" @click="go(button.dest)">{{ button.label }}</button></div>
           <small v-if="item.note" class="hp-more">{{ item.note }}</small></div>
-        <div v-else-if="item.kind === 'places'" class="hp-bubble">{{ item.text }}
-          <div class="hp-result"><button v-for="button in item.buttons" :key="button.label" type="button" class="hp-go" @click="go(button.dest)">{{ button.label }} →</button></div></div>
-        <div v-else-if="item.kind === 'candidates'" class="hp-bubble">{{ item.text }}<div class="hp-choices"><button v-for="candidate in item.candidates" :key="candidate.word" type="button" class="hp-quick" :disabled="busy" @click="chooseCandidate(item, candidate)">‘{{ candidate.word }}’로 찾기 ({{ candidate.count }}건)</button></div></div>
-        <div v-else-if="item.kind === 'orgchoice'" class="hp-bubble">{{ item.text }}<div class="hp-choices"><button v-for="org in item.orgs" :key="org.id" type="button" class="hp-quick" :disabled="busy" @click="chooseOrg(item, org)">{{ org.name }}</button></div></div>
-        <div v-else-if="item.kind === 'readchoice'" class="hp-bubble">{{ item.text }}<div class="hp-choices"><button v-for="org in item.orgs" :key="org.id" type="button" class="hp-quick" :disabled="busy" @click="chooseReadOrganization(item, org)">{{ org.name }}</button></div></div>
-        <div v-else-if="item.kind === 'yearchoice'" class="hp-bubble">{{ item.text }}<small v-if="item.conditions" class="hp-cond">조건 · {{ item.conditions }}</small><div class="hp-choices"><button v-for="year in item.years" :key="year" type="button" class="hp-quick" :disabled="busy" @click="chooseYear(item, year)">{{ year }}년</button></div></div>
-        <div v-else-if="item.kind === 'monthchoice'" class="hp-bubble">{{ item.text }}<div class="hp-choices"><button v-for="month in 12" :key="month" type="button" class="hp-quick" :disabled="busy" @click="chooseMonth(item, month)">{{ month }}월</button></div></div>
-        <div v-else-if="item.kind === 'emptysearch'" class="hp-bubble">{{ item.text }}<small class="hp-cond">{{ item.conditions }}</small><div class="helper-empty-actions"><button type="button" class="hp-quick" :disabled="busy" @click="changeSearch(item,'org')">조직 바꾸기</button><button type="button" class="hp-quick" :disabled="busy" @click="changeSearch(item,'month')">월 바꾸기</button></div></div>
-        <div v-else-if="item.kind === 'hits'" class="hp-bubble">{{ item.text }}<small v-if="item.conditions" class="hp-cond">조건 · {{ item.conditions }}</small>
-          <div v-for="hit in item.items" :key="hit.explanationId" class="hp-result">
+        <div v-else-if="item.kind === 'places'" :data-helper-message="item.id" class="hp-bubble">{{ item.text }}
+          <div class="hp-result"><button v-for="button in item.buttons" :key="button.label" type="button" class="hp-go" @click="go(button.dest)">{{ button.label }}</button></div></div>
+        <div v-else-if="item.kind === 'candidates'" :data-helper-message="item.id" class="hp-bubble">{{ item.text }}<div class="hp-choices"><button v-for="candidate in item.candidates" :key="candidate.word" type="button" class="hp-quick" :disabled="busy" @click="chooseCandidate(item, candidate)">‘{{ candidate.word }}’로 찾기 ({{ candidate.count }}건)</button></div></div>
+        <div v-else-if="item.kind === 'orgchoice'" :data-helper-message="item.id" class="hp-bubble">{{ item.text }}<div class="hp-choices"><button v-for="org in item.orgs" :key="org.id" type="button" class="hp-quick" :disabled="busy" @click="chooseOrg(item, org)">{{ org.name }}<small v-if="org.code" class="helper-org-code">{{ org.code }}</small></button></div></div>
+        <div v-else-if="item.kind === 'readchoice'" :data-helper-message="item.id" class="hp-bubble">{{ item.text }}<div class="hp-choices"><button v-for="org in item.orgs" :key="org.id" type="button" class="hp-quick" :disabled="busy" @click="chooseReadOrganization(item, org)">{{ org.name }}<small v-if="org.code" class="helper-org-code">{{ org.code }}</small></button></div></div>
+        <div v-else-if="item.kind === 'yearchoice'" :data-helper-message="item.id" class="hp-bubble">{{ item.text }}<small v-if="item.conditions" class="hp-cond">조건 · {{ item.conditions }}</small><div class="hp-choices"><button v-for="year in item.years" :key="year" type="button" class="hp-quick" :disabled="busy" @click="chooseYear(item, year)">{{ year }}년</button></div></div>
+        <div v-else-if="item.kind === 'monthchoice'" :data-helper-message="item.id" class="hp-bubble">{{ item.text }}<div class="hp-choices"><button v-for="month in 12" :key="month" type="button" class="hp-quick" :disabled="busy" @click="chooseMonth(item, month)">{{ month }}월</button></div></div>
+        <div v-else-if="item.kind === 'emptysearch'" :data-helper-message="item.id" class="hp-bubble">{{ item.text }}<small class="hp-cond">{{ item.conditions }}</small><div class="helper-empty-actions"><button type="button" class="hp-quick" :disabled="busy" @click="changeSearch(item,'org')">조직 바꾸기</button><button type="button" class="hp-quick" :disabled="busy" @click="changeSearch(item,'month')">월 바꾸기</button></div></div>
+        <div v-else-if="item.kind === 'hits'" :data-helper-message="item.id" class="hp-bubble">{{ item.text }}<small v-if="item.conditions" class="hp-cond">조건 · {{ item.conditions }}</small>
+          <div v-for="hit in item.items.slice(0, item.expanded ? item.items.length : 3)" :key="hit.explanationId" class="hp-result">
             <p><b>{{ hit.organizationName }} · {{ hit.itemName }}</b></p>
             <small>{{ hitPath(hit) }} · {{ hitTarget(hit) }} 소명</small>
             <small>{{ hitRound(hit) }}</small>
             <small class="hp-snippet">“{{ hit.explanation }}”</small>
-            <button type="button" class="hp-go" :aria-label="`${hit.organizationName} ${hit.year}년 ${hit.submissionMonth}월 ${hit.itemName} 소명 위치로 이동`" @click="go(hitDestination(hit))">소명 위치로 이동 →</button>
+            <button type="button" class="hp-go" :aria-label="`${hit.organizationName} ${hit.year}년 ${hit.submissionMonth}월 ${hit.itemName} 소명 위치로 이동`" @click="go(hitDestination(hit))">소명 위치로 이동</button>
           </div>
+          <button v-if="item.items.length > 3" type="button" class="helper-results-toggle" :aria-expanded="!!item.expanded" @click="item.expanded=!item.expanded">{{ item.expanded ? '접기' : '더보기 (' + (item.items.length - 3) + ')' }}</button>
           <small v-if="item.truncated" class="hp-more">결과가 많아 일부만 보여 드려요. 연월이나 항목명을 더 적어 주세요.</small>
         </div>
       </template>
       <p v-if="busyVisible" class="hp-busy" role="status">확인하고 있습니다…</p>
     </div>
-    <button v-if="log.length" type="button" class="helper-question-toggle" :class="{'is-active':suggestionsOpen}" :aria-expanded="suggestionsOpen" aria-controls="helper-frequent-questions" @click="suggestionsOpen=!suggestionsOpen"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>{{ suggestionsOpen ? '대화로 돌아가기' : '자주 쓰는 질문 보기' }}</button>
+
     <form class="hp-compose" @submit.prevent="submit">
       <input ref="query" v-model="input" required maxlength="150" aria-label="업무 질문" placeholder="조회하거나 필요한 도움을 물어보세요" autocomplete="off" :aria-busy="busy">
       <button class="hp-send" type="submit" :disabled="busy || !input.trim()">보내기</button>
