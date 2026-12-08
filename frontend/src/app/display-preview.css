@@ -1,7 +1,6 @@
 /* Remove card shadows, preserving surfaces, status colors, and focus outlines. */
 #app :is(.card, .rs-card, .rs-panel, .mg-notification, .org-request-card,
-  .reply-card, .mg-reply, .insight-signal, .preview-report, .workspace-composer,
-  .goal-card, .progress-card, .analysis-area, .work-detail, .org-work-content,
+  .reply-card, .mg-reply, .insight-signal,
   .lp-role-visual, .lp-request-example, .lp-final-card),
 #app .lp-ai-visual-report > div,
 #app .lp-final-grid > span { box-shadow:none !important; }

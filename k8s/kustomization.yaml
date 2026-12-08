@@ -9,7 +9,6 @@ labels:
 resources:
   - backend.yaml
   - ai.yaml
-  - ai-agent.yaml
   - goal-agent.yaml
   - frontend.yaml
   - ingress.yaml

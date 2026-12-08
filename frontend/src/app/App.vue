@@ -18,18 +18,6 @@ const ManagementPanels = defineAsyncComponent(() => import('./LiveManagementPane
 const ReportPanel = defineAsyncComponent(() => import('./LiveReportPanel.vue'))
 const InsightPage = defineAsyncComponent(() => import('../insight/components/InsightPage.vue'))
 import { useInsightSummary } from '../insight/source/use-insight.js'
-/** 목표 의사결정 화면을 해당 메뉴 진입 시 불러온다.
- * Args: 없음. Returns: Vue 컴포넌트 모듈 Promise.
- * Raises: 모듈 로드 오류. Side Effects: 화면 코드 지연 로드.
- */
-function loadDecisionAgentPanel() { return import('./LiveDecisionAgentPanel.vue') }
-const DecisionAgentPanel = defineAsyncComponent(loadDecisionAgentPanel)
-/** 조직의 개선 검토·실행 화면을 진입 시 불러온다.
- * Args: 없음. Returns: Vue 모듈 Promise. Raises: 모듈 로드 오류.
- * Side Effects: 화면 코드 지연 로드.
- */
-function loadOrgImprovementPanel() { return import('./OrgImprovementPanel.vue') }
-const OrgImprovementPanel = defineAsyncComponent(loadOrgImprovementPanel)
 import { seoulPeriod } from './domain.js'
 import { pageTitles, homeOf } from './router.js'
 import FeedbackToast from './FeedbackToast.vue'
@@ -78,18 +66,17 @@ async function localSignIn(account) {
 
 const plannerMenus = [{ id: 'notifications', label: '알림 모아보기' }, { id: 'home', label: '전사 손익 현황' }, { id: 'monthly', label: '월간 시트 관리' }, { id: 'annual', label: '연간 계획 관리' }, { id: 'organizations', label: '아카이브' }]
 const aiMenu = ref(null), aiMenuOpen = ref(false)
-const aiPages = ['insights', 'reports', 'decision-agent']
+const aiPages = ['insights', 'reports']
 const aiMenuModel = computed(() => [
   {label:'소명 추적 에이전트',command:()=>navigate('insights')},
   {label:'보고서 자료 생성 에이전트',command:()=>navigate('reports')},
-  {label:'목표 의사결정 에이전트',command:()=>navigate('decision-agent')},
 ])
 watch(page,()=>aiMenu.value?.hide())
 // 로그아웃은 이름 영역을 눌러 여는 프로필 메뉴 안에 둔다. 누르면 기존 확인 대화상자를 연다.
 const userMenu = ref(null), userMenuOpen = ref(false)
 const userMenuModel = [{ id: 'logout', command: () => logoutDialog.value?.showModal() }]
 watch(page,()=>userMenu.value?.hide())
-const orgMenus = [{ id: 'org-requests', label: '요청함', icon: 'inbox' }, { id: 'org-improvements', label: '개선 검토·실행 과제' }, { id: 'org-history', label: '제출 이력 관리', icon: 'history' }]
+const orgMenus = [{ id: 'org-requests', label: '요청함', icon: 'inbox' }, { id: 'org-history', label: '제출 이력 관리', icon: 'history' }]
 /** 소명 추적 에이전트 화면에서만 인증된 기획자의 배지 데이터를 요청한다.
  * Args: 없음. Returns: 활성 사용자 ID 또는 null. Raises: 없음.
  * Side Effects: 없음; Agent 등 다른 화면의 진입으로 인사이트 API를 호출하지 않는다.
@@ -250,9 +237,7 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
     <main id="main-content" class="main-content" :class="{ 'home-overview': page === 'home', 'notifications-overview': page === 'notifications' }" tabindex="-1">
       <p v-if="store.error" class="notice error" role="alert">{{ store.error }}</p><p v-if="store.busy" class="sr-only" role="status"><span data-copy-key="shellText.text016">{{ copy.shellText.text016 }}</span></p>
       <HomePanel v-if="page === 'home'" @navigate="navigate" />
-      <DecisionAgentPanel v-else-if="page === 'decision-agent'" />
       <MonthlyPanel v-else-if="monthlyPages.includes(page)" :page="page" @navigate="navigate" />
-      <OrgImprovementPanel v-else-if="page === 'org-improvements'" />
       <OrgPanel v-else-if="page.startsWith('org-')" :page="page" @navigate="navigate" />
       <InsightPage v-else-if="page==='insights'" @navigate="navigate" />
       <ReportPanel v-else-if="page==='reports'" /><ManagementPanels v-else :page="page" @navigate="navigate" />
