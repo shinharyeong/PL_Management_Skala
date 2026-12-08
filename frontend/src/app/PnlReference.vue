@@ -33,7 +33,7 @@ const signed = value => value == null ? '—' : (signOf(value) > 0 ? '+' : '') +
 const rateText = value => value == null ? '—' : (signOf(value) > 0 ? '+' : '') + value + '%'
 const tone = value => signOf(value) > 0 ? 'up' : signOf(value) < 0 ? 'down' : ''
 const kst = value => value ? new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value)) : ''
-const masterText = item => item.label + (item.createdAt ? ` · 확정 ${kst(item.createdAt)}` : '')
+const masterText = item => item.label + (item.createdAt ? ` (확정 ${kst(item.createdAt)})` : '')
 
 async function api(path) { return store.api(path, { signal: controller.signal }) }
 
@@ -50,7 +50,7 @@ async function initialize() {
     }
     ready.value = true
   } catch (cause) {
-    if (cause?.name !== 'AbortError') initError.value = '손익 참고자료를 준비하지 못했습니다. 다시 펼쳐 주세요.'
+    if (cause?.name !== 'AbortError') initError.value = '손익 참고자료 초기 조회 실패(다시 펼쳐 재시도 가능)'
   }
 }
 
@@ -96,8 +96,8 @@ async function loadMasters() {
 
 const versionReady = computed(() => form.code !== 'MASTER' || (mastersState.value === 'ready' && form.baseMaster && form.targetMaster && form.baseMaster !== form.targetMaster))
 const missingText = (label, aggregateResult, grain, year, kind) => aggregateResult.none
-  ? `${label} 자료가 없습니다.`
-  : `확정 ${kind === 'PLAN' ? '계획' : '실적'} 부족 · ${label}의 ${year}년 ${aggregateResult.missing.map(month => `${month}월`).join(', ')} 확정 ${kind === 'PLAN' ? '계획' : '실적'}이 없어 비교하지 않습니다.`
+  ? `${label}에 비교 가능한 확정 ${kind === 'PLAN' ? '계획' : '실적'} 값 없음`
+  : `${label}: ${year}년 ${aggregateResult.missing.map(month => `${month}월`).join(', ')} 확정 ${kind === 'PLAN' ? '계획' : '실적'} 값 부족으로 비교 불가`
 
 /** 조건으로 기준·비교 값을 읽어 표를 만든다. 늦게 도착한 이전 조건의 응답은 버린다. */
 async function run() {
@@ -131,7 +131,7 @@ async function run() {
   } catch (cause) {
     if (my !== runSeq || cause?.name === 'AbortError') return
     state.value = 'error'; result.value = null
-    loadError.value = '손익 자료를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.'
+    loadError.value = '손익 자료 조회 실패(잠시 후 재조회 필요)'
   }
 }
 
@@ -157,9 +157,9 @@ function pickMaster(which, id) {
 
 <template>
   <details class="rs-card rs-ref" @toggle="onToggle">
-    <summary><span class="rs-ref-title">손익 참고자료</span><span class="rs-ref-sub">확정 손익을 기간·사업부별로 비교해 봅니다. 보고서 작성 단계에는 영향을 주지 않습니다.</span></summary>
+    <summary><span class="rs-ref-title">손익 참고자료</span></summary>
     <p v-if="initError" class="rs-ref-note bad" role="alert">{{ initError }}</p>
-    <div v-else-if="!ready" class="rs-ref-note" role="status">불러오는 중…</div>
+    <div v-else-if="!ready" class="rs-ref-note" role="status">조회 중…</div>
     <template v-else>
       <div class="rs-ref-controls">
         <label>조회 범위<select v-model="form.scope"><option value="ALL">전사</option><option v-for="org in orgs" :key="org.id" :value="String(org.id)">{{ org.name }}</option></select></label>
@@ -179,16 +179,16 @@ function pickMaster(which, id) {
           <label>비교 마스터<select :value="form.targetMaster" @change="pickMaster('targetMaster', $event.target.value)"><option v-for="item in masters" :key="item.id" :value="item.id" :disabled="item.id === form.baseMaster">{{ masterText(item) }}</option></select></label>
         </template>
       </div>
-      <p v-if="!masterEnabled" class="rs-ref-hint">분기·연간 실적은 월별 확정본을 합산한 값이라 비교할 마스터 버전이 없습니다. 마스터 버전 비교는 월간에서 할 수 있습니다.</p>
-      <p v-if="form.code === 'MASTER' && mastersState === 'loading'" class="rs-ref-note" role="status">마스터 버전을 불러오는 중…</p>
-      <p v-else-if="form.code === 'MASTER' && mastersState === 'error'" class="rs-ref-note bad" role="alert">마스터 버전 목록을 불러오지 못했습니다.</p>
-      <p v-else-if="form.code === 'MASTER' && mastersState === 'ready' && masters.length < 2" class="rs-ref-note" role="status">{{ periodLabel(form.grain, form.year, form.period) }}에는 확정 마스터가 {{ masters.length ? '하나뿐이라' : '없어' }} 버전 비교를 할 수 없습니다.</p>
+      <p v-if="!masterEnabled" class="rs-ref-hint">분기와 연간 값은 월별 확정본 합산. 마스터 버전 비교는 월간만 가능</p>
+      <p v-if="form.code === 'MASTER' && mastersState === 'loading'" class="rs-ref-note" role="status">마스터 버전 조회 중…</p>
+      <p v-else-if="form.code === 'MASTER' && mastersState === 'error'" class="rs-ref-note bad" role="alert">확정 마스터 목록 조회 실패. 비교 기간 또는 비교 대상 변경 후 재조회 가능</p>
+      <p v-else-if="form.code === 'MASTER' && mastersState === 'ready' && masters.length < 2" class="rs-ref-note" role="status">{{ periodLabel(form.grain, form.year, form.period) }} 확정 마스터 {{ masters.length }}개(버전 비교에 2개 이상 필요)</p>
 
       <section class="rs-ref-result" aria-live="polite">
-        <div class="rs-ref-head"><h3>손익 비교</h3><span>{{ scopeName }} · 단위 억원</span></div>
+        <div class="rs-ref-head"><h3>손익 비교</h3><span>{{ scopeName }}(단위: 억원)</span></div>
         <p v-if="state === 'loading'" class="rs-ref-note" role="status"><span class="rs-ref-spin" aria-hidden="true"></span>조회 중…</p>
-        <p v-else-if="state === 'error'" class="rs-ref-note bad" role="alert">{{ loadError }} <button type="button" class="rs-btn ghost rs-ref-retry" @click="run">다시 조회</button></p>
-        <p v-else-if="result?.empty" class="rs-ref-note" role="status">선택한 범위·기간에 확정 손익 자료가 없습니다. 확정 마스터가 만들어지기 전이거나 이 조직이 그 달 제출 대상이 아닙니다.</p>
+        <p v-else-if="state === 'error'" class="rs-ref-note bad" role="alert">{{ loadError }} <button type="button" class="rs-btn ghost rs-ref-retry" @click="run">재조회</button></p>
+        <p v-else-if="result?.empty" class="rs-ref-note" role="status">선택한 범위와 기간에 비교 가능한 확정 손익 값 없음</p>
         <template v-else-if="result && state === 'ready'">
           <div class="rs-ref-table" tabindex="0" role="region" aria-label="손익 비교 표">
             <table>
@@ -197,7 +197,7 @@ function pickMaster(which, id) {
             </table>
           </div>
           <p v-for="note in result.notes" :key="note" class="rs-ref-note warn" role="status">{{ note }}</p>
-          <div v-if="result.lines.length" class="rs-ref-summary"><h4>주요 변동</h4><p v-for="line in result.lines" :key="line">{{ line }}</p><small>표의 숫자로만 만든 문장입니다. 원인은 소명·근거 자료에서 확인해 주세요.</small></div>
+          <div v-if="result.lines.length" class="rs-ref-summary"><h4>주요 변동</h4><p v-for="line in result.lines" :key="line">{{ line }}</p></div>
         </template>
       </section>
     </template>

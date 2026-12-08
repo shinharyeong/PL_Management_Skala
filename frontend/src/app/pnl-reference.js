@@ -128,21 +128,21 @@ export function describeChanges(rows, money, targetLabel) {
   if (METRICS.some(([key]) => by[key]?.diff == null)) return []
   const move = row => {
     const s = signOf(row.diff)
-    if (s === 0) return `${row.name}은 변동이 없습니다`
+    if (s === 0) return `${row.name} 변동 없음`
     const amount = money(String(row.diff).replace(/^-/, ''))
     // 차이율 부호는 차이율 값 자체를 따른다(반올림해 0.0이면 부호 없음: 표와 같은 표기)
-    return `${row.name}은 ${amount}억원 ${s > 0 ? '늘었습니다' : '줄었습니다'}${row.rate == null ? '' : `(${signOf(row.rate) > 0 ? '+' : ''}${row.rate}%)`}`
+    return `${row.name} ${amount}억원 ${s > 0 ? '증가' : '감소'}${row.rate == null ? '' : `(${signOf(row.rate) > 0 ? '+' : ''}${row.rate}%)`}`
   }
-  const lines = [`${targetLabel}과 비교하면 ${move(by.OP)}.`, `${move(by.REVENUE)}. ${move(by.COST)}.`]
+  const lines = [`${targetLabel} 대비 ${move(by.OP)}`, `${move(by.REVENUE)}, ${move(by.COST)}`]
   const revenue = signOf(by.REVENUE.diff), cost = signOf(by.COST.diff), op = signOf(by.OP.diff)
-  const opText = op > 0 ? '영업이익이 늘었습니다' : '영업이익이 줄었습니다'
+  const opText = op > 0 ? '영업이익 증가' : '영업이익 감소'
   if (op !== 0) {
-    if (revenue > 0 && cost > 0) lines.push(op > 0 ? '매출 증가액이 영업비용 증가액보다 커서 영업이익이 늘었습니다.' : '영업비용 증가액이 매출 증가액보다 커서 영업이익이 줄었습니다.')
-    else if (revenue < 0 && cost < 0) lines.push(op > 0 ? '영업비용 감소액이 매출 감소액보다 커서 영업이익이 늘었습니다.' : '매출 감소액이 영업비용 감소액보다 커서 영업이익이 줄었습니다.')
-    else if (revenue > 0 && cost < 0) lines.push('매출은 늘고 영업비용은 줄어 영업이익이 늘었습니다.')
-    else if (revenue < 0 && cost > 0) lines.push('매출은 줄고 영업비용은 늘어 영업이익이 줄었습니다.')
-    else if (revenue === 0 && cost !== 0) lines.push(`매출 변동 없이 영업비용이 ${cost > 0 ? '늘어' : '줄어'} ${opText}.`)
-    else if (cost === 0 && revenue !== 0) lines.push(`영업비용 변동 없이 매출이 ${revenue > 0 ? '늘어' : '줄어'} ${opText}.`)
+    if (revenue > 0 && cost > 0) lines.push(op > 0 ? '매출 증가액이 영업비용 증가액보다 큼(영업이익 증가)' : '영업비용 증가액이 매출 증가액보다 큼(영업이익 감소)')
+    else if (revenue < 0 && cost < 0) lines.push(op > 0 ? '영업비용 감소액이 매출 감소액보다 큼(영업이익 증가)' : '매출 감소액이 영업비용 감소액보다 큼(영업이익 감소)')
+    else if (revenue > 0 && cost < 0) lines.push('매출 증가와 영업비용 감소로 영업이익 증가')
+    else if (revenue < 0 && cost > 0) lines.push('매출 감소와 영업비용 증가로 영업이익 감소')
+    else if (revenue === 0 && cost !== 0) lines.push(`매출 변동 없음, 영업비용 ${cost > 0 ? '증가' : '감소'}로 ${opText}`)
+    else if (cost === 0 && revenue !== 0) lines.push(`영업비용 변동 없음, 매출 ${revenue > 0 ? '증가' : '감소'}로 ${opText}`)
   }
   return lines
 }

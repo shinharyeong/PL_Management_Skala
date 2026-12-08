@@ -32,26 +32,25 @@ function onFile(event) { take(event.target.files?.[0]); event.target.value = '' 
 <template>
   <div class="rs-start">
     <section class="rs-card">
-      <div><div class="rs-eyebrow">방법 ①</div><h2>PDF에서 틀 만들기</h2><p>숫자를 가린 PDF를 올리면 제목·표·차트·문장을 찾아 블록으로 나눕니다. 최대 30MB입니다.</p></div>
+      <div><h2>PDF 분석</h2><p>분석 시 숫자 가림 처리</p></div>
       <div v-if="working" class="rs-drop rs-working" role="status" aria-live="polite">
         <span class="rs-spinner" aria-hidden="true"></span>
-        <b>{{ uploading ? 'PDF를 올리고 있어요' : '보고서 구성 요소를 나누는 중이에요.' }}</b>
-        <small>분석이 끝나면 구성 확인 단계로 넘어갑니다.</small>
+        <b>{{ uploading ? 'PDF 업로드 중' : 'PDF 분석 중' }}</b>
         <div class="rs-progress" aria-hidden="true"><i></i></div>
       </div>
-      <div v-else class="rs-drop" :class="{ over }" role="button" tabindex="0" aria-label="분석할 PDF 올리기"
+      <div v-else class="rs-drop" :class="{ over }" role="button" tabindex="0" aria-label="PDF 업로드"
         @click="fileInput?.click()" @keydown.enter.prevent="fileInput?.click()" @keydown.space.prevent="fileInput?.click()"
         @dragover.prevent="over = true" @dragleave="over = false" @drop.prevent="onDrop">
-        <b>PDF를 여기에 놓거나 눌러서 고르기</b><small>.pdf · 30MB 이하</small>
+        <b>PDF 업로드</b><small>PDF 파일(30MB 이하)</small>
         <input ref="fileInput" type="file" accept=".pdf,application/pdf" hidden :disabled="busy" @change="onFile" />
       </div>
       <div v-if="job && !working" class="rs-row"><span>분석 상태</span><span :class="jobClass">{{ jobLabel }}</span>
         <button type="button" class="rs-btn ghost" :disabled="busy" @click="emit('refresh')">상태 새로고침</button>
-        <small v-if="job.status === 'FAILED'" class="rs-cap" style="flex-basis:100%">분석에 실패했어요. ‘상태 새로고침’으로 한 번 더 확인하고, 그래도 같으면 PDF를 다시 올려 주세요.</small></div>
+        <small v-if="job.status === 'FAILED'" class="rs-cap" style="flex-basis:100%">PDF 분석 실패. 상태 새로고침 후에도 실패하면 PDF 재업로드 필요</small></div>
     </section>
 
     <section class="rs-card">
-      <div><div class="rs-eyebrow">방법 ②</div><h2>내 틀로 시작</h2><p>저장해 둔 틀을 불러와 이어서 만듭니다. 안 쓰는 틀은 보관함으로 치워 둘 수 있어요.</p></div>
+      <div><h2>저장한 틀</h2></div>
       <div class="rs-seg" role="group" aria-label="틀 목록 보기">
         <button type="button" :class="{ on: !archivedView }" :aria-pressed="!archivedView" :disabled="busy" @click="setView('active')">사용 중</button>
         <button type="button" :class="{ on: archivedView }" :aria-pressed="archivedView" :disabled="busy" @click="setView('archived')">보관함</button>
@@ -69,9 +68,9 @@ function onFile(event) { take(event.target.files?.[0]); event.target.value = '' 
           </template>
         </span>
       </div>
-      <p v-if="!shown.length" class="rs-cap">{{ templates.length ? '검색 결과가 없습니다.' : archivedView ? '보관함이 비어 있어요.' : '저장된 자료 틀이 없습니다.' }}</p>
+      <p v-if="!shown.length" class="rs-cap">{{ templates.length ? '검색 결과 없음' : archivedView ? '보관된 틀 없음' : '저장한 틀 없음' }}</p>
       <button v-if="hasMore" type="button" class="rs-btn ghost" :disabled="busy" @click="emit('more')">더 보기</button>
-      <button type="button" class="rs-btn" :disabled="busy || !chosen" @click="emit('load', chosen)">이 틀로 시작</button>
+      <button type="button" class="rs-btn" :disabled="busy || !chosen" @click="emit('load', chosen)">틀 적용</button>
     </section>
     <!-- 두 시작 카드 아래 전체 너비 영역(예: 손익 참고자료). 카드와 같은 격자 안이라 너비·여백이 맞는다 -->
     <div v-if="$slots.default" class="rs-start-wide"><slot /></div>

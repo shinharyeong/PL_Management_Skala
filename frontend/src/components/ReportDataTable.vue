@@ -28,7 +28,7 @@ function columnPassThrough(column) {
     <PColumn v-for="(_,index) in model.width" :key="index" :field="`cells.${index}`" :pt="columnPassThrough(index)">
       <template #body="{ data: row }">{{ reportCell(row.cells[index]) }}</template>
     </PColumn>
-    <template #empty>조회된 데이터가 없습니다.</template>
+    <template #empty>조회 결과 없음</template>
   </PDataTable>
 </template>
 
