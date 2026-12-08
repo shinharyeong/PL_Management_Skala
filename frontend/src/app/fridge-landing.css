@@ -23,7 +23,7 @@
   radial-gradient(40% 30% at 85% 10%,rgba(47,214,123,.08),transparent 70%);z-index:0}
 main{position:relative;z-index:1}
 
-.nav{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:22px;padding:8px 8px 8px 18px;border-radius:16px;background:rgba(255,255,255,.82);border:1px solid var(--line);box-shadow:var(--shadow);backdrop-filter:blur(10px);max-width:calc(100vw - 24px)}
+.nav{position:fixed;top:16px;right:24px;z-index:20;display:flex;align-items:center;gap:22px;padding:8px 8px 8px 18px;border-radius:16px;background:rgba(255,255,255,.82);border:1px solid var(--line);box-shadow:var(--shadow);backdrop-filter:blur(10px);max-width:calc(100vw - 24px)}
 .logo{display:block;height:30px;width:auto;flex-shrink:0} /* 앱과 같은 로고(sheetfridge-logo-transparent.svg) */
 .ticker{min-width:150px;font-size:14px;color:var(--ink);white-space:nowrap;overflow:hidden}
 .ticker i{color:var(--green);font-style:normal;margin-right:6px}
@@ -139,7 +139,7 @@ h1,h2,h3,p{margin:0}
 }
 /* 모바일 */
 @media (max-width:768px){
-  .nav{gap:12px;padding:6px 6px 6px 12px;top:10px}
+  .nav{gap:12px;padding:6px 6px 6px 12px;top:10px;right:12px}
   .ticker{min-width:0;font-size:13px}
   .scene{padding:96px 20px 64px}
   .hero{padding-bottom:10vh}
