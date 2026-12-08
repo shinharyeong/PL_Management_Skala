@@ -124,7 +124,7 @@ function navigate(id, query) { router.push(query && typeof query === 'object' &&
  */
 function focusMain() { document.getElementById('main-content')?.focus() }
 watch(page, async value => {
-  document.title = value === 'landing' ? '셀장고 · 숫자와 이유를, 한곳에' : `${pageTitles[value] || '로그인'} · 경영팀을 부탁해`
+  document.title = value === 'landing' ? '셀장고 · 경영기획 관리·조회 에이전트' : `${pageTitles[value] || '로그인'} · 경영팀을 부탁해`
   await nextTick()
   window.scrollTo({ top: 0 })
   const heading = document.querySelector('main h1')
