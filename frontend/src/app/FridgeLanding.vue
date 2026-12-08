@@ -85,9 +85,14 @@ function watchScenes() {
   }), { threshold: .45 })
   page.value.querySelectorAll('.scene').forEach(s => io.observe(s))
   cleanups.push(() => { io.disconnect(); clearInterval(typing) })
-  // 기능 목록: 누른 항목만 밝게 펼친다
+  // 기능 목록: 누른 항목만 밝게 펼치고 오른쪽 화면을 바꾼다
   const items = [...page.value.querySelectorAll('#feat li')]
-  items.forEach(li => li.addEventListener('click', () => items.forEach(x => x.classList.toggle('on', x === li))))
+  const shot = page.value.querySelector('#feat-shot')
+  items.forEach(li => li.addEventListener('click', () => {
+    items.forEach(x => x.classList.toggle('on', x === li))
+    // 누른 기능의 실제 화면 캡처(시연용 합성 데이터)로 바꾼다
+    if (shot && li.dataset.shot) { shot.src = `/assets/landing/${li.dataset.shot}.png`; shot.alt = li.dataset.label || '' }
+  }))
 }
 
 onMounted(async () => {
@@ -135,7 +140,8 @@ onUnmounted(() => {
       <div class="voxel" aria-hidden="true"><div class="voxel-grid" id="voxel"></div></div>
       <div class="hero-copy">
         <span class="pill-eyebrow">경영기획 손익 관리 · 경영팀을 부탁해</span>
-        <h1>숫자와 이유를, 한곳에.<br><em>셀장고</em>와 함께 이번 달 마감을</h1>
+        <h1>숫자와 그 이유를, 한곳에.</h1>
+        <p class="hero-sub">조직별 엑셀 취합부터 Gap 소명, 전사 손익 확정까지<br><em>셀장고</em>에서 한 흐름으로 마감합니다.</p>
         <div class="ctas"><a class="btn primary" href="#/login" @click.prevent="start">셀장고 시작하기 <span aria-hidden="true">↗</span></a><a class="btn ghost" href="#/" @click.prevent="explore">서비스 살펴보기</a></div>
       </div>
       <div class="mouse" aria-hidden="true"></div>
@@ -147,12 +153,6 @@ onUnmounted(() => {
       <div class="wordmark reveal"><b>셀</b>장고</div>
     </section>
 
-    <section class="scene center" data-name="쌓인 소명">
-      <p class="muted reveal" style="font-size:18px">2024년부터 지금까지, 10개 조직</p>
-      <h2 class="lead reveal" style="margin-top:14px">차이마다 남긴 이유</h2>
-      <div class="big-num reveal">6,173건</div>
-      <p class="reveal" style="color:var(--ink-3);font-size:15px">계획과 실적이 어긋난 셀마다 담당자가 쓴 소명입니다. (수치는 시연 데이터 기준 예시)</p>
-    </section>
 
     <section class="scene center" data-name="함께 쓰는 업무">
       <span class="eyebrow reveal">문제 정의</span>
@@ -168,11 +168,11 @@ onUnmounted(() => {
       <span class="eyebrow reveal">월간 마감</span>
       <h2 class="lead reveal" style="margin-top:12px">매달의 손익 관리, 흐름은 더 단순하게.</h2>
       <div class="timeline reveal">
-        <div class="step top" style="left:10%"><span class="eyebrow">단계 01</span><h3>제출 요청</h3><p class="muted">조직마다 기한과 양식을 한 번에</p></div>
-        <div class="step bot" style="left:30%"><span class="eyebrow">단계 02</span><h3>엑셀 제출</h3><p class="muted">올리면 바로 셀 단위로 읽어 둡니다</p></div>
-        <div class="step top" style="left:50%"><span class="eyebrow">단계 03</span><h3>Gap 비교</h3><p class="muted">계획·직전 추정과 다른 셀만 골라</p></div>
+        <div class="step top" style="left:10%"><span class="eyebrow">단계 01</span><h3>제출 요청</h3><p class="muted">대상 조직에 기한과 양식을 한 번에 보냅니다</p></div>
+        <div class="step bot" style="left:30%"><span class="eyebrow">단계 02</span><h3>엑셀 제출</h3><p class="muted">올리면 바로 셀 단위로 읽고 검증합니다</p></div>
+        <div class="step top" style="left:50%"><span class="eyebrow">단계 03</span><h3>Gap 비교</h3><p class="muted">계획·전월 추정과 달라진 셀만 골라 봅니다</p></div>
         <div class="step bot" style="left:70%"><span class="eyebrow">단계 04</span><h3>소명·검토</h3><p class="muted">이유를 받고 승인하거나 되묻습니다</p></div>
-        <div class="step top" style="left:90%"><span class="eyebrow">단계 05</span><h3>전사 손익</h3><p class="muted">확정본이 홈 숫자로 바로 반영</p></div>
+        <div class="step top" style="left:90%"><span class="eyebrow">단계 05</span><h3>전사 손익</h3><p class="muted">승인한 제출본이 취합본과 홈에 반영됩니다</p></div>
       </div>
     </section>
 
@@ -182,41 +182,22 @@ onUnmounted(() => {
           <span class="eyebrow">솔루션</span>
           <h2 class="lead" style="font-size:34px;margin-top:10px">기능과 이용 흐름</h2>
           <ol class="feat" id="feat">
-            <li class="on"><small>01</small><div><h3>전사 손익 현황</h3><p>매출·영업비용·영업이익을 계획 대비로 한눈에 보고, 사업부별 손익과 원인 Top 3까지 이어서 봅니다.</p></div></li>
-            <li><small>02</small><div><h3>월간 관리</h3><p>조직별 제출 상태와 Gap 셀을 탭으로 열어 소명을 검토합니다.</p></div></li>
-            <li><small>03</small><div><h3>연간 계획</h3><p>다음 해 계획을 받고 확정본을 관리합니다.</p></div></li>
-            <li><small>04</small><div><h3>AI 보고서</h3><p>쌓인 이유를 근거로 손익 보고 자료를 정리합니다.</p></div></li>
+            <li class="on" data-shot="home" data-label="전사 손익 현황 화면"><small>01</small><div><h3>전사 손익 현황</h3><p>매출·영업비용·영업이익을 계획과 전월 추정에 비교하고, 손익 흐름과 이번 달 마감 진행을 한 화면에서 봅니다.</p></div></li>
+            <li data-shot="monthly" data-label="월간 관리 화면"><small>02</small><div><h3>월간 관리 · Gap 소명</h3><p>조직별 제출 상태를 확인하고, 기준을 넘은 Gap 셀에 소명을 요청해 수락하거나 다시 묻습니다.</p></div></li>
+            <li data-shot="annual" data-label="연간 계획 화면"><small>03</small><div><h3>연간 계획</h3><p>조직별 연간 계획을 받아 승인하고, 월간 비교의 기준이 될 계획을 확정합니다.</p></div></li>
+            <li data-shot="notifications" data-label="알림 모아보기 화면"><small>04</small><div><h3>알림 모아보기</h3><p>제출·소명 도착·기한 경과를 날짜별로 모아 보고, 누르면 해당 조직의 검토 화면으로 바로 이동합니다.</p></div></li>
+            <li data-shot="ai" data-label="목표 의사결정 Agent 화면"><small>05</small><div><h3>AI Agent</h3><p>확정 숫자와 수락된 소명을 근거로 보고서를 채우고, 소명 속 약속을 추적하고, 경영 판단을 한 장으로 정리합니다.</p></div></li>
+            <li data-shot="pl-agent" data-label="경영진 P&amp;L Agent 화면"><small>06</small><div><h3>경영진 P&amp;L Agent</h3><p>경영진은 로그인하면 손익·조직·수락 소명을 잇는 관계도와 대화창으로 바로 묻고 확인합니다. 조회 전용입니다.</p></div></li>
           </ol>
         </div>
-        <div class="app" aria-label="전사 손익 현황 화면 예시">
-          <div class="app-top"><i></i><i></i><i></i></div>
-          <div class="app-grid">
-            <div class="tile hero-tile"><small>매출</small><b>8,883.34</b><span class="chip"><span class="down">-55.50</span> 계획 대비</span></div>
-            <div class="tile"><small>영업비용</small><b>7,026.26</b><span class="chip"><span class="up">+23.54</span> 계획 대비</span></div>
-            <div class="tile"><small>영업이익</small><b>1,857.07</b><span class="chip"><span class="down">-79.05</span> 계획 대비</span></div>
-            <div class="rows">
-              <div class="row head"><span>손익 항목</span><span>11월 실적</span><span>계획 대비</span><span>차이율</span></div>
-              <div class="row"><span>매출</span><span>8,883.34</span><span class="down">-55.50</span><span class="down">-0.6%</span></div>
-              <div class="row"><span>기본료</span><span>6,938.08</span><span class="down">-13.55</span><span class="down">-0.2%</span></div>
-              <div class="row"><span>영업비용</span><span>7,026.26</span><span class="up">+23.54</span><span class="up">0.3%</span></div>
-              <div class="row" style="border:0"><span>영업이익</span><span>1,857.07</span><span class="down">-79.05</span><span class="down">-4.1%</span></div>
-            </div>
-          </div>
-        </div>
+        <figure class="shot">
+          <div class="shot-top"><i></i><i></i><i></i></div>
+          <img id="feat-shot" src="/assets/landing/home.png" alt="전사 손익 현황 화면" width="1440" height="900" loading="lazy">
+          <figcaption>시연용 합성 데이터 화면</figcaption>
+        </figure>
       </div>
     </section>
 
-    <section class="scene" data-name="만든 사람들">
-      <span class="eyebrow">팀</span>
-      <h2 class="lead" style="margin-top:10px">경영팀을 부탁해</h2>
-      <div class="team">
-        <div class="member"><div class="photo">A</div><div><h3>이름<em>PM</em></h3><p class="muted">요구사항·일정 관리</p></div></div>
-        <div class="member"><div class="photo">B</div><div><h3>이름<em>Frontend</em></h3><p class="muted">화면 설계와 구현</p></div></div>
-        <div class="member"><div class="photo">C</div><div><h3>이름<em>Backend</em></h3><p class="muted">API와 데이터 구조</p></div></div>
-        <div class="member"><div class="photo">D</div><div><h3>이름<em>AI</em></h3><p class="muted">에이전트와 보고서</p></div></div>
-        <div class="member"><div class="photo">E</div><div><h3>이름<em>Infra</em></h3><p class="muted">배포와 운영</p></div></div>
-      </div>
-    </section>
     <div class="dots" id="dots" aria-hidden="true"></div>
   </main>
   <div ref="exit" class="fl-exit" aria-hidden="true"></div>
