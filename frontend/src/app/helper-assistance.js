@@ -1,3 +1,4 @@
+import { versionLabel } from './presentation.js'
 import { parseExplanationQuery, asksHow, followUpFrom, isLeadingFollowUp } from './helper-guide.js'
 
 /** 화면에서 명시적으로 선택한 업무 기준만 헬퍼에 전달한다.
@@ -35,7 +36,7 @@ export function helperScopeLabel(scope) {
   if (scope.requestType === 'ANNUAL_PLAN') parts.push('연간 계획')
   else if (scope.page === 'organizations' && scope.period === 'YEAR') parts.push(scope.annualMasterId ? '연간 확정 계획' : '연간 계획')
   else if (scope.period === 'YEAR') parts.push('연간 전망')
-  if (scope.versionLabel) parts.push(scope.versionLabel)
+  if (scope.versionLabel) parts.push(versionLabel(scope.versionLabel))
   if (scope.organizationName) parts.push(scope.organizationName)
   return parts.join(' · ')
 }
