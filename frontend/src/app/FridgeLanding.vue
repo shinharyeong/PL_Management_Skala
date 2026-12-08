@@ -171,7 +171,7 @@ onUnmounted(() => {
 
 
     <section class="scene center" data-name="누가 쓰나요">
-      <h2 class="lead reveal" style="line-height:1.35">조직 담당자, 경영기획팀, 경영진이<br>같은 숫자를 봅니다.</h2>
+      <h2 class="lead reveal" style="line-height:1.35">조직, 기획팀, 경영진을 잇는 곳</h2>
       <div class="sides reveal">
         <div class="side"><h3>조직 담당자</h3><p class="muted">요청받은 시트를 올리고, <br>달라진 숫자에 이유를 적습니다.</p></div>
         <div class="link"><div class="node">제출·소명</div></div>
