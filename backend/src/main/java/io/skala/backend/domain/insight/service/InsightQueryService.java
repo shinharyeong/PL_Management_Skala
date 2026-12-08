@@ -45,18 +45,21 @@ public class InsightQueryService {
                     + "WHERE ar.status='DONE' ORDER BY ap.year DESC,aq.month DESC,am.seq DESC,ar.id DESC LIMIT 1)";
     /** 확인이 끝난 상태(신호 개수에서 뺀다) */
     static final String FINAL_STATUSES = "('REFLECTED','NORMALIZED')";
-    /** 담당자가 추적 제외한 건(가장 최근 결정이 EXCLUDE)은 후속 확인 대상·건수·질문 초안에서 뺀다. 신호 별칭 s 가 있는 질의에 붙인다. */
-    static final String NOT_EXCLUDED = " AND coalesce((SELECT d.action FROM insight_track_decision d WHERE d.track_key = s.group_key ORDER BY d.id DESC LIMIT 1), 'RESUME') <> 'EXCLUDE' ";
+    /** 담당자가 추적 제외하거나 확인 완료한 건(가장 최근 결정이 EXCLUDE·COMPLETE)은 후속 확인 대상·건수·질문 초안에서 뺀다. 신호 별칭 s 가 있는 질의에 붙인다. */
+    static final String NOT_EXCLUDED = " AND coalesce((SELECT d.action FROM insight_track_decision d WHERE d.track_key = s.group_key ORDER BY d.id DESC LIMIT 1), 'RESUME') NOT IN ('EXCLUDE', 'COMPLETE') ";
     /** 신호 s 의 가장 최근 담당자 결정을 dec_* 열로 붙인다. */
     static final String LATEST_DECISION = " LEFT JOIN LATERAL (SELECT d.action AS dec_action, d.memo AS dec_memo, u.name AS dec_by, d.decided_at AS dec_at "
-            + "FROM insight_track_decision d JOIN app_user u ON u.id = d.decided_by WHERE s.window_key = 'track' AND d.track_key = s.group_key ORDER BY d.id DESC LIMIT 1) dec ON true ";
-    /** 기간 필터: 추적 건이 약속한 기간(소명한 기준 월 ~ 약속한 대상 월)이 [기준 월 - (N-1)개월, 기준 월]과 겹치면 보인다. 기준 월 = 실행한 마스터의 월.
+            + "FROM insight_track_decision d JOIN app_user u ON u.id = d.decided_by WHERE s.window_key = 'track' AND d.track_key = s.group_key ORDER BY d.id DESC LIMIT 1) dec ON true "
+            + " LEFT JOIN LATERAL (SELECT t.title AS custom_title FROM insight_track_title t WHERE s.window_key = 'track' AND t.track_key = s.group_key ORDER BY t.id DESC LIMIT 1) ctt ON true ";
+    /** 기간 필터: 추적 건이 약속한 기간(소명한 기준 월 ~ 약속한 대상 월)이 [이번 달 - (N-1)개월, 이번 달]과 겹치면 보인다. 이번 달 = 오늘 기준(한국 시간).
      * 확인 구간(first_month~last_month)은 약속 월부터 지금까지 늘 이어지므로 기간 필터에 쓰지 않는다(오래된 약속이 모든 기간에 뜨는 문제).
      * 저장된 약속(track_json.claim)이 없는 옛 신호만 first_month~last_month 로 대신한다. 필터는 AI 를 다시 부르지 않는다. */
     private static final String PERIOD = " AND to_date(coalesce(s.track_json->'claim'->>'baseMonth', to_char(s.first_month, 'YYYY-MM')), 'YYYY-MM') <= w.asof "
             + "AND to_date(coalesce(s.track_json->'claim'->>'targetMonth', to_char(s.last_month, 'YYYY-MM')), 'YYYY-MM') >= w.start ";
-    private static final String WINDOW_CTE = "WITH w AS (SELECT make_date(p.year, q.month, 1) AS asof, CASE WHEN ?::int IS NULL THEN make_date(p.year, 1, 1) "
-            + "ELSE (make_date(p.year, q.month, 1) - make_interval(months => ?::int - 1))::date END AS start FROM insight_analysis_run r "
+    /** 기간(최근 N개월)의 기준 = 오늘이 속한 달(한국 시간). 마스터 월은 어느 분석 결과를 볼지 고르는 데만 쓰고 기간 기준으로 쓰지 않는다. */
+    private static final String TODAY_MONTH = "date_trunc('month', (now() AT TIME ZONE 'Asia/Seoul'))::date";
+    private static final String WINDOW_CTE = "WITH w AS (SELECT " + TODAY_MONTH + " AS asof, make_date(p.year, q.month, 1) AS master_month, CASE WHEN ?::int IS NULL THEN date_trunc('year', " + TODAY_MONTH + ")::date "
+            + "ELSE (" + TODAY_MONTH + " - make_interval(months => ?::int - 1))::date END AS start FROM insight_analysis_run r "
             + "JOIN master_version mv ON mv.id = r.master_id JOIN submission_request q ON q.id = mv.request_id JOIN annual_plan p ON p.id = q.annual_plan_id "
             + "WHERE r.id = " + CURRENT_RUN + ") ";
 
@@ -67,17 +70,17 @@ public class InsightQueryService {
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
 
-    /** 기간 키: Nm(최근 N개월, 2~12. 화면의 '최근 1년'은 12m) · year(올해 전체). 기본은 6m. */
+    /** 기간 키: Nm(최근 N개월, 1~12. 화면의 '최근 1년'은 12m) · year(올해 전체). 기본은 6m. */
     static String window(String period) {
         String key = period == null ? "6m" : period;
-        if (key.equals("year") || key.matches("([2-9]|1[0-2])m")) return key;
-        throw new BusinessException(ErrorCode.INVALID_REQUEST, "기간은 2m~12m 또는 year 여야 합니다.");
+        if (key.equals("year") || key.matches("([1-9]|1[0-2])m")) return key;
+        throw new BusinessException(ErrorCode.INVALID_REQUEST, "기간은 1m~12m 또는 year 여야 합니다.");
     }
 
     public Summary summary(AuthenticatedUser user, String period) {
         user.requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
         Integer n = monthsOf(window(period));
-        List<Map<String, Object>> rows = jdbc.queryForList(WINDOW_CTE + "SELECT r.master_id, to_char(w.asof, 'YYYY-MM') AS m, "
+        List<Map<String, Object>> rows = jdbc.queryForList(WINDOW_CTE + "SELECT r.master_id, to_char(w.master_month, 'YYYY-MM') AS m, "
                 + "(SELECT count(*) FROM insight_signal s WHERE s.run_id = r.id AND s.window_key = 'track' AND s.status NOT IN " + FINAL_STATUSES + PERIOD + NOT_EXCLUDED + ") AS n "
                 + "FROM insight_analysis_run r CROSS JOIN w WHERE r.id = " + CURRENT_RUN, n, n);
         if (rows.isEmpty()) {
@@ -132,14 +135,14 @@ public class InsightQueryService {
         user.requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
         Integer n = monthsOf(window(period));
         String run = masterId == null ? CURRENT_RUN : "(SELECT id FROM insight_analysis_run WHERE status = 'DONE' AND master_id = " + masterId.longValue() + " ORDER BY id DESC LIMIT 1)";
-        return jdbc.queryForList(WINDOW_CTE.replace(CURRENT_RUN, run) + "SELECT s.*, dec.dec_action, dec.dec_memo, dec.dec_by, dec.dec_at FROM insight_signal s CROSS JOIN w " + LATEST_DECISION + "WHERE s.window_key = 'track' AND s.run_id = " + run + PERIOD
+        return jdbc.queryForList(WINDOW_CTE.replace(CURRENT_RUN, run) + "SELECT s.*, ctt.custom_title, dec.dec_action, dec.dec_memo, dec.dec_by, dec.dec_at FROM insight_signal s CROSS JOIN w " + LATEST_DECISION + "WHERE s.window_key = 'track' AND s.run_id = " + run + PERIOD
                         + "ORDER BY (s.status IN " + FINAL_STATUSES + "), (s.status = 'WAITING'), abs(s.impact_won) DESC NULLS LAST, s.id", n, n)
                 .stream().map(this::card).toList();
     }
 
     public SignalDetail signal(AuthenticatedUser user, long id) {
         user.requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT s.*, dec.dec_action, dec.dec_memo, dec.dec_by, dec.dec_at FROM insight_signal s " + LATEST_DECISION + "WHERE s.id = ?", id);
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT s.*, ctt.custom_title, dec.dec_action, dec.dec_memo, dec.dec_by, dec.dec_at FROM insight_signal s " + LATEST_DECISION + "WHERE s.id = ?", id);
         if (rows.isEmpty()) {
             throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
         }
@@ -217,7 +220,8 @@ public class InsightQueryService {
         return new SignalCard(id, (String) row.get("signal_type"), (String) row.get("status"), (String) row.get("title"), tags,
                 (String) row.get("org_summary"), impact == null ? null : new Impact((String) row.get("impact_kind"), impact.toString()),
                 ((Number) row.get("months_count")).intValue(), row.get("dec_action") == null ? null
-                : new Decision((String) row.get("dec_action"), (String) row.get("dec_memo"), (String) row.get("dec_by"), String.valueOf(row.get("dec_at"))));
+                : new Decision((String) row.get("dec_action"), (String) row.get("dec_memo"), (String) row.get("dec_by"), String.valueOf(row.get("dec_at"))),
+                (String) row.get("custom_title"));
     }
 
     /** 목적: 한 추적 건의 담당자 결정 이력을 최신순으로 읽는다. 재개 후에도 이전 결정이 남아 있다.

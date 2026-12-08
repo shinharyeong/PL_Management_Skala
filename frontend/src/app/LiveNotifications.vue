@@ -10,7 +10,7 @@ const type=ref('ALL'),page=ref(null),loading=ref(false),error=ref('')
 const readPage=ref(null),readLoading=ref(false),readError=ref(''),readOpen=ref(false),content=ref(null),dock=ref(null),dockStyle=ref({})
 const types={ALL:'전체',SUBMISSION:'제출',REPLY:'소명 도착',OVERDUE:'기한 경과'}
 const firstGroup=computed(()=>page.value?.groups?.[0])
-const tones={ALL:'gray',SUBMISSION:'blue',REPLY:'purple',OVERDUE:'red'}
+const tones={ALL:'gray',SUBMISSION:'green',REPLY:'blue',OVERDUE:'red'}
 let generation=0,readGeneration=0,refreshTimer,observer
 function alignDock(){
  if(!content.value)return
@@ -34,7 +34,7 @@ function query(read,cursor){
 async function load(more=false,quiet=false){
  const g=++generation,cursor=more?page.value?.nextCursor:null
  loading.value=true;error.value=''
- if(!more&&!quiet)page.value=null
+ // 탭을 바꿔도 이전 목록을 둔 채 새 목록으로 바꾼다(스켈레톤은 처음 열 때만).
  try{
   const result=await store.api(query(false,cursor))
   if(g!==generation)return
@@ -51,14 +51,14 @@ async function loadRead(more=false,quiet=false){
   readPage.value={...result,groups:more?mergeNotificationGroups(readPage.value?.groups||[],result.groups):result.groups}
  }catch(e){if(g===readGeneration&&!quiet)readError.value=e.message}finally{if(g===readGeneration)readLoading.value=false}
 }
-watch(type,()=>{readPage.value=null;readOpen.value=false;load();loadRead()},{immediate:true})
+watch(type,()=>{readOpen.value=false;load();loadRead()},{immediate:true})
 async function openNotification(item){
  await store.run(async()=>{
   const query=item.link?.query||{}
   store.activeOrg=query.organizationId||item.organization?.id||''
   const request=query.requestId?await store.api('/api/v1/submission-requests/'+query.requestId):null
   store.notificationTarget={...query,organizationId:store.activeOrg,year:request?.request.year,month:request?.request.month}
-  const annual=request?.request.type==='ANNUAL_PLAN'||item.link?.path?.includes('annual-plan')
+  const annual=request?.request.type==='ANNUAL_PLAN'||item.link?.path==='/annual'
   // 알림의 요청 연월을 그대로 연다. 달이 바뀌어도 지난달 요청으로 이동한다(#130).
   if(request?.request.year&&request?.request.month)store.monthlyPeriod={year:request.request.year,month:request.request.month}
   if(!annual)await store.loadMonthly()
@@ -83,7 +83,7 @@ async function archiveNotification(item){
   <div class="mg-tabs" role="group" aria-label="알림 유형"><button v-for="(label,key) in types" :key="key" class="btn" :class="[type===key?'primary':'','mg-type-'+tones[key]]" :aria-pressed="type===key" @click="type=key">{{label}} {{page?.typeCounts[key]??'—'}}</button></div>
 
  </div>
- <div class="notification-card-list" tabindex="0" role="region" aria-label="미보관 알림 목록">
+ <div class="notification-card-list" :class="{'is-refreshing':loading&&page}" :aria-busy="loading" tabindex="0" role="region" aria-label="미보관 알림 목록">
  <p v-if="error" class="notice error" role="alert">{{error}}</p><p v-if="loading" class="sr-only" role="status"><span data-copy-key="notificationText.text004">{{ copy.notificationText.text004 }}</span></p><div v-if="loading && !page" class="task-card-grid task-unread-grid" aria-hidden="true"><div v-for="n in 4" :key="n" class="card skeleton-card notification-skeleton"><span class="skeleton-line" style="width:40%" /><span class="skeleton-line" style="width:85%" /><span class="skeleton-line" style="width:25%" /></div></div>
  <section v-for="(group,index) in page?.groups" :key="group.date" class="mg-notification-group">
   <div v-if="index>0" class="notification-date-heading"><h2>{{notificationDate(group.date)}}</h2><span>{{group.items.length}}건</span><span class="notification-date-line" aria-hidden="true"></span></div>
@@ -120,6 +120,9 @@ async function archiveNotification(item){
 
 .notification-inbox-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px 24px; flex-wrap:wrap; }
 .notification-inbox-toolbar .notification-date-heading { flex-shrink:0; margin:0; }
+.notification-card-list { transition:opacity .2s ease-out; }
+.notification-card-list.is-refreshing { opacity:.6; }
+@media (prefers-reduced-motion: reduce) { .notification-card-list { transition:none; } }
 .notification-inbox-toolbar .mg-tabs { margin-left:auto; justify-content:flex-end; }
 @media(max-width:760px) {
  .notification-inbox-toolbar { gap:10px; }

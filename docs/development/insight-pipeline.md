@@ -307,29 +307,3 @@ commit하며, 이전 감사의 예상 완료 상태와 일치하는 재실행만
 `test_normalize_metadata.py`는 실제 DB·파일 없이 61행 범위, 원본 불변, 부분 변경 상태 거부, 전후 감사,
 commit 후 감사 복구 noop, 금액 변경 시 중단을 검사한다. 스크립트 작성·모의 테스트는 RDS 적용 완료가 아니다.
 
-### Agent 탐색 실패와 명시 재시도
-
-`decision_discovery_plan`의 Luna 출력 한도는 조회 ID와 추론 토큰을 함께 수용하도록 500에서 1,500으로 늘렸다.
-HTTP 200과 JSON 수신 성공은 제안 계약의 성공을 의미하지 않는다. 호출 로그는 출력 잘림·JSON 파싱·timeout 등
-실패 종류를 구분하고, 후속 검증 로그에는 `goalProposal.targetQuote`, `hypotheses.0.sourceQuote` 등 스키마 필드와
-고정 오류 코드만 남긴다. 답변·인용·금액·임의 추가 필드명·비밀값은 로그하지 않는다. 이전 포괄적
-`MODEL_FAILED` 로그만으로 실제 과거 예외의 세부 원인을 확정할 수는 없다.
-
-기준액·증가액·목표액이 한 문장에 있으면 `targetQuote`는 최종 목표 금액만 포함하는 연속 부분 인용이어야 한다.
-모델 지침에 이 선택을 명시했으며 원문 전체의 복수 금액 인용을 허용하도록 검증을 완화하지 않았다.
-
-현재 탐색은 공용 JSON object 응답을 받은 뒤 Pydantic·인용·참조·금액 규칙을 검사한다. native assistant의 strict
-도구 호출과 별도 경로이며 이번에는 전송 스키마를 확장하지 않았다. `MODEL`은 모델 조회계획, 실제 근거 읽기,
-모델 제안 검증이 모두 완료된 경우만 사용한다. 기본 조회계획 뒤 모델 가설만 검증된 경우에는 `TEMPLATE`를 유지하고
-개별 `steps`와 한계에 부분 성공을 표시한다. 새 mode enum은 추가하지 않는다.
-
-`seed_agent.py --apply --retry-discovery`는 같은 revision의 저장 실패 조사를 내용 해시별
-`reports/agent-research-before-retry-*.json`으로 먼저 보존한 뒤 discover를 한 번만 다시 요청한다. 실제 응답은
-검증 전에 `agent-research-observation-*.json`에 남기며 전체 단계가 성공해야 미발송 DRAFT 생성으로 진행한다.
-옵션 없는 실행은 실패 조사를 자동 재시도하지 않고, 이미 완료된 조사는 옵션이 있어도 재사용한다.
-
-`expectedRevision`은 분석 기준의 낙관적 잠금 값이며, 현재 `Research.revision`도 해당 분석 revision을 복사한다.
-둘 중 어느 값도 조사 호출 횟수가 아니다. 따라서 같은 분석의 명시 재시도는 body만 바꾸지 않고, 기존 분석
-revision·저장 조사 revision·이전 조사 JSON 해시를 `Api.call(request_scope=...)` 멱등 범위에 넣는다. 최초 요청의
-실패 응답 캐시와 구분하면서 같은 저장 상태에 대한 요청 재전송은 동일 키로 보호한다. 실제 다음 실패 조사가
-저장되면 해시가 달라져 다음 명시 재시도도 별도 요청이 된다. 다른 API 호출의 기존 멱등 키는 유지한다.

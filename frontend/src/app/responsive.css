@@ -63,3 +63,7 @@
 .local-account-form{max-width:640px;width:100%}.local-account-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:24px}.local-account-button{display:flex;flex-direction:column;gap:6px;text-align:left;padding:16px 18px;border:1px solid #d3dbd6;border-radius:12px;background:#fff;color:#2a3730;font:inherit;cursor:pointer}.local-account-button:first-child{grid-column:1/-1;border-color:#adbbb3;background:#ebefed}.local-account-button:hover{border-color:#0e8448;background:#ebefed}.local-account-button span{font-size:13px;color:#586a61}.local-account-button:disabled{opacity:.5;cursor:wait}@media(max-width:480px){.local-account-list{grid-template-columns:1fr}}
 
 .organization-reveal-row { scroll-margin-top: 20px; }
+/* 개발용 계정 선택: 경영진(남색) · 경영기획팀(초록) · 조직 담당자(흰색) */
+.local-account-button.is-executive{border-color:#9fb0d3;background:#e8eef9}.local-account-button.is-executive strong{color:#1f3566}.local-account-button.is-executive:hover{border-color:#1f3566;background:#e3e9f6}
+.local-account-button.is-planner{border-color:#8fcaa8;background:#e4f4ea}.local-account-button.is-planner strong{color:#0b6b32}.local-account-button.is-planner:hover{border-color:#0e8448;background:#dff1e7}
+.local-account-button.is-org{background:#fff}.local-account-button.is-org:hover{border-color:#8a9a91;background:#f6f8f7}

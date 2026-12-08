@@ -6,14 +6,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.sun.net.httpserver.HttpServer;
-import io.skala.backend.domain.decisionagent.dto.DecisionAssistantDtos.ComposeRequest;
-import io.skala.backend.domain.decisionagent.dto.DecisionAssistantDtos.Context;
 import io.skala.backend.global.exception.BusinessException;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
@@ -42,7 +39,7 @@ class ReportAiClientTest {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         AtomicReference<String> body = new AtomicReference<>();
         AtomicReference<String> token = new AtomicReference<>();
-        server.createContext("/v1/decision-agent/", exchange -> {
+        server.createContext("/v1/data", exchange -> {
             try {
                 body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
                 token.set(exchange.getRequestHeaders().getFirst("X-Internal-Token"));
@@ -63,18 +60,12 @@ class ReportAiClientTest {
                         ReportAiClient client = new ReportAiClient(
                                 "http://127.0.0.1:" + server.getAddress().getPort(), "internal-test", 5, true, mapper);
                         OffsetDateTime asOf = OffsetDateTime.parse("2026-11-26T09:30:00+09:00");
-                        Context basis = new Context("101", "확정 기준", 2026, 11, null, null, asOf);
-                        var response = client.post("/v1/decision-agent/assistant",
-                                new ComposeRequest("차이를 알려줘", List.of(), basis, "ephemeral-test"), 1L);
+                        var response = client.post("/v1/data", Map.of("context", Map.of("asOf", asOf)), 1L);
                         var sent = mapper.readTree(body.get());
                         assertThat(sent.at("/context/asOf").isTextual()).isTrue();
                         assertThat(OffsetDateTime.parse(sent.at("/context/asOf").asText())).isEqualTo(asOf);
                         assertThat(response.path("status").asText()).isEqualTo("ok");
                         assertThat(token.get()).isEqualTo("internal-test");
-                        for (String path : List.of("compose", "discover")) {
-                            client.post("/v1/decision-agent/" + path, Map.of("snapshot", Map.of("asOf", asOf)), 1L);
-                            assertThat(mapper.readTree(body.get()).at("/snapshot/asOf").isTextual()).isTrue();
-                        }
                         assertThat(mapper.isEnabled(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)).isFalse();
                     });
         } finally {
@@ -97,41 +88,5 @@ class ReportAiClientTest {
         assertThat(client(null, true).acceptsToken("anything")).isFalse();
         assertThatThrownBy(() -> client("", true).post("/v1/data", Map.of(), 1L))   // 토큰 없이 report-ai를 부르지 않는다
                 .isInstanceOf(BusinessException.class).extracting("code").isEqualTo("REPORT_AI_UNAVAILABLE");
-    }
-
-    /** 목적: 응답 본문에 받은 서버 이름을 적어 주는 루프백 서버를 연다. Args: name 서버 이름. Returns: 시작된 서버. Raises: IOException. Side Effects: 임시 포트. */
-    private static HttpServer namedServer(String name) throws IOException {
-        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/", exchange -> {
-            try {
-                byte[] response = ("{\"server\":\"" + name + "\"}").getBytes(StandardCharsets.UTF_8);
-                exchange.getResponseHeaders().set("Content-Type", "application/json");
-                exchange.sendResponseHeaders(200, response.length);
-                exchange.getResponseBody().write(response);
-            } finally {
-                exchange.close();
-            }
-        });
-        server.start();
-        return server;
-    }
-
-    /** 에이전트 주소가 있으면 /v1/decision-agent/*만 그쪽으로, 나머지는 기본 주소로 보낸다. 없으면 모두 기본 주소 */
-    @Test
-    void routesDecisionAgentPathsToAgentUrl() throws IOException {
-        HttpServer main = namedServer("ai"), agent = namedServer("ai-agent");
-        try {
-            ObjectMapper mapper = new ObjectMapper();
-            String mainUrl = "http://127.0.0.1:" + main.getAddress().getPort();
-            String agentUrl = "http://127.0.0.1:" + agent.getAddress().getPort();
-            ReportAiClient split = new ReportAiClient(mainUrl, agentUrl, "", 5, false, mapper);
-            assertThat(split.post("/v1/decision-agent/assistant", Map.of(), 1L).path("server").asText()).isEqualTo("ai-agent");
-            assertThat(split.post("/v1/nl-query", Map.of(), 1L).path("server").asText()).isEqualTo("ai");
-            ReportAiClient single = new ReportAiClient(mainUrl, "", "", 5, false, mapper);
-            assertThat(single.post("/v1/decision-agent/discover", Map.of(), 1L).path("server").asText()).isEqualTo("ai");
-        } finally {
-            main.stop(0);
-            agent.stop(0);
-        }
     }
 }

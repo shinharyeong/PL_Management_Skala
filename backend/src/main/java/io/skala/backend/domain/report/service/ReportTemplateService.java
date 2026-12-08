@@ -48,18 +48,28 @@ public class ReportTemplateService {
     private final TemplateDefinitionValidator validator;
     private final Clock clock;
 
+    /** 사용 중인 틀 목록(보관한 틀은 제외). 기존 호출(의사결정 에이전트 도구 등) 호환. */
     @Transactional(readOnly = true)
     public PageResponse<TemplateResponse> list(AuthenticatedUser user, String cursor, Integer limit) {
+        return list(user, cursor, limit, null);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<TemplateResponse> list(AuthenticatedUser user, String cursor, Integer limit, String state) {
         user.requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
+        boolean archived = "archived".equals(state);
+        if (state != null && !state.isBlank() && !archived && !"active".equals(state)) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "state는 active 또는 archived여야 합니다.");
+        }
         int size = limit == null ? DEFAULT_LIMIT : Math.max(1, Math.min(limit, MAX_LIMIT));
         long after = cursor == null || cursor.isBlank() ? Long.MAX_VALUE : parseId(cursor, "cursor");
         List<TemplateResponse> rows = jdbc.query("""
-                SELECT t.id, t.name, t.created_at, t.updated_at, max(v.version) AS latest
+                SELECT t.id, t.name, t.created_at, t.updated_at, t.archived_at, max(v.version) AS latest
                   FROM report_template t JOIN report_template_version v ON v.template_id = t.id
-                 WHERE t.active AND t.id < ?
+                 WHERE t.active AND t.id < ? AND (t.archived_at IS NOT NULL) = ?
                  GROUP BY t.id ORDER BY t.id DESC LIMIT ?""",
                 (rs, n) -> new TemplateResponse(String.valueOf(rs.getLong("id")), rs.getString("name"), rs.getInt("latest"),
-                        null, null, time(rs, "created_at"), time(rs, "updated_at")), after, size + 1);
+                        null, null, time(rs, "created_at"), time(rs, "updated_at"), time(rs, "archived_at")), after, archived, size + 1);
         String next = rows.size() > size ? rows.get(size - 1).id() : null;
         return new PageResponse<>(rows.size() > size ? rows.subList(0, size) : rows, next);
     }
@@ -108,14 +118,46 @@ public class ReportTemplateService {
     public TemplateResponse get(AuthenticatedUser user, long templateId, Integer version) {
         user.requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
         return jdbc.query("""
-                SELECT t.id, t.name, t.created_at, t.updated_at, v.version, v.definition::text AS definition,
+                SELECT t.id, t.name, t.created_at, t.updated_at, t.archived_at, v.version, v.definition::text AS definition,
                        (SELECT max(version) FROM report_template_version WHERE template_id = t.id) AS latest
                   FROM report_template t JOIN report_template_version v ON v.template_id = t.id
                  WHERE t.id = ? AND t.active
                    AND v.version = coalesce(?, (SELECT max(version) FROM report_template_version WHERE template_id = t.id))""",
                 (rs, n) -> new TemplateResponse(String.valueOf(rs.getLong("id")), rs.getString("name"), rs.getInt("latest"),
                         rs.getInt("version"), readJson(rs.getString("definition")), time(rs, "created_at"),
-                        time(rs, "updated_at")), templateId, version).stream().findFirst()
+                        time(rs, "updated_at"), time(rs, "archived_at")), templateId, version).stream().findFirst()
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "자료 틀을 찾을 수 없습니다."));
+    }
+
+    /** 틀을 보관함으로 옮긴다(목록에서만 치우고 내용·버전은 그대로). 이미 보관됐으면 그대로 둔다(중복 요청 안전). 경영기획팀만. */
+    @Transactional
+    public void archive(AuthenticatedUser user, long templateId) {
+        user.requireRole(UserRole.PLANNER);
+        requireActive(templateId);
+        jdbc.update("UPDATE report_template SET archived_at = coalesce(archived_at, ?), updated_at = ? WHERE id = ? AND active", OffsetDateTime.now(clock), OffsetDateTime.now(clock), templateId);
+    }
+
+    /** 보관한 틀을 다시 목록으로 되돌린다. 보관 중이 아니면 그대로 둔다. */
+    @Transactional
+    public void restore(AuthenticatedUser user, long templateId) {
+        user.requireRole(UserRole.PLANNER);
+        requireActive(templateId);
+        jdbc.update("UPDATE report_template SET archived_at = NULL WHERE id = ? AND active", templateId);
+    }
+
+    /** 보관한 틀만 완전히 지운다(목록·불러오기에서 사라짐). 보관하지 않은 틀은 먼저 보관해야 한다. 이미 지운 틀은 없는 틀로 본다. */
+    @Transactional
+    public void delete(AuthenticatedUser user, long templateId) {
+        user.requireRole(UserRole.PLANNER);
+        Map<String, Object> row = requireActive(templateId);
+        if (row.get("archived_at") == null) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "먼저 보관한 뒤 보관함에서 삭제해 주세요.");
+        }
+        jdbc.update("UPDATE report_template SET active = false, updated_at = ? WHERE id = ?", OffsetDateTime.now(clock), templateId);
+    }
+
+    private Map<String, Object> requireActive(long templateId) {
+        return jdbc.queryForList("SELECT id, archived_at FROM report_template WHERE id = ? AND active FOR UPDATE", templateId).stream().findFirst()
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "자료 틀을 찾을 수 없습니다."));
     }
 

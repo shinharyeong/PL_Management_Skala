@@ -1,51 +1,317 @@
-# skala_final_project
+<div align="center">
 
-**경영팀을 부탁해** — 조직별 경영기획 엑셀을 받아 검증 → Gap 소명 → master 확정 → AI 보고서까지 한 흐름으로 잇는 SKALA 최종 프로젝트 모노레포입니다.
+<img src="frontend/public/assets/sheetfridge-logo-transparent.svg" width="220" alt="셀장고 로고">
 
-## 폴더 구조
+# 경영팀을 부탁해 · 셀장고
+
+### 조직별 경영기획 엑셀을 모으고, 차이의 이유까지 함께 보관하는 손익 관리 플랫폼
+
+<sub>요청 → 엑셀 제출 → 자동 검증 → 계획 대비 Gap 검토 → 소명 → 승인 → 취합본 → 보고</sub>
+
+**"숫자는 코드가 계산하고, AI는 근거를 읽습니다."**
+
+조직마다 메일로 오가던 연간 계획·월간 실적 엑셀을 한곳에서 받고,<br>
+계획과 어긋난 셀마다 담당자가 남긴 **소명(차이 사유)** 을 숫자와 함께 쌓습니다.<br>
+쌓인 숫자와 소명 위에서 AI Agent가 보고서를 만들고, 약속을 추적하고, 경영 판단을 돕습니다.
+
+[![서비스](https://img.shields.io/badge/서비스-p1--2.skala--ai.com-0E8448?style=for-the-badge)](https://p1-2.skala-ai.com)
+[![API 명세](https://img.shields.io/badge/API-명세-2563EB?style=for-the-badge)](docs/api/api-spec.md)
+[![PRD](https://img.shields.io/badge/요구사항-PRD-4B5563?style=for-the-badge)](docs/경영팀을부탁해_PRD_ver1.xlsx)
+[![인프라](https://img.shields.io/badge/인프라-EKS-FF9900?style=for-the-badge&logo=amazonaws&logoColor=white)](docs/infrastructure.md)
+
+<sub>서비스 주소는 SKALA 캠퍼스 네트워크에서만 열립니다.</sub>
+
+</div>
+
+<br>
+
+## 30초 요약
+
+> **문제** — 경영기획팀은 매달 조직별 엑셀을 메일로 받아 손으로 합칩니다. 계획과 실적이 어긋난 칸을 눈으로 찾고, 이유를 다시 묻고, 답을 기다린 뒤 보고서를 처음부터 만듭니다. 이유는 메일에 흩어져 다음 달이면 찾을 수 없습니다.
+>
+> **해결** — 셀장고는 요청부터 취합까지 한 흐름으로 잇습니다. 조직은 받은 양식을 그대로 올리고, 파서가 셀 단위로 검증하고, 백엔드가 **계획·전월 추정 대비 Gap** 을 계산합니다. 기준을 넘는 칸만 골라 **소명** 을 요청하고, 수락된 제출본만 **취합본(master)** 에 반영합니다.
+>
+> **결과** — 확정 숫자와 소명이 같은 ID로 묶여 남습니다. 그 위에서 AI Agent가 **보고서를 채우고**, 소명 속 약속("다음 달 반영")을 **이후 실적으로 추적** 하며, 경영진은 **P&L Agent** 로 손익과 근거를 바로 묻습니다.
+
+<br>
+
+<details>
+<summary><strong>프로젝트 배경 · 문제와 AI 적용 지점 자세히 보기</strong></summary>
+
+## 문제와 AI 적용 지점
+
+| 항목 | 내용 |
+|:--|:--|
+| **비즈니스 문제** | 조직별 경영기획 엑셀(연간 계획, 월간 실적·추정)의 수작업 취합, 차이 원인 확인을 위한 반복 문의, 보고서 재작성 |
+| **대상 사용자** | 경영기획팀(요청·검토·승인), 조직 담당자(제출·소명), 경영진(조회 전용) |
+| **유저 문제** | 기획팀은 어느 조직의 어느 칸이 왜 달라졌는지 모으기 어렵고, 조직은 같은 설명을 매달 반복하며, 경영진은 확정 숫자와 근거를 한 화면에서 보기 어려움 |
+| **AI 적용 지점** | PDF 보고서 구조 추출과 데이터 채우기, 소명 속 약속 추출·추적, 자연어 손익 질의(text2SQL), 경영 판단 근거 정리, 업무 도움말 |
+| **핵심 시나리오** | 요청 발송 → 엑셀 제출 → 자동 검증 → Gap 검토 → 소명 요청·회신 → 수락·승인 → 취합본 발행 → 손익 현황·AI 보고 |
+| **데이터** | 시연용 합성 데이터: 10개 조직, 매출·비용 항목, 2024년부터의 월간 제출과 소명. 실제 ERP 거래나 실제 경영진 결정이 아닙니다 |
+
+## 설계 원칙
+
+| 원칙 | 이 프로젝트에서 |
+|:--|:--|
+| **숫자는 코드가** | 금액·차이·합계는 백엔드와 DB 뷰가 확정 데이터로 계산합니다. AI는 숫자를 만들지 않고 구조·문장·분류만 맡습니다 |
+| **근거는 ID로** | 소명, 제출본, 검토 항목, 취합본을 ID로 연결합니다. AI가 인용한 근거 ID는 실제 조회 결과에 있는지 다시 검사합니다 |
+| **모르면 멈춤** | 모델이 없거나 검증에 실패하면 규칙 기반 문장으로 대신하고 그 사실을 표시합니다. 근거 없는 추정 문장은 내보내지 않습니다 |
+| **원본은 보존** | 제출 원본 엑셀과 이전 버전을 지우지 않습니다. 재제출은 새 버전이고, 취합본은 승인된 버전으로만 바뀝니다 |
+
+</details>
+
+## 어떻게 동작하나요?
+
+```mermaid
+flowchart LR
+  A[경영기획팀<br/>요청 발송] --> B[조직 담당자<br/>엑셀 제출]
+  B --> C[파서<br/>셀 단위 검증]
+  C -->|오류| B
+  C --> D[백엔드<br/>계획·전월 추정 대비 Gap 계산]
+  D --> E{Gap 기준 초과?}
+  E -->|예| F[소명 요청]
+  F --> G[조직 담당자<br/>소명 회신]
+  G --> H{기획팀 검토}
+  H -->|재요청| G
+  H -->|수락| I[제출본 승인]
+  E -->|아니요| I
+  I --> J[(취합본 master 발행)]
+  J --> K[전사 손익 현황]
+  J --> L[AI 보고서 · 소명 추적<br/>P&L Agent]
+```
+
+<details>
+<summary><strong>제출본 상태와 역할별 유즈케이스 보기</strong></summary>
+
+### 제출본 상태
+
+| 상태 | 언제? | 화면에서 |
+|:--:|:--|:--|
+| **DRAFT** | 업로드 직후, 파싱·검증·소명 작성 중 | 조직 담당자가 오류 수정·소명 작성 |
+| **PENDING** | 조직이 최종 제출 | 기획팀 검토 대기, Gap 항목별 검토 |
+| **APPROVED** | 기획팀이 제출본 승인 | 취합본(master)에 반영, 아카이브에 버전 표시 |
+| **REJECTED** | 기획팀이 재제출 요청 | 조직 요청함에 재제출 카드와 반려 사유 표시 |
+
+### 역할별 유즈케이스
+
+| 역할 | 유즈케이스 | 화면 | API |
+|:--|:--|:--|:--|
+| **경영기획팀** | 연간 계획·월간 시트 요청 발송 | `#/annual-request`, `#/monthly-request` | `POST /api/v1/submission-requests` |
+| | 조직별 진행 현황·제출본 검토 | `#/annual`, `#/monthly` | `GET /api/v1/submission-requests/{id}`, `GET /api/v1/review-items` |
+| | Gap 항목 선택·소명 요청·제외 | `#/monthly` | `POST /api/v1/review-items/actions` |
+| | 소명 수락·재요청, 제출본 승인·반려 | `#/monthly`, `#/annual` | `POST /api/v1/review-items/{id}/decisions`, `POST /api/v1/submissions/{id}/decisions` |
+| | 전사 손익·사업부·워터폴 | `#/home` | `GET /api/v1/home/pnl`, `/home/divisions`, `/home/waterfall` |
+| | 버전 원본·취합본 아카이브 | `#/organizations` | `GET /api/v1/organizations/{id}/versions`, `GET /api/v1/masters` |
+| | AI 보고서·소명 추적 | `#/reports`, `#/insights` | `/api/v1/report/*`, `/api/v1/insight/*` |
+| **조직 담당자** | 요청 확인·양식 다운로드 | `#/org-requests` | `GET /api/v1/inbox`, `GET /api/v1/submission-template/file` |
+| | 엑셀 업로드·검증 결과 확인 | `#/org-upload` | `POST /api/v1/submission-requests/{id}/submissions`, `GET /api/v1/submissions/{id}/diagnostics` |
+| | 소명 작성·첨부·최종 제출 | `#/org-explanation` | `PUT /api/v1/review-items/{id}/answer`, `POST /api/v1/submissions/{id}/submit` |
+| | 제출 이력 | `#/org-history` | `GET /api/v1/submissions` |
+| **경영진** | 손익·조직 비교·수락 소명 조회 | `/pl-agent/` | 조회 전용 API만 허용. 승인·발송·수정은 403 ([설계](docs/development/executive-pl-agent.md)) |
+
+</details>
+
+## AI Agent
+
+| Agent | 하는 일 | 사람이 정하는 것 / 안전장치 |
+|:--|:--|:--|
+| **보고서 생성 Agent** | 숫자를 가린 PDF에서 제목·표·차트·문장 구조를 읽어 틀로 만들고, 확정 데이터로 채운 뒤 소명을 분류해 XLSX로 내보냅니다 | 숫자는 보고서용 DB 뷰와 검사된 SQL이 계산. 구조가 불확실한 블록은 `needs_review`로 남김 |
+| **소명 추적 에이전트** | 월간 취합본이 발행되면 자동 실행. 소명 속 약속("다음 달 반영", "일시적")을 찾아 이후 확정 실적의 계획 차이로 추적합니다 | 금액·개월 수는 백엔드가 계산, AI는 문장 비교·설명만. 담당자가 추적 제외·완료를 결정 |
+| **도움말 Agent** | 화면 오른쪽 도움말에서 질문을 해석해 실제 API로 손익·미제출 조직·소명 위치를 찾고 해당 화면으로 연결합니다 | 질문 해석만 AI, 조회는 기존 API와 사용자 권한 그대로 |
+| **P&L Agent** | 경영진·기획팀이 월별 영업이익 대시보드를 보며 대화로 조직 비교·소명을 묻고, 인력 증감 시나리오의 인건비·영업이익 영향을 계산합니다 | 계산은 Decimal 코드가 담당. 인력 기준은 "목업"으로 표시. 경영진은 조회 전용 |
+
+## 사용자가 마주하는 화면
+
+### ① 경영기획팀: 전사 손익과 월간 관리
+
+<table>
+<tr>
+<td width="50%"><img src="docs/readme/planner-home.png" alt="전사 손익 현황: 매출·영업비용·영업이익 KPI, 계획 대비 요약, 마감 진행"></td>
+<td width="50%"><img src="docs/readme/planner-monthly.png" alt="월간 관리: 조직별 회신 기한·담당자·검토 상태"></td>
+</tr>
+<tr>
+<td align="center"><sub>전사 손익 현황 · 마감 진행</sub></td>
+<td align="center"><sub>월간 시트 · 조직별 검토 상태</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/readme/planner-notifications.png" alt="알림 모아보기: 제출·소명 도착·기한 경과"></td>
+<td width="50%"><img src="docs/readme/planner-reports.png" alt="보고서 생성 Agent: PDF에서 틀 만들기 또는 저장한 틀로 시작"></td>
+</tr>
+<tr>
+<td align="center"><sub>알림 모아보기</sub></td>
+<td align="center"><sub>보고서 생성 Agent</sub></td>
+</tr>
+</table>
+
+### ② 조직 담당자: 제출과 이력
+
+<table>
+<tr>
+<td width="50%"><img src="docs/readme/org-history.png" alt="조직 제출 이력: 월간 시트 제출 버전과 승인 상태"></td>
+<td width="50%"><img src="docs/readme/login.png" alt="로그인: 사내 이메일과 비밀번호"></td>
+</tr>
+<tr>
+<td align="center"><sub>제출 이력</sub></td>
+<td align="center"><sub>로그인</sub></td>
+</tr>
+</table>
+
+### ③ 경영진: P&L Agent
+
+<p align="center"><img src="docs/readme/executive-pl-agent.png" width="820" alt="P&L Agent: 전사 손익을 중심으로 조직·계획 차이·수락 소명·인력 가정을 잇는 관계도와 대화창"></p>
+
+<sub>화면의 조직·금액·담당자는 시연용 합성 데이터입니다.</sub>
+
+## 리포지토리 구성
 
 | 폴더 | 내용 | 기술 |
-| --- | --- | --- |
-| [`frontend/`](frontend/) | 웹 프론트엔드 | Vue 3, Vite, Vue Router, Pinia |
-| [`backend/`](backend/) | API 서버 | Spring Boot 3.4, Java 21, Gradle |
-| [`ai/`](ai/) | AI 조회·보고서·의사결정 설명 | FastAPI, LangChain, LangGraph |
-| [`parser/`](parser/) | 경영기획 Excel 파싱·검증 (.xlsx·.xlsm·.xlsb) | Python 3.11+ (표준 라이브러리) |
-| [`docs/`](docs/) | 공통 문서 | |
+|:--|:--|:--|
+| [`frontend/`](frontend/) | 셀장고 웹 앱(경영기획팀·조직 담당자 화면, 소개 화면) | Vue 3, Vite, PrimeVue, Pinia |
+| [`backend/`](backend/) | 업무 API: 인증·요청·제출·Gap·소명·승인·취합본·홈·보고서·인사이트 | Spring Boot 3.4, Java 21, Flyway |
+| [`parser/`](parser/) | 경영기획 엑셀(.xlsx·.xlsb) 파싱·검증. backend가 자식 프로세스로 실행 | Python 3.11 표준 라이브러리 |
+| [`ai/`](ai/) | 보고서·자연어 조회·소명 추적·도움말 AI 서버(backend만 호출) | FastAPI, LangGraph, OpenAI |
+| [`goal-agent/`](goal-agent/) | P&L Agent(경영진·기획팀용 손익 관제와 대화) | FastAPI, LangGraph, Python 3.12 |
+| [`k8s/`](k8s/) | EKS 배포 매니페스트(kustomize), 모니터링 | Kubernetes, Prometheus, Grafana |
+| [`scripts/`](scripts/) | 로컬 실행·smoke·시연 데이터 적재·검증 | Bash, Python |
+| [`docs/`](docs/) | PRD, API 명세, ERD, 인프라, 개발 문서 | |
+
+## 기술 스택
+
+| 영역 | 사용 기술 |
+|:--|:--|
+| **Frontend** | Vue 3.5, Vite 8, PrimeVue 4.5, Pinia, Vue Router, Chart.js, Three.js, SheetJS |
+| **Backend** | Java 21, Spring Boot 3.4, Spring Security(BCrypt), JdbcTemplate·JPA, Flyway |
+| **Data** | PostgreSQL(운영 RDS, 로컬 18 + pgvector), 보고서용 읽기 전용 뷰(`report` 스키마) |
+| **AI** | FastAPI, LangGraph, LangChain Core, OpenAI(텍스트·비전), 임베딩 |
+| **Infra** | AWS EKS(SKALA 공유 클러스터), ECR, NGINX Ingress, GitHub Actions(self-hosted runner), Docker Compose |
+| **Ops** | Prometheus, Grafana, Spring Actuator |
+
+## 기술 문서
+
+<details>
+<summary><strong>시스템 구조</strong></summary>
+
+## 시스템 구조
+
+```mermaid
+flowchart LR
+  U[사용자<br/>경영기획팀 · 조직 담당자 · 경영진] -->|HTTPS · 캠퍼스 IP| ING[NGINX Ingress<br/>p1-2.skala-ai.com]
+  ING -->|/| FE[frontend<br/>nginx · Vue]
+  ING -->|/api| BE[backend<br/>Spring Boot + parser]
+  ING -->|/pl-agent| GA[goal-agent<br/>P&L Agent]
+  ING -->|/grafana| GF[Grafana]
+  BE -->|보고서 · 인사이트 · 도움말| AI[ai<br/>FastAPI]
+  GA -->|조회 · 업무 API| BE
+  BE --> DB[(RDS PostgreSQL)]
+  AI -->|읽기 전용 report 뷰| DB
+  AI --> OAI[OpenAI API]
+  GA --> OAI
+  PR[Prometheus] -.-> BE
+```
+
+- 브라우저는 frontend와 backend(`/api`), P&L Agent(`/pl-agent/`)만 부릅니다. ai 서버는 클러스터 안에서 backend만 호출합니다(NetworkPolicy, 내부 토큰).
+- 엑셀 파싱은 backend Pod 안에서 parser를 자식 프로세스로 실행합니다. 업로드 원본은 PVC에 보관합니다.
+- 상세: [인프라 구성](docs/infrastructure.md) · [ERD(DBML)](docs/erd/physical-erd.dbml) · [API 명세](docs/api/api-spec.md) · [OpenAPI](docs/api/openapi.yaml)
+
+</details>
+
+<details>
+<summary><strong>배포와 CI</strong></summary>
+
+## 배포 흐름
+
+```mermaid
+flowchart LR
+  F[feature 브랜치] -->|PR| D[develop]
+  D -->|CI: frontend · backend · ai · parser · goal-agent 테스트, 이미지 빌드 확인| D
+  D -->|PR · merge commit| M[main]
+  M -->|deploy.yml · 캠퍼스 self-hosted runner| R[이미지 4종 빌드<br/>backend · ai · frontend · goal-agent]
+  R --> E[(ECR)]
+  E --> K[EKS p1-2<br/>kubectl apply -k · rollout 확인]
+```
+
+- AWS 인증은 GitHub OIDC이고 캠퍼스 네트워크에서만 허용돼서, 배포는 캠퍼스 PC의 self-hosted runner에서 돕니다. 배포 시 runner PC가 켜져 있어야 합니다.
+- 공용 반영 확인 절차: [배포 확인](docs/development/production-release.md) · 수동 배포·되돌리기·처음 한 번 만드는 리소스: [인프라 구성](docs/infrastructure.md)
+- 모니터링: <https://p1-2.skala-ai.com/grafana/> (로그인 필요)
+
+</details>
+
+<details>
+<summary><strong>권한 · 보안 · AI 신뢰성</strong></summary>
+
+## 기술적으로 신경 쓴 점
+
+### 권한과 보안
+- **로그인**: 사내 이메일(아이디)·비밀번호. 비밀번호는 BCrypt 해시만 저장하고, 같은 이메일 5회 연속 실패 시 5분 잠급니다. 없는 계정과 틀린 비밀번호는 같은 오류로 응답합니다.
+- **역할**: 경영기획팀(`PLANNER`)은 전 조직, 조직 담당자(`ORG_MANAGER`)는 자기 조직만, 경영진(`EXECUTIVE`)은 P&L Agent가 쓰는 조회 API만 허용합니다. 쓰기 권한 판단과 조회 판단을 분리했습니다.
+- **비밀값**: DB·OpenAI 키·초기 비밀번호·내부 토큰은 Kubernetes Secret으로만 주입하고 코드·이미지·로그에 남기지 않습니다.
+- **네트워크**: 서비스는 캠퍼스 IP만 허용하고, ai Pod는 backend만 부를 수 있습니다.
+
+### AI 판단의 신뢰성
+- 숫자는 코드가 확정 데이터로 계산하고, AI 응답 속 금액·인용 ID는 실제 조회 결과와 다시 대조합니다.
+- AI가 쓰는 DB는 보고서용 **읽기 전용 뷰**이며, SQL은 SELECT 한 문장·허용 뷰만 통과하는 검사기를 거칩니다.
+- 모델 키가 없거나 한도·검증 실패 시 규칙 기반 문장으로 대신하고 "대체 경로"임을 표시합니다.
+
+</details>
+
+<details>
+<summary><strong>로컬 실행</strong></summary>
 
 ## 로컬 실행
 
-Docker Desktop과 저장소 루트의 로컬 `.env`를 준비한 뒤 실행합니다. 필수 변수·포트·비밀값·DB 볼륨은 [로컬 실행 환경](docs/development/local-environment.md)을 따릅니다.
-
-기존 RDS의 확정 자료를 로컬에서 확인하려면 [RDS·로컬 DB 동기화](docs/development/local-database-sync.md)의 백업·빈 대상 복원·전수 대사 절차를 따릅니다. 기존 PostgreSQL 16/17 볼륨은 18에 직접 연결하지 않습니다.
+Docker Desktop과 저장소 루트의 로컬 `.env`를 준비한 뒤 실행합니다. 필수 변수·포트·DB 볼륨은 [로컬 실행 환경](docs/development/local-environment.md)을 따릅니다.
 
 ```bash
-bash scripts/dev-up.sh
-# http://localhost:5173
-python3 -B scripts/smoke-local.py
-bash scripts/dev-down.sh
+bash scripts/dev-up.sh            # http://127.0.0.1:5173 (P&L Agent: /pl-agent/)
+python3 -B scripts/smoke-local.py # 합성 정상·손상 초안으로 연결 확인
+bash scripts/dev-down.sh          # DB 볼륨은 보존
 ```
 
-Compose는 Vue 정적 프런트, Java 21·Python 3.11 백엔드, PostgreSQL을 연결합니다. `/api`는 같은 출처로 프록시하며 개발 세션 토큰은 브라우저 메모리에서만 사용합니다. smoke는 실제 개발 DB에 합성 정상·손상 초안을 추가하고, 종료는 DB 볼륨을 보존합니다. `Data/`는 이 흐름에서 사용하지 않습니다. 영역별 개발 서버·테스트 명령은 각 폴더 README를 참고하세요.
+| 시연 계정 | 역할 |
+|:--|:--|
+| `kim.plan@sk.com` | 경영기획팀 |
+| `choi.infra@sk.com` | 조직 담당자 |
+| `ceo@sk.com` | 경영진(로그인하면 P&L Agent로 이동) |
 
-## 구현 범위와 문서
+로컬 비밀번호는 `APP_AUTH_INITIAL_PASSWORD`(기본 `local-pass-1234`)입니다. `/dev`로 접속하면 비밀번호 없이 시연 계정을 골라 로그인할 수 있습니다.
 
-서비스 API 0.9-draft는 전체 설계 39개 중 36개를 구현했습니다. 전체 파일 접수·파싱·금융 적재에서 연간 계획 확정, 금액 수정·OP Gap 소명, 기획자의 수용·보완 요청, 연간/월간 승인과 마스터 발행까지 연결합니다. 파싱만 완료하면 DRAFT/NOT_RUN이며 담당자의 검증·필수 소명 답변·최종 제출이 필요합니다. 최초 마스터는 전 사업조직 승인 후 발행하고 이후에는 새로 승인된 조직의 전체 스냅샷만 교체합니다.
+</details>
 
-홈은 연간 PLAN과 월간 ACTUAL을 구분하고 실적은 고정된 확정 계획과 비교합니다. Contingency는 명시적으로 입력한 전사 연간 값으로 별도 표시하며 월별 배분·차감은 하지 않습니다. 보고 항목 목록·요청 수정·별도 보고 데이터 구성 3개 API는 후속 범위이고 `/api/dev` 역할 선택·합성 양식 2개는 별도 개발 기능입니다. 구현 범위와 실제 실행 검증 결과는 구분하며 [로컬 실행 환경](docs/development/local-environment.md)의 기록을 따릅니다.
+## 문서
 
-- [문서 목록](docs/README.md) — PRD·인프라 구성·로컬 실행 환경
-- [경영 의사결정 에이전트](docs/development/pnl-decision-agent.md) — 자연어 질문에 따라 기존 손익·조직·워터폴·버전 비교 도구를 선택하는 대화형 Agent. 고정 근거 조사 → 조직 검토 요청·회신 → 후보 채택·시나리오 → 외부 추진 결정 기록·후속 전망 비교 → A4 요약으로 연결한다. 운영 DB 마이그레이션·실제 임원 전자결재·ERP 연계는 미수행이며 검증 범위를 문서에 구분한다.
+- [문서 목록](docs/README.md) — PRD·인프라·ERD·API 명세·개발 문서
+- [경영진 역할과 P&L Agent](docs/development/executive-pl-agent.md) · [소명 인사이트 파이프라인](docs/development/insight-pipeline.md) · [플랫폼 도움말](docs/development/platform-helper.md)
+- [협업 규칙](CONTRIBUTING.md) — 브랜치 전략, 커밋·이슈·PR 규칙. 입력 데이터, 실행 결과, `.env` 등 비밀 정보는 커밋하지 않습니다.
 
-## 배포·운영
+## 용어 사전
 
-- 서비스: https://p1-2.skala-ai.com (캠퍼스 네트워크에서만 접속)
-- 배포: develop → main PR이 머지되면 [`deploy.yml`](.github/workflows/deploy.yml)이 캠퍼스 PC의 self-hosted runner에서 이미지를 ECR에 올리고 SKALA EKS(`skala-pg`, 네임스페이스 `p1-2`)에 적용합니다. 배포할 때 runner PC가 켜져 있고(잠자기 X) 캠퍼스 네트워크·Docker가 준비돼 있어야 합니다.
-- 공용 반영 여부는 [배포 확인 절차](docs/development/production-release.md)에 따라 main 커밋·실행 이미지·모델 설정·실제 API 응답까지 확인합니다.
-- 모니터링: https://p1-2.skala-ai.com/grafana/ (로그인 필요)
-- 수동 배포·되돌리기, 처음 한 번 만드는 리소스(Secret·PVC), 팀 권한 범위는 [인프라 구성](docs/infrastructure.md)의 4절을 봅니다.
+<details>
+<summary>경영기획 업무가 처음이라면 펼쳐 보세요</summary>
 
-## 협업 규칙
+| 용어 | 뜻 |
+|:--|:--|
+| **연간 계획(PLAN)** | 조직이 연초에 제출하는 12개월 손익 계획. 확정되면 월간 비교의 기준이 됩니다 |
+| **실적(ACTUAL) · 추정(ESTIMATE)** | 월간 시트에 담기는 지난달까지의 확정 실적과 남은 달의 전망 |
+| **Gap** | 계획 또는 전월 추정 대비 차이. 금액·비율 기준을 넘는 칸만 검토 대상이 됩니다 |
+| **소명** | Gap이 생긴 칸에 조직 담당자가 남기는 차이 사유. 기획팀이 수락하거나 다시 요청합니다 |
+| **제출본 · 버전** | 조직이 올린 엑셀 한 건. 재제출하면 새 버전이 생기고 이전 버전은 보존됩니다 |
+| **취합본(master)** | 승인된 조직 제출본을 모아 발행한 전사 기준 데이터. 손익 현황·보고서·인사이트가 이 값을 씁니다 |
+| **확정본** | 특정 월의 발행된 취합본. AI Agent는 고정한 확정본 기준으로만 계산합니다 |
+| **Contingency** | 연간 계획 확정 때 전사 단위로 따로 입력하는 예비 금액. 월별로 나누거나 자동 차감하지 않습니다 |
 
-브랜치 전략, 커밋·이슈·PR 규칙은 [CONTRIBUTING.md](CONTRIBUTING.md)를 따릅니다.
+</details>
 
-입력 데이터, 실행 결과, `.env` 등 비밀 정보는 커밋하지 않습니다.
+## 팀
+
+<table>
+<tr>
+<td align="center"><a href="https://github.com/shinharyeong"><img src="https://github.com/shinharyeong.png" width="80" alt=""><br><sub>@shinharyeong</sub></a></td>
+<td align="center"><a href="https://github.com/jameschoi74"><img src="https://github.com/jameschoi74.png" width="80" alt=""><br><sub>@jameschoi74</sub></a></td>
+<td align="center"><a href="https://github.com/younghoyk"><img src="https://github.com/younghoyk.png" width="80" alt=""><br><sub>@younghoyk</sub></a></td>
+<td align="center"><a href="https://github.com/KR-Nom"><img src="https://github.com/KR-Nom.png" width="80" alt=""><br><sub>@KR-Nom</sub></a></td>
+<td align="center"><a href="https://github.com/jjjung0308"><img src="https://github.com/jjjung0308.png" width="80" alt=""><br><sub>@jjjung0308</sub></a></td>
+<td align="center"><a href="https://github.com/dongju-shin2"><img src="https://github.com/dongju-shin2.png" width="80" alt=""><br><sub>@dongju-shin2</sub></a></td>
+</tr>
+</table>
+
+<div align="center"><sub>SKALA 최종 프로젝트 · 경영팀을 부탁해</sub></div>

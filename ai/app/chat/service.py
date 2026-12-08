@@ -64,7 +64,7 @@ def status(s: Settings | None = None) -> dict:
         rng = con.execute("SELECT COUNT(DISTINCT org_code) AS orgs, MIN(month) AS m1, MAX(month) AS m2, COUNT(*) AS n FROM fact").fetchone()
         dv = interpret.default_version(sorted(vs, key=lambda v: (v["year"], v["month"])))
         lv = next((v for v in vs if v["version"] == dv), None)
-        names = [r["org_name"] for r in con.execute("SELECT org_name FROM dim_org ORDER BY org_code")]
+        names = list(dict.fromkeys(r["org_name"] for r in con.execute("SELECT org_name FROM dim_org ORDER BY org_code")))
         return {"db_ready": True, "versions": vs, "default_version": dv, "default_basis": interpret.version_label(lv), "latest_year": lv["year"] if lv else None, "latest_month": lv["month"] if lv else None,
                 "org_samples": names[:2], "org_names": names, "orgs": rng["orgs"], "months": [rng["m1"], rng["m2"]], "fact_rows": rng["n"], "ai": ai, "stamp": _stamp(con),
                 "quick": quick.public(lv["month"] if lv else None, names[0] if names else None), "memory": s.chat_memory}
@@ -96,7 +96,7 @@ def _response(status_: str, **kw) -> dict:
 
 def _clean_ai_clarify(con, cl: dict) -> dict:
     """AI 가 만든 되묻기를 정리한다: 조직을 고르는 질문이면 선택지는 DB(dim_org)의 실제 이름만 쓰고, DB 에 없는 선택지는 버린다(없으면 DB 의 전체 이름). '조직 코드' 같은 문구는 이름으로 바꾼다."""
-    names = [r["org_name"] for r in con.execute("SELECT org_name FROM dim_org ORDER BY org_code")]
+    names = list(dict.fromkeys(r["org_name"] for r in con.execute("SELECT org_name FROM dim_org ORDER BY org_code")))
     q = str(cl.get("question") or "").replace("조직 코드", "조직 이름").replace("코드", "이름")
     opts = [str(o) for o in (cl.get("options") or [])][:40]
     unit_words = set(interpret.GENERIC_UNIT_WORDS)

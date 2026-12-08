@@ -2,6 +2,7 @@
 import copy from './copy-text.js'
 import { computed, ref, watch, nextTick, onBeforeUnmount, onMounted, onUpdated } from 'vue'
 import { pickMonthlyRequest } from './monthly-period.js'
+import { useHelperScreenContext } from './helper-context.js'
 const homeRoot=ref(null)
 let homeLayoutObserver
 // 사업부별 손익의 미승인 줄: 최신 제출 상태를 짧은 문구로
@@ -30,6 +31,7 @@ import vOverlayScroll from './overlay-scrollbar.js'
 import './home.css'
 import './home-live.css'
 import './home-work-dock.css'
+import './home-bento.css'
 
 const emit = defineEmits(['navigate'])
 const store = useAppStore(), period = ref('MONTH')
@@ -38,33 +40,9 @@ const store = useAppStore(), period = ref('MONTH')
 const today = seoulPeriod(), closingPeriod = ref(null)
 const year = computed(() => closingPeriod.value?.year ?? today.year), month = computed(() => closingPeriod.value?.month ?? today.month)
 const pnl = ref(null), closing = ref(null), todos = ref([]), drivers = ref(null), divisions = ref(null), waterfall = ref(null), loading = ref(false)
-const workDock = ref(''), workDockRoot = ref(null), workDockClose = ref(null)
-let dockTrigger
-async function closeWorkDock(restoreFocus = true) {
-  workDock.value = ''
-  if (restoreFocus) { await nextTick(); dockTrigger?.focus() }
-}
-async function toggleWorkDock(kind, event) {
-  if (workDock.value === kind) return closeWorkDock()
-  dockTrigger = event.currentTarget
-  workDock.value = kind
-  await nextTick()
-  workDockClose.value?.focus()
-}
-function workDockKeys(event) {
-  if (event.key === 'Escape' && !summaryExpanded.value) { event.preventDefault(); closeWorkDock() }
-}
-function outsideWorkDock(event) {
-  if (!workDockRoot.value?.contains(event.target)) closeWorkDock(false)
-}
-watch(workDock, open => {
-  document[open ? 'addEventListener' : 'removeEventListener']('keydown', workDockKeys)
-  document[open ? 'addEventListener' : 'removeEventListener']('pointerdown', outsideWorkDock)
-})
-onBeforeUnmount(() => {
-  document.removeEventListener('keydown', workDockKeys)
-  document.removeEventListener('pointerdown', outsideWorkDock)
-})
+const homeCache = new Map() // 기간(MONTH/YEAR)별 마지막 홈 데이터
+// 마감·To Do는 오른쪽 열 카드의 두 탭으로 보여 준다.
+const workTab = ref('closing')
 const annualYear = ref(today.year)
 const annualDetail = ref(null), annualMaster = ref(null), annualError = ref('')
 let generation = 0
@@ -115,15 +93,17 @@ const dateRange = computed(() => {
   return `${y}.${period.value === 'YEAR' ? '01' : pad(m)}.01 – ${y}.${period.value === 'YEAR' ? '12.31' : pad(m)+'.'+last}`
 })
 const progressGroups = computed(() => [
-  {key:'annual', title:`${annualYear.value}년 연간 계획 마감 진행`, dueAt:annualDetail.value?.request?.dueAt, steps:annualProgress(annualDetail.value,annualMaster.value), error:annualError.value},
+  {key:'annual', title:`${annualYear.value}년 마감 진행`, dueAt:annualDetail.value?.request?.dueAt, steps:annualProgress(annualDetail.value,annualMaster.value), error:annualError.value},
   {key:'monthly', title:`${month.value}월 마감 진행`, dueAt:closing.value?.dueAt, steps:closing.value?.steps || []},
 ].filter(group => group.key === (period.value === 'YEAR' ? 'annual' : 'monthly')))
 
 watch(period, async () => {
-  closeWorkDock(false)
   const current = ++generation
   annualError.value = ''; annualDetail.value = null; annualMaster.value = null
-  loading.value = true; pnl.value = null; drivers.value = null; divisions.value = null; waterfall.value = null; closing.value = null; todos.value = []
+  // 월·연을 오갈 때 스켈레톤으로 비우지 않는다: 본 적 있는 기간은 바로 보여 주고, 처음 보는 기간은 새 값이 올 때까지 이전 화면을 둔다
+  const seen = homeCache.get(period.value)
+  if (seen) { [pnl.value, closing.value, drivers.value, divisions.value, waterfall.value, todos.value] = seen }
+  loading.value = true
   try {
     if (!closingPeriod.value) {
       const requests = await store.pages('/api/v1/submission-requests?type=MONTHLY_ACTUAL')
@@ -157,25 +137,14 @@ watch(period, async () => {
     if (current !== generation) return
     ;[pnl.value, closing.value, drivers.value, divisions.value, waterfall.value] = results
     todos.value = homeTodoItems(annualTodoItems(annualByYear, today.year),monthly.items)
+    homeCache.set(period.value, [pnl.value, closing.value, drivers.value, divisions.value, waterfall.value, todos.value])
   } catch (error) { if (current === generation) store.error = error.message }
   finally { if (current === generation) loading.value = false }
 }, { immediate: true })
 function go(todo) {
-  closeWorkDock(false)
   // 다음 해 연간 할 일은 그 연도의 연간 계획 관리로 연다(#135)
   if (todo.scope === 'ANNUAL' && todo.year && todo.key !== 'REQUEST_NEEDED') store.notificationTarget = { year: todo.year }
   emit('navigate',homeTodoDestination(todo))
-}
-async function openRecentCell(cell) {
-  if(await store.run(async()=>{
-    await store.api('/api/v1/review-items/' + cell.id)
-    const submission = cell.submissionId ? await store.api('/api/v1/submissions/' + cell.submissionId) : null
-    store.activeOrg = cell.organizationId
-    store.currentSubmission = submission
-    store.recentCellTarget = cell
-    const session = store.monthlySession(cell.organizationId)
-    session.activeCell = cell.id; session.detailSource = 'recent'
-  })) emit('navigate','cell')
 }
 // Compact chart coordinates include negative profit without colliding with category labels.
 const waterfallPlot = computed(() => layoutHomeWaterfall(waterfall.value?.steps || [], {plotHeight:160}))
@@ -189,6 +158,19 @@ const driverGroups = computed(() => [
   { key: 'increases', label: '증가 Top 3', items: (drivers.value?.increases || []).slice(0,3) },
 ])
 const driverMax = computed(() => Math.max(1, ...driverGroups.value.flatMap(group => group.items).map(item => Math.abs(Number(item.opDiff) || 0))))
+
+/** 홈에서 표시 중인 손익 조회 조건을 공유한다. 자동 지정된 activeOrg는 전사 범위에 섞지 않는다.
+ * Args: 없음. Returns: 기준 연월·기간·서버가 반환한 확정본·조회 상태.
+ * Raises: 없음. Side Effects: 없음.
+ */
+function helperContext() {
+  return {
+    actorId: store.actor?.id, year: year.value, month: month.value, period: period.value,
+    masterId: closing.value?.master?.id || null, versionLabel: closing.value?.master?.label || null,
+    dataStatus: pnl.value?.dataStatus || null, loading: loading.value,
+  }
+}
+useHelperScreenContext('home', helperContext)
 </script>
 
 <template>
@@ -201,45 +183,13 @@ const driverMax = computed(() => Math.max(1, ...driverGroups.value.flatMap(group
     </header>
 
 
-    <div ref="workDockRoot" class="hp-work-dock">
-      <nav class="hp-work-rail" aria-label="조회 기간과 업무">
-        <div class="hp-work-period" role="group" aria-label="손익 조회 기간">
-          <button type="button" class="hp-work-rail-button hp-work-period-button" :class="{active:period==='MONTH'}" :aria-pressed="period==='MONTH'" @click="period='MONTH'">{{month}}월</button>
-          <button type="button" class="hp-work-rail-button hp-work-period-button" :class="{active:period==='YEAR'}" :aria-pressed="period==='YEAR'" @click="period='YEAR'">{{year}}년</button>
-        </div>
-        <button type="button" class="hp-work-rail-button" :class="{active:workDock==='closing'}" :aria-expanded="workDock==='closing'" aria-controls="home-work-panel" @click="toggleWorkDock('closing',$event)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v17H5zM9 2v4m6-4v4M8 11l2 2 5-5M8 17h8"/></svg><span>마감</span>
-        </button>
-        <button type="button" class="hp-work-rail-button" :class="{active:workDock==='todos'}" :aria-expanded="workDock==='todos'" aria-controls="home-work-panel" @click="toggleWorkDock('todos',$event)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 2 2 3-4m3 2h10M3 13l2 2 3-4m3 2h10M3 20l2 2 3-4m3 2h10"/></svg><span>To Do</span><span v-if="todos.length" class="hp-rail-count">{{todos.length}}</span>
-        </button>
-      </nav>
-      <!-- 오른쪽 업무 레일에서 패널이 살짝 밀려 나오고 닫을 때는 같은 방향으로 빠르게 사라진다(home-work-dock.css). -->
-      <Transition name="hp-work-panel">
-      <section v-if="workDock" id="home-work-panel" class="hp-work-panel" role="dialog" aria-modal="false" aria-labelledby="home-work-panel-title">
-        <header class="hp-work-panel-heading"><h2 id="home-work-panel-title">{{workDock==='closing'?'마감 진행':'To Do'}}</h2><button ref="workDockClose" type="button" class="hp-work-panel-close" aria-label="업무 패널 닫기" @click="closeWorkDock()"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg></button></header>
-        <div class="hp-work-panel-content">
-      <div v-if="workDock === 'closing'" class="hp-progress-stack">
-      <section v-for="group in progressGroups" :key="group.key" class="hp-close-card" :class="'hp-progress-'+group.key" :aria-labelledby="'close-title-'+group.key">
-        <div class="hp-section-heading"><h2 :id="'close-title-'+group.key">{{group.title}}</h2></div>
-        <p v-if="group.error" class="hp-caption" role="status">{{group.error}}</p>
-        <ol v-else class="hp-close-steps" :aria-label="group.title" :style="{gridTemplateColumns:`repeat(${group.steps.length || 5}, minmax(0, 1fr))`}"><li v-for="step in group.steps" :key="step.key" tabindex="0" :class="'hp-step-'+closingStep(step).state" :aria-label="step.label+' · '+closingStep(step).value+' · '+closingStep(step).label" :aria-describedby="'closing-detail-'+group.key+'-'+step.key">
-          <span class="hp-step-dot" aria-hidden="true"><svg class="hp-step-ring" viewBox="0 0 36 36"><template v-if="closingStep(step).state==='complete'"><circle class="ring-done" cx="18" cy="18" r="16"/><path class="ring-check" d="m11.5 18.5 4.5 4.5 8.5-9"/></template><template v-else><circle class="ring-track" cx="18" cy="18" r="15"/><circle v-if="closingStep(step).state==='progress'" class="ring-fill" cx="18" cy="18" r="15" :stroke-dasharray="`${closingStep(step).percent*0.9425} 94.25`" transform="rotate(-90 18 18)"/><text v-if="closingStep(step).state==='progress'" class="ring-text" x="18" y="21.5" text-anchor="middle">{{ Math.round(closingStep(step).percent) }}%</text><circle v-else class="ring-idle" cx="18" cy="18" r="3"/></template></svg></span>
-          <span class="hp-step-name">{{step.label}}</span>
-          <span :id="'closing-detail-'+group.key+'-'+step.key" class="hp-dock-step-value">{{closingStep(step).value}}</span>
-        </li></ol>
-      </section>
+    <!-- 조회 기간(월·연도)은 상단 바 프로필 왼쪽에서 고른다(App.vue #topbar-period-slot). -->
+    <Teleport defer to="#topbar-period-slot">
+      <div class="hp-top-period" role="group" aria-label="손익 조회 기간">
+        <button type="button" class="hp-top-period-button" :class="{active:period==='YEAR'}" :aria-pressed="period==='YEAR'" @click="period='YEAR'">{{year}}년</button>
+        <button type="button" class="hp-top-period-button" :class="{active:period==='MONTH'}" :aria-pressed="period==='MONTH'" @click="period='MONTH'">{{month}}월</button>
       </div>
-
-
-          <section v-if="workDock==='todos'" class="hp-dock-todos">
-            <div v-for="todo in todos" :key="todo.scope+(todo.year||'')+todo.key" class="hp-todo-row"><button type="button" class="hp-todo-text" :class="{'hp-review':['REVIEW_NEEDED','EXPLANATION_REVIEW_NEEDED'].includes(todo.key)}" @click="go(todo)">{{todo.label}}</button><span class="hp-todo-pending">{{todo.count}}{{todo.key==='REQUEST_NEEDED'?'건':'곳'}}</span></div>
-            <p v-if="!todos.length" class="muted">할 일이 없습니다.</p>
-          </section>
-        </div>
-      </section>
-      </Transition>
-    </div>
+    </Teleport>
 
     <div class="hp-scroll-content" tabindex="0" role="region" aria-label="전사 손익 콘텐츠">
     <div class="hp-kpi-top">
@@ -280,12 +230,29 @@ const driverMax = computed(() => Math.max(1, ...driverGroups.value.flatMap(group
       </section>
       </div>
       <aside class="hp-side-column" aria-label="주요 손익 지표와 분석">
-        <section class="card hp-recent-cells" aria-labelledby="recent-cells-title">
-          <div class="hp-section-heading"><h2 id="recent-cells-title">최근 본 셀</h2></div>
-          <ul v-if="store.recentCells.length" class="hp-recent-cell-list"><li v-for="cell in store.recentCells.slice(0,5)" :key="cell.id"><button type="button" :disabled="store.busy" @click="openRecentCell(cell)"><span class="hp-recent-cell-title">{{cell.name}}</span><span class="hp-recent-cell-meta">{{cell.organizationName}}<span v-if="cell.sourceCell"> · {{cell.sourceCell}}</span></span></button></li></ul>
-          <p v-else class="hp-caption muted hp-recent-empty">아직 열어본 셀 항목이 없습니다.</p>
+        <section class="card hp-work-card" aria-label="마감과 할 일">
+          <div class="hp-work-tabs" role="tablist" aria-label="마감과 할 일">
+            <button id="work-tab-closing" type="button" role="tab" class="hp-work-tab" :class="{active:workTab==='closing'}" :aria-selected="workTab==='closing'" aria-controls="work-tabpanel" @click="workTab='closing'">마감</button>
+            <button id="work-tab-todos" type="button" role="tab" class="hp-work-tab" :class="{active:workTab==='todos'}" :aria-selected="workTab==='todos'" aria-controls="work-tabpanel" @click="workTab='todos'">To Do<span v-if="todos.length" class="hp-work-tab-count">{{todos.length}}</span></button>
+          </div>
+          <div id="work-tabpanel" class="hp-work-card-body" role="tabpanel" :aria-labelledby="'work-tab-'+workTab">
+      <div v-if="workTab === 'closing'" class="hp-progress-stack">
+      <section v-for="group in progressGroups" :key="group.key" class="hp-close-card" :class="'hp-progress-'+group.key" :aria-labelledby="'close-title-'+group.key">
+        <div class="hp-section-heading"><h2 :id="'close-title-'+group.key">{{group.title}}</h2></div>
+        <p v-if="group.error" class="hp-caption" role="status">{{group.error}}</p>
+        <ol v-else class="hp-close-steps" :aria-label="group.title" :style="{gridTemplateColumns:`repeat(${group.steps.length || 5}, minmax(0, 1fr))`}"><li v-for="step in group.steps" :key="step.key" tabindex="0" :class="'hp-step-'+closingStep(step).state" :aria-label="step.label+' · '+closingStep(step).value+' · '+closingStep(step).label" :aria-describedby="'closing-detail-'+group.key+'-'+step.key">
+          <span class="hp-step-dot" aria-hidden="true"><svg class="hp-step-ring" viewBox="0 0 36 36"><template v-if="closingStep(step).state==='complete'"><circle class="ring-done" cx="18" cy="18" r="16"/><path class="ring-check" d="m11.5 18.5 4.5 4.5 8.5-9"/></template><template v-else><circle class="ring-track" cx="18" cy="18" r="15"/><circle v-if="closingStep(step).state==='progress'" class="ring-fill" cx="18" cy="18" r="15" :stroke-dasharray="`${closingStep(step).percent*0.9425} 94.25`" transform="rotate(-90 18 18)"/><circle v-if="closingStep(step).state!=='progress'" class="ring-idle" cx="18" cy="18" r="3"/></template></svg></span>
+          <span class="hp-step-name">{{step.label}}</span>
+          <span :id="'closing-detail-'+group.key+'-'+step.key" class="hp-dock-step-value">{{closingStep(step).value}}</span>
+        </li></ol>
+      </section>
+      </div>
+          <section v-else class="hp-dock-todos">
+            <div v-for="todo in todos" :key="todo.scope+(todo.year||'')+todo.key" class="hp-todo-row"><button type="button" class="hp-todo-text" :class="{'hp-review':['REVIEW_NEEDED','EXPLANATION_REVIEW_NEEDED'].includes(todo.key)}" @click="go(todo)">{{todo.label}}</button><span class="hp-todo-pending">{{todo.count}}{{todo.key==='REQUEST_NEEDED'?'건':'곳'}}</span></div>
+            <p v-if="!todos.length" class="muted">할 일이 없습니다.</p>
+          </section>
+          </div>
         </section>
-
 
         <section class="card hp-waterfall" :class="{ 'hp-is-empty': !bars.length }" aria-labelledby="waterfall-title">
       <div class="hp-section-heading"><h2 id="waterfall-title"><span data-copy-key="homeText.text024">{{ copy.homeText.text024 }}</span></h2><span class="hp-caption muted">단위 억원</span></div>

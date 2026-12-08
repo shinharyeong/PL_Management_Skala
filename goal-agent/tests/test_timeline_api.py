@@ -1,4 +1,5 @@
 """월별 관제 API의 인증·선택 기준·읽기 전용 응답 경계를 검증한다."""
+import time
 import unittest
 
 from fastapi.testclient import TestClient
@@ -111,7 +112,7 @@ class TimelineApiTests(unittest.TestCase):
             self.login(client)
             self.business.planner_role = "ORG"
             for session in self.app.state.sessions.values():
-                session["checked"] = 0
+                session["checked"] = time.monotonic() - 31
             response = client.get("/api/dashboard/timeline?year=2026&masterId=1")
             self.assertEqual(response.status_code, 403, response.text)
             self.assertEqual(response.json()["detail"]["code"], "PLANNER_REQUIRED")

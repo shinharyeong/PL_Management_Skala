@@ -66,8 +66,6 @@ app:
   # 보고서 AI(report-ai, 클러스터 내부). 명세 12절. token은 양쪽이 같은 REPORT_AI_TOKEN(헤더 X-Internal-Token)
   report-ai:
     base-url: ${REPORT_AI_URL:http://localhost:8000}
-    # 의사결정 에이전트(/v1/decision-agent/*) 전용 주소. 비우면 base-url을 쓴다(로컬은 ai 하나로 충분)
-    agent-base-url: ${REPORT_AI_AGENT_URL:}
     token: ${REPORT_AI_TOKEN:}
     timeout-seconds: ${REPORT_AI_TIMEOUT_SECONDS:240}
     # true면 token이 비어 있을 때 내부 보고를 거부하고 report-ai도 부르지 않는다(운영 프로필에서 켬). false는 로컬 개발용

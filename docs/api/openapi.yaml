@@ -16,7 +16,7 @@ info:
 
     - 금액은 원 단위 십진수 문자열, 값이 없으면 `null`(0으로 바꾸지 않음). 기준값이 0이면 비율은 `null`.
 
-    - 상태 변경 명령(POST·PUT·PATCH·DELETE)은 `Idempotency-Key` 헤더가 필수이고, 기존 리소스를 바꾸는 명령은 본문에 `expectedStateToken`을 넣습니다. 의사결정 에이전트는 분석/요청의 `expectedRevision`과 분석 변경을 동반할 때 `expectedAnalysisRevision`을 사용합니다.
+    - 상태 변경 명령(POST·PUT·PATCH·DELETE)은 `Idempotency-Key` 헤더가 필수이고, 기존 리소스를 바꾸는 명령은 본문에 `expectedStateToken`을 넣습니다.
 
     - 오류는 RFC 9457 Problem Details(`application/problem+json`)에 `code`·`requestId`·`errors`를 더해 내려줍니다. 화면 분기는 `code`로 합니다.
 
@@ -53,8 +53,6 @@ tags:
   description: FR-HIST, FR-RESUB-001 (조직 담당자)
 - name: AI 보고서
   description: FR-RPT (경영기획팀)
-- name: 경영 의사결정 에이전트
-  description: 확정 기준·목표·근거 조회·개선 가설·조직 검토·의사결정서·후속 전망 비교
 - name: 파일
   description: 서버 경유 업로드·다운로드(현재 로컬/PVC 저장)
 components:
@@ -577,7 +575,8 @@ components:
           - type: 'null'
         homePath:
           type: string
-          example: /planning
+          description: 프론트 해시 라우트 경로(#/home 등). 경영진만 별도 앱 경로 /pl-agent/
+          example: /home
         menus:
           type: array
           items:
@@ -597,7 +596,8 @@ components:
       properties:
         path:
           type: string
-          example: /planning/gap
+          description: 프론트 해시 라우트 경로(/monthly·/annual·/annual-request·/monthly-request 등)
+          example: /monthly
         query:
           type: object
           additionalProperties:
@@ -839,7 +839,10 @@ components:
               errorCount:
                 type: integer
           baseline:
-            $ref: '#/components/schemas/Baseline'
+            description: 초안이면 지금 고른 비교 기준, 제출된 뒤면 검증할 때 비교한 기준(월간은 저장된 비교 제출본, 연간은 직전 제출본). 알 수 없으면 null.
+            oneOf:
+            - $ref: '#/components/schemas/Baseline'
+            - type: 'null'
           previousSubmission:
             oneOf:
             - $ref: '#/components/schemas/SubmissionSummary'
@@ -1342,62 +1345,6 @@ paths:
     $ref: './insight-analysis.yaml#/paths/~1insight~1signals~1{id}~1exclusion'
   /insight/signals/{id}/resumption:
     $ref: './insight-analysis.yaml#/paths/~1insight~1signals~1{id}~1resumption'
-  /decision-agent/workspace/basis:
-    $ref: './decision-workspace.yaml#/paths/~1decision-agent~1workspace~1basis'
-  /decision-agent/workspace/sessions:
-    $ref: './decision-workspace.yaml#/paths/~1decision-agent~1workspace~1sessions'
-  /decision-agent/workspace/sessions/{id}:
-    $ref: './decision-workspace.yaml#/paths/~1decision-agent~1workspace~1sessions~1{id}'
-  /decision-agent/workspace/sessions/{id}/runs:
-    $ref: './decision-workspace.yaml#/paths/~1decision-agent~1workspace~1sessions~1{id}~1runs'
-  /decision-agent/workspace/runs/{id}:
-    $ref: './decision-workspace.yaml#/paths/~1decision-agent~1workspace~1runs~1{id}'
-  /decision-agent/workspace/sessions/{id}/export:
-    $ref: './decision-workspace.yaml#/paths/~1decision-agent~1workspace~1sessions~1{id}~1export'
-  /decision-agent/report-artifacts/{artifactId}:
-    $ref: './decision-assistant.yaml#/paths/~1decision-agent~1report-artifacts~1{artifactId}'
-  /decision-agent/assistant:
-    $ref: './decision-assistant.yaml#/paths/~1decision-agent~1assistant'
-  /internal/decision-agent/tools/call:
-    $ref: './decision-assistant.yaml#/paths/~1internal~1decision-agent~1tools~1call'
-  /decision-agent/goal-proposals:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1goal-proposals'
-  /decision-agent/analyses/{id}/research:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1analyses~1{id}~1research'
-  /decision-agent/analyses/{id}/discover:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1analyses~1{id}~1discover'
-  /internal/decision-agent/evidence/read:
-    $ref: './decision-workflow.yaml#/paths/~1internal~1decision-agent~1evidence~1read'
-  /decision-agent/work-items:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1work-items'
-  /decision-agent/analyses/{analysisId}/work-items:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1analyses~1{analysisId}~1work-items'
-  /decision-agent/work-items/{id}:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1work-items~1{id}'
-  /decision-agent/work-items/{id}/followup-baselines:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1work-items~1{id}~1followup-baselines'
-  /decision-agent/work-items/{id}/issue:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1work-items~1{id}~1issue'
-  /decision-agent/work-items/{id}/replies:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1work-items~1{id}~1replies'
-  /decision-agent/work-items/{id}/reviews:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1work-items~1{id}~1reviews'
-  /decision-agent/work-items/{id}/decisions:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1work-items~1{id}~1decisions'
-  /decision-agent/work-items/{id}/progress:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1work-items~1{id}~1progress'
-  /decision-agent/work-items/{id}/cancel:
-    $ref: './decision-workflow.yaml#/paths/~1decision-agent~1work-items~1{id}~1cancel'
-  /decision-agent/baselines:
-    $ref: './decision-agent.yaml#/paths/~1decision-agent~1baselines'
-  /decision-agent/analyses:
-    $ref: './decision-agent.yaml#/paths/~1decision-agent~1analyses'
-  /decision-agent/analyses/{id}:
-    $ref: './decision-agent.yaml#/paths/~1decision-agent~1analyses~1{id}'
-  /decision-agent/analyses/{id}/candidates:
-    $ref: './decision-agent.yaml#/paths/~1decision-agent~1analyses~1{id}~1candidates'
-  /decision-agent/analyses/{id}/runs:
-    $ref: './decision-agent.yaml#/paths/~1decision-agent~1analyses~1{id}~1runs'
   /annual-masters:
     get:
       operationId: listAnnualMasters
@@ -1570,14 +1517,14 @@ paths:
                   id: '4'
                   code: D100
                   name: 네트워크인프라부문
-                homePath: /requests
+                homePath: /org-requests
                 menus:
                 - key: INBOX
                   label: 요청함
-                  path: /requests
+                  path: /org-requests
                 - key: HISTORY
                   label: 제출 이력 관리
-                  path: /history
+                  path: /org-history
         '401':
           $ref: '#/components/responses/Unauthorized'
   /me/badges:
@@ -3486,7 +3433,7 @@ paths:
       - $ref: '#/components/parameters/OrganizationId'
       - $ref: '#/components/parameters/Year'
       - $ref: '#/components/parameters/Month'
-        description: 지정하면 그 달 버전 이력을 함께 내려줌
+        description: 지정하면 그 달 버전 이력(승인된 제출본만, 승인 순번으로 ver월.01부터)을 함께 내려줌
       responses:
         '200':
           description: OK
@@ -3844,6 +3791,11 @@ paths:
                           - type: 'null'
                         dueAt:
                           $ref: '#/components/schemas/Timestamp'
+                        receivedAt:
+                          description: 조직이 이 요청을 받은 시각. 제출 요청은 발송 시각(추가 발송이면 조직별 발송 시각), 재제출은 반려 시각, 소명 요청은 가장 최근 소명 요청 시각.
+                          oneOf:
+                          - $ref: '#/components/schemas/Timestamp'
+                          - type: 'null'
                         message:
                           type: [string, "null"]
                           description: 이 조직에 보낸 제출 요청 메시지. 추가 발송 시 조직별 메시지.
@@ -3868,7 +3820,7 @@ paths:
                   dueAt: '2026-12-03T09:00:00Z'
                   action: START_SUBMISSION
                   link:
-                    path: /requests/31/upload
+                    path: /org-upload
                 - kind: SUBMISSION
                   title: 2027년 연간 계획 제출
                   requestId: '30'
@@ -3876,7 +3828,7 @@ paths:
                   dueAt: '2026-12-19T09:00:00Z'
                   action: START_SUBMISSION
                   link:
-                    path: /requests/30/upload
+                    path: /org-upload
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':

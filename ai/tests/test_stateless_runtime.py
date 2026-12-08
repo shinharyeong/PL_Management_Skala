@@ -201,11 +201,12 @@ class StatelessRuntimeTests(unittest.TestCase):
         value = Decimal("9007199254740993.123456")
         source = ast.parse((AI_ROOT / "app/pdf_structure/data_select.py").read_text())
         selected = [node for node in source.body if isinstance(node, ast.FunctionDef)
-                    and node.name in {"_numbercards", "_metric_in", "eok", "_won"}]
-        scope = {"Decimal": Decimal, "ROUND_HALF_UP": ROUND_HALF_UP, "METRIC_COL": {"매출": "revenue_won"},
+                    and node.name in {"_numbercards", "_metric_in", "eok", "_won", "_retime_card_label", "_special_card", "_pct", "_ytd"}]
+        scope = {"re": __import__("re"), "Decimal": Decimal, "ROUND_HALF_UP": ROUND_HALF_UP, "METRIC_COL": {"매출": "revenue_won"},
                  "UNIT": SimpleNamespace(get=lambda: "억원"), "SCOPE_ORG": SimpleNamespace(get=lambda: None),
                  "UNIT_DIV": {"억원": Decimal(10) ** 8}, "UNIT_DIGITS": {"억원": "0.1"}, "COMPARE_WORDS": [],
-                 "_bases": lambda *args: {"현재": value}}
+                 "_bases": lambda *args: {"현재": value}, "CARD_METRIC": SimpleNamespace(get=lambda: None),
+                 "_MONTH_LEAD": __import__("re").compile(r"^(\d{1,2})월"), "_YTD_LABEL": __import__("re").compile(r"1\s*~\s*(\d{1,2})월"), "_CMP_LABEL": __import__("re").compile(r"(전년 동월|전월|지난달|계획|추정)\s*대비")}
         exec(compile(ast.Module(body=selected, type_ignores=[]), "card_export_test", "exec"), scope)
         cards, missing = scope["_numbercards"](None, {}, {"year": 2030, "month": 6}, [{"label": "매출"}, {"label": "미등록"}], ["매출"])
         self.assertEqual(cards[0]["won"], "9007199254740993.123456")
@@ -233,9 +234,7 @@ class StatelessRuntimeTests(unittest.TestCase):
                            if isinstance(decorator, ast.Call) and isinstance(decorator.func, ast.Attribute)
                            and isinstance(decorator.func.value, ast.Name) and decorator.func.value.id == "router"
                            and decorator.args and isinstance(decorator.args[0], ast.Constant)}
-        self.assertEqual(paths["contract"], {"/nl-query", "/data", "/sql-check", "/edit", "/pdf-jobs",
-                                             "/decision-agent/compose", "/decision-agent/interpret-goal",
-                                             "/decision-agent/discover", "/decision-agent/assistant"})
+        self.assertEqual(paths["contract"], {"/nl-query", "/data", "/sql-check", "/edit", "/pdf-jobs"})
         self.assertTrue({"/pdf-structure", "/report-data/months", "/report-data/resolve", "/report-data/gaps",
                          "/report-data/fill", "/report-data/sentences", "/report-data/cause-summary", "/report-data/chat"} <= paths["pdf_structure"])
         self.assertFalse({"/report-data/guess", "/report-data/guess-block"} & paths["pdf_structure"])
@@ -336,11 +335,11 @@ class ReportViewSemanticsTests(unittest.TestCase):
                    if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "DDL" for t in node.targets))
         self.raw.executescript(ddl.replace("CREATE OR REPLACE VIEW", "CREATE VIEW"))
         source = ast.parse((AI_ROOT / "app/pdf_structure/data_select.py").read_text())
-        functions = {"months", "gaps", "q_explanation_count", "_unlinked", "_best_version", "_tbl", "_accepted_causes"}
+        functions = {"months", "gaps", "op_effect", "q_explanation_count", "_unlinked", "_best_version", "_tbl", "_accepted_causes", "_qorg_sql", "_qorg_note"}
         selected = [ast.ImportFrom(module="__future__", names=[ast.alias(name="annotations")], level=0)]
         selected.extend(node for node in source.body if isinstance(node, ast.FunctionDef) and node.name in functions)
         self.scope = {"amount_precision": NUMERIC.amount_precision, "_con": lambda: BorrowedConnection(self.raw), "STATE_LABEL": {"master": "확정", "provisional": "잠정"},
-                      "DERIVED": {"영업이익": "v_op"}, "BASIS_LABEL": {"PLAN": "계획 대비", "PREVIOUS": "직전 추정 대비"}}
+                      "QUERY_ORGS": __import__("contextvars").ContextVar("q", default=[]), "DERIVED": {"영업이익": "v_op"}, "BASIS_LABEL": {"PLAN": "계획 대비", "PREVIOUS": "직전 추정 대비"}}
         exec(compile(ast.fix_missing_locations(ast.Module(body=selected, type_ignores=[])), "data_select_test", "exec"), self.scope)
         self.raw.executemany("INSERT INTO dim_version VALUES(?,?,?,?,?,?,?,?,?)", [
             ("m", "master", "확정", 2030, 6, "t", "backend", 0, 1),

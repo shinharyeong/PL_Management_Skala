@@ -119,7 +119,7 @@ public class HomeQueryService {
             period.put("month", String.valueOf(m));
         }
         items.add(new HomeTodoResponse.Item("REQUEST_NEEDED", name + " 제출 요청", request == null ? 1 : 0,
-                new HomeTodoResponse.Link(annual ? "/planning/annual-plan/new" : "/planning/requests", period)));
+                new HomeTodoResponse.Link(annual ? "/annual-request" : "/monthly-request", period)));
         long notSubmitted = 0;
         long reviewNeeded = 0;
         long explanationReview = 0;
@@ -140,7 +140,7 @@ public class HomeQueryService {
             }
             byRequest = Map.of("requestId", String.valueOf(request.id()));
         }
-        HomeTodoResponse.Link manage = new HomeTodoResponse.Link(annual ? "/planning/annual-plan" : "/planning/gap", byRequest);
+        HomeTodoResponse.Link manage = new HomeTodoResponse.Link(annual ? "/annual" : "/monthly", byRequest);
         items.add(new HomeTodoResponse.Item("NOT_SUBMITTED", name + " 미제출", notSubmitted, manage));
         items.add(new HomeTodoResponse.Item("REVIEW_NEEDED", name + " 검토 필요 조직", reviewNeeded, manage));
         items.add(new HomeTodoResponse.Item("EXPLANATION_REVIEW_NEEDED", name + " 소명 검토 필요 조직", explanationReview, manage));

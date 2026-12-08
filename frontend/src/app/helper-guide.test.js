@@ -22,7 +22,6 @@ test('메뉴·화면 안 위치는 규칙으로 찾고 가장 긴 이름을 우�
   assert.equal(matchDestination('날씨 알려줘'), null)
   assert.equal(matchPage('아카이브는 어디 있어?').page, 'organizations')
   assert.equal(matchPage('소명 추적은 어디서 봐?').page, 'insights')
-  assert.equal(matchPage('목표 의사결정 어디 있어').page, 'decision-agent')
 })
 
 test('소명 찾기 질문을 사업부·연도·월·검색어로 나눈다', () => {

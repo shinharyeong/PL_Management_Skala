@@ -1,11 +1,9 @@
 export const statuses = ['검토 필요', '검토 완료', '소명 진행중', '재검토 필요', '소명 승인 완료', '제외됨']
 export const statusTones = ['review', 'submitted', 'progress', 'recheck', 'approved', 'excluded']
 export const comparisonTypes = ['실적 vs 계획', '추정 vs 추정', '추정 vs 계획']
-export function valuesFor(item, type = comparisonTypes[0]) {
-  if ('baselineAmount' in item) return { base:item.baselineAmount,current:item.currentAmount }
-  if (type === '추정 vs 추정') return { base: item.previousEstimate, current: item.estimate }
-  if (type === '추정 vs 계획') return { base: item.plan, current: item.estimate }
-  return { base: item.plan, current: item.actual }
+/** 비교 기준·현재 금액. 월간 항목은 flattenGapTree가 비교 종류별로 서버 금액(baselineAmount·currentAmount)을 채운다. */
+export function valuesFor(item) {
+  return { base: item.baselineAmount, current: item.currentAmount }
 }
 // datetime-local omits a zone; business deadlines are always entered in Seoul time.
 export function seoulDeadline(value) {

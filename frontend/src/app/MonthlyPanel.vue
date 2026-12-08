@@ -17,6 +17,8 @@ import {revealOrganization} from './reveal-organization.js'
 import {calculatorConditionsSnapshot,calculatorConditionsError,convertMinimumUnit} from './calculator-conditions.js'
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useAppStore } from './live-store.js'
+import { useHelperScreenContext } from './helper-context.js'
+import { helperTarget, helperTargetFresh, settleHelperTarget } from './helper-target.js'
 import { valuesFor, seoulPeriod, seoulDeadline } from './domain.js'
 import { samePeriod } from './monthly-period.js'
 import { formatMoney } from '../lib/decimal-display.js'
@@ -99,7 +101,7 @@ const orgItems = computed(() => store.comparisonItems(store.activeOrg, applied.v
 const candidates = computed(() => applied.value ? orgItems.value.filter(i => matchesCalculatorConditions(i, applied.value)) : [])
 const counts = computed(() => calculatorStageCounts(candidates.value))
 const rows = computed(() => candidates.value.filter(i => matchesCalculatorStage(i, stage.value) && `${i.name} ${i.group} ${i.cell}`.toLowerCase().includes(search.value.toLowerCase())).sort((a,b) => {
-  const va = valuesFor(a, applied.value.type), vb = valuesFor(b, applied.value.type)
+  const va = valuesFor(a), vb = valuesFor(b)
   const da = sort.value.includes('차이율') ? percent(va.base, va.current) : subtract(va.current,va.base)
   const db = sort.value.includes('차이율') ? percent(vb.base, vb.current) : subtract(vb.current,vb.base)
   return sort.value.includes('오름') ? compare(da,db) : compare(db,da)
@@ -117,7 +119,14 @@ const cart = computed(() => store.carts[store.activeOrg] || [])
 const detailItems = computed(() => detailSource.value === 'recent' && store.recentCellTarget?.organizationId === store.activeOrg ? [store.recentCellTarget.item, ...cart.value.filter(item => String(item.id) !== String(store.recentCellTarget.id))] : cart.value)
 // 조직 목록을 받기 전에는 currentOrg가 id 없는 안내용 값이라 조회하지 않는다(organizationId=undefined 400 방지)
 const ai = useMonthlyMarks(() => (store.currentOrg?.id ? { ...store.currentOrg, requestId: store.monthlyRequest?.request?.id } : null))   // AI 표시(칩·카드·질문 초안·안내 줄)
-const detail = computed(() => detailItems.value.find(i => (i.key || i.id) === activeCell.value) || detailItems.value[0])
+// 셀 화면 왼쪽 목록은 일괄 소명 요청 대상만 보인다. 소명 대기·회신 도착 항목은 Gap 표에서 눌렀을 때 상세로만 연다
+const requestItems = computed(() => detailItems.value.filter(canSelectForReview))
+const detail = computed(() => detailItems.value.find(i => (i.key || i.id) === activeCell.value) || requestItems.value[0] || detailItems.value[0])
+// 표에서 소명 대기·회신 도착 항목을 열면 같은 조직의 같은 단계 항목만 모아 보인다
+const followUpLists = { '소명 진행중': '소명 대기', '재검토 필요': '회신 도착' }
+const detailList = computed(() => followUpLists[detail.value?.status]
+  ? { label: followUpLists[detail.value.status], copyKey: undefined, items: detailItems.value.filter(i => i.status === detail.value.status) }
+  : { label: copy.monthly.reviewItems, copyKey: 'monthly.reviewItems', items: requestItems.value })
 const sameCartContext = computed(() => new Set(cart.value.map(i => JSON.stringify(i.conditions))).size <= 1)
 const detailConditions = computed(() => detail.value?.conditions || applied.value || draft.value)
 const requestCount = computed(() => cart.value.filter(canSelectForReview).length)
@@ -136,7 +145,7 @@ async function calculate() {
 function money(v) { return formatMoney(v, unit.value) }
 function signed(v, displayUnit = unit.value) { return `${v > 0 ? '+' : ''}${formatMoney(String(v), displayUnit)}` }
 function rate(base,current) {const r=percent(base,current);return r===null?'산정 불가':r+'%'}
-function total(items){const values=items.map(i=>valuesFor(i,applied.value?.type||draft.value.type));return {base:sum(values.map(v=>v.base)),current:sum(values.map(v=>v.current))}}
+function total(items){const values=items.map(i=>valuesFor(i));return {base:sum(values.map(v=>v.base)),current:sum(values.map(v=>v.current))}}
 /** AI 칩 카드의 "자세히 보기": 이미 검토 목록에 있으면 바로 열고, 아니면 그 항목만 골라 "선택 항목 검토하기"와 같은 흐름으로 Gap 상세를 연다. */
 function openAiDetail(row) {
   if (store.busy) return
@@ -190,9 +199,14 @@ async function sendMonthly() {
 watch([feedback,conditionError,bulkError,requestError],(values,old=[])=>{
   values.forEach((message,index)=>{if(message&&message!==old[index])store.notify(message,index?'error':'info')})
 })
-watch([()=>props.page,()=>store.monthlyRequest,()=>store.monthlyLoaded],([page,request,loaded])=>{
+// 요청 화면에서 돌아온 직후에는 아직 요청 화면(이번 달) 기준 데이터가 남아 있다. 다시 불러올 때까지 '요청 없음' 안내를 미룬다.
+const reloadingFromRequest=ref(false)
+watch([()=>props.page,()=>store.monthlyRequest,()=>store.monthlyLoaded],([page,request,loaded],[oldPage]=[])=>{
+  if(oldPage==='monthly-request'&&page==='monthly'){reloadingFromRequest.value=true;return}
+  if(!loaded){reloadingFromRequest.value=false;return}
+  if(reloadingFromRequest.value)return
   // 요청 작성 화면에서는 '요청을 작성해 주세요' 안내가 중복이라 월간 관리 화면에서만 띄운다
-  if(loaded&&page==='monthly'&&!request)store.notify('이번 달 월간 시트 요청이 없습니다. 월간 시트 요청에서 요청을 작성해 주세요.')
+  if(page==='monthly'&&!request)store.notify('이번 달 월간 시트 요청이 없습니다. 월간 시트 요청에서 요청을 작성해 주세요.')
 },{immediate:true})
 watch([() => props.page, requestRecipients], ([page, recipients]) => {
   if (page === 'monthly-request') { recipientIds.value = recipients.map(o => o.id); bulkError.value = '' }
@@ -248,11 +262,59 @@ function selectRecipients(checked) { recipientIds.value = checked ? requestRecip
 function downloadMonthlySubmission(org) { return store.run(() => store.downloadSubmission(org.submission.id, org.fileName)) }
 
 
+/** 월간 화면의 처리 기간과 명시적으로 선택한 조직을 헬퍼에 공유한다.
+ * Args: 없음. Returns: 기준 연월·업무 요청·선택 조직·조회 상태.
+ * Raises: 없음. Side Effects: 없음.
+ */
+function helperContext() {
+  const organizationId = ['calculator', 'cell', 'workspace'].includes(props.page) ? store.activeOrg : expandedOrg.value
+  const organization = store.organizations.find(item => String(item.id) === String(organizationId))
+  return {
+    actorId: store.actor?.id, year: shown.value.year, month: shown.value.month, period: 'MONTH',
+    requestId: store.monthlyRequest?.request?.id || null, requestType: 'MONTHLY_ACTUAL',
+    organizationId: organization?.id || null, organizationName: organization?.name || null,
+    loading: !store.monthlyLoaded,
+  }
+}
+useHelperScreenContext(() => props.page, helperContext)
+let helperNavigation = 0
+
+/** 헬퍼에서 고른 월간 조직을 같은 요청 기간에서 펼친다.
+ * Args: 없음. Returns: Promise<void>. Raises: 없음; 조회 오류는 화면 알림에 표시한다.
+ * Side Effects: 헬퍼 목적지를 소비하고 기존 조직 상세 조회·행 강조를 실행한다. 업무 변경은 없다.
+ */
+async function openHelperOrganization() {
+  const target = helperTarget.value
+  if (props.page !== 'monthly' || target?.page !== 'monthly' || target.id !== 'helper-organization' || !helperTargetFresh(target) || !store.monthlyLoaded) return
+  const navigation = ++helperNavigation
+  settleHelperTarget(target)
+  if (!samePeriod(target, shown.value)) {
+    store.notify('요청 기간이 달라졌습니다. 현재 기간에서 조직을 다시 선택해 주세요.', 'info')
+    return
+  }
+  const organization = store.organizations.find(item => String(item.id) === String(target.organizationId))
+  if (!organization) {
+    store.notify('현재 요청에서 해당 조직을 찾지 못했습니다.', 'info')
+    return
+  }
+  const actorId = store.actor?.id
+  /** 이동 중에도 사용자와 조회 기간이 동일한지 확인한다.
+   * Args: 없음. Returns: 현재 목적지의 유효 여부. Raises: 없음. Side Effects: 없음.
+   */
+  function isCurrent() { return navigation === helperNavigation && props.page === 'monthly' && store.actor?.id === actorId && samePeriod(target, shown.value) }
+  /** 현재 행이 닫혀 있을 때만 기존 펼치기 처리를 호출한다.
+   * Args: 없음. Returns: Promise<void>. Raises: 없음. Side Effects: 조직 상세 조회·행 상태 변경.
+   */
+  async function expand() { if (isCurrent() && expandedOrg.value !== organization.id) await toggleOrganization(organization) }
+  try { await revealOrganization('monthly-org-' + organization.id, isCurrent, expand) }
+  catch (error) { if (isCurrent()) store.notify(error.message || '조직 상세를 불러오지 못했습니다.', 'error') }
+}
+watch([helperTarget, () => props.page, () => store.monthlyLoaded], openHelperOrganization, { immediate: true, flush: 'post' })
 </script>
 
 <template>
-  <div ref="panelElement" class="page-stack monthly-panel" :data-page="page"><p v-if="store.monthlyLoaded && !store.monthlyRequest && page !== 'monthly-request'" class="notice"><span data-copy-key="monthlyText.text001">{{ copy.monthlyText.text001 }}</span></p>
-    <header class="page-heading"><h1><span :data-copy-key="'pages.'+page">{{ copy.pages[page] }}</span><template v-if="['calculator','workspace'].includes(page)">/{{currentOrg.name}}</template></h1><p v-if="['workspace','cell'].includes(page)">{{ currentOrg.name }} · {{ currentOrg.code }} · {{ shown.year }}<span data-copy-key="monthlyText.text003">{{ copy.monthlyText.text003 }}</span> {{ shown.month }}<span data-copy-key="monthlyText.text004">{{ copy.monthlyText.text004 }}</span></p><button v-if="page==='cell'" class="btn" @click="emit('navigate','calculator')">← Gap 화면</button></header>
+  <div ref="panelElement" class="page-stack monthly-panel" :data-page="page"><p v-if="store.monthlyLoaded && !reloadingFromRequest && !store.monthlyRequest && page !== 'monthly-request'" class="notice"><span data-copy-key="monthlyText.text001">{{ copy.monthlyText.text001 }}</span></p>
+    <header class="page-heading"><h1><button v-if="page==='monthly-request'" type="button" class="back-link" title="월간 관리로 돌아가기" @click="emit('navigate','monthly')"><span :data-copy-key="'pages.'+page">{{ copy.pages[page] }}</span><span class="back-link-hint">, 월간 관리로 돌아가기</span></button><span v-else :data-copy-key="'pages.'+page">{{ copy.pages[page] }}</span><template v-if="['calculator','workspace'].includes(page)">/{{currentOrg.name}}</template></h1><p v-if="page==='workspace'">{{ currentOrg.name }} · {{ currentOrg.code }} · {{ shown.year }}<span data-copy-key="monthlyText.text003">{{ copy.monthlyText.text003 }}</span> {{ shown.month }}<span data-copy-key="monthlyText.text004">{{ copy.monthlyText.text004 }}</span></p></header>
     <p v-if="ai.error.value" role="alert">AI 근거를 불러오지 못했습니다. <button class="btn" @click="ai.reload">다시 시도</button></p><div v-if="feedback" class="notice" role="status">{{ feedback }}</div>
 
 
@@ -275,6 +337,7 @@ function downloadMonthlySubmission(org) { return store.run(() => store.downloadS
       <section class="card calculator-settings">
       <div class="field">
         <div class="gap-controls calculator-condition-row">
+      <div class="calculator-org"><button type="button" class="back-link calculator-org-title" title="월간 관리로 돌아가기" @click="emit('navigate','monthly')"><span>{{ currentOrg.name }}</span><span class="back-link-hint">, 월간 관리로 돌아가기</span></button></div>
       <div v-if="sentGapCriteriaLabel" class="calculator-sent-criteria">
         <span class="calculator-sent-label"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>요청 시 기준</span>
         <strong>{{sentGapCriteriaLabel}}</strong>
@@ -312,9 +375,9 @@ function downloadMonthlySubmission(org) { return store.run(() => store.downloadS
     <template v-if="page === 'cell'">
 
       <div v-if="!detail" class="empty-state"><span data-copy-key="monthlyText.text069">{{ copy.monthlyText.text069 }}</span></div>
-      <div v-else class="cell-layout"><aside class="answer-list"><h2><span data-copy-key="monthly.reviewItems">{{ copy.monthly.reviewItems }}</span></h2><button v-for="item in detailItems" :key="item.id" class="answer-card" :class="{active:activeCell===item.id}" @click="activeCell=item.id"><strong>{{ item.name }}</strong><small>{{ item.group }} / {{ item.category }}</small></button></aside><LiveReviewDetail :id="detail.id" /></div>
+      <div v-else class="cell-layout" :class="{'no-answer-list':!detailList.items.length}"><aside v-if="detailList.items.length" class="answer-list"><h2><span :data-copy-key="detailList.copyKey">{{ detailList.label }}</span> <small class="answer-group-count">{{ detailList.items.length }}</small></h2><button v-for="item in detailList.items" :key="item.id" class="answer-card" :class="{active:detail?.id===item.id}" @click="activeCell=item.id"><strong>{{ item.name }}</strong><small>{{ item.group }} / {{ item.category }}</small></button></aside><LiveReviewDetail :id="detail.id" @back="emit('navigate','calculator')" /></div>
       <AiGapStrip v-if="detail && ai.markOf(detail)?.gapNote" :note="ai.markOf(detail).gapNote" />
-      <div v-if="requestCount" class="selection-bar"><p><span data-copy-key="monthlyText.text070">{{ copy.monthlyText.text070 }}</span> {{ requestCount }}<span data-copy-key="monthlyText.text071">{{ copy.monthlyText.text071 }}</span></p><button class="btn primary" @click="dockOpen = !dockOpen"><span data-copy-key="monthly.requestExplanation">{{ copy.monthly.requestExplanation }}</span></button></div>
+      <div v-if="requestCount && detail && canSelectForReview(detail)" class="selection-bar"><p><span data-copy-key="monthlyText.text070">{{ copy.monthlyText.text070 }}</span> {{ requestCount }}<span data-copy-key="monthlyText.text071">{{ copy.monthlyText.text071 }}</span></p><button class="btn primary" @click="dockOpen = !dockOpen"><span data-copy-key="monthly.requestExplanation">{{ copy.monthly.requestExplanation }}</span></button></div>
     </template>
     <aside v-if="dockOpen" class="message-dock" role="region" aria-labelledby="request-dock-title"><header class="row-between"><div><h2 id="request-dock-title">{{ currentOrg.name }} <span data-copy-key="monthlyText.text073">{{ copy.monthlyText.text073 }}</span></h2><small class="muted"><span data-copy-key="monthlyText.text061">{{ copy.monthlyText.text061 }}</span> {{ requestCount }}개</small></div><button class="btn text" aria-label="요청 작성 닫기" @click="dockOpen = false"><span data-copy-key="monthly.close">{{ copy.monthly.close }}</span></button></header><label class="field"><span data-copy-key="monthly.replyDeadline">{{ copy.monthly.replyDeadline }}</span><input v-model="requestDue" type="datetime-local" required /></label><label class="field"><span data-copy-key="monthly.requestMessage">{{ copy.monthly.requestMessage }}</span><textarea v-model="requestMessage" rows="3" required /></label><p v-if="requestError" class="error" role="alert">{{ requestError }}</p><div class="row-between"><small class="muted"><span data-copy-key="monthlyText.text075">{{ copy.monthlyText.text075 }}</span></small><button class="btn primary" :disabled="store.busy" @click="sendRequest">{{ requestCount }}<span data-copy-key="monthlyText.text076">{{ copy.monthlyText.text076 }}</span></button></div></aside>
   </div>

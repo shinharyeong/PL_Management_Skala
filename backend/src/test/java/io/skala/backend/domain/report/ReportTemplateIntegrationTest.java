@@ -1,6 +1,7 @@
 package io.skala.backend.domain.report;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -128,6 +129,42 @@ class ReportTemplateIntegrationTest extends PostgresIntegrationTest {
 
         // 조직 담당자는 쓸 수 없다
         mvc.perform(auth(get("/api/v1/report/templates"), manager)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void archiveRestoreAndDeleteOnlyFromTheArchive() throws Exception {
+        String id = json(create("보관 시험 틀", DEFINITION, "it-" + UUID.randomUUID()).andExpect(status().isCreated())).get("id").asText();
+        // 사용 중 목록에는 있고 보관함에는 없다
+        assertThat(listIds("active")).contains(id);
+        assertThat(listIds("archived")).doesNotContain(id);
+        // 보관 전에는 지울 수 없다
+        mvc.perform(auth(delete("/api/v1/report/templates/{id}", id), planner)).andExpect(status().isBadRequest());
+        // 보관: 목록에서 치우되 내용은 그대로 불러올 수 있다. 중복 요청도 안전하다
+        mvc.perform(auth(post("/api/v1/report/templates/{id}/archive", id), planner)).andExpect(status().isNoContent());
+        mvc.perform(auth(post("/api/v1/report/templates/{id}/archive", id), planner)).andExpect(status().isNoContent());
+        assertThat(listIds("active")).doesNotContain(id);
+        assertThat(listIds("archived")).contains(id);
+        mvc.perform(auth(get("/api/v1/report/templates/{id}", id), planner)).andExpect(status().isOk()).andExpect(jsonPath("$.archivedAt").isNotEmpty());
+        // 복원
+        mvc.perform(auth(post("/api/v1/report/templates/{id}/restore", id), planner)).andExpect(status().isNoContent());
+        assertThat(listIds("active")).contains(id);
+        // 보관함에서만 완전 삭제: 이후 목록·불러오기에서 사라진다
+        mvc.perform(auth(post("/api/v1/report/templates/{id}/archive", id), planner)).andExpect(status().isNoContent());
+        mvc.perform(auth(delete("/api/v1/report/templates/{id}", id), planner)).andExpect(status().isNoContent());
+        assertThat(listIds("archived")).doesNotContain(id);
+        mvc.perform(auth(get("/api/v1/report/templates/{id}", id), planner)).andExpect(status().isNotFound());
+        mvc.perform(auth(delete("/api/v1/report/templates/{id}", id), planner)).andExpect(status().isNotFound());
+        // 잘못된 state, 조직 담당자 권한
+        mvc.perform(auth(get("/api/v1/report/templates").param("state", "all"), planner)).andExpect(status().isBadRequest());
+        String other = json(create("권한 시험 틀", DEFINITION, "it-" + UUID.randomUUID())).get("id").asText();
+        mvc.perform(auth(post("/api/v1/report/templates/{id}/archive", other), manager)).andExpect(status().isForbidden());
+    }
+
+    private java.util.List<String> listIds(String state) throws Exception {
+        JsonNode page = json(mvc.perform(auth(get("/api/v1/report/templates").param("state", state).param("limit", "100"), planner)).andExpect(status().isOk()));
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        page.get("items").forEach(item -> ids.add(item.get("id").asText()));
+        return ids;
     }
 
     @Test

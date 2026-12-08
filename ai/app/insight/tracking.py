@@ -309,6 +309,61 @@ def progress_balance(claim: dict, rows: list[dict], follow_same: bool, completio
     return result
 
 
+def late_resolution(claim: dict, rows: list[dict], same: list[dict], thr: dict, status: str) -> dict | None:
+    """예정월에는 미충족이었지만 이후 달에 같은 건으로 완료된 것을 코드로 확인한다(예정월 결과는 바꾸지 않는다).
+
+    Args: claim 현재 약속, rows 월별 고정 수치, same 동일 건으로 검증된 후속 회신(월 포함), thr Gap 기준, status 예정월 기준 판정.
+    Returns: {month, status, reason} 또는 None. 같은 건으로 검증된 그 달의 후속 소명과 그 달 확정 실적이 함께 있을 때만 인정한다.
+    Raises: KeyError: 월별 관찰의 필수 필드 누락. Side Effects: 없음. 계정 차이가 우연히 0이 된 것만으로는 완료시키지 않는다.
+    """
+    if status not in ("NOT_NORMALIZED", "NOT_REFLECTED", "PARTIAL") or claim.get("comparedTo") != "PLAN":
+        return None
+    target = claim.get("targetMonth")
+    if not target:
+        return None
+    followed = {f.get("month") for f in same if f.get("month")}
+    settles = claim["claimType"] in SETTLES
+    for r in rows:
+        if r["month"] <= target or r["state"] != "CONFIRMED" or r["month"] not in followed:
+            continue
+        if settles and r.get("belowThreshold"):
+            return {"month": r["month"], "status": "NORMALIZED", "reason": f"{target}에는 Gap 기준을 넘었지만, {r['month']}에 같은 건의 후속 소명과 확정 실적으로 정상화를 확인했어요."}
+        if not settles and r.get("cumulative") is not None and not _exceeded(r["cumulative"], r.get("plan"), thr):
+            return {"month": r["month"], "status": "REFLECTED", "reason": f"{target}에는 일부만 반영됐지만, {r['month']}에 같은 건의 후속 소명과 확정 실적으로 누계 차이가 상쇄됐어요."}
+    return None
+
+
+def verification_view(claim: dict, rows: list[dict], status: str, balance: dict, late: dict | None) -> dict:
+    """유형에 맞는 검증값과 그 값의 기준월. 이연 건은 남은 누계 차이, 정상화·일회성 건은 대상 월(또는 확인 월)의 차이다.
+
+    Args: claim 약속, rows 월별 수치, status 최종 판정, balance progress_balance 결과, late 늦은 완료 정보.
+    Returns: {kind, label, state(VALUE|WAITING|NEED_BASIS), month, valueWon, usedMonths}. 값이 없으면 0으로 채우지 않고 state 로 구분한다.
+    Raises: KeyError: 약속 필수 필드 누락. Side Effects: 없음; 잔여 차이를 다른 유형의 '현재 월 차이'로 쓰지 않는다.
+    """
+    by = {r["month"]: r for r in rows}
+    base, target = claim["baseMonth"], claim.get("targetMonth")
+    settles = claim["claimType"] in SETTLES
+    check_month = late["month"] if late else target
+    used = [m for m in dict.fromkeys([base, target, check_month]) if m]
+    if settles:
+        row = by.get(check_month)
+        out = {"kind": "TARGET_MONTH_DIFF", "label": "정상화 검증(확인 월 차이)", "month": check_month, "usedMonths": used}
+        if not row or row["state"] == "UNCONFIRMED":
+            return {**out, "state": "WAITING", "valueWon": None}
+        if row["state"] != "CONFIRMED" or row.get("diff") is None:
+            return {**out, "state": "NEED_BASIS", "valueWon": None}
+        return {**out, "state": "VALUE", "valueWon": _jsonable(row["diff"])}
+    out = {"kind": "REMAINING_CUMULATIVE", "label": "남은 누계 차이", "usedMonths": used}
+    reached = [r for r in rows if r["state"] == "CONFIRMED" and (not check_month or r["month"] <= check_month)]
+    month = reached[-1]["month"] if reached else None
+    target_row = by.get(target) if target else None
+    if balance.get("remainingGapWon") is not None:
+        return {**out, "state": "VALUE", "month": month, "valueWon": balance["remainingGapWon"]}
+    if target_row and target_row["state"] == "UNCONFIRMED":
+        return {**out, "state": "WAITING", "month": month, "valueWon": None}
+    return {**out, "state": "NEED_BASIS", "month": month, "valueWon": None}
+
+
 def update_target(track: dict, followups: list[dict], claims: dict[int, dict]) -> None:
     """동일 건으로 검증된 후속 회신의 새 예정 월만 기존 약속에 반영한다.
 
@@ -521,11 +576,13 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
             facts_out.setdefault(str(i), {"sha": text_sha(text), "version": EXTRACT_VERSION, "fact": claims.get(i)})
             facts_out[str(i)].update(embedding=v, model=model)
 
+    fresh_by_key = {tk: (followups(t) if t["carried"] else []) for tk, t in tracks.items()}
+    absorbed = absorb_chains(tracks, fresh_by_key)                  # 앞선 추적이 후속으로 검증한 소명에서 시작한 추적은 그 추적에 합친다(후속 근거·바뀐 약속까지 함께)
     results = []
     for tk, t in tracks.items():
-        if not t["carried"] and t["originExplanationId"] in used_as_followup:
+        if tk in absorbed or (not t["carried"] and t["originExplanationId"] in used_as_followup):
             continue
-        fresh = followups(t) if t["carried"] else []
+        fresh = fresh_by_key[tk]
         update_target(t, fresh, claims)
         claim = t["claim"]
         fol_by_id = {f["explanationId"]: f for f in t.get("followups", [])}
@@ -539,6 +596,10 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
         target_same = any(f.get("month") == claim["targetMonth"] for f in same)
         status, why = judge_numbers(claim, rows, target_same, thr)
         balance = progress_balance(claim, rows, bool(same), target_same)
+        first_status, first_why = status, why
+        late = late_resolution(claim, rows, same, thr, status)
+        if late:                                                   # 예정월 결과(first*)는 그대로 두고, 실제 확인 월과 함께 늦은 완료로 표시한다
+            status, why = late["status"], late["reason"]
         current_row = next((r for r in rows if r["month"] == _ym(master["year"], master["month"])), None)
         origin_row = next((r for r in rows if r["month"] == claim["baseMonth"]), None)
         current_offset = current_row and origin_row and current_row["state"] == origin_row["state"] == "CONFIRMED" \
@@ -553,6 +614,7 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
         ev_ids = t["evidenceIds"] + [f["explanationId"] for f in same if f["explanationId"] not in t["evidenceIds"]]
         evid = [{"id": str(i), "org": t["orgName"], "month": (by_id.get(i) or {}).get("month") or claim["baseMonth"],
                  "quote": (by_id.get(i) or {}).get("text") or (t["originText"] if i == t["originExplanationId"] else None)} for i in ev_ids]
+        verification = verification_view(claim, rows, status, balance, late)
         facts = {"주장": claim["claimType"], "기준월": claim["baseMonth"], "대상월": claim["targetMonth"], "상태": status, "판정": why,
                  "계산범위": balance["scopeNote"], "남은계획차이": balance["remainingGapWon"],
                  "월별": [{"월": r["month"], "상태": r["state"], "차이": str(r["diff"]) if r.get("diff") is not None else None,
@@ -574,12 +636,66 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
             "cumulative": _jsonable(confirmed[-1]["cumulative"]) if confirmed else None,
             "impactWon": _jsonable(impact), "firstMonth": months[0], "lastMonth": months[-1],
             "versions": [{"month": r["month"], "masterId": r["masterId"], "seq": r["masterSeq"]} for r in rows if r["masterId"]],
+            "verification": verification,
+            "firstTargetResult": {"month": claim["targetMonth"], "status": first_status, "reason": first_why} if status != "WAITING" else None,
+            "confirmedMonth": late["month"] if late else (claim["targetMonth"] if status in ("REFLECTED", "NORMALIZED") else None),
             "explanation": explanation, "explanationSource": "ai" if ex and ex.get("source") == "ai" else "rule", "questionDraft": draft,
         })
+    results = drop_absorbed(results)
     return {"masterId": master_id, "month": _ym(master["year"], master["month"]), "candidates": len(cand), "explanations": len(exps),
             "facts": facts_out, "embeddingModel": model, "tracks": results,
             "inputSha256": hashlib.sha256(json.dumps({"m": master_id, "e": sorted((e["id"], text_sha(e["text"])) for e in exps),
                                                       "o": sorted(t["trackKey"] for t in open_tracks)}).encode()).hexdigest()}
+
+
+def absorb_chains(tracks: dict, fresh_by_key: dict) -> set:
+    """같은 이야기를 두 건으로 보이지 않게 하되, 뒤 건이 가진 최신 후속 근거를 잃지 않는다.
+
+    더 이른 추적 o 가 뒤 추적 r 의 시작 소명을 같은 건(검증됨)으로 이미 연결했다면 r 은 o 의 이어진 이야기다. r 이 가진 후속 회신(이전 실행에서 이어받은 것과 이번에 찾은 것)과 근거 ID 를
+    o 에 합쳐서(o 의 후속 목록 fresh_by_key[o] 에 추가) 나중에 o 의 약속 변경·상태 판정에 쓰이게 한다. 예: A 가 B 를 참조하고 B 가 새로운 C 를 참조하면 C 도 A 의 근거가 된다.
+    Args: tracks 추적 키 → 추적(orgId·reportItemId·claim.baseMonth·originExplanationId·evidenceIds·followups), fresh_by_key 이번 실행에서 찾은 후속(키별 리스트, 제자리에서 늘어난다).
+    Returns: o 에 합쳐져 따로 판정하지 않을 추적 키 집합. Side Effects: fresh_by_key 와 합친 대상 추적의 evidenceIds 를 바꾼다.
+    """
+    def same_ids(tr: dict, fresh: list) -> set:
+        return {f["explanationId"] for f in list(tr.get("followups") or []) + list(fresh) if f.get("result") == "same" and f.get("verified")}
+
+    order = sorted(tracks, key=lambda k: (tracks[k]["claim"]["baseMonth"], k))
+    absorbed: set = set()
+    for tk in order:
+        r = tracks[tk]
+        for ok in order:
+            o = tracks[ok]
+            if ok == tk or ok in absorbed or (o["orgId"], o["reportItemId"]) != (r["orgId"], r["reportItemId"]) or not o["claim"]["baseMonth"] < r["claim"]["baseMonth"]:
+                continue
+            if r["originExplanationId"] not in set(o.get("evidenceIds") or []) | same_ids(o, fresh_by_key[ok]):
+                continue
+            have = {f["explanationId"] for f in list(o.get("followups") or []) + fresh_by_key[ok]}
+            for f in list(r.get("followups") or []) + fresh_by_key[tk]:
+                if f["explanationId"] not in have:
+                    have.add(f["explanationId"])
+                    fresh_by_key[ok].append(f)
+            o["evidenceIds"] = list(dict.fromkeys(list(o.get("evidenceIds") or [o["originExplanationId"]]) + list(r.get("evidenceIds") or [r["originExplanationId"]])))
+            absorbed.add(tk)
+            break
+    return absorbed
+
+
+def drop_absorbed(results: list[dict]) -> list[dict]:
+    """같은 이야기를 두 건으로 보이지 않게 한다: 이미 더 이른 추적이 '같은 건 후속 회신'으로 검증해 근거에 넣은 소명에서 시작한 추적은 뺀다.
+
+    Args: results 이번 실행의 추적 결과. Returns: 흡수된 건을 뺀 목록(순서 유지).
+    Raises: 없음. Side Effects: 없음; 근거는 이미 앞선 건의 evidenceIds 에 들어 있어 잃는 정보가 없다.
+    예: 5월 '20억 6월 이연' 건이 7월 '남은 13억 8월 일정' 회신을 후속으로 확인했다면, 7월 회신으로 따로 시작된 건은 중복이다.
+    """
+    def key(r):
+        return r["orgId"], r["reportItemId"]
+    out = []
+    for r in results:
+        absorbed = any(o is not r and key(o) == key(r) and o["claim"]["baseMonth"] < r["claim"]["baseMonth"]
+                       and r["originExplanationId"] in (o.get("evidenceIds") or []) for o in results)
+        if not absorbed:
+            out.append(r)
+    return out
 
 
 def _jsonable(v):

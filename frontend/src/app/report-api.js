@@ -43,7 +43,14 @@ export async function reportRequest(api, action, input = {}) {
     case 'templates':
       query.set('limit', '50')
       if (input.cursor) query.set('cursor', input.cursor)
+      if (input.state === 'archived') query.set('state', 'archived')     // 보관함(기본은 사용 중인 틀)
       return api(`${root}/templates?${query}`)
+    case 'templateArchive':                                              // 목록에서 치워 두기(내용은 그대로, 복원 가능)
+      return api(`${root}/templates/${id}/archive`, { method: 'POST' })
+    case 'templateRestore':
+      return api(`${root}/templates/${id}/restore`, { method: 'POST' })
+    case 'templateDelete':                                               // 보관함에서만 완전 삭제
+      return api(`${root}/templates/${id}`, { method: 'DELETE' })
     case 'template':
       if (input.version) query.set('version', String(input.version))
       return api(`${root}/templates/${id}${query.size ? `?${query}` : ''}`)
@@ -56,6 +63,8 @@ export async function reportRequest(api, action, input = {}) {
     }
     case 'periods':
       return api(`${root}/periods${input.year ? `?year=${encodeURIComponent(input.year)}` : ''}`)
+    case 'organizations':
+      return api('/api/v1/organizations')
     case 'metrics':
       for (const key of ['q', 'cursor', 'limit']) if (input[key] != null && input[key] !== '') query.set(key, String(input[key]))
       return api(`${root}/metrics${query.size ? `?${query}` : ''}`)
@@ -101,10 +110,10 @@ export async function reportRequest(api, action, input = {}) {
  */
 function proposalBlockKind(spec) {
   const fields = {
-    breakdown: ['type', 'metric'],
-    metric_table: ['type', 'metrics', 'compare'],
-    chart: ['type', 'metric', 'chart_type', 'limit', 'scope', 'months_n'],
-    numbercard: ['type', 'cards'],
+    breakdown: ['type', 'metric', 'limit', 'title'],
+    metric_table: ['type', 'metrics', 'compare', 'title'],
+    chart: ['type', 'metric', 'chart_type', 'limit', 'scope', 'months_n', 'diff_basis', 'title'],
+    numbercard: ['type', 'cards', 'title'],
   }
   if (!spec || !Object.hasOwn(fields, spec.type) || Object.keys(spec).some(key => !fields[spec.type].includes(key))) throw new Error('추가할 자료 항목에 허용되지 않은 값이 있습니다.')
   if (spec.type === 'numbercard' && (!Array.isArray(spec.cards) || spec.cards.some(card => !card || Object.keys(card).some(key => !['label', 'unit', 'delta_label'].includes(key)) || typeof card.label !== 'string' || (card.unit != null && typeof card.unit !== 'string') || (card.delta_label != null && typeof card.delta_label !== 'string')))) throw new Error('숫자 카드에는 조회할 지표와 표시 단위만 지정할 수 있습니다.')
@@ -112,8 +121,11 @@ function proposalBlockKind(spec) {
   if (spec.metrics != null && (!Array.isArray(spec.metrics) || spec.metrics.some(metric => typeof metric !== 'string'))) throw new Error('조회할 지표 목록을 확인해 주세요.')
   if (spec.compare != null && (!Array.isArray(spec.compare) || spec.compare.some(value => !['계획', '직전 월', '전년 동월', '직전 추정'].includes(value)))) throw new Error('비교 기준을 확인해 주세요.')
   if (spec.scope != null && (!Array.isArray(spec.scope) || spec.scope.some(value => typeof value !== 'string'))) throw new Error('조회할 조직 목록을 확인해 주세요.')
+  if (spec.title != null && (typeof spec.title !== 'string' || spec.title.length > 60)) throw new Error('블록 제목을 확인해 주세요.')
+  if (spec.diff_basis != null && !['계획', '직전 월'].includes(spec.diff_basis)) throw new Error('차이 기준을 확인해 주세요.')
+  if (spec.type === 'breakdown' && spec.limit != null && (!Number.isInteger(spec.limit) || spec.limit < 1 || spec.limit > 30)) throw new Error('표시할 항목 수를 확인해 주세요.')
   if (spec.chart_type != null && !['bar', 'line', 'donut', 'waterfall'].includes(spec.chart_type)) throw new Error('차트 종류를 확인해 주세요.')
-  if ((spec.limit != null && (!Number.isInteger(spec.limit) || spec.limit < 3 || spec.limit > 30)) || (spec.months_n != null && (!Number.isInteger(spec.months_n) || spec.months_n < 2 || spec.months_n > 36))) throw new Error('차트 조회 범위를 확인해 주세요.')
+  if (spec.type === 'chart' && (spec.limit != null && (!Number.isInteger(spec.limit) || spec.limit < 3 || spec.limit > 30)) || (spec.months_n != null && (!Number.isInteger(spec.months_n) || spec.months_n < 2 || spec.months_n > 36))) throw new Error('차트 조회 범위를 확인해 주세요.')
   return spec.type
 }
 

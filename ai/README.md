@@ -56,6 +56,5 @@ Luna의 출력 상한·사용량에는 추론 토큰이 포함됩니다. JSON이
 - [통합 API·운영 경계](docs/integration.md)
 - [#62 변경 함수·호출 관계·검증 범위](docs/development/ai-issue-contract.md)
 - [기존 데모 기록](README_AI_REPORT.md)
-- [기획팀 업무 범위와 남은 Agent 도구](../docs/development/agent-capability-gaps.md)
 
 외부 패키지·실제 DB·모델 호출 없이 회귀 검증하려면 저장소 루트에서 `python3 -B ai/tests/test_stateless_runtime.py`를 실행합니다. 전체 pytest는 외부 패키지와 PostgreSQL이 필요하며 기존 fixture가 임시 서버·파일을 만들 수 있으므로 생성이 승인된 환경에서만 실행합니다.

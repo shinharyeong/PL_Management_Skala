@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { reportBodyCell, reportChartModel, reportTableModel } from './report-display.js'
+import { axisLabel, chartUnit, reportBodyCell, reportChartModel, reportTableModel, waterfallAxisMin } from './report-display.js'
 
 test('PDF 병합 머리의 좌표와 두 줄 헤더, 본문 정밀 문자열을 유지한다', () => {
   const data = {header_rows:2, rows:[[{text:'항목',hdr:true,rowspan:2},{text:'실적',hdr:true,colspan:2},{hide:true}], [{hide:true},{text:'당월',hdr:true},{text:'누계',hdr:true}], ['매출','123456789012345678901234567890.000001',null]]}
@@ -47,6 +47,24 @@ test('지표별 계획·실적은 여러 계열 막대로, 도넛·브리지는 
   assert.equal(grouped.sets.length,2)
   assert.deepEqual(grouped.sets[1].values,[6])
   assert.equal(reportChartModel({chart_type:'donut',rows:datasets[0].rows,datasets}).sets,null)
+})
+
+test('브리지 축은 합계가 크고 증감이 작을 때만 0이 아닌 곳에서 시작한다', () => {
+  const rows = [{ won: '193600000000', type: 'total' }, { won: '-5500000000', type: 'delta' }, { won: '-2300000000', type: 'delta' }, { won: '185800000000', type: 'total' }]
+  const min = waterfallAxisMin(rows)
+  assert.ok(min > 150e9 && min < 185.8e9)                                  // 가장 낮은 수준(185.8B)보다 아래, 0보다 훨씬 위
+  assert.equal(waterfallAxisMin([{ won: '100', type: 'total' }, { won: '-80', type: 'delta' }, { won: '20', type: 'total' }]), undefined)   // 증감이 합계만큼 크면 0부터
+  assert.equal(waterfallAxisMin([{ won: '-5', type: 'total' }, { won: '3', type: 'delta' }]), undefined)
+  assert.equal(waterfallAxisMin([]), undefined)
+  const model = reportChartModel({ chart_type: 'waterfall', rows })
+  assert.equal(model.axisMin, min)
+})
+
+test('축 눈금은 원 단위 값을 블록 단위(기본 억)로 보여 준다', () => {
+  assert.equal(axisLabel('160000000000', chartUnit({})), '1,600억')
+  assert.equal(axisLabel(-1500000000, chartUnit({ unit: '억원' })), '-15억')
+  assert.equal(axisLabel(2500000, chartUnit({ unit: '백만원' })), '2.5백만원')
+  assert.equal(axisLabel('x', chartUnit({})), '')
 })
 
 /** 실제 PrimeVue 렌더링에서 상위 rowspan 속성이 본문 병합을 덮지 않는지 검증한다.

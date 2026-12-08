@@ -1,0 +1,32 @@
+.wf-export-stamp { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding-bottom: 14px; border-bottom: 2px solid #244a59; color: #5e7884; font-size: 12px; }
+.workforce-executive-export { color: #254956; font-size: 14px; line-height: 1.75; }
+.workforce-executive-export .workforce-decision-board { border: 0; box-shadow: none; }
+.workforce-executive-export button { display: none !important; }
+.workforce-executive-export .wc-scenario-pick, .workforce-executive-export .wf-condition { cursor: default; }
+.workforce-executive-export .wf-condition-arrow, .workforce-executive-export .wf-active-conditions header > span, .workforce-executive-export .wf-month-strip { display: none; }
+.wf-export-selected { color: #254956; font-size: 14px; font-weight: 650; }
+.wf-export-profit, .wf-export-assumptions, .wf-export-opinion { margin-top: 24px; padding-top: 18px; border-top: 1px solid #cfdfe3; }
+.wf-export-profit h3, .wf-export-assumptions h3, .wf-export-opinion h3 { font-size: 18px; letter-spacing: -.02em; color: #234b59; }
+.wf-export-assumptions ul { padding-left: 20px; }
+.wf-export-assumptions li + li { margin-top: 6px; }
+.wf-export-opinion p { padding: 14px; min-height: 60px; border-radius: 7px; background: #f4f8fa; white-space: pre-wrap; }
+.workforce-executive-export > footer { margin-top: 25px; padding-top: 12px; border-top: 1px solid #dce6e9; color: #657e88; font-size: 12px; }
+.workforce-report-editor { display: grid; gap: 8px; margin: 0 0 20px; padding: 16px; border: 1px solid #cbdfe5; border-radius: 9px; background: #f6fafb; font-size: 14px; }
+.workforce-report-editor textarea { padding: 12px; border: 1px solid #cadde3; border-radius: 7px; resize: vertical; font: inherit; line-height: 1.7; }
+.workforce-report-editor button { justify-self: start; min-height: 44px; }
+.workforce-report-editor p { margin: 0; color: #5b7985; font-size: 12px; }
+@media print {
+  dialog#reportDialog { width: 100% !important; max-width: 100% !important; }
+  .workforce-report-editor { display: none !important; }
+  .workforce-executive-export .wc-scenario-cards, .workforce-executive-export .wf-decision-kpis { break-inside: avoid; }
+  .workforce-executive-export .wc-scenario-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .workforce-executive-export .wf-report-analysis { grid-template-columns: 1fr; }
+  .workforce-executive-export table { width: 100%; min-width: 0; table-layout: fixed; font-size: 8px; }
+  .workforce-executive-export th, .workforce-executive-export td { min-width: 0; padding: 5px 3px; white-space: normal; overflow-wrap: anywhere; }
+  .workforce-executive-export svg { width: 100%; min-width: 0; max-width: 100%; height: auto; }
+  .workforce-executive-export tr, .wf-export-opinion { break-inside: avoid; }
+  .workforce-executive-export details > * { display: block !important; }
+  .workforce-executive-export summary { font-weight: 600; }
+  .workforce-executive-export [class*="scroll"] { overflow: visible !important; }
+  .workforce-executive-export .wf-export-profit { break-before: page; }
+}

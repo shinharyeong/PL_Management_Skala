@@ -69,7 +69,7 @@ class WorkspaceSelectionTests(unittest.IsolatedAsyncioTestCase):
         Args: 없음. Returns: 없음. Raises: AssertionError 선택·근거 불일치.
         Side Effects: 합성 분석 메모리만 변경한다.
         """
-        for view in ("company", "control", "organizations", "explanations", "workforce"):
+        for view in ("company", "control", "organizations", "explanations", "workforce", "workflow"):
             with self.subTest(view=view):
                 analysis, run, business = fixture()
                 observation = Agent(Config(), business, analysis, run).open_workspace({"view": view})

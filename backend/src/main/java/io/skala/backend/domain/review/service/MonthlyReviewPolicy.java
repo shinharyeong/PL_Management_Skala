@@ -33,9 +33,11 @@ public class MonthlyReviewPolicy {
         public List<Comparison> comparisons(Key key) {
             List<Comparison> result = new ArrayList<>();
             if (!inScope(request, key)) return result;
-            if (!resubmission && key.scenario() == Scenario.ACTUAL && plan != null) {
+            // 실적·추정 모두 확정 연간 계획과 비교한다. 같은 요청 안의 재제출은 직전 제출본과만 비교한다.
+            if (!resubmission && plan != null) {
                 Aggregate value = planned.get(new Key(key.reportItemId(), key.year(), key.month(), Scenario.PLAN));
-                if (value != null) result.add(new Comparison(GapBasis.PLAN, GapComparisonType.ACTUAL_VS_PLAN,
+                if (value != null) result.add(new Comparison(GapBasis.PLAN,
+                        key.scenario() == Scenario.ACTUAL ? GapComparisonType.ACTUAL_VS_PLAN : GapComparisonType.ESTIMATE_VS_PLAN,
                         plan, Scenario.PLAN, value.total()));
             }
             if (baseline != null && !baseline.getId().equals(plan == null ? null : plan.getId())) {
@@ -46,6 +48,11 @@ public class MonthlyReviewPolicy {
                         baseline, scenario, value.total()));
             }
             return result;
+        }
+        /** 변경 감지와 대표 기준값에 쓰는 비교. 추정의 계획 비교는 Gap 표시·판정용이라 여기서 뺀다. */
+        List<Comparison> changeComparisons(Key key) {
+            return comparisons(key).stream()
+                    .filter(c -> !(key.scenario() == Scenario.ESTIMATE && c.basis() == GapBasis.PLAN)).toList();
         }
         public List<Detection> detections() {
             Set<Key> keys = new LinkedHashSet<>(current.keySet());
@@ -58,7 +65,7 @@ public class MonthlyReviewPolicy {
             for (Key key : keys) {
                 if (!inScope(request, key)) continue;
                 Aggregate now = current.get(key);
-                List<Comparison> comparisons = comparisons(key);
+                List<Comparison> comparisons = changeComparisons(key);
                 // The direct previous value is the primary change baseline; plan is an additional first-actual comparison.
                 Comparison primary = comparisons.stream().filter(c -> c.basis() == GapBasis.PREVIOUS).findFirst()
                         .orElse(comparisons.isEmpty() ? null : comparisons.get(0));
@@ -75,7 +82,7 @@ public class MonthlyReviewPolicy {
             return result;
         }
         public BigDecimal primary(Key key) {
-            List<Comparison> rows = comparisons(key);
+            List<Comparison> rows = changeComparisons(key);
             Comparison primary = rows.stream().filter(c -> c.basis() == GapBasis.PREVIOUS).findFirst()
                     .orElse(rows.isEmpty() ? null : rows.get(0));
             return primary == null ? null : primary.amount();

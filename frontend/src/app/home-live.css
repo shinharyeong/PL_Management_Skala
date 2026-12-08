@@ -79,7 +79,6 @@
 .home-live .hp-business-table thead { position: sticky; top: 0; z-index: 2; background: #f4f7f5; }
 .home-live .hp-business-table thead th { font-size: 11px; }
 .home-live .hp-business-table tfoot th, .home-live .hp-business-table tfoot td { position: sticky; bottom: 0; z-index: 1; background: #f1f5f3; border-top: 1px solid #dce4e0; font-weight: 600; }
-.home-live .hp-business-table tbody tr:hover { background: #fafcfb; }
 .home-live .hp-table-empty { text-align: center; padding: 15px 10px !important; color: var(--muted); }
 
 .home-live .hp-todos { gap: 0; }
@@ -382,8 +381,13 @@
 .home-live .hp-summary-expand:hover { background:#f1f5f3; }
 .home-live .hp-summary-expand:focus-visible { outline:2px solid #83968c; outline-offset:2px; }
 .home-live .hp-summary-backdrop { position:fixed; inset:0; z-index:199; background:#26322b59; backdrop-filter:blur(2px); }
-.home-live .hp-summary.hp-summary-expanded { position:fixed; z-index:200; inset: max(24px,5vh) max(24px,5vw); display:flex; flex-direction:column; height:auto; min-height:0; margin:0; padding:18px 20px; border:1px solid #e0e7e3; border-radius:12px; background:#fff; box-shadow:0 20px 70px #212d2740; box-sizing:border-box; }
+.home-live .hp-summary.hp-summary-expanded { position:fixed; z-index:200; inset:16px; /* 확대 보기는 화면을 꽉 채운다 */ display:flex; flex-direction:column; height:auto; min-height:0; margin:0; padding:18px 20px; border:1px solid #e0e7e3; border-radius:12px; background:#fff; box-shadow:0 20px 70px #212d2740; box-sizing:border-box; }
 .home-live .hp-summary-expanded > .hp-section-heading { flex-shrink:0; padding-bottom:10px; }
+/* 확대 보기: 카드 안쪽 여백과 제목 줄 여백이 겹치지 않게 제목 위를 붙인다 */
+#app .home-live .hp-summary.hp-summary-expanded, .home-live.hp-summary-portal .hp-summary.hp-summary-expanded { padding:12px 20px 16px; }
+/* 확대 화면: 제목 위 여백을 제목과 표 사이 간격(약 14px)과 같게, 단위 표기와 닫기 버튼은 띄운다 */
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-summary.hp-summary-expanded > .hp-section-heading { padding-top:0; min-height:0; }
+:is(#app .home-panel.home-live, .home-live.hp-summary-portal) .hp-summary.hp-summary-expanded .hp-summary-unit { margin-right:10px; }
 .home-live .hp-summary.hp-summary-expanded .hp-table-scroll { flex:1 1 auto; height:0; min-height:0; max-height:none; overflow:auto; }
 @container financial-overview (max-width:650px) {
  .home-live .hp-summary.hp-summary-expanded { inset:12px; padding:12px; }
@@ -395,7 +399,6 @@
 .home-live .hp-business-table tr > :nth-child(4) { border-left:2px solid #dce4e0; padding-left:12px; }
 .home-live .hp-business-table thead tr > :nth-child(n+4) { background:#eef2ef; color:#4c5d54; }
 .home-live .hp-business-table tbody tr > :nth-child(n+4) { background:#f7faf8; }
-.home-live .hp-business-table tbody tr:hover > :nth-child(n+4) { background:#f2f6f4; }
 .home-live .hp-business-table tfoot tr > :nth-child(n+4) { background:#eef2f0; }
 
 /* Closing and To Do share the strip; recent cells take the former To Do slot. */

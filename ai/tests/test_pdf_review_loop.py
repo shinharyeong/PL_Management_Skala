@@ -243,7 +243,7 @@ def test_end_to_end_merged_headings_are_split_after_one_review_round(monkeypatch
     assert len(heads) == 2 and heads[0]["bbox"][2] < heads[1]["bbox"][0]
     assert c.kinds == ["vlm", "review", "reask", "review"] and r["vlm"]["review"]["rounds"] == 1 and r["vlm"]["review"]["unresolved"] == 0
     assert not any(f["code"] in ("vlm_missed", "review_unresolved") for b in r["blocks"] for f in b["needs_review"])
-    assert r["vlm"]["prompt_version"] == "pdf-vlm-v6"
+    assert r["vlm"]["prompt_version"] == "pdf-vlm-v7"
 
 
 def test_end_to_end_loop_off_makes_exactly_one_call_per_page(monkeypatch):

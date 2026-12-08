@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseWorkforceMoney, formatWorkforceMoney, workforceMoneyHint } from './workforce-money.js';
+import { parseWorkforceMoney, formatWorkforceMoney, workforceMoneyHint, parseWorkforceBudget, formatWorkforceBudget } from './workforce-money.js';
 
 test('선택 단위 숫자와 쉼표를 정확한 원으로 변환한다', () => {
   assert.equal(parseWorkforceMoney('6,000', 'manwon'), '60000000');
@@ -54,4 +54,15 @@ test('입력 확인 힌트는 정확한 원값을 표시하고 작성 중 오류
   assert.equal(workforceMoneyHint('6000.0000123456', 'manwon'), '60,000,000.123456원');
   for (const value of ['', '0', '6천만우', '6,']) assert.equal(workforceMoneyHint(value, 'manwon'), '');
   assert.equal(workforceMoneyHint('1', 'unknown'), '');
+});
+
+test('예산은 0원과 큰 조직 한도를 단가와 구분하고 단위 왕복에서도 원 정밀도를 보존한다', () => {
+  for (const input of ['0', '0원', '0만원', '0억']) assert.equal(parseWorkforceBudget(input, 'manwon'), '0');
+  for (const value of ['0', '2500000000', '12345678901234567.123456', '1000000000000000000']) {
+    for (const unit of ['won', 'manwon', 'eok']) assert.equal(parseWorkforceBudget(formatWorkforceBudget(value, unit), unit), value);
+  }
+  assert.equal(parseWorkforceBudget('25억'), '2500000000');
+  for (const input of ['', '-1', 'NaN', '1e8', '1000000000000000000.000001']) assert.throws(() => parseWorkforceBudget(input));
+  assert.throws(() => parseWorkforceMoney('0'));
+  assert.throws(() => parseWorkforceMoney('1000000000001'));
 });

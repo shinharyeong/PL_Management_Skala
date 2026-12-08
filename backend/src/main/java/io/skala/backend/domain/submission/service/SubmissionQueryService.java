@@ -179,16 +179,37 @@ public class SubmissionQueryService {
         return new Validation(canSubmit, 0);
     }
 
-    /** 초안이면 지금 기준으로 고른 비교 기준. 초안이 아니거나 고를 수 없는 상태(검토 대기 중 등)면 null */
+    /** 초안이면 지금 기준으로 고른 비교 기준, 제출된 뒤면 검증할 때 쓴 비교 기준. 고를 수 없으면 null */
     private Baseline resolveBaseline(Submission submission, SubmissionRequest request) {
         if (submission.getStatus() != SubmissionStatus.DRAFT) {
-            return null;
+            return recordedBaseline(submission, request);
         }
         try {
             return baselineResolver.resolve(submission, request);
         } catch (BusinessException e) {
             return null;
         }
+    }
+
+    /**
+     * 제출된 제출본이 검증 때 비교한 기준. 월간은 저장된 비교 제출본을, 연간은 직전 제출본을 쓴다.
+     * 저장된 기준이 없는 월간 제출본(정책 도입 전)은 알 수 없으므로 null.
+     */
+    private Baseline recordedBaseline(Submission submission, SubmissionRequest request) {
+        Submission base = submission.getReviewBaseline();
+        if (base == null) {
+            base = submission.getPreviousSubmission();
+            if (base == null) {
+                return request.getType() == RequestType.ANNUAL_PLAN ? Baseline.NONE : null;
+            }
+        }
+        if (base.getRequestId().equals(submission.getRequestId())) {
+            return new Baseline(base.getStatus() == SubmissionStatus.REJECTED
+                    ? BaselineKind.REJECTED : BaselineKind.PREV_MONTH_APPROVED, base);
+        }
+        boolean plan = submissionRequestRepository.findById(base.getRequestId())
+                .map(r -> r.getType() == RequestType.ANNUAL_PLAN).orElse(false);
+        return new Baseline(plan ? BaselineKind.ANNUAL_PLAN : BaselineKind.PREV_MONTH_APPROVED, base);
     }
 
     private BaselineResponse baseline(Baseline baseline) {
@@ -223,7 +244,7 @@ public class SubmissionQueryService {
         int year = request.getAnnualPlan().getYear();
         return request.getType() == RequestType.ANNUAL_PLAN
                 ? "%d년 연간 계획 제출".formatted(year)
-                : "%d년 %d월 월간 실적·추정 제출".formatted(year, request.getMonth());
+                : "%d년 %d월 월간 시트 제출".formatted(year, request.getMonth());
     }
 
     static String period(SubmissionRequest request) {

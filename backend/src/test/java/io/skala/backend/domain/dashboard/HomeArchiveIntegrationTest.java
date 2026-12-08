@@ -94,8 +94,9 @@ class HomeArchiveIntegrationTest extends PostgresIntegrationTest {
                 .param("year", String.valueOf(year)).param("month", "10"), planner)));
         assertThat(todo(todos, "REQUEST_NEEDED").get("count").asInt()).isZero();
         assertThat(todo(todos, "NOT_SUBMITTED").get("count").asInt()).isZero();
-        // 소명 보완 회신을 기다리는 조직은 검토 필요에 넣지 않는다(조직별 현황 ANSWER_WAITING과 같은 기준)
-        assertThat(todo(todos, "REVIEW_NEEDED").get("count").asInt()).isZero();
+        // 홈A는 소명 보완 회신을 기다리지만, 기준을 넘고 아직 처리하지 않은 항목(needsReview)도 있어 검토 필요다.
+        // (경영기획팀 할 일이 남으면 검토 필요 우선 — 조직별 현황 WorkflowStatusSql과 같은 기준)
+        assertThat(todo(todos, "REVIEW_NEEDED").get("count").asInt()).isEqualTo(1);
         assertThat(todo(todos, "EXPLANATION_REVIEW_NEEDED").get("count").asInt()).isZero();
         assertThat(todo(todos, "REVIEW_NEEDED").at("/link/query/requestId").asText()).isEqualTo(String.valueOf(request));
 
@@ -119,7 +120,7 @@ class HomeArchiveIntegrationTest extends PostgresIntegrationTest {
         JsonNode annual = read(mvc.perform(auth(get("/api/v1/home/todos").param("tab", "ANNUAL")
                 .param("year", String.valueOf(year)), planner)));
         assertThat(todo(annual, "REQUEST_NEEDED").get("count").asInt()).isEqualTo(1);
-        assertThat(todo(annual, "REQUEST_NEEDED").at("/link/path").asText()).isEqualTo("/planning/annual-plan/new");
+        assertThat(todo(annual, "REQUEST_NEEDED").at("/link/path").asText()).isEqualTo("/annual-request");
 
         mvc.perform(auth(get("/api/v1/home/status").param("month", "13"), planner)).andExpect(status().isBadRequest());
         mvc.perform(auth(get("/api/v1/home/todos").param("tab", "WEEKLY"), planner)).andExpect(status().isBadRequest());
@@ -138,9 +139,15 @@ class HomeArchiveIntegrationTest extends PostgresIntegrationTest {
         JsonNode a = read(mvc.perform(auth(get("/api/v1/organizations/" + orgA + "/versions")
                 .param("year", String.valueOf(year)).param("month", "10"), planner)));
         assertThat(a.at("/months/0/finalLabel").isNull()).isTrue();
-        assertThat(a.get("history")).hasSize(1);
-        assertThat(a.at("/history/0/label").asText()).isEqualTo(year + "-10-01");
-        assertThat(a.at("/history/0/file/url").asText()).isEqualTo("/api/v1/submissions/" + subA + "/file");
+        // 아카이브 버전 이력은 승인본만 쌓는다. 검토 대기인 홈A 제출본은 보이지 않는다.
+        assertThat(a.get("history")).isEmpty();
+
+        JsonNode approved = read(mvc.perform(auth(get("/api/v1/organizations/" + orgB + "/versions")
+                .param("year", String.valueOf(year)).param("month", "10"), planner)));
+        assertThat(approved.get("history")).hasSize(1);
+        assertThat(approved.at("/history/0/label").asText()).isEqualTo(year + "-10-01");
+        assertThat(approved.at("/history/0/status").asText()).isEqualTo("APPROVED");
+        assertThat(approved.at("/history/0/file/url").asText()).isEqualTo("/api/v1/submissions/" + subB + "/file");
 
         jdbc.update("UPDATE review_explanation SET answer = '재소명 답', answered_by = ?, answered_at = now() WHERE review_item_id = ? AND round = 2",
                 plannerId, itemRequested);

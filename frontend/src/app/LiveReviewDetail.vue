@@ -6,7 +6,7 @@ import {formatMoney as money} from '../lib/decimal-display.js'
 import {compare} from './exact-money.js'
 import {cellChange,loadCellVersionEvidence} from './cell-version-data.js'
 import './monthly-live.css'
-const props=defineProps({id:[String,Number]})
+const props=defineProps({id:[String,Number]}),emit=defineEmits(['back'])
 const store=useAppStore()
 const detail=computed(()=>store.reviewDetail)
 const columns=computed(()=>store.versions?.columns || [])
@@ -37,7 +37,7 @@ watch(()=>[detail.value,store.versions,store.evidence],async()=>{
 
 <template>
   <section v-if="detail" class="cell-detail live-cell-detail">
-    <h2><span data-copy-key="reviewText.text008">{{ copy.reviewText.text008 }}</span></h2>
+    <h2><button type="button" class="back-link" title="Gap 화면으로 돌아가기" @click="emit('back')"><span data-copy-key="reviewText.text008">{{ copy.reviewText.text008 }}</span><span class="back-link-hint">, Gap 화면으로 돌아가기</span></button></h2>
     <div v-overlay-scroll class="table-scroll version-grid live-version-grid" tabindex="0" role="region" aria-label="셀 단위 버전 비교"><table :style="{ minWidth: Math.max(760, (columns.length + 2) * 200) + 'px' }"><colgroup><col style="width:220px" /><col v-for="column in columns" :key="column.submissionId" style="width:200px" /><col style="width:180px" /></colgroup><thead><tr><th><span data-copy-key="reviewText.text009">{{ copy.reviewText.text009 }}</span></th><th v-for="column in columns" :key="column.submissionId" :class="{'current-version':column.state === 'CURRENT','new-version':column.state === 'NEW'}"><strong>{{ column.label }}</strong><span>{{ state(column.state) }}</span><small v-if="column.approvedAt">{{ date(column.approvedAt) }} <span data-copy-key="reviewText.text010">{{ copy.reviewText.text010 }}</span></small><small v-else-if="column.nextLabelOnApproval"><span data-copy-key="reviewText.text011">{{ copy.reviewText.text011 }}</span> {{ column.nextLabelOnApproval }}</small></th><th class="cell-version-change"><strong>차액 · 차이율</strong><small>현재 − 이전 제출본</small></th></tr></thead><tbody><template v-for="group in sourceGroups" :key="group.sheet"><tr class="source-sheet"><th :colspan="columns.length + 2">{{ group.sheet }}</th></tr><tr v-for="row in group.rows" :key="row.cell"><th scope="row"><strong>{{ row.cell }}</strong><small>{{ row.name }}</small></th><td v-for="(column,index) in columns" :key="column.submissionId" :class="{'current-cell':column.state === 'CURRENT','new-cell':column.state === 'NEW'}"><strong class="live-version-value">{{ money(row.values[index]) }}<small v-if="row.values[index] != null"><span data-copy-key="reviewText.text003">{{ copy.reviewText.text003 }}</span></small></strong><div class="cell-version-evidence"><small>거래내역 및 산출근거</small><p v-if="!evidenceByVersion[String(column.submissionId)]" class="muted">불러오는 중…</p><p v-else-if="evidenceByVersion[String(column.submissionId)].state==='unavailable'" class="muted">이 버전의 원문을 조회할 수 없습니다.</p><template v-else><p v-for="(text,i) in evidenceByVersion[String(column.submissionId)].texts[row.cell] || []" :key="i">{{ text }}</p><p v-if="!evidenceByVersion[String(column.submissionId)].texts[row.cell]?.length" class="muted">{{ row.values[index]==null ? '해당 버전에 셀 없음' : '기재 없음' }}</p></template></div></td><td class="cell-version-change" :class="change(row).diff===null?'muted':compare(change(row).diff,'0')>0?'positive':compare(change(row).diff,'0')<0?'negative':'muted'"><strong class="live-version-value">{{ change(row).diff===null?'—':signed(change(row).diff)+'원' }}</strong><p>{{ change(row).rate===null?'산정 불가':(compare(change(row).rate,'0')>0?'+':'')+change(row).rate+'%' }}</p></td></tr></template></tbody></table></div>
     <p v-if="!versionRows.length" class="muted"><span data-copy-key="reviewText.text013">{{ copy.reviewText.text013 }}</span></p>
     <section v-if="latest" class="card live-reply" aria-label="조직 소명 회신">
@@ -47,9 +47,8 @@ watch(()=>[detail.value,store.versions,store.evidence],async()=>{
       <p v-else class="muted">조직 회신을 기다리고 있습니다. 회신 기한 {{ date(latest.dueAt) }}</p>
       <form v-if="latest.answer && latest.verdict === 'PENDING'" class="request-fields" @submit.prevent="decide('ACCEPT')">
         <label class="field"><span data-copy-key="reviewText.text031">{{ copy.reviewText.text031 }}</span><textarea v-model="note" rows="3" maxlength="4000" placeholder="보완을 요청할 때는 무엇을 더 확인할지 적어 주세요." /></label>
-        <label class="field">보완 회신 기한<input v-model="againDue" type="datetime-local" aria-describedby="again-due-help" /><small id="again-due-help" class="muted caption">보완을 요청할 때만 씁니다. 조직 담당자에게 메모와 함께 전달됩니다.</small></label>
+        <label class="field">보완 회신 기한<input v-model="againDue" type="datetime-local" /></label>
         <div class="actions"><button type="button" class="btn" :disabled="store.busy || !note.trim() || !againDue" @click="decide('REQUEST_AGAIN')"><span data-copy-key="reviewText.text032">{{ copy.reviewText.text032 }}</span></button><button class="btn primary" :disabled="store.busy"><span data-copy-key="reviewText.text033">{{ copy.reviewText.text033 }}</span></button></div>
-        <p class="muted caption"><span data-copy-key="reviewText.text034">{{ copy.reviewText.text034 }}</span></p>
       </form>
       <p v-else-if="latest.verdict === 'ACCEPTED'" class="muted">수락한 소명입니다.</p>
       <p v-if="decided" role="status">{{ decided }}</p>

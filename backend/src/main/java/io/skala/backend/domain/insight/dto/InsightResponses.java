@@ -15,13 +15,13 @@ public final class InsightResponses {
     public record Impact(String kind, String amountWon) {
     }
 
-    /** 경영기획팀의 추적 제외·재개 결정 한 건. action: EXCLUDE · RESUME. 자료 판정(status)과 별개다. */
+    /** 경영기획팀의 추적 제외·재개 결정 한 건. action: EXCLUDE · RESUME · TRACK · REVIEW · COMPLETE. 자료 판정(status)과 별개다. */
     public record Decision(String action, String memo, String decidedBy, String decidedAt) {
     }
 
-    /** tags: 사람이 보고서에서 분류한 사유 유형 이름(미분류는 없음). decision: 가장 최근 담당자 결정(없으면 null, action=EXCLUDE 면 추적 제외 상태) */
+    /** customTitle: 담당자가 직접 고친 제목(없으면 null, 화면은 자동 제목을 쓴다). tags: 사람이 보고서에서 분류한 사유 유형 이름(미분류는 없음). decision: 가장 최근 담당자 결정(없으면 null, action=EXCLUDE 면 추적 제외 상태) */
     public record SignalCard(long id, String signalType, String status, String title, List<String> tags, String orgSummary,
-                             Impact impact, int monthsCount, Decision decision) {
+                             Impact impact, int monthsCount, Decision decision, String customTitle) {
     }
 
     public record OrgRef(long organizationId, String name) {

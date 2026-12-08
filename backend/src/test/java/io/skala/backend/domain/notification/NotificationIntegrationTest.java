@@ -125,7 +125,7 @@ class NotificationIntegrationTest extends PostgresIntegrationTest {
         assertThat(reply.get("type").asText()).isEqualTo("REPLY");
         assertThat(submission.at("/actor/name").asText()).isEqualTo("박담당");
         assertThat(submission.at("/organization/id").asText()).isEqualTo(String.valueOf(orgA));
-        assertThat(submission.at("/link/path").asText()).isEqualTo("/planning/gap");
+        assertThat(submission.at("/link/path").asText()).isEqualTo("/monthly");
         assertThat(submission.at("/link/query/submissionId").asText()).isEqualTo(String.valueOf(submissionId));
         assertThat(submission.get("read").asBoolean()).isFalse();
 
@@ -134,7 +134,7 @@ class NotificationIntegrationTest extends PostgresIntegrationTest {
         assertThat(overdue.get("title").asText()).endsWith("연간 계획 제출 기한 경과");
         assertThat(overdue.get("actor").isNull()).isTrue();
         assertThat(OffsetDateTime.parse(overdue.get("occurredAt").asText()).toInstant()).isEqualTo(annualDue.toInstant());
-        assertThat(overdue.at("/link/path").asText()).isEqualTo("/planning/annual-plan");
+        assertThat(overdue.at("/link/path").asText()).isEqualTo("/annual");
         assertThat(overdue.at("/link/query/requestId").asText()).isEqualTo(String.valueOf(annualRequest));
 
         mvc.perform(auth(get("/api/v1/notifications").param("type", "OVERDUE"), planner))
@@ -250,6 +250,20 @@ class NotificationIntegrationTest extends PostgresIntegrationTest {
                 JOIN annual_plan p ON p.id=r.annual_plan_id WHERE r.id=? RETURNING id
                 """,Long.class,submissionId,item,"0".repeat(64),"0".repeat(64),monthlyRequest);
         jdbc.update("INSERT INTO review_explanation(review_item_id,round,request_note,verdict) VALUES (?,1,'소명 요청','PENDING')",review);
+        assertMonthlyWorkflow("ANSWER_WAITING");
+        // 기준을 넘었는데 아직 소명 요청 전인 항목이 남으면 경영기획팀 할 일이 있으므로 검토 필요가 우선한다.
+        long pending=jdbc.queryForObject("""
+                INSERT INTO review_item(submission_id,report_item_id,year,month,scenario,amount_present,current_amount,
+                    change_detected,gap_exceeded,source_fingerprint,context_fingerprint,current_round)
+                SELECT ?,?,p.year,11,'ESTIMATE',true,100,true,false,?,?,1 FROM submission_request r
+                JOIN annual_plan p ON p.id=r.annual_plan_id WHERE r.id=? RETURNING id
+                """,Long.class,submissionId,item,"0".repeat(64),"0".repeat(64),monthlyRequest);
+        assertMonthlyWorkflow("ANSWER_WAITING"); // 기준 안쪽 변동은 할 일로 세지 않는다.
+        jdbc.update("UPDATE review_item SET gap_exceeded=true WHERE id=?",pending);
+        assertMonthlyWorkflow("REVIEW_NEEDED");
+        jdbc.update("UPDATE review_item SET workflow_state='SELECTED' WHERE id=?",pending);
+        assertMonthlyWorkflow("REVIEW_NEEDED");
+        jdbc.update("UPDATE review_item SET workflow_state='APPROVED' WHERE id=?",pending);
         assertMonthlyWorkflow("ANSWER_WAITING");
         jdbc.update("UPDATE review_explanation SET answer='조직 답변' WHERE review_item_id=? AND round=1",review);
         assertMonthlyWorkflow("REVIEW_NEEDED");

@@ -56,5 +56,39 @@ export function reportChartModel(block) {
   const sets = Array.isArray(block?.datasets) && block.datasets.length > 1 && block?.chart_type !== 'waterfall' && block?.chart_type !== 'donut'
     ? block.datasets.map(set => { const r = (set.rows || []).map(toRow); return { label: String(set.label ?? ''), rows: r, values: r.map(num) } })
     : null                                                                                     // 지표별 계획·실적처럼 묶음 막대로 그릴 때만 여러 계열을 쓴다
-  return { rows, labels: rows.map(row => row.name), values, sets, type: block?.chart_type === 'donut' ? 'doughnut' : block?.chart_type === 'line' ? 'line' : 'bar' }
+  return { rows, labels: rows.map(row => row.name), values, sets, axisMin: block?.chart_type === 'waterfall' && hasTypes ? waterfallAxisMin(rows) : undefined, type: block?.chart_type === 'donut' ? 'doughnut' : block?.chart_type === 'line' ? 'line' : 'bar' }
+}
+
+const UNIT_DIVISOR = { 원: 1, 천원: 1e3, 만원: 1e4, 백만원: 1e6, 억원: 1e8 }
+
+/** 차트 축에 쓸 금액 단위. 블록이 단위를 알려 주면 그것을, 아니면 억원. 표시만 바꾸며 값은 그대로다.
+ * Args: block 차트 블록. Returns: {name, div}. Raises: 없음. Side Effects: 없음. */
+export function chartUnit(block) {
+  const name = UNIT_DIVISOR[block?.unit] ? block.unit : '억원'
+  return { name, div: UNIT_DIVISOR[name] }
+}
+
+/** 축 눈금 글자: 원 단위 값을 단위로 나눠 '1,600억'처럼 보여 준다(표시만, 반올림은 눈금 한 자리). Args: value 눈금 값, unit chartUnit 결과. Returns: 문구. */
+export function axisLabel(value, unit) {
+  const n = Number(value) / unit.div
+  if (!Number.isFinite(n)) return ''
+  return `${n.toLocaleString('ko-KR', { maximumFractionDigits: 1 })}${unit.name === '억원' ? '억' : unit.name}`
+}
+
+/** 브리지(워터폴) 차트의 세로축 시작값. 합계가 크고 증감이 작으면 0부터 그리면 증감이 보이지 않아, 모든 단계 수준(시작·끝 합계와 중간 누적)의 최솟값보다 조금 아래에서 시작한다.
+ * 수준이 0 이하이거나 증감이 합계에 비해 크면 undefined(0부터). Args: rows 차트 행(won·type). Returns: 숫자 또는 undefined. Raises: 없음. Side Effects: 없음. */
+export function waterfallAxisMin(rows) {
+  const levels = []
+  let level = 0
+  for (const row of rows || []) {
+    const value = row?.won == null || row.won === '' || !Number.isFinite(Number(row.won)) ? null : Number(row.won)
+    if (value == null) continue
+    if (row.type === 'total') { level = value; levels.push(level) } else { levels.push(level); level += value; levels.push(level) }
+  }
+  if (levels.length < 2 || levels.some(v => v <= 0)) return undefined
+  const lo = Math.min(...levels), hi = Math.max(...levels), range = hi - lo
+  if (!(range > 0) || range > lo * 0.5) return undefined
+  const step = 10 ** Math.floor(Math.log10(range))
+  const min = Math.floor((lo - range * 0.6) / step) * step
+  return min > 0 ? min : undefined
 }

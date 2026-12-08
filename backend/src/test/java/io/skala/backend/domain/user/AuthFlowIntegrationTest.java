@@ -56,7 +56,7 @@ class AuthFlowIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.me.role").value("ORG_MANAGER"))
                 .andExpect(jsonPath("$.me.organization.code").value("A" + suffix))
-                .andExpect(jsonPath("$.me.homePath").value("/requests"))
+                .andExpect(jsonPath("$.me.homePath").value("/org-requests"))
                 .andReturn().getResponse().getContentAsString();
         String token = objectMapper.readTree(body).get("token").asText();
 
@@ -84,7 +84,7 @@ class AuthFlowIntegrationTest extends PostgresIntegrationTest {
                         .content(json(Map.of("email", email, "password", PASSWORD))))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         assertThat(login.at("/me/organization").isNull()).isTrue();
-        assertThat(login.at("/me/homePath").asText()).isEqualTo("/planning");
+        assertThat(login.at("/me/homePath").asText()).isEqualTo("/home");
         mvc.perform(get("/api/v1/me/badges").header("Authorization", "Bearer " + login.get("token").asText()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.unreadNotifications").value(0))

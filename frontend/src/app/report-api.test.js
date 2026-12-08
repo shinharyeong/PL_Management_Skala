@@ -213,3 +213,32 @@ test('PNG text omits hidden merged header cells', function exportMergedHeaderCon
   assert.ok(lines.includes('손익  |  합계'))
   assert.ok(!lines.join('\n').includes('숨김'))
 })
+
+test('AI 편집안의 새 필드(차트 차이 기준·블록 제목·상세 표 개수)를 허용하고, 모르는 필드는 막는다', () => {
+  const definition = manualReport()
+  const add = spec => applyReportProposals(definition, [{ op: 'add_block', target: 'title', patch: { after: 'title', spec } }])
+  const next = add({ type: 'chart', metric: '영업이익', chart_type: 'bar', limit: 10, scope: null, months_n: null, diff_basis: '계획', title: '조직별 계획 대비 차이' })
+  assert.equal(next.blocks.find(block => block.kind === 'chart').diff_basis, '계획')
+  assert.equal(next.blocks.some(block => block.title === '조직별 계획 대비 차이'), true)
+  assert.equal(add({ type: 'breakdown', metric: '영업비용', limit: 5, title: '영업비용 상위 5' }).blocks.length, definition.blocks.length + 1)
+  assert.throws(() => add({ type: 'chart', metric: '영업이익', diff_basis: '임의' }), /차이 기준/)
+  assert.throws(() => add({ type: 'breakdown', metric: '영업비용', limit: 99 }), /항목 수/)
+  assert.throws(() => add({ type: 'chart', metric: '영업이익', sql: 'select 1' }), /허용되지/)
+})
+
+test('틀 목록은 사용 중/보관함으로 거르고, 보관·복원·삭제는 각자의 경로를 쓴다', async () => {
+  const calls = []
+  const api = async (path, options = {}) => { calls.push({ path, method: options.method || 'GET' }); return {} }
+  await reportRequest(api, 'templates', {})
+  await reportRequest(api, 'templates', { state: 'archived', cursor: '9' })
+  await reportRequest(api, 'templateArchive', { id: '42' })
+  await reportRequest(api, 'templateRestore', { id: '42' })
+  await reportRequest(api, 'templateDelete', { id: '42' })
+  assert.deepEqual(calls, [
+    { path: '/api/v1/report/templates?limit=50', method: 'GET' },
+    { path: '/api/v1/report/templates?limit=50&cursor=9&state=archived', method: 'GET' },
+    { path: '/api/v1/report/templates/42/archive', method: 'POST' },
+    { path: '/api/v1/report/templates/42/restore', method: 'POST' },
+    { path: '/api/v1/report/templates/42', method: 'DELETE' },
+  ])
+})

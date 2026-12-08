@@ -60,15 +60,15 @@ public class ArchiveQueryService {
         }, organizationId, y);
 
         List<History> history = month == null ? List.of() : jdbc.query("""
-                SELECT s.id, s.seq, s.status, s.original_filename,
+                SELECT s.id, s.approved_seq, s.status, s.original_filename,
                        greatest(s.submitted_at, coalesce(s.reviewed_at, s.submitted_at)) AS last_modified_at
                   FROM submission s
                   JOIN submission_request r ON r.id = s.request_id
                   JOIN annual_plan p ON p.id = r.annual_plan_id
                  WHERE s.organization_id = ? AND p.year = ? AND r.type = 'MONTHLY_ACTUAL' AND r.month = ?
-                   AND s.status <> 'DRAFT'
-                 ORDER BY s.seq DESC""", (rs, i) -> new History(String.valueOf(rs.getLong("id")),
-                "%d-%02d-%02d".formatted(y, month, rs.getInt("seq")), rs.getString("status"),
+                   AND s.status = 'APPROVED'
+                 ORDER BY s.approved_seq DESC""", (rs, i) -> new History(String.valueOf(rs.getLong("id")),
+                "%d-%02d-%02d".formatted(y, month, rs.getInt("approved_seq")), rs.getString("status"),
                 rs.getObject("last_modified_at", OffsetDateTime.class).withOffsetSameInstant(ZoneOffset.UTC),
                 new FileRef(rs.getString("original_filename"), "/api/v1/submissions/" + rs.getLong("id") + "/file")),
                 organizationId, y, month);

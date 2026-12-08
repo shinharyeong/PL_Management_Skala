@@ -130,7 +130,7 @@ def render_answer(answer: str, evidence: list[dict], selected_ids: list[str], *,
     Args: answer [[fact-ID]] 문장, evidence 관찰 목록, selected_ids 인용된 관찰 ID, compact 상세 라벨을 별도 facts로 분리.
     Returns: 실제 값으로 렌더링한 문장과 사용한 typed facts.
     Raises: ValueError: 직접 적은 숫자·다른 근거의 fact·미확인 단위.
-    Side Effects: 없음. 사실 간 인과관계는 자동 검증하지 않는다.
+    Side Effects: 없음. 선택 근거의 실제 조직명과 제한된 보고 항목 코드는 직접 숫자 검사에서 제외하되 인과관계는 자동 검증하지 않는다.
     """
     selected = {e["id"]: e for e in evidence if e["id"] in selected_ids}
     facts = {fact["id"]: fact for e in selected.values() for fact in fact_catalog(e)}
@@ -139,6 +139,7 @@ def render_answer(answer: str, evidence: list[dict], selected_ids: list[str], *,
     for observation in selected.values():
         for name in organization_names(observation["data"]):
             remainder = remainder.replace(name, "")
+        remainder = allow_report_item_digits(remainder, observation)
     literal = re.search(r"\d[\d,.]*", remainder)
     if literal:
         excerpt = remainder[max(0, literal.start() - 16):literal.end() + 16]
@@ -186,6 +187,85 @@ def organization_names(value: Any) -> set[str]:
         if isinstance(item, (dict, list)):
             result.update(organization_names(item))
     return result
+
+
+def safe_report_item_name(value: Any) -> bool:
+    """보고 항목의 영문·숫자 결합 코드만 숫자 검사 예외 후보로 확인한다.
+
+    Args: value 구조화된 item 또는 reportItemName의 실제 문자열.
+    Returns: B2B·5G처럼 모든 숫자가 영문 코드에 붙은 짧은 이름이면 True.
+    Raises: 없음.
+    Side Effects: 없음. 숫자만인 이름·금액·수량·기간 문장·자유 원문을 허용하지 않는다.
+    """
+    if not isinstance(value, str) or value != value.strip() or not 1 <= len(value) <= 120 \
+            or not re.fullmatch(r"[A-Za-z0-9가-힣 /&().·_\-]+", value):
+        return False
+    numbers = list(re.finditer(r"[0-9]+", value))
+    amount_units = r"원|억|조|만|천|백|십|달러|유로|엔|위안|USD|KRW|EUR|JPY|CNY|GBP|%|퍼센트|명|건|개월|년|월|일|배|M/M|MM"
+    if not numbers or re.search(r"[0-9][0-9,.]*\s*(?:" + amount_units + ")", value, re.IGNORECASE) \
+            or re.search(r"(?:USD|KRW|EUR|JPY|CNY|GBP)\s*[0-9]", value, re.IGNORECASE):
+        return False
+    return all(re.search(r"[A-Za-z]", value[max(0, match.start() - 1):match.start()]
+                         + value[match.end():match.end() + 1]) for match in numbers)
+
+
+def report_item_names(observation: dict) -> set[str]:
+    """허용된 실제 조회 경로의 조직별 보고 항목 이름만 읽는다.
+
+    Args: observation 선택·인용된 실제 업무 조회 근거.
+    Returns: 소명 items·월간 수락 소명·이익 차이 items에 있는 검증한 이름 집합.
+    Raises: 없음.
+    Side Effects: 없음. answer/reason/name/label 및 임의 중첩 필드에서 이름을 수집하지 않는다.
+    """
+    data, tool = observation.get("data"), observation.get("tool")
+    if not isinstance(data, dict):
+        return set()
+    if tool in {"explanations", "historical_explanations", "profit_drivers"}:
+        rows = data.get("items")
+    elif tool == "monthly_pnl":
+        organizations = data.get("organizations")
+        rows = [card for row in organizations if isinstance(row, dict) and isinstance(row.get("explanations"), list)
+                for card in row["explanations"]] if isinstance(organizations, list) else []
+    else:
+        return set()
+    names = set()
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        org = row.get("organization")
+        if not isinstance(org, dict) or not isinstance(org.get("id"), str) or not re.fullmatch(r"[1-9][0-9]*", org["id"]) \
+                or not isinstance(org.get("name"), str) or not org["name"].strip():
+            continue
+        if tool != "profit_drivers" and (not isinstance(row.get("explanationId"), str)
+                or not re.fullmatch(r"[1-9][0-9]*", row["explanationId"])
+                or not isinstance(row.get("answer"), str) or not row["answer"].strip()
+                or row.get("status", "ACCEPTED") != "ACCEPTED" or row.get("verdict", "ACCEPTED") != "ACCEPTED"):
+            continue
+        name = row.get("reportItemName" if tool == "profit_drivers" else "item")
+        if safe_report_item_name(name):
+            names.add(name)
+    return names
+
+
+def allow_report_item_digits(text: str, observation: dict) -> str:
+    """본문에 정확히 등장한 보고 항목 이름 안의 코드 숫자만 검사에서 제외한다.
+
+    Args: text fact·조직명 예외 처리 후 검사 문장, observation 선택한 실제 근거.
+    Returns: 정확한 이름의 숫자만 제거한 검사 사본. 짝이 맞는 Markdown 강조·코드와 일반 조사 조합을 지원한다.
+    Raises: 없음.
+    Side Effects: 없음. 실제 답변·임의 접두/접미 항목명·이름 밖 직접 숫자·금액은 변경하지 않는다.
+    """
+    boundary = r"(?:$|[\s,.;:!?()\[\]{}\"'‘’“”])"
+    particles = r"(?:(?:에서|으로|에게서|에게|부터|까지|에|로|와|과)(?:는|도|만)?|은|는|이|가|을|를|의|도|만|입니다|이며|이고|이라는|이라고)"
+    for name in sorted(report_item_names(observation), key=len, reverse=True):
+        suffix = r"(?=" + boundary + "|" + particles + boundary + ")"
+        masked = re.sub(r"[0-9]", "", name)
+        wrapped = r"(?<![A-Za-z0-9가-힣_/&·.\-*`])(?P<marker>\*\*\*|\*\*|\*|___|__|_|``|`)" \
+            + re.escape(name) + r"(?P=marker)(?![*_`])" + suffix
+        text = re.sub(wrapped, r"\g<marker>" + masked + r"\g<marker>", text)
+        pattern = r"(?<![A-Za-z0-9가-힣_/&·.\-])" + re.escape(name) + suffix
+        text = re.sub(pattern, masked, text)
+    return text
 
 
 def quote_catalog(observation: dict) -> list[dict]:

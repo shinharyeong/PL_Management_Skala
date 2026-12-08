@@ -221,7 +221,7 @@ public class NotificationQueryService {
         if (reviewItemId != null) {
             query.put("reviewItemId", String.valueOf(reviewItemId));
         }
-        return new Link("ANNUAL_PLAN".equals(requestType) ? "/planning/annual-plan" : "/planning/gap", query);
+        return new Link("ANNUAL_PLAN".equals(requestType) ? "/annual" : "/monthly", query);
     }
 
     private long count(String sql, Object... args) {

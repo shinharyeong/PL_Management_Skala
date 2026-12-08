@@ -13,7 +13,6 @@ export const PAGE_LINKS = [
   { page: 'organizations', aliases: ['아카이브'] },
   { page: 'insights', aliases: ['소명추적에이전트', '소명추적', 'AI소명'] },
   { page: 'reports', aliases: ['보고서생성', '보고서만들기', '보고서'] },
-  { page: 'decision-agent', aliases: ['목표의사결정', '의사결정'] },
 ].map(link => ({ ...link, title: title(link.page) }))
 
 /** 화면 안 위치. target: 화면 안에서 찾을 요소({ attr } data-helper-target 값 또는 { text, tags } 제목·요약·버튼 글자), state: 화면 안 상태를 바꾸는 대상(기존 핸들러를 쓴다). */
@@ -49,7 +48,6 @@ export const CONTEXTS = {
   organizations: { hint: '사업부·월·항목을 알려 주면 승인본과 소명 위치를 찾아 드려요.', asks: ['B2B사업부 2024년 4월 공공 SI 검수 소명 어디 있어?', '월별 취합본은 어디 있어?'] },
   insights: { hint: '왼쪽에서 추적 건과 처리 이력을 고르고, 오른쪽에서 근거를 확인해요.', asks: ['처리 이력은 어디 있어?', '추적 근거는 어디 있어?'] },
   reports: { hint: '시작 화면에서 PDF나 저장한 틀을 고를 수 있어요.', asks: ['손익 참고자료는 어디 있어?', '내 틀로 시작은 어디 있어?'] },
-  'decision-agent': { hint: '목표를 세우고 개선 방안을 검토하는 화면이에요.', asks: ['소명 추적은 어디서 봐?', '손익 참고자료는 어디 있어?'] },
 }
 const DEFAULT_CONTEXT = { hint: '화면 위치를 안내해 드려요. 메뉴 이름이나 찾는 소명을 입력해 보세요.', asks: ['아카이브는 어디 있어?', '손익 참고자료는 어디 있어?'] }
 const ROUTE_GROUPS = { 'monthly-request': 'monthly', calculator: 'monthly', workspace: 'monthly', cell: 'monthly', 'annual-request': 'annual' }
@@ -178,8 +176,9 @@ export function asksHow(text) {
   return /(하려면|하는\s*법|하는\s*방법|방법|어떻게|절차|해야|하나요|할\s*수)/.test(String(text ?? ''))
 }
 
-/** 질문이 수치나 반영 여부를 묻는지. 'reflection'(반영·정상화), 'numbers'(매출·이익·금액 등), 아니면 null.
- * 헬퍼는 값을 계산하거나 판정하지 않고 해당 화면으로만 안내한다. */
+/** 질문이 수치나 반영 여부를 묻는지 분류한다.
+ * Args: text 질문. Returns: reflection/numbers 또는 null. Raises: 없음. Side Effects: 없음.
+ * 조회 가능한 수치는 HelperWidget의 기존 API 조회로, 반영 판정은 근거 화면으로 연결한다. */
 export function statusKind(text) {
   const term = compact(text)
   if (/(반영|정상화)/.test(term)) return 'reflection'

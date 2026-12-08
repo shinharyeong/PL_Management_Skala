@@ -43,7 +43,7 @@ def clean_memory():
     memory.forget_all()
 
 
-def seed(orgs=(("F10", "사업부1"), ("F12", "사업부2"), ("F20", "사업부3")), dup=False):
+def seed(orgs=(("F10", "사업부1"), ("F12", "사업부2"), ("F20", "사업부3")), dup=False, dup_data=False):
     """확정 master(11월 실적 + 12월 추정, 2026) 와 10월 마감 버전.
 
     Args:
@@ -61,7 +61,7 @@ def seed(orgs=(("F10", "사업부1"), ("F12", "사업부2"), ("F20", "사업부3
         con.executemany("INSERT INTO dim_version(version, kind, label, year, month, loaded_at, source, row_count, is_latest) VALUES(?,?,?,?,?,?,?,?,0)",
                         [("close-2026-10", "close", "10월 마감", 2026, 10, "2026-11-01T00:00:00", "t", 0), ("master-2026-11-01", "master", "확정", 2026, 11, "2026-11-16T00:00:00", "t", 0)])
         rows = []
-        for i, (code, name) in enumerate(orgs, start=1):
+        for i, (code, name) in enumerate(list(orgs) + ([("F99", "사업부1")] if dup and dup_data else []), start=1):      # dup_data: 같은 이름의 두 코드에 모두 값이 있을 때만 '둘 이상' 되묻기
             rows += [("master-2026-11-01", code, name, "매출", "기본료", None, "항목", None, None, None, "s", 2026, 11, "ACTUAL", i * 1_000_000_000),
                      ("master-2026-11-01", code, name, "영업비용", "마케팅", None, "광고", None, None, None, "s", 2026, 11, "ACTUAL", i * 400_000_000),
                      ("master-2026-11-01", code, name, "매출", "기본료", None, "항목", None, None, None, "s", 2026, 12, "ESTIMATE", i * 1_100_000_000),
@@ -105,7 +105,11 @@ def test_clarify_only_for_unknown_reference_missing_comparison_target_and_duplic
     assert ask("11월 영업이익은?", None, quick_id="org_op")["status"] == "ok"             # 조직이 없어도 되묻지 않는다
     memory.forget_all()
     db.drop_schema()                                                                       # 조회 DB 를 통째로 지우고 다시 적재
-    seed(dup=True)                                                                         # (c) 같은 이름이 둘 이상
+    seed(dup=True)                                                                         # 같은 이름의 코드가 둘이어도 한쪽에 값이 없으면(상위·보조 코드) 되묻지 않고 값이 있는 쪽으로 답한다
+    assert ask("사업부1 영업이익")["status"] != "clarify"
+    memory.forget_all()
+    db.drop_schema()
+    seed(dup=True, dup_data=True)                                                          # (c) 같은 이름이 둘 이상이고 둘 다 값이 있다
     d = ask("사업부1 영업이익")
     assert d["status"] == "clarify" and d["clarify"]["slot"] == "dup" and len(d["clarify"]["options"]) == 2 and all("(" in o for o in d["clarify"]["options"])
 
