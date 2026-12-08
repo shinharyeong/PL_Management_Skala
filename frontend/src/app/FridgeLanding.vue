@@ -13,7 +13,7 @@ const wait = ms => new Promise(done => setTimeout(done, ms))
 let scene = null, busy = false, unmounted = false
 const cleanups = []
 
-// 기능 살펴보기: 입장(액터)을 고르면 그 입장에서 쓰는 기능 목록이, 기능을 고르면 실제 화면 캡처(시연용 합성 데이터)가 나온다.
+// 기능 살펴보기: 역할을 고르면 그 역할이 쓰는 기능 목록이, 기능을 고르면 실제 화면 캡처(시연용 합성 데이터)가 나온다.
 const actors = [
   { name: '조직 담당자', features: [
     { shot: 'org-requests', title: '요청함', text: '경영기획팀이 보낸 제출 요청과 소명 요청을 회신 기한과 함께 봅니다.' },
@@ -156,7 +156,7 @@ onUnmounted(() => {
       <div class="voxel" aria-hidden="true"><div class="voxel-grid" id="voxel"></div></div>
       <div class="hero-copy">
         <span class="pill-eyebrow">경영기획팀 손익 관리 서비스</span>
-        <h1>손익 마감, 엑셀 메일 없이</h1>
+        <h1>경영기획 관리·조회 에이전트</h1>
         <p class="hero-sub">조직은 시트를 올리고 달라진 숫자에 이유를 적습니다.<br>경영기획팀은 그걸 검토해 <em>셀장고</em>에서 전사 손익을 확정합니다.</p>
         <div class="ctas"><a class="btn primary" href="#/login" @click.prevent="start">셀장고 시작하기 <span aria-hidden="true">↗</span></a><a class="btn ghost" href="#/" @click.prevent="explore">서비스 살펴보기</a></div>
       </div>
@@ -174,11 +174,11 @@ onUnmounted(() => {
       <span class="eyebrow reveal">사용자</span>
       <h2 class="lead reveal" style="margin-top:14px;line-height:1.35">조직 담당자, 경영기획팀, 경영진이<br>같은 숫자를 봅니다.</h2>
       <div class="sides reveal">
-        <div class="side"><span class="eyebrow">입장 1</span><h3>조직 담당자</h3><p class="muted">요청받은 시트를 올리고, <br>달라진 숫자에 이유를 적습니다.</p></div>
+        <div class="side"><h3>조직 담당자</h3><p class="muted">요청받은 시트를 올리고, <br>달라진 숫자에 이유를 적습니다.</p></div>
         <div class="link"><div class="node">제출·소명</div></div>
-        <div class="side"><span class="eyebrow">입장 2</span><h3>경영기획팀</h3><p class="muted">요청을 보내고 차이가 큰 항목을 <br>검토해 전사 손익을 확정합니다.</p></div>
+        <div class="side"><h3>경영기획팀</h3><p class="muted">요청을 보내고 차이가 큰 항목을 <br>검토해 전사 손익을 확정합니다.</p></div>
         <div class="link"><div class="node">확정 손익</div></div>
-        <div class="side"><span class="eyebrow">입장 3</span><h3>경영진</h3><p class="muted">확정된 손익을 보고, 궁금한 건 <br>P&amp;L Agent에 바로 묻습니다.</p></div>
+        <div class="side"><h3>경영진</h3><p class="muted">확정된 손익을 보고, 궁금한 건 <br>P&amp;L Agent에 바로 묻습니다.</p></div>
       </div>
     </section>
 
@@ -199,8 +199,8 @@ onUnmounted(() => {
         <div>
           <span class="eyebrow">기능</span>
           <h2 class="lead" style="font-size:34px;margin-top:10px">역할마다 쓰는 화면</h2>
-          <div class="actors" role="tablist" aria-label="입장 선택">
-            <button v-for="(a, i) in actors" :key="a.name" type="button" role="tab" :aria-selected="i === actorIndex" :class="{ on: i === actorIndex }" @click="pickActor(i)"><small>입장 {{ i + 1 }}</small>{{ a.name }}</button>
+          <div class="actors" role="tablist" aria-label="역할 선택">
+            <button v-for="(a, i) in actors" :key="a.name" type="button" role="tab" :aria-selected="i === actorIndex" :class="{ on: i === actorIndex }" @click="pickActor(i)">{{ a.name }}</button>
           </div>
           <ol class="feat" id="feat">
             <li v-for="(f, i) in features" :key="f.shot" :class="{ on: i === featureIndex }" @click="featureIndex = i"><small>{{ String(i + 1).padStart(2, '0') }}</small><div><h3>{{ f.title }}</h3><p>{{ f.text }}</p></div></li>
