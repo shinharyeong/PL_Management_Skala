@@ -1,7 +1,7 @@
 <script setup>
 // 새 랜딩(냉장고 시안): 인트로 → 냉장고 문이 열리며 엑셀 문서가 쏟아지는 3D 히어로 → 소개 장면들.
 // '시작하기'를 누르면 문서가 냉장고로 돌아가고 문으로 줌인한 뒤 로그인으로 넘어간다.
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import './fridge-landing.css'
 
@@ -12,6 +12,32 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
 const wait = ms => new Promise(done => setTimeout(done, ms))
 let scene = null, busy = false, unmounted = false
 const cleanups = []
+
+// 기능 살펴보기: 역할을 고르면 그 역할이 쓰는 기능 목록이, 기능을 고르면 실제 화면 캡처(시연용 합성 데이터)가 나온다.
+const actors = [
+  { name: '조직 담당자', features: [
+    { shot: 'org-requests', title: '요청함', text: '경영기획팀이 보낸 제출 요청과 소명 요청을 회신 기한과 함께 봅니다.' },
+    { shot: 'org-upload', title: '엑셀 제출', text: '받은 양식에 맞춰 작성한 시트를 올리면 형식과 숫자를 먼저 검사합니다.' },
+    { shot: 'org-explanation', title: '소명 작성', text: '지난 승인본과 달라진 셀을 확인하고, 항목마다 이유를 적어 보냅니다.' },
+    { shot: 'org-history', title: '제출 이력', text: '지금까지 낸 월간 시트와 연간 계획이 어떻게 처리됐는지 찾아봅니다.' },
+  ] },
+  { name: '경영기획팀', features: [
+    { shot: 'home', title: '전사 손익 현황', text: '매출, 비용, 영업이익을 계획·지난 전망과 비교하고 이번 달 마감이 어디까지 왔는지 봅니다.' },
+    { shot: 'monthly', title: '월간 관리', text: '조직별 제출 상태를 보고, 기준을 넘는 차이에 소명을 요청합니다. 답이 오면 수락하거나 다시 묻습니다.' },
+    { shot: 'annual', title: '연간 계획', text: '조직별 연간 계획을 받아 승인합니다. 여기서 확정한 계획이 월간 비교의 기준이 됩니다.' },
+    { shot: 'notifications', title: '알림 모아보기', text: '제출, 소명 도착, 기한 초과 알림을 날짜순으로 보고, 누르면 그 조직의 검토 화면으로 갑니다.' },
+    { shot: 'insights', title: '소명 추적 에이전트', text: '“다음 달 반영”, “일회성”처럼 소명에서 한 말이 이후 실적에서 지켜졌는지 달마다 확인합니다.' },
+    { shot: 'reports', title: '보고서 자료 생성 에이전트', text: '저장한 틀이나 PDF를 고르면 확정된 숫자와 소명으로 보고서를 채웁니다. 표나 차트는 말로 요청해 넣고, PDF나 XLSX로 받습니다.' },
+  ] },
+  { name: '경영진', features: [
+    { shot: 'pl-agent', title: '손익 관계도', text: '전사 손익을 가운데 두고 조직별 계획 차이와 소명을 이어서 보여 줍니다.' },
+    { shot: 'pl-agent-chat', title: 'P&L Agent 대화', text: '“계획에 못 미친 조직은?”처럼 물으면 확정된 숫자와 소명을 근거로 답합니다.' },
+  ] },
+]
+const actorIndex = ref(1), featureIndex = ref(0)
+const features = computed(() => actors[actorIndex.value].features)
+const feature = computed(() => features.value[featureIndex.value])
+function pickActor(i) { actorIndex.value = i; featureIndex.value = 0 }
 
 /** 시작하기: 3D가 있으면 문서를 냉장고에 넣고 문으로 줌인한 뒤, 없으면 바로 로그인으로 간다. */
 function start() {
@@ -56,7 +82,7 @@ function playIntro(heroReady) {
 }
 
 function buildDecor() {
-  // 3D가 못 뜰 때 대신 보이는 복셀 격자, 맨 아래 점 장식
+  // 3D가 못 뜰 때 대신 보이는 복셀 격자
   const v = page.value.querySelector('#voxel')
   for (let i = 0; i < 900; i++) {
     const x = i % 30, y = Math.floor(i / 30), h = Math.sin(x / 3) + Math.cos(y / 4)
@@ -65,8 +91,6 @@ function buildDecor() {
     else if (h > .6) el.className = 'up'
     v.appendChild(el)
   }
-  const dots = page.value.querySelector('#dots')
-  for (let i = 0; i < 160; i++) { const d = document.createElement('i'); if (i % 23 === 5) d.className = 'g'; dots.appendChild(d) }
 }
 
 function watchScenes() {
@@ -85,9 +109,6 @@ function watchScenes() {
   }), { threshold: .45 })
   page.value.querySelectorAll('.scene').forEach(s => io.observe(s))
   cleanups.push(() => { io.disconnect(); clearInterval(typing) })
-  // 기능 목록: 누른 항목만 밝게 펼친다
-  const items = [...page.value.querySelectorAll('#feat li')]
-  items.forEach(li => li.addEventListener('click', () => items.forEach(x => x.classList.toggle('on', x === li))))
 }
 
 onMounted(async () => {
@@ -134,8 +155,9 @@ onUnmounted(() => {
       <div class="voxel3d" ref="holder" aria-hidden="true"></div>
       <div class="voxel" aria-hidden="true"><div class="voxel-grid" id="voxel"></div></div>
       <div class="hero-copy">
-        <span class="pill-eyebrow">경영기획 손익 관리 · 경영팀을 부탁해</span>
-        <h1>숫자와 이유를, 한곳에.<br><em>셀장고</em>와 함께 이번 달 마감을</h1>
+        <span class="pill-eyebrow">경영팀을 부탁해</span>
+        <h1>경영기획 관리·조회 에이전트</h1>
+        <p class="hero-sub">조직은 시트를 올리고 달라진 숫자에 이유를 적습니다.<br>경영기획팀은 그걸 검토해 <em>셀장고</em>에서 전사 손익을 확정합니다.</p>
         <div class="ctas"><a class="btn primary" href="#/login" @click.prevent="start">셀장고 시작하기 <span aria-hidden="true">↗</span></a><a class="btn ghost" href="#/" @click.prevent="explore">서비스 살펴보기</a></div>
       </div>
       <div class="mouse" aria-hidden="true"></div>
@@ -143,81 +165,51 @@ onUnmounted(() => {
     </section>
 
     <section class="scene center" data-name="셀장고">
-      <p class="muted reveal" style="font-size:20px;margin-bottom:20px">엑셀 제출부터 Gap 비교, 소명 검토와 전사 손익까지</p>
+      <p class="muted reveal" style="font-size:20px;margin-bottom:20px">엑셀 셀을 넣어 두는 냉장고</p>
       <div class="wordmark reveal"><b>셀</b>장고</div>
     </section>
 
-    <section class="scene center" data-name="쌓인 소명">
-      <p class="muted reveal" style="font-size:18px">2024년부터 지금까지, 10개 조직</p>
-      <h2 class="lead reveal" style="margin-top:14px">차이마다 남긴 이유</h2>
-      <div class="big-num reveal">6,173건</div>
-      <p class="reveal" style="color:var(--ink-3);font-size:15px">계획과 실적이 어긋난 셀마다 담당자가 쓴 소명입니다. (수치는 시연 데이터 기준 예시)</p>
-    </section>
 
-    <section class="scene center" data-name="함께 쓰는 업무">
-      <span class="eyebrow reveal">문제 정의</span>
-      <h2 class="lead reveal" style="margin-top:14px;line-height:1.35">보내는 사람도,<br>확인하는 사람도 편하게.</h2>
+    <section class="scene center" data-name="누가 쓰나요">
+      <h2 class="lead reveal" style="line-height:1.35">조직, 기획팀, 경영진을 잇는 곳</h2>
       <div class="sides reveal">
-        <div class="side"><span class="eyebrow">입장 1</span><h3>조직 담당자</h3><p class="muted">요청을 확인하고, 시트를 올리고,<br>차이에 이유를 답합니다.</p></div>
-        <div class="link"><div class="node">셀장고</div></div>
-        <div class="side"><span class="eyebrow">입장 2</span><h3>경영기획팀</h3><p class="muted">요청을 보내고, Gap을 검토하고,<br>전사 손익을 확정합니다.</p></div>
+        <div class="side"><h3>조직 담당자</h3><p class="muted">요청받은 시트를 올리고, <br>달라진 숫자에 이유를 적습니다.</p></div>
+        <div class="link"><div class="node">제출·소명</div></div>
+        <div class="side"><h3>경영기획팀</h3><p class="muted">요청을 보내고 차이가 큰 항목을 <br>검토해 전사 손익을 확정합니다.</p></div>
+        <div class="link"><div class="node">확정 손익</div></div>
+        <div class="side"><h3>경영진</h3><p class="muted">확정된 손익을 보고, 궁금한 건 <br>P&amp;L Agent에 바로 묻습니다.</p></div>
       </div>
     </section>
 
     <section class="scene" data-name="월간 마감 흐름">
-      <span class="eyebrow reveal">월간 마감</span>
-      <h2 class="lead reveal" style="margin-top:12px">매달의 손익 관리, 흐름은 더 단순하게.</h2>
+      <h2 class="lead reveal">월간 마감</h2>
       <div class="timeline reveal">
-        <div class="step top" style="left:10%"><span class="eyebrow">단계 01</span><h3>제출 요청</h3><p class="muted">조직마다 기한과 양식을 한 번에</p></div>
-        <div class="step bot" style="left:30%"><span class="eyebrow">단계 02</span><h3>엑셀 제출</h3><p class="muted">올리면 바로 셀 단위로 읽어 둡니다</p></div>
-        <div class="step top" style="left:50%"><span class="eyebrow">단계 03</span><h3>Gap 비교</h3><p class="muted">계획·직전 추정과 다른 셀만 골라</p></div>
-        <div class="step bot" style="left:70%"><span class="eyebrow">단계 04</span><h3>소명·검토</h3><p class="muted">이유를 받고 승인하거나 되묻습니다</p></div>
-        <div class="step top" style="left:90%"><span class="eyebrow">단계 05</span><h3>전사 손익</h3><p class="muted">확정본이 홈 숫자로 바로 반영</p></div>
+        <div class="step top" style="left:10%"><span class="eyebrow">단계 01</span><h3>제출 요청</h3><p class="muted">조직마다 양식과 기한을 보냅니다</p></div>
+        <div class="step bot" style="left:30%"><span class="eyebrow">단계 02</span><h3>엑셀 제출</h3><p class="muted">올린 시트의 형식과 숫자를 먼저 검사합니다</p></div>
+        <div class="step top" style="left:50%"><span class="eyebrow">단계 03</span><h3>Gap 비교</h3><p class="muted">계획이나 지난 전망과 달라진 셀만 봅니다</p></div>
+        <div class="step bot" style="left:70%"><span class="eyebrow">단계 04</span><h3>소명·검토</h3><p class="muted">이유를 받아 수락하거나 다시 묻습니다</p></div>
+        <div class="step top" style="left:90%"><span class="eyebrow">단계 05</span><h3>전사 손익</h3><p class="muted">모든 조직이 승인되면 전사 손익이 확정됩니다</p></div>
       </div>
     </section>
 
     <section class="scene" data-name="기능 살펴보기">
       <div class="show">
         <div>
-          <span class="eyebrow">솔루션</span>
-          <h2 class="lead" style="font-size:34px;margin-top:10px">기능과 이용 흐름</h2>
+          <h2 class="lead" style="font-size:34px">역할마다 쓰는 화면</h2>
+          <div class="actors" role="tablist" aria-label="역할 선택">
+            <button v-for="(a, i) in actors" :key="a.name" type="button" role="tab" :aria-selected="i === actorIndex" :class="{ on: i === actorIndex }" @click="pickActor(i)">{{ a.name }}</button>
+          </div>
           <ol class="feat" id="feat">
-            <li class="on"><small>01</small><div><h3>전사 손익 현황</h3><p>매출·영업비용·영업이익을 계획 대비로 한눈에 보고, 사업부별 손익과 원인 Top 3까지 이어서 봅니다.</p></div></li>
-            <li><small>02</small><div><h3>월간 관리</h3><p>조직별 제출 상태와 Gap 셀을 탭으로 열어 소명을 검토합니다.</p></div></li>
-            <li><small>03</small><div><h3>연간 계획</h3><p>다음 해 계획을 받고 확정본을 관리합니다.</p></div></li>
-            <li><small>04</small><div><h3>AI 보고서</h3><p>쌓인 이유를 근거로 손익 보고 자료를 정리합니다.</p></div></li>
+            <li v-for="(f, i) in features" :key="f.shot" :class="{ on: i === featureIndex }" @click="featureIndex = i"><small>{{ String(i + 1).padStart(2, '0') }}</small><div><h3>{{ f.title }}</h3><p>{{ f.text }}</p></div></li>
           </ol>
         </div>
-        <div class="app" aria-label="전사 손익 현황 화면 예시">
-          <div class="app-top"><i></i><i></i><i></i></div>
-          <div class="app-grid">
-            <div class="tile hero-tile"><small>매출</small><b>8,883.34</b><span class="chip"><span class="down">-55.50</span> 계획 대비</span></div>
-            <div class="tile"><small>영업비용</small><b>7,026.26</b><span class="chip"><span class="up">+23.54</span> 계획 대비</span></div>
-            <div class="tile"><small>영업이익</small><b>1,857.07</b><span class="chip"><span class="down">-79.05</span> 계획 대비</span></div>
-            <div class="rows">
-              <div class="row head"><span>손익 항목</span><span>11월 실적</span><span>계획 대비</span><span>차이율</span></div>
-              <div class="row"><span>매출</span><span>8,883.34</span><span class="down">-55.50</span><span class="down">-0.6%</span></div>
-              <div class="row"><span>기본료</span><span>6,938.08</span><span class="down">-13.55</span><span class="down">-0.2%</span></div>
-              <div class="row"><span>영업비용</span><span>7,026.26</span><span class="up">+23.54</span><span class="up">0.3%</span></div>
-              <div class="row" style="border:0"><span>영업이익</span><span>1,857.07</span><span class="down">-79.05</span><span class="down">-4.1%</span></div>
-            </div>
-          </div>
-        </div>
+        <figure class="shot">
+          <div class="shot-top"><i></i><i></i><i></i></div>
+          <img id="feat-shot" :src="`/assets/landing/${feature.shot}.png`" :alt="`${actors[actorIndex].name} · ${feature.title} 화면`" width="1440" height="900" loading="lazy">
+        </figure>
       </div>
     </section>
 
-    <section class="scene" data-name="만든 사람들">
-      <span class="eyebrow">팀</span>
-      <h2 class="lead" style="margin-top:10px">경영팀을 부탁해</h2>
-      <div class="team">
-        <div class="member"><div class="photo">A</div><div><h3>이름<em>PM</em></h3><p class="muted">요구사항·일정 관리</p></div></div>
-        <div class="member"><div class="photo">B</div><div><h3>이름<em>Frontend</em></h3><p class="muted">화면 설계와 구현</p></div></div>
-        <div class="member"><div class="photo">C</div><div><h3>이름<em>Backend</em></h3><p class="muted">API와 데이터 구조</p></div></div>
-        <div class="member"><div class="photo">D</div><div><h3>이름<em>AI</em></h3><p class="muted">에이전트와 보고서</p></div></div>
-        <div class="member"><div class="photo">E</div><div><h3>이름<em>Infra</em></h3><p class="muted">배포와 운영</p></div></div>
-      </div>
-    </section>
-    <div class="dots" id="dots" aria-hidden="true"></div>
   </main>
   <div ref="exit" class="fl-exit" aria-hidden="true"></div>
 </div>

@@ -40,7 +40,7 @@ import {settleBusinessConfirmation} from './business-confirm.js'
 
 const CopyEditor = defineAsyncComponent(() => import('./CopyEditor.vue'))
 const LoginArtwork = defineAsyncComponent(() => import('./LoginArtwork.vue'))
-const LandingSwitch = defineAsyncComponent(() => import('./LandingSwitch.vue'))
+const FridgeLanding = defineAsyncComponent(() => import('./FridgeLanding.vue'))
 const store = useAppStore()
 const route = useRoute(), router = useRouter()
 watch(()=>store.error,value=>{if(value&&store.toast?.message!==value)store.notify(value,'error')})
@@ -80,7 +80,7 @@ const plannerMenus = [{ id: 'notifications', label: '알림 모아보기' }, { i
 const aiMenu = ref(null), aiMenuOpen = ref(false)
 const aiPages = ['insights', 'reports', 'decision-agent']
 const aiMenuModel = computed(() => [
-  {label:'AI 소명 추적 에이전트',command:()=>navigate('insights')},
+  {label:'소명 추적 에이전트',command:()=>navigate('insights')},
   {label:'보고서 자료 생성 에이전트',command:()=>navigate('reports')},
   {label:'목표 의사결정 에이전트',command:()=>navigate('decision-agent')},
 ])
@@ -90,7 +90,7 @@ const userMenu = ref(null), userMenuOpen = ref(false)
 const userMenuModel = [{ id: 'logout', command: () => logoutDialog.value?.showModal() }]
 watch(page,()=>userMenu.value?.hide())
 const orgMenus = [{ id: 'org-requests', label: '요청함', icon: 'inbox' }, { id: 'org-improvements', label: '개선 검토·실행 과제' }, { id: 'org-history', label: '제출 이력 관리', icon: 'history' }]
-/** AI 소명 추적 에이전트 화면에서만 인증된 기획자의 배지 데이터를 요청한다.
+/** 소명 추적 에이전트 화면에서만 인증된 기획자의 배지 데이터를 요청한다.
  * Args: 없음. Returns: 활성 사용자 ID 또는 null. Raises: 없음.
  * Side Effects: 없음; Agent 등 다른 화면의 진입으로 인사이트 API를 호출하지 않는다.
  */
@@ -181,7 +181,7 @@ watch(() => store.actor?.id, () => settleBusinessConfirmation(false))
   <CopyEditor v-if="developmentEntry" />
   <FeedbackToast />
   <BusinessConfirm />
-  <LandingSwitch v-if="page === 'landing'" />
+  <FridgeLanding v-if="page === 'landing'" />
   <div v-else-if="page === 'login'" class="auth-page" :class="{'public-auth':!developmentEntry}">
     <a v-if="developmentEntry" class="brand auth-brand" href="#/" aria-label="셀장고 소개로 돌아가기"><img class="brand-logo" src="/assets/sheetfridge-logo-transparent.svg" alt="셀장고" width="124" height="48"></a>
     <main class="auth-main">
