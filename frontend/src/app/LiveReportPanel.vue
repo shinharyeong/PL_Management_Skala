@@ -17,6 +17,7 @@ import ReportStudio from '../components/ReportStudio.vue'
 import { numberBlocks, pageSizes } from '../lib/structure-review.js'
 import { STEP_LABELS, blockYearMonth, isTextual } from '../lib/report-studio.js'
 import '../styles/report-studio.css'
+import '../styles/report-setup.css'
 
 const store = useAppStore()
 const steps = STEP_LABELS
@@ -531,9 +532,9 @@ useHelperScreenContext('reports', helperContext)
 
 
 <template>
-  <section class="rs viewport-screen" v-table-viewport="48" tabindex="0" aria-label="보고서 자료 만들기 콘텐츠">
+  <section class="rs rs-report-shell viewport-screen" v-table-viewport="48" tabindex="0" aria-label="보고서 자료 생성 에이전트 콘텐츠">
     <header class="rs-top">
-      <div class="rs-brand"><b>보고서 자료 만들기</b><span>PDF나 저장한 틀로 시작해 확인한 데이터로 채웁니다</span></div>
+      <div class="rs-heading"><h1>보고서 자료 생성 에이전트</h1><p>PDF나 저장한 틀로 시작해 확인한 데이터로 채웁니다.</p></div>
       <button v-if="step > 0" type="button" class="rs-home" :disabled="busy" title="지금 작업을 닫고 PDF·저장한 틀 고르는 첫 화면으로 돌아갑니다" @click="restart">↺ 처음으로</button>
       <nav class="rs-steps" aria-label="보고서 작성 단계">
         <button v-for="(label, i) in steps" :key="label" type="button" class="rs-step" :class="{ on: step === i, done: step > i }" :disabled="busy || (i > 0 && !definition)" :aria-current="step === i ? 'step' : undefined" @click="goto(i)">{{ i + 1 }}. {{ label }}</button>
