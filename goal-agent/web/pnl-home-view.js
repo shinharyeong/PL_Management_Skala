@@ -124,7 +124,7 @@ function organizationStatus(row, planValid, scope) {
  * Returns: 실제 조회와 비용 가정을 구분한 공간형 관계 캔버스 HTML.
  * Raises: 없음. Side Effects: 없음. 연결선은 업무 관계이며 인과관계·영향 크기를 추정하지 않는다.
  */
-function relationMap(monthly, basis, rows, relation, busy, ready, organizationId) {
+function relationMap(monthly, basis, rows, relation, busy, ready, organizationId, role) {
   const actual = monthly?.total?.op ?? monthly?.kpis?.find(item => item.key === 'OP')?.actual;
   const planValid = matchingPlan(monthly, basis), scope = monthly?.explanationScope;
   const notes = {
@@ -135,17 +135,17 @@ function relationMap(monthly, basis, rows, relation, busy, ready, organizationId
     workflow: '소명 요청 · 재제출'
   };
   const organizationNodes = rows.map((row, index) => {
-    const angle = (110 + index * 300 / Math.max(rows.length - 1, 1)) * Math.PI / 180;
-    return { row, x: 23 + 17 * Math.cos(angle), y: 47 + 32 * Math.sin(angle) };
+    const angle = (90 + index * 360 / Math.max(rows.length, 1)) * Math.PI / 180;
+    return { row, x: 30 + 23 * Math.cos(angle), y: 50 + 38 * Math.sin(angle) };
   });
   return `<section class="pnl-relation-map" data-pnl-scene="spatial" data-pnl-active="${relation}" data-pnl-selected-organization="${esc(organizationId)}" aria-label="전사 손익과 연결된 업무">
-    <div class="pnl-spatial-world${rows.length > 12 ? ' is-many-organizations' : ''}">
+    <div class="pnl-spatial-world${rows.length > 12 ? ' is-many-organizations' : ''}" style="--scene-width:${Math.max(900, rows.length * 90)}px;--scene-height:${Math.max(740, rows.length * 65)}px">
       <div class="pnl-network-halo" aria-hidden="true"></div>
-      <svg class="pnl-relation-lines" viewBox="0 0 1000 640" preserveAspectRatio="none" aria-hidden="true"><path data-pnl-edge="organizations" d="M550 314L230 301"/><path data-pnl-edge="gap" d="M550 314L740 128"/><path data-pnl-edge="explanations" d="M550 314L850 365"/><path class="is-assumption" data-pnl-edge="workforce" d="M550 314L650 538"/><path data-pnl-edge="workflow" d="M550 314L460 64"/>${organizationNodes.map(({ row, x, y }) => `<path class="pnl-organization-edge${row.organization.id === organizationId ? ' is-selected' : ''}" data-pnl-edge="organization" d="M230 301L${(x * 10).toFixed(2)} ${(y * 6.4).toFixed(2)}"/>`).join('')}</svg>
+      <svg class="pnl-relation-lines" viewBox="0 0 1000 640" preserveAspectRatio="none" aria-hidden="true"><path data-pnl-edge="organizations" d="M690 307L300 320"/><path data-pnl-edge="gap" d="M690 307L820 115"/><path data-pnl-edge="explanations" d="M690 307L900 339"/><path class="is-assumption" data-pnl-edge="workforce" d="M690 307L790 538"/><path data-pnl-edge="workflow" d="M690 307L600 51"${role === 'EXECUTIVE' ? ' style="display:none"' : ''}/>${organizationNodes.map(({ row, x, y }) => `<path class="pnl-organization-edge${row.organization.id === organizationId ? ' is-selected' : ''}" data-pnl-edge="organization" d="M300 320L${(x * 10).toFixed(2)} ${(y * 6.4).toFixed(2)}"/>`).join('')}</svg>
       <div class="pnl-core-zone">
         <button type="button" class="pnl-core-node" data-pnl-relation="company" aria-pressed="${relation === 'company'}"${busy ? ' disabled' : ''}><span class="pnl-core-dot" aria-hidden="true"></span><span class="pnl-core-title">전사 손익</span><strong>${amount(actual)}</strong><small>${basis?.month ? `${esc(basis.month)}월` : '전사'} 영업이익</small><span class="pnl-core-open">월별 손익 보기 <span aria-hidden="true">↗</span></span></button>
       </div>
-      <div class="pnl-relation-nodes">${RELATIONS.map(item => `<div class="pnl-relation-branch is-${item.id}"><span class="pnl-edge-label">${item.edge}</span><button type="button" data-pnl-relation="${item.id}" class="pnl-relation-node" aria-pressed="${relation === item.id}"${busy ? ' disabled' : ''}><span class="pnl-node-icon">${relationIcon(item.icon)}</span><span><strong>${item.title}</strong><small>${esc(notes[item.id])}</small></span>${item.id === 'workforce' ? '<span class="pnl-assumption-mark">가정</span>' : ''}</button></div>`).join('')}</div>
+      <div class="pnl-relation-nodes">${RELATIONS.filter(item => role !== 'EXECUTIVE' || item.id !== 'workflow').map(item => `<div class="pnl-relation-branch is-${item.id}"><span class="pnl-edge-label">${item.edge}</span><button type="button" data-pnl-relation="${item.id}" class="pnl-relation-node" aria-pressed="${relation === item.id}"${busy ? ' disabled' : ''}><span class="pnl-node-icon">${relationIcon(item.icon)}</span><span><strong>${item.title}</strong><small>${esc(notes[item.id])}</small></span>${item.id === 'workforce' ? '<span class="pnl-assumption-mark">가정</span>' : ''}</button></div>`).join('')}</div>
       <div class="pnl-organization-nodes" aria-label="연결된 조직">${organizationNodes.map(({ row, x, y }) => {
         const status = organizationStatus(row, planValid, scope);
         return `<button type="button" class="pnl-organization-node" data-pnl-organization="${esc(row.organization.id)}" data-pnl-plan-state="${status.tone}" aria-pressed="${row.organization.id === organizationId}" aria-label="${esc(row.organization.name)} · ${status.plan} · ${esc(status.explanation)}" style="--node-x:${x.toFixed(2)}%;--node-y:${y.toFixed(2)}%"${busy ? ' disabled' : ''}><span class="pnl-organization-dot" aria-hidden="true"></span><span>${esc(row.organization.name)}</span><small class="pnl-organization-status"><b>${status.plan}</b><span>${esc(status.explanation)}</span></small></button>`;
@@ -174,9 +174,21 @@ function selectedOrganization(row, planValid, busy) {
  * Returns: 가로 스크롤 가능한 선택 표 HTML. Raises: 없음.
  * Side Effects: 없음. 조직 순위나 차이를 클라이언트에서 만들지 않는다.
  */
+
+// Display-only decimal shift using integer strings; original won remains available on focus.
+function tableAmount(value, signed = false) {
+  if (exactWon(value) === '—') return '<span class="pnl-home-missing">—</span>';
+  const raw = value.replace(/^-/, '').split('.')[0];
+  const cents = BigInt(raw) / 1000000n;
+  const whole = String(cents / 100n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const sign = value.startsWith('-') ? '−' : signed && BigInt(raw) > 0n ? '+' : '';
+  const formatted = cents === 0n && /[1-9]/.test(value) ? `${sign}0.01 미만` : `${sign}${whole}.${String(cents % 100n).padStart(2, '0')}`;
+  return `<span tabindex="0" title="${esc(exactWon(value, signed))}원" aria-label="${esc(exactWon(value, signed))}원" data-pnl-amount="${esc(value)}">${formatted}</span>`;
+}
+
 function organizationTable(rows, planValid, selectedId, busy) {
   if (!rows.length) return '<p class="pnl-home-empty">이 기준월의 조직별 손익을 확인할 수 없습니다.</p>';
-  return `<div class="pnl-home-table-scroll" role="region" tabindex="0" aria-label="기준월 조직별 손익"><table class="pnl-home-table"><thead><tr><th scope="col">조직</th><th scope="col">계획</th><th scope="col">실적</th><th scope="col">차이</th><th scope="col">수락 소명</th></tr></thead><tbody>${rows.map(row => `<tr${row.organization.id === selectedId ? ' class="is-selected"' : ''}><th scope="row"><button type="button" data-pnl-organization="${esc(row.organization.id)}" aria-pressed="${row.organization.id === selectedId}"${busy ? ' disabled' : ''}>${esc(row.organization.name)}</button></th><td>${amount(planValid ? row.planWon : null)}</td><td>${amount(row.actualWon)}</td><td class="${typeof row.gapWon === 'string' && row.gapWon.startsWith('-') ? 'is-negative' : ''}">${amount(planValid ? row.gapWon : null, true)}</td><td>${['AVAILABLE', 'NONE_IN_THRESHOLD_SCOPE'].includes(row.explanationStatus) ? count(row.acceptedCount) : '미확인'}</td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="pnl-home-table-scroll" role="region" tabindex="0" aria-label="기준월 조직별 손익"><table class="pnl-home-table"><caption>단위 억원</caption><thead><tr><th scope="col">조직</th><th scope="col">계획</th><th scope="col">실적</th><th scope="col">차이</th><th scope="col">수락 소명</th></tr></thead><tbody>${rows.map(row => `<tr${row.organization.id === selectedId ? ' class="is-selected"' : ''}><th scope="row"><button type="button" data-pnl-organization="${esc(row.organization.id)}" aria-pressed="${row.organization.id === selectedId}"${busy ? ' disabled' : ''}>${esc(row.organization.name)}</button></th><td>${tableAmount(planValid ? row.planWon : null)}</td><td>${tableAmount(row.actualWon)}</td><td class="${typeof row.gapWon === 'string' && row.gapWon.startsWith('-') ? 'is-negative' : ''}">${tableAmount(planValid ? row.gapWon : null, true)}</td><td>${['AVAILABLE', 'NONE_IN_THRESHOLD_SCOPE'].includes(row.explanationStatus) ? count(row.acceptedCount) : '미확인'}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 /**
@@ -206,7 +218,7 @@ function acceptedCases(rows, basis, selectedId) {
  * Side Effects: 없음. 원문을 자르거나 요약하지 않으며 항목 차액을 전체 손익의 원인으로 해석하지 않는다.
  */
 function explanationCards(items, busy) {
-  return items.map(item => `<article class="pnl-home-case" data-pnl-explanation="${esc(item.explanationId)}"><header><div><span>${esc(item.organization.name)} · ${esc(item.year)}년 ${esc(item.month)}월</span><h4>${esc(item.item)}</h4></div><span class="pnl-accepted">수락 소명</span></header><dl class="pnl-case-facts"><div><dt>비교 분류</dt><dd>계획 대비 항목</dd></div><div><dt>항목 차액</dt><dd>${amount(item.gapWon, true)}</dd></div></dl><div class="pnl-case-reason"><span>수락 사유</span>${typeof item.reason === 'string' && item.reason.trim() ? `<blockquote>${esc(item.reason)}</blockquote>` : '<p class="pnl-case-unavailable">표시할 수락 원문이 없습니다.</p>'}</div><footer><span>${item.reasonTruncated ? '이전 조회의 일부 원문 · 상세에서 전체 확인' : '해당 항목의 수락 원문'}</span><button type="button" data-dashboard-topic="explanation-case" data-dashboard-organization="${esc(item.organization.id)}" data-dashboard-case="${esc(item.explanationId)}" data-dashboard-basis="${esc(item.basisId)}" data-dashboard-year="${esc(item.year)}" data-dashboard-month="${esc(item.month)}" data-dashboard-comparison="ACTUAL_VS_PLAN"${busy ? ' disabled' : ''}>원문·상세 열기 <span aria-hidden="true">↗</span></button></footer></article>`).join('');
+  return items.map(item => `<article class="pnl-home-case" data-pnl-explanation="${esc(item.explanationId)}"><header><div><span>${esc(item.organization.name)} · ${esc(item.year)}년 ${esc(item.month)}월</span><h4>${esc(item.item)}</h4></div><span class="pnl-accepted">수락 소명</span></header><dl class="pnl-case-facts"><div><dt>비교 분류</dt><dd>계획 대비 항목</dd></div><div><dt>항목 차액</dt><dd>${amount(item.gapWon, true)}</dd></div></dl><div class="pnl-case-reason"><span>소명 원문</span>${typeof item.reason === 'string' && item.reason.trim() ? `<blockquote>${esc(item.reason)}</blockquote>` : '<p class="pnl-case-unavailable">표시할 수락 원문이 없습니다.</p>'}</div><footer><span>${item.reasonTruncated ? '이전 조회의 일부 원문 · 상세에서 전체 확인' : '해당 항목의 수락 원문'}</span><button type="button" data-dashboard-topic="explanation-case" data-dashboard-organization="${esc(item.organization.id)}" data-dashboard-case="${esc(item.explanationId)}" data-dashboard-basis="${esc(item.basisId)}" data-dashboard-year="${esc(item.year)}" data-dashboard-month="${esc(item.month)}" data-dashboard-comparison="ACTUAL_VS_PLAN"${busy ? ' disabled' : ''}>상세 <span aria-hidden="true">↗</span></button></footer></article>`).join('');
 }
 
 /**
@@ -224,7 +236,7 @@ function explanationCollection({ items, available, knownCount, returnedCount, co
   } else if (knownCount === 0 && !items.length) {
     title = '수락 소명 없음'; message = organization ? '이 비교 건에 연결된 수락 소명이 없습니다.' : '조회 범위에 수락된 소명이 없습니다.';
   }
-  return `<div class="pnl-case-collection"><div class="pnl-case-counts"><span>수락 <strong>${count(available ? knownCount : null)}</strong></span><span>표시 원문 <strong>${count(available ? items.length : null)}</strong></span></div>${available && items.length ? `<div class="pnl-explanation-list">${explanationCards(items, busy)}</div>${incomplete ? '<p class="pnl-case-coverage-note" role="status">확인된 수락 원문을 모두 표시했습니다. 일부 소명 연결은 추가 확인이 필요합니다.</p>' : ''}` : `<div class="pnl-case-empty" role="status"><strong>${title}</strong><p>${message}</p></div>`}</div>`;
+  return `<div class="pnl-case-collection"><div class="pnl-case-counts"><span>근거 <strong>${count(available ? knownCount : null)}</strong></span>${incomplete ? `<span>표시 원문 <strong>${count(available ? items.length : null)}</strong></span>` : ''}</div>${available && items.length ? `<div class="pnl-explanation-list">${explanationCards(items, busy)}</div>${incomplete ? '<p class="pnl-case-coverage-note" role="status">확인된 수락 원문을 모두 표시했습니다. 일부 소명 연결은 추가 확인이 필요합니다.</p>' : ''}` : `<div class="pnl-case-empty" role="status"><strong>${title}</strong><p>${message}</p></div>`}</div>`;
 }
 
 /**
@@ -233,14 +245,14 @@ function explanationCollection({ items, available, knownCount, returnedCount, co
  * Returns: 금액을 중복 표시하지 않는 판단과 다음 확인 HTML.
  * Raises: 없음. Side Effects: 없음. 발송·재제출·원인 확정은 수행하지 않는다.
  */
-function organizationDecision(row, basis, scope, planValid, busy) {
+function organizationDecision(row, basis, scope, planValid, busy, role) {
   if (!row) return '';
   const available = scope?.status === 'AVAILABLE' && scope.caseCoverage !== 'UNAVAILABLE' && row.caseCoverage !== 'UNAVAILABLE';
   const decision = pnlDecision({ actualWon: row.actualWon, gapWon: row.gapWon, planAvailable: planValid,
     organization: true, explanationStatus: available ? row.explanationStatus : 'UNAVAILABLE',
     matchedExplanations: available ? acceptedCases([row], basis, row.organization.id).length : 0,
     planSubmissionVerified: scope?.planSubmissionVerified ?? false });
-  return `<section class="pnl-home-decision" aria-label="선택 조직 판단과 다음 확인"><div><span>다음 확인</span><strong>${esc(decision.title)}</strong><ul>${decision.checks.map(check => `<li>${esc(check)}</li>`).join('')}</ul></div><button type="button" data-pnl-answer-action="${decision.action}" data-pnl-answer-basis="${esc(basis.id)}" data-pnl-answer-year="${esc(basis.year)}" data-pnl-answer-month="${esc(basis.month)}" data-pnl-answer-organization="${esc(row.organization.id)}"${busy ? ' disabled' : ''}>${esc(decision.actionLabel)} <span aria-hidden="true">↗</span></button></section>`;
+  return `<section class="pnl-home-decision" aria-label="선택 조직 판단과 다음 확인"><div><span>다음 확인</span><strong>${esc(decision.title)}</strong><ul>${decision.checks.map(check => `<li>${esc(check)}</li>`).join('')}</ul></div>${role === 'EXECUTIVE' && decision.action === 'workflow' ? '' : `<button type="button" data-pnl-answer-action="${decision.action}" data-pnl-answer-basis="${esc(basis.id)}" data-pnl-answer-year="${esc(basis.year)}" data-pnl-answer-month="${esc(basis.month)}" data-pnl-answer-organization="${esc(row.organization.id)}"${busy ? ' disabled' : ''}>${esc(decision.actionLabel)} <span aria-hidden="true">↗</span></button>`}</section>`;
 }
 
 /**
@@ -272,7 +284,7 @@ function relatedExplanations(row, basis, scope, busy) {
  * Returns: 선택 관계의 패널 HTML 또는 기본 홈의 빈 문자열. 읽기 상세에만 집중 보기 진입을 제공한다.
  * Raises: 없음. Side Effects: 없음. 실제 원인·최적안·추가 숫자를 추정하지 않는다.
  */
-function relationPanel(relation, monthly, basis, rows, organizationId, busy, ready) {
+function relationPanel(relation, monthly, basis, rows, organizationId, busy, ready, role) {
   if (relation === 'company') return '';
   const selected = organizationId ? rows.find(row => row.organization.id === organizationId) : null;
   const invalidSelection = Boolean(organizationId && !selected), locked = busy || !ready || invalidSelection;
@@ -281,25 +293,25 @@ function relationPanel(relation, monthly, basis, rows, organizationId, busy, rea
   const titles = { organizations: '조직별 손익', gap: '계획 대비 차이', explanations: '연결된 수락 소명', workforce: '인력과 영업이익', workflow: '업무 요청' };
   let body = '';
   if (invalidSelection) body = '<p class="pnl-home-empty">선택한 조직이 현재 기준에 없습니다. 조직을 다시 선택해 주세요.</p>';
-  else if (relation === 'organizations') body = `${selectedOrganization(selected, planValid, locked)}${selected ? relatedExplanations(selected, basis, scope, locked) : ''}${organizationDecision(selected, basis, scope, planValid, locked)}${organizationTable(rows, planValid, organizationId, locked)}${selected ? '' : actions('organizations', '조직별 차이 분석', locked, 'organizations')}`;
+  else if (relation === 'organizations') body = `${selectedOrganization(selected, planValid, locked)}${selected ? relatedExplanations(selected, basis, scope, locked) : ''}${organizationDecision(selected, basis, scope, planValid, locked, role)}${organizationTable(rows, planValid, organizationId, locked)}${selected ? '' : actions('organizations', '조직별 차이 분석', locked, 'organizations')}`;
   else if (relation === 'gap') {
     const worst = planValid ? rows.find(row => row.rank === 1 && typeof row.gapWon === 'string' && /^-\d+(?:\.\d+)?$/.test(row.gapWon) && /[1-9]/.test(row.gapWon)) : null;
     const target = selected || worst;
-    body = `<div class="pnl-gap-focus"><span>${selected ? '선택 조직' : worst ? monthly.rankingStatus === 'COMPLETE' ? '가장 큰 계획 미달' : '비교 가능한 조직 중 가장 큰 미달' : '기준월 계획 비교'}</span><h4>${esc(target?.organization.name || '전사')}</h4><strong>${amount(planValid ? target?.gapWon ?? monthly?.total?.vsPlanAmount : null, true)}</strong><p>${planValid ? '실적 − 계획' : '같은 월의 승인 계획을 확인할 수 없습니다.'}</p></div>${target ? `<button type="button" class="pnl-gap-select" data-pnl-organization="${esc(target.organization.id)}"${locked ? ' disabled' : ''}>${esc(target.organization.name)} 연결 보기</button>` : ''}${target ? relatedExplanations(target, basis, scope, locked) : ''}${organizationDecision(target, basis, scope, planValid, locked)}${target ? organizationTable([target], planValid, target.organization.id, locked) : ''}${actions('gap', '차이 분석', locked, 'organizations')}`;
+    body = `<div class="pnl-gap-focus"><span>${selected ? '선택 조직' : worst ? monthly.rankingStatus === 'COMPLETE' ? '가장 큰 계획 미달' : '비교 가능한 조직 중 가장 큰 미달' : '기준월 계획 비교'}</span><h4>${esc(target?.organization.name || '전사')}</h4><strong>${amount(planValid ? target?.gapWon ?? monthly?.total?.vsPlanAmount : null, true)}</strong><p>${planValid ? '실적 − 계획' : '같은 월의 승인 계획을 확인할 수 없습니다.'}</p></div>${target ? `<button type="button" class="pnl-gap-select" data-pnl-organization="${esc(target.organization.id)}"${locked ? ' disabled' : ''}>${esc(target.organization.name)} 연결 보기</button>` : ''}${target ? relatedExplanations(target, basis, scope, locked) : ''}${organizationDecision(target, basis, scope, planValid, locked, role)}${target ? organizationTable([target], planValid, target.organization.id, locked) : ''}${actions('gap', '차이 분석', locked, 'organizations')}`;
   } else if (relation === 'explanations') {
     const selectionUnavailable = selected && (selected.caseCoverage === 'UNAVAILABLE' || !['AVAILABLE', 'NONE_IN_THRESHOLD_SCOPE'].includes(selected.explanationStatus));
     const available = scope?.status === 'AVAILABLE' && scope.caseCoverage !== 'UNAVAILABLE' && !selectionUnavailable;
     const items = available ? acceptedCases(rows, basis, organizationId) : [];
     const partial = !selected && rows.some(row => ['PARTIAL', 'UNAVAILABLE'].includes(row.caseCoverage) || !['AVAILABLE', 'NONE_IN_THRESHOLD_SCOPE'].includes(row.explanationStatus));
     const knownCount = selected ? selectionUnavailable ? null : selected.acceptedCount : scope?.acceptedCount;
-    body = `${selectedOrganization(selected, planValid, locked)}<p class="pnl-explanation-scope">${esc(name)} · 계획 차이 임계값 초과 항목${scope?.status === 'AVAILABLE' ? ` · 수락 ${count(knownCount)}` : ''}</p>${explanationCollection({ items, available, knownCount, returnedCount: selected ? selected.returnedAcceptedCount : scope?.returnedAcceptedCount, coverage: selected ? selected.caseCoverage : scope?.caseCoverage, busy: locked })}${partial ? '<p class="pnl-case-coverage-note" role="status">일부 조직의 수락 소명을 확인하지 못했습니다.</p>' : ''}${basis ? explanationCoverage(basis, scope) : ''}${actions('explanations', '소명 확인', locked, 'explanations')}`;
+    body = `${selectedOrganization(selected, planValid, locked)}<p class="pnl-explanation-scope">${esc(name)} · 계획 차이 임계값 초과 항목</p>${explanationCollection({ items, available, knownCount, returnedCount: selected ? selected.returnedAcceptedCount : scope?.returnedAcceptedCount, coverage: selected ? selected.caseCoverage : scope?.caseCoverage, busy: locked })}${partial ? '<p class="pnl-case-coverage-note" role="status">일부 조직의 수락 소명을 확인하지 못했습니다.</p>' : ''}${basis ? explanationCoverage(basis, scope) : ''}${actions('explanations', '소명 확인', locked, 'explanations')}`;
   } else if (relation === 'workforce') {
     body = `<div class="pnl-workforce-connection"><div><span>확정 손익</span><strong>${esc(name)} 영업이익</strong></div><span class="pnl-assumption-bridge">비용 가정</span><div><span>목업 · 직접 입력</span><strong>채용 · 퇴직 · 인건비</strong></div></div><p class="pnl-home-note">인건비 증감만 같은 월의 영업이익에 대조합니다. 실적과 계획 원값은 유지됩니다.</p>${actions('workforce', '인력 비교', busy || !ready, 'workforce')}`;
   } else if (relation === 'workflow') {
     body = `<div id="pnlWorkflowSlot"></div>`;
   }
   const focusable = ['organizations', 'gap', 'explanations'].includes(relation);
-  return `<section id="pnlRelationDetail" class="pnl-relation-detail" data-pnl-detail="${relation}"${focusable ? ` data-focus-panel="home-${relation}" data-focus-title="${esc(name)} · ${titles[relation]}"` : ''} tabindex="-1"><header class="pnl-detail-heading"><div><span>${basis?.month ? `${esc(basis.month)}월` : '선택월'} · ${esc(name)}</span><h3>${titles[relation]}</h3></div>${focusable ? `<button type="button" class="text-btn focus-panel-open" data-focus-open="home-${relation}" aria-label="${titles[relation]} 크게 보기"${busy ? ' disabled' : ''}>크게 보기 ↗</button>` : ''}<button type="button" class="pnl-detail-close" data-pnl-overview${busy ? ' disabled' : ''}>관계도로</button></header>${body}${['organizations', 'explanations'].includes(relation) ? `<div class="pnl-home-actions"><button type="button" data-pnl-relation="workflow"${locked ? ' disabled' : ''}>업무 요청</button></div>` : ''}${planValid && ['organizations', 'gap'].includes(relation) ? `<p class="pnl-plan-source">${esc(monthly.planSource.label || '승인 계획')} · ${esc(basis.year)}년 ${esc(basis.month)}월${monthly.planSource.status === 'PARTIAL' ? ' · 일부 조직 계획 제공' : ''}</p>` : ''}</section>`;
+  return `<section id="pnlRelationDetail" class="pnl-relation-detail" data-pnl-detail="${relation}"${focusable ? ` data-focus-panel="home-${relation}" data-focus-title="${esc(name)} · ${titles[relation]}"` : ''} tabindex="-1"><header class="pnl-detail-heading"><div><span>${basis?.month ? `${esc(basis.month)}월` : '선택월'} · ${esc(name)}</span><h3>${titles[relation]}</h3></div>${focusable ? `<button type="button" class="text-btn focus-panel-open" data-focus-open="home-${relation}" aria-label="${titles[relation]} 크게 보기"${busy ? ' disabled' : ''}>크게 보기 ↗</button>` : ''}<button type="button" class="pnl-detail-close" data-pnl-overview${busy ? ' disabled' : ''}>관계도로</button></header>${body}${role !== 'EXECUTIVE' && ['organizations', 'explanations'].includes(relation) ? `<div class="pnl-home-actions"><button type="button" data-pnl-relation="workflow"${locked ? ' disabled' : ''}>업무 요청</button></div>` : ''}${planValid && ['organizations', 'gap'].includes(relation) ? `<p class="pnl-plan-source">${esc(monthly.planSource.label || '승인 계획')} · ${esc(basis.year)}년 ${esc(basis.month)}월${monthly.planSource.status === 'PARTIAL' ? ' · 일부 조직 계획 제공' : ''}</p>` : ''}</section>`;
 }
 
 /**
@@ -309,16 +321,16 @@ function relationPanel(relation, monthly, basis, rows, organizationId, busy, rea
  * Raises: 없음. Side Effects: 없음. 금액·순위·기간을 재산정하거나 조회·업무 실행을 하지 않는다.
  */
 export function pnlHomeMarkup({ basis, snapshot, status = 'no-basis', message = '', busy = false, timeline = null,
-  timelineBasis = basis, timelineStatus = 'no-basis', timelineMessage = '', relation = 'company', organizationId = '', expanded = false } = {}) {
-  const selected = ['company', ...RELATIONS.map(item => item.id)].includes(relation) ? relation : 'company';
+  timelineBasis = basis, timelineStatus = 'no-basis', timelineMessage = '', relation = 'company', organizationId = '', expanded = false, role = 'PLANNER' } = {}) {
+  const selected = role === 'EXECUTIVE' && relation === 'workflow' ? 'company' : ['company', ...RELATIONS.map(item => item.id)].includes(relation) ? relation : 'company';
   const monthly = currentMonthly(basis, snapshot, status), rows = organizationRows(monthly), ready = Boolean(monthly);
   const stateText = status === 'signed-out' ? '계정을 연결해 손익을 확인하세요.' : status === 'error' ? message || '손익을 조회하지 못했습니다.'
     : status === 'loading' ? '확정 손익을 불러오는 중입니다.' : !basis ? '확정 기준본을 선택하세요.' : !ready ? '선택 기준의 월간 자료를 확인하지 못했습니다.' : '';
   const stateAction = status === 'signed-out' ? '<button type="button" data-dashboard-connect>계정 연결</button>'
     : status === 'error' ? '<button type="button" data-dashboard-retry>다시 조회</button>' : '';
   const detail = !expanded ? '' : selected !== 'company'
-    ? relationPanel(selected, monthly, basis, rows, String(organizationId || ''), busy, ready)
+    ? relationPanel(selected, monthly, basis, rows, String(organizationId || ''), busy, ready, role)
     : `<section id="pnlRelationDetail" class="pnl-home-chart" data-pnl-detail="company" tabindex="-1" aria-label="전사 월별 영업이익과 연결"><div class="pnl-chart-caption"><span>월별 계획 · 실적</span><div>${actions('company', '월별 흐름 분석', busy || !ready)}<button type="button" class="pnl-detail-close" data-pnl-overview${busy ? ' disabled' : ''}>관계도로</button></div></div>${monthlyTimelineMarkup({ basis: timelineBasis, timeline, status: timelineStatus, message: timelineMessage, busy,
       activeMasterId: basis?.id ? String(basis.id) : '', mode: 'company' })}</section>`;
-  return `<div class="pnl-home" data-pnl-home="${selected}" data-pnl-expanded="${Boolean(expanded)}">${stateText ? `<div class="pnl-home-status" role="status"><span>${esc(stateText)}</span>${stateAction}</div>` : ''}${relationMap(monthly, basis, rows, selected, busy || !ready, ready, String(organizationId || ''))}${detail}</div>`;
+  return `<div class="pnl-home" data-pnl-home="${selected}" data-pnl-expanded="${Boolean(expanded)}">${stateText ? `<div class="pnl-home-status" role="status"><span>${esc(stateText)}</span>${stateAction}</div>` : ''}${relationMap(monthly, basis, rows, selected, busy || !ready, ready, String(organizationId || ''), role)}${detail}</div>`;
 }

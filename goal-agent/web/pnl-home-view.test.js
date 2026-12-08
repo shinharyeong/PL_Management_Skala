@@ -112,7 +112,7 @@ test('조직 표는 서버 순서를 유지하고 0·결측·소수 원 금액�
   const table = html.match(/<table class="pnl-home-table">([\s\S]*?)<\/table>/)[1];
   assert.ok(table.indexOf('조직 B') < table.indexOf('조직 A'));
   assert.match(table, /title="9,007,199,254,740,993,123\.12원"/);
-  assert.match(table, /title="0원" data-pnl-amount="0">0원/);
+  assert.match(table, /title="0원" aria-label="0원" data-pnl-amount="0">0\.00/);
   assert.match(table, /data-pnl-organization="7" aria-pressed="true"/);
   assert.match(table, /<td>0건<\/td>/);
   assert.match(table, /<td>미확인<\/td>/);
@@ -179,7 +179,7 @@ test('수락 사유는 네 번째 이후도 줄바꿈과 긴 원문 전체를 �
     assert.match(html, /<dt>항목 차액<\/dt>/);
     assert.match(html, /data-pnl-amount="-20000000"/);
     assert.match(html, /data-dashboard-case="95" data-dashboard-basis="33" data-dashboard-year="2026" data-dashboard-month="3" data-dashboard-comparison="ACTUAL_VS_PLAN"/);
-    assert.match(html, /원문·상세 열기/);
+    assert.match(html, />상세 /);
     assert.doesNotMatch(html, /미리보기 일부|일부 소명 연결은 추가|이전 조회의 일부 원문|<details/);
   }
 });
@@ -193,7 +193,7 @@ test('부분 연결은 원천 수락 수와 표시 원문 수를 구분하고 �
   row.returnedAcceptedCount = 1; row.caseCoverage = 'PARTIAL'; row.explanationCases[0].reasonTruncated = true;
   const html = pnlHomeMarkup({ ...data, expanded: true, relation: 'organizations', organizationId: '7' });
   const linked = html.slice(html.indexOf('data-pnl-linked-explanations="7"'));
-  assert.match(linked, /수락 <strong>3건<\/strong>/);
+  assert.match(linked, /근거 <strong>3건<\/strong>/);
   assert.match(linked, /표시 원문 <strong>1건<\/strong>/);
   assert.match(linked, /확인된 수락 원문을 모두 표시했습니다/);
   assert.match(linked, /일부 소명 연결은 추가 확인/);
@@ -260,7 +260,7 @@ test('부분 조회와 조회 실패는 수락 소명 없음과 구분한다', (
   const data = fixture();
   assert.match(pnlHomeMarkup({ ...data, expanded: true, relation: 'explanations' }), /일부 조직의 수락 소명을 확인하지 못했습니다/);
   const unavailable = pnlHomeMarkup({ ...data, expanded: true, relation: 'explanations', organizationId: '8' });
-  assert.match(unavailable, /수락 미확인/);
+  assert.match(unavailable, /근거 <strong>미확인/);
   assert.match(unavailable, /수락 소명을 조회하지 못했습니다/);
   assert.doesNotMatch(unavailable, /수락된 소명이 없습니다/);
   data.snapshot.monthly.explanationScope.status = 'UNAVAILABLE';
@@ -385,4 +385,13 @@ test('조직 관계도는 서버의 모든 유효한 조직을 순서대로 표�
   assert.deepEqual(buttons, Array.from({ length: 16 }, (_, index) => String(index + 1)));
   assert.match(html, /is-many-organizations/);
   assert.doesNotMatch(html, /NaN|Infinity|data-pnl-detail=/);
+});
+
+
+test('경영진은 요청 실행 진입 없이 근거를 조회하고 기획팀 요청 동작은 유지한다', () => {
+  for (const relation of ['company', 'organizations', 'gap', 'explanations', 'workflow']) {
+    const html = pnlHomeMarkup({ ...fixture(), role: 'EXECUTIVE', expanded: true, relation, organizationId: '8' });
+    assert.doesNotMatch(html, /data-pnl-relation="workflow"|data-pnl-answer-action="workflow"|id="pnlWorkflowSlot"/);
+  }
+  assert.match(pnlHomeMarkup({ ...fixture(), role: 'PLANNER' }), /data-pnl-relation="workflow"/);
 });
