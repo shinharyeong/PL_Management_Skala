@@ -1,5 +1,19 @@
 # 프론트·이슈 수정 및 보고서 연결 함수 명세
 
+## P&L 채팅의 조회 근거, 권한과 반복 검증
+
+| 함수 | 입력, 출력과 호출 관계 |
+| --- | --- |
+| `goal-agent/server/goal_agent/chat_context.py split_dashboard_prompt` | 기존 대시보드가 채팅 뒤에 붙이는 선택 문맥에서 원문과 조직 힌트를 분리한다. 월별 조회와 제출 요청의 분류에 사용한다. 사용자의 권한·기준 버전은 서버 세션과 실제 API 조회가 결정한다. |
+| `goal-agent/server/goal_agent/monthly_timeline.py selected_timeline_request / monthly_timeline_observation` | 현재 선택 범위의 월별 자료 조회를 식별한다. 관찰은 `dashboard_timeline`의 기준월·월별 확정본·전사 원 단위 값에서 표시할 자료를 선택하며 선택 기준월에서 검증된 수락 소명과 오류 상태를 함께 반환한다. 인증·범위·자료 오류는 기존 조회 계약에 따라 처리한다. 기존 업무 GET과 메모리 응답만 사용한다. |
+| `goal-agent/server/goal_agent/graph.py Agent.model_node / tool_node / finish` | 월별 조회가 필요한 질문에서 `monthly_timeline`의 현재 실행 관찰을 요구한다. 화면 진입 의도는 `open_workspace`를 사용한다. 과거 확정본·미확정월·조회 불가의 범위는 서버 관찰에서 읽는다. 기존 읽기 도구와 분석 메모리만 사용한다. |
+| `goal-agent/server/goal_agent/monthly_timeline.py current_period_comparison_request / period_comparison_data` 및 `graph.py Agent.read_period_comparison / finish` | 선택 기준월 전사 영업이익 실적과 같은 연도 전망을 함께 요청하면 `monthly_pnl(MONTH)`과 `company_pnl(YEAR)`을 읽고 선택 기준·출처·전사 원 단위 값을 검증한다. 인증이 확인되면 성공한 기간의 근거만 인용하고 누락된 값은 조회 미확인으로 표시한다. 특정 조직이나 다른 월·연도의 조회에는 적용하지 않는다. 업무 GET과 분석 메모리만 사용한다. |
+| `goal-agent/server/goal_agent/workflow.py workflow_write_requested / workflow_write_advised` / `app.py chat / execute_run` | 업무 상태를 바꾸거나 발송하라는 질문과 직전 업무 문맥을 확인한다. 명시적 요청이면 인증된 사용자 역할을 업무 서버에서 다시 확인해 Agent에 전달한다. 모델 답변에 조회 전용 역할을 벗어난 발송 안내가 있으면 권한 안내를 적용한다. 읽기·업무 실행 권한은 각 API에서도 검증한다. |
+| `goal-agent/server/goal_agent/graph.py Agent.finish_read_only_workflow` | 서버가 확인한 경영진의 업무 변경 요청 → 경영기획팀 권한이 필요한 고정 안내와 읽기 범위. 실행 버튼 목록을 비우며 업무 쓰기를 호출하지 않는다. |
+| `goal-agent/server/goal_agent/graph.py Agent.finish`의 인력 필수 월 | 현재 실행에서 검증된 인력 변경의 입퇴사 인원이 있고 월이 비어 있으면 `missingInformation`에 월 입력을 요구한다. 답변에도 월 요청을 포함하고 이미 지정된 월을 추정하거나 고치지 않는다. 다음 회차에 월이 입력되면 같은 누락 상태를 재사용하지 않는다. |
+| `goal-agent/web/presentation.js timelineEvidenceMarkup / evidenceCards` | 월별 관찰의 출처와 기준을 대조해 답변 근거에 월·확정본·계획 출처·원 단위 금액과 소명 조회 상태를 표시한다. 선택 기준월의 버전이 일치하지 않으면 해당 월을 조회 미확인으로 표시한다. 화면 마크업만 생성한다. |
+| `goal-agent/tests/golden_live.py model_case / evaluate / main` | 사례별 격리된 합성 업무 API, Node UI 계약과 설정된 모델을 반복 실행한다. 필수 판정·핵심 위반·`PASS/FAIL/BLOCKED`·판정 범위·차단 사유·모델 호출 회차를 JSONL 표준 출력으로 반환한다. 업무 DB와 결과 파일을 만들거나 수정하지 않는다. |
+
 ## 월별 업무 배치
 
 | 함수 | 입력, 출력과 역할 |
@@ -44,7 +58,7 @@
 
 ## 2026-12-07 플랫폼 업무 헬퍼
 
-모델 설정: 독립 `goal_agent.config.Config.model` 기본값은 `gpt-5.6-sol`이다. `load_config`는 기존처럼 환경변수 → 선택 dotenv → 기본값 순서로 읽는다. Docker overlay는 모델을 명시해 전달한다. 플랫폼 AI는 GPT-5의 기존 Chat Completions·JSON 경로, 독립 Agent는 Responses 도구 호출 경로를 사용한다. 모델·추론 수준만 변경하며 도구 권한과 업무 API 주소는 유지한다.
+모델 기본값은 플랫폼 AI의 `app.config.Settings.openai_model`과 독립 Agent의 `goal_agent.config.Config.model`에서 `gpt-6.2-astra`다. 플랫폼 AI는 선택 dotenv → 환경변수 → 기본값 순으로 읽고, 독립 Agent는 `load_config`에서 환경변수 → 선택 dotenv → 기본값 순으로 읽는다. 양쪽 모두 Astra에는 Responses 경로를 사용한다. `ai_extract._vision_call`은 `AI_VLM_MODEL`이 없으면 공통 생성 모델을 사용하고, 소명 추적의 `insight.service.embedding_model`은 별도 임베딩 설정을 읽는다.
 
 기존 경영기획 플랫폼의 오른쪽 헬퍼만 확장한다. 동작 범위와 조회 계약은 [플랫폼 업무 헬퍼](platform-helper.md)에 둔다. 다음 함수는 별도 파일·캐시·업무 데이터를 생성하지 않는다.
 
@@ -611,6 +625,7 @@ leaf ID만 사용하고, 제출본이 승인됐거나 처리 중이면 선택을
 | `goal_agent/business.py BusinessClient.query / monthly_pnl` | 월간 조회 도구·고정 기준·선택 조직 → 기간이 MONTH인 기존 Home 집계와 같은 월·조직·ACTUAL_VS_PLAN 수락 소명. 인가 오류 전파, 소명 범위 또는 기준 불일치는 별도 상태. 업무 API GET과 메모리 가공만 수행. |
 | `goal_agent/graph.py Agent.model_node / tool_node / execute / model_observation` | 조회 모드에서는 목표 계산 도구를 제외하고 월간 도구를 선택할 수 있다. 월간 조회의 성공 근거 ID를 현재 결과에 기록. 대량 관찰은 미달 요약과 원문 탐색 경로를 보존. 실제 모델 호출과 허용 업무 조회·메모리 상태 갱신. |
 | `goal_agent/graph.py SYSTEM → Agent.execute / model_node / finish`의 위임 점검 | `PNL_QUERY`의 짧은 위임 요청은 고정 기준월의 `monthly_pnl`과 수락 소명을 기본 조회로 안내한다. 현재 조직 문맥은 도구 자료로 검증하며 전사 최대 미달은 전체 조회의 서버 결과만 사용한다. `decisionBrief`는 같은 근거의 상태·이유·다음 확인을 담는다. 인력의 미입력 조건은 추정하지 않고 자료 속 실행 지시는 무시한다. 모델이 도구를 선택하는 기존 흐름·호출 한도·화면 유지 보호를 유지하며 발송·승인·업무 저장을 추가하지 않는다. |
+| `goal_agent/graph.py SYSTEM / TOOLS`의 조직 손익 기간 | 손익 대시보드에서 선택한 조직에 대해 기간을 생략한 손익 질문은 선택 확정본의 `monthly_pnl`을 우선한다. `organization_pnl`의 공개 도구 설명은 연간 전망(`YEAR`) 기간을 명시한다. 기존 도구 인자·금액·권한·서버 조회 규칙은 공통 계약을 따른다. |
 | `goal_agent/facts.py fact_catalog / collect_facts` | 월간 관찰에서 기준월과 정밀 영업이익 실적·계획·차액의 원문 인용을 생성. 결측은 제외. 파일·업무 상태 변경 없음. |
 | `web/app.js submitIntent / createQueryAnalysis / clearBasisResult` | 사용자 요청과 선택 기준 → 필요할 때 조회 분석을 만든 뒤 기존 chat 실행. 기준 교체 시 폴링과 보고서·선택 상세를 무효화. 입력·권한·실행 오류는 화면에 전달한다. |
 | `web/app.js renderAnalysis / renderQueryAnalysis / renderMonthlyPnl`, `web/presentation.js validateAnalysis` | 현재 분석의 모드와 월간 관찰 ID → PNL_QUERY의 대화와 월간 비교. 목표 분석은 화면 반영 전에 거부한다. 월간 보고서를 먼저 표시하고 최신 근거가 없으면 숨긴다. 계약 오류는 `validateAnalysis`가 전달하며 표시 외 계산·저장 없음. |
