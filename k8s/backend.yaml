@@ -1,5 +1,6 @@
 # Spring Boot API. 엑셀 파서를 자식 프로세스로 실행한다(이미지에 parser/src 포함).
-# 업로드 원본·제출 양식은 PVC backend-data(/data)에 둔다 — 볼륨이 한 파드에만 붙으므로 Recreate로 교체한다.
+# 업로드 원본·보고서 PDF 등 파일은 S3 팀 버킷에 둔다(ServiceAccount s3-access, IRSA).
+# 제출 양식은 아직 PVC backend-data(/data/templates)에 둔다 — 볼륨이 한 파드에만 붙으므로 Recreate로 교체한다.
 # PVC는 k8s/once/에 있다 — GitHub Actions 배포 Role은 PVC를 다룰 수 없어 개인 kubectl로 한 번만 만든다.
 apiVersion: v1
 kind: ConfigMap
@@ -19,6 +20,8 @@ data:
   SUBMISSION_TEMPLATE_LOCATION: file:/data/templates/submission-template.xlsb
   # 보고서 AI(명세 12절). 토큰 REPORT_AI_TOKEN은 app-secrets에 두고 ai와 같은 값을 쓴다.
   REPORT_AI_URL: http://ai:8000
+  # 파일 저장소. 버킷 이름·리전은 플랫폼 ConfigMap s3-config(S3_BUCKET·AWS_REGION)에서 받는다.
+  STORAGE_PROVIDER: s3
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -31,6 +34,7 @@ spec:
   template:
     metadata: { labels: { app: backend } }
     spec:
+      serviceAccountName: s3-access   # 플랫폼이 만든 IRSA ServiceAccount(팀 버킷 권한)
       securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001 }
       terminationGracePeriodSeconds: 40
       containers:
@@ -41,6 +45,7 @@ spec:
           envFrom:
             - secretRef: { name: rds-credentials }          # SPRING_DATASOURCE_URL, PG* (USERNAME·PASSWORD는 아래 env로)
             - configMapRef: { name: backend-config }
+            - configMapRef: { name: s3-config }   # S3_BUCKET, AWS_REGION
             - secretRef: { name: app-secrets, optional: true }  # APP_AUTH_INITIAL_PASSWORD 등
           env:
             - { name: JAVA_TOOL_OPTIONS, value: "-XX:MaxRAMPercentage=75" }

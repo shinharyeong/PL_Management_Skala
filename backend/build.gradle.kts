@@ -31,6 +31,8 @@ dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-actuator")
 	implementation("org.flywaydb:flyway-core")
 	implementation("software.amazon.awssdk:s3:2.29.52")
+	// 운영 파드는 IRSA(ServiceAccount s3-access)로 S3에 접근한다. 웹 ID 토큰 자격 증명은 sts 모듈이 있어야 쓸 수 있다.
+	implementation("software.amazon.awssdk:sts:2.29.52")
 	// master 엑셀 다운로드(ARCH-05)
 	implementation("org.apache.poi:poi-ooxml:5.3.0")
 	// 보고서 틀(definition) 저장 검사: AI 모델에서 뽑은 JSON 스키마(resources/report/template-definition.schema.json)
