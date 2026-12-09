@@ -4,6 +4,7 @@ import { pnlAnswerReport } from './pnl-answer-data.js';
 import { explanationAnswerReport } from './explanation-answer-data.js';
 import { agentAnswerMarkup } from './workforce-chat-view.js';
 import { workflowTrackingMarkup } from './workflow-view.js';
+import { exactWon } from './monthly-pnl.js';
 
 const LABELS = { ANALYSIS: '손익 판단', WORKFORCE: '인력 가정', WORKFLOW: '조치 상태' };
 
@@ -27,13 +28,54 @@ export function workspaceArchiveList(records, sessions = [], error = '') {
 }
 
 /**
+ * 저장한 월별 업무와 계산 당시 전체 인건비를 표시한다.
+ * Args: scenario(저장한 입력 운영안), result(동일 ID의 저장 계산 결과).
+ * Returns: 배치 입력·월별 전체 인건비 표 또는 기존 기록의 빈 문자열.
+ * Raises: 없음. Side Effects: 없음. 가용 인원과 금액을 재계산하지 않는다.
+ */
+function savedWorkforceAllocations(scenario, result) {
+  if (!Array.isArray(scenario.allocations)) return '';
+  const assignments = scenario.allocations.filter(item => Number.isInteger(item?.month) && item.month >= 1 && item.month <= 12
+    && typeof item.name === 'string' && item.name.trim() && Number.isSafeInteger(item.count) && item.count > 0);
+  const payroll = new Map(Array.isArray(result?.months) ? result.months.filter(row => Number.isInteger(row?.month))
+    .map(row => [row.month, row.costWon]) : []);
+  const rows = Array.from({ length: 12 }, (_, index) => {
+    const month = index + 1;
+    const items = assignments.filter(item => item.month === month);
+    const people = items.map(item => `<div>${esc(item.name)} · ${item.count.toLocaleString('ko-KR')}명</div>`).join('') || '배치 없음';
+    const value = payroll.get(month), won = exactWon(value);
+    const cost = won === '—' ? won : `<span title="${esc(won)}원">${esc(exactEok(value))}</span>`;
+    return `<tr><th scope="row">${month}월</th><td>${people}</td><td>${cost}</td></tr>`;
+  }).join('');
+  return `<div class="archive-table-scroll" role="region" tabindex="0" aria-label="저장 당시 월별 업무 배치와 인건비">
+    <table class="archive-table archive-allocation-table"><caption>월별 업무 배치와 전체 인건비</caption>
+      <thead><tr><th scope="col">월</th><th scope="col">업무별 배치</th><th scope="col">전체 인건비 (억원)</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>`;
+}
+
+/**
+ * 운영안에 저장된 입퇴사·인건비·업무 배치를 함께 복원한다.
+ * Args: scenario(저장한 입력 운영안), result(동일 ID의 저장 계산 결과).
+ * Returns: 기록 상세 HTML. Raises: 없음. Side Effects: 없음.
+ */
+function savedScenarioConditions(scenario, result) {
+  const events = scenario.events.map(event => `<p>${esc(event.month)}월 ${event.type === 'HIRE' ? '채용' : '퇴직'} ${esc(event.count)}명${event.hireType ? ` · ${esc({ NEW_GRAD: '신입', EXPERIENCED: '경력' }[event.hireType] || event.hireType)}` : ''}${event.annualCostPerPersonWon ? ` · 인당 연 ${esc(exactEok(event.annualCostPerPersonWon))}억원` : ''}${event.oneTimeCostPerPersonWon ? ` · 인당 일회성 ${esc(exactEok(event.oneTimeCostPerPersonWon))}억원` : ''}</p>`).join('');
+  const payAdjustment = scenario.payAdjustment
+    ? `<p>${esc(scenario.payAdjustment.month)}월부터 인건비 ${esc(scenario.payAdjustment.ratePercent)}%</p>` : '';
+  return `<article><h4>${esc(scenario.name)}</h4>${events || '<p>입퇴사 조건 없음</p>'}${payAdjustment}${savedWorkforceAllocations(scenario, result)}</article>`;
+}
+
+/**
  * 보관된 계산 결과의 시나리오별 원값과 당시 조건을 비교한다.
  * Args: record(인력 기록).
  * Returns: 연간 비교표와 펼칠 수 있는 조건 HTML. Raises: 없음. Side Effects: 없음. 금액을 재계산하지 않는다.
  */
 function savedWorkforce(record) {
   const result = record.result;
-  return `<div class="archive-table-scroll"><table class="archive-table"><caption>연간 인력 비교 · 억원</caption><thead><tr><th>운영안</th><th>총 M/M</th><th>인건비</th><th>기준 대비</th></tr></thead><tbody>${result.scenarios.map(item => `<tr><th scope="row">${esc(item.name)}</th><td>${esc(item.annualManMonths ?? '—')}</td><td>${esc(exactEok(item.annualCostWon))}</td><td>${esc(exactEok(item.deltaCostWon, true))}</td></tr>`).join('')}</tbody></table></div><p class="archive-note">${result.source === 'MOCK_BASELINE' ? '목업 인력 기준' : '직접 입력 기준'} · 매출·기타 비용 고정 · 저장 당시 계산 · 재계산 시 기준 인원·단가를 다시 조회합니다.</p><details class="archive-conditions"><summary>당시 인력 조건</summary>${(result.inputs?.scenarios || []).map(scenario => `<article><h4>${esc(scenario.name)}</h4>${(scenario.events || []).map(event => `<p>${esc(event.month)}월 ${event.type === 'HIRE' ? '채용' : '퇴직'} ${esc(event.count)}명${event.hireType ? ` · ${esc({ NEW_GRAD: '신입', EXPERIENCED: '경력' }[event.hireType] || event.hireType)}` : ''}${event.annualCostPerPersonWon ? ` · 인당 연 ${esc(exactEok(event.annualCostPerPersonWon))}억원` : ''}${event.oneTimeCostPerPersonWon ? ` · 인당 일회성 ${esc(exactEok(event.oneTimeCostPerPersonWon))}억원` : ''}</p>`).join('') || '<p>입퇴사 조건 없음</p>'}${scenario.payAdjustment ? `<p>${esc(scenario.payAdjustment.month)}월부터 인건비 ${esc(scenario.payAdjustment.ratePercent)}%</p>` : ''}</article>`).join('')}</details>`;
+  const conditions = result.inputs.scenarios.map(scenario =>
+    savedScenarioConditions(scenario, result.scenarios.find(item => item.id === scenario.id))).join('');
+  return `<div class="archive-table-scroll"><table class="archive-table"><caption>연간 인력 비교 · 억원</caption><thead><tr><th>운영안</th><th>총 M/M</th><th>인건비</th><th>기준 대비</th></tr></thead><tbody>${result.scenarios.map(item => `<tr><th scope="row">${esc(item.name)}</th><td>${esc(item.annualManMonths ?? '—')}</td><td>${esc(exactEok(item.annualCostWon))}</td><td>${esc(exactEok(item.deltaCostWon, true))}</td></tr>`).join('')}</tbody></table></div><p class="archive-note">${result.source === 'MOCK_BASELINE' ? '목업 인력 기준' : '직접 입력 기준'} · 매출·기타 비용 고정 · 저장 당시 계산 · 재계산 시 기준 인원·단가를 다시 조회합니다.</p><details class="archive-conditions"><summary>당시 인력 조건</summary>${conditions}</details>`;
 }
 
 /**

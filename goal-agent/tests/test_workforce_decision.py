@@ -167,6 +167,47 @@ class WorkforceDecisionTests(unittest.TestCase):
 class WorkforceDecisionApiTests(unittest.TestCase):
     """실제 HTTP 경계에서 수동·목업 조건과 원인 금액을 확인한다."""
 
+    def test_golden_staffing_comparison_separates_assignments_payroll_and_constraints(self) -> None:
+        """골든셋 WF-01의 두 안에서 배치, 월 인건비, 연간 판단을 대조한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 인원·비용·판정 또는 조회 경계 오류.
+        Side Effects: 모델·업무 네트워크 없이 테스트 앱 메모리에서만 계산한다.
+        """
+        business, provider = MockBusiness(), FakeProvider(fail=True)
+        app = create_app(Config(origin="http://testserver", business_url="https://business.example.test"),
+                         client_factory=business, provider=provider)
+        allocations = [{"month": 1, "name": "결산 지원", "count": 4},
+                       {"month": 1, "name": "시스템 전환", "count": 5},
+                       {"month": 2, "name": "시스템 전환", "count": 6}]
+        request = {**payload([], headcount=30, cost="60000000"),
+                   "constraints": {"requiredAnnualManMonths": 380, "maxAdditionalCostWon": "200000000"},
+                   "scenarios": [{"id": "keep", "name": "현행 유지안", "events": [], "allocations": allocations},
+                                 {"id": "hire", "name": "2월 채용안", "events": [{"type": "HIRE", "count": 3, "month": 2}],
+                                  "allocations": allocations}]}
+        with TestClient(app) as client:
+            self.assertEqual(client.post("/api/auth/login", json={"email": "planner@example.test"}).status_code, 200)
+            before = len(business.requests)
+            response = client.post("/api/workforce/simulate", json=request)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(len(business.requests), before)
+            self.assertEqual(provider.messages, [])
+
+        result = response.json()
+        self.assertEqual(result["baseline"]["annualCostWon"], "1800000000")
+        keep, hire = result["scenarios"]
+        for row in (keep, hire):
+            january = row["allocation"]["months"][0]
+            self.assertEqual((january["headcount"], january["assignedManMonths"], january["unassignedManMonths"]), (30, 9, 21))
+            self.assertEqual(row["months"][0]["costWon"], "150000000")
+            self.assertEqual(row["allocation"]["annualAssignedManMonths"], 15)
+        self.assertEqual((keep["annualManMonths"], keep["decision"]["status"], keep["decision"]["capacity"]["shortfallManMonths"]),
+                         (360, "INFEASIBLE", 20))
+        self.assertEqual((hire["months"][1]["headcount"], hire["months"][1]["costWon"], hire["annualManMonths"]),
+                         (33, "165000000", 393))
+        self.assertEqual((hire["annualCostWon"], hire["deltaCostWon"], hire["operatingProfitImpactWon"]),
+                         ("1965000000", "165000000", "-165000000"))
+        self.assertEqual((hire["decision"]["status"], hire["decision"]["budget"]["headroomWon"]), ("FEASIBLE", "35000000"))
+
     def test_authenticated_manual_and_mock_constraints_are_server_calculated(self) -> None:
         """같은 조건 계약이 양쪽 기준에 적용되며 결과 주입·잘못된 한도는 거부된다.
 

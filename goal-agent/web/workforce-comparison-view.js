@@ -2,7 +2,7 @@ import { escapeHtml as esc } from './presentation.js';
 import { exactWon } from './monthly-pnl.js';
 import { exactEok } from './pnl-answer-view.js';
 
-const DECISIONS = Object.freeze({ FEASIBLE: ['조건 충족', 'good'], INFEASIBLE: ['조건 미충족', 'bad'], PARTIAL: ['조건 일부 설정', 'neutral'], NOT_SET: ['조건 미설정', 'neutral'] });
+const DECISIONS = Object.freeze({ FEASIBLE: ['연간 조건 충족', 'good'], INFEASIBLE: ['연간 조건 미충족', 'bad'], PARTIAL: ['연간 조건 일부 설정', 'neutral'], NOT_SET: ['연간 조건 미설정', 'neutral'] });
 
 /**
  * 서버의 원 단위 금액을 정확한 억원으로 표시한다.
@@ -33,7 +33,7 @@ function quantity(value, unit = 'M/M', signed = false) {
  * Raises: 없음. Side Effects: 없음. 추천·승인 여부를 추론하지 않는다.
  */
 function badge(value) {
-  const [label, tone] = DECISIONS[value] || ['판정 미확인', 'neutral'];
+  const [label, tone] = Object.hasOwn(DECISIONS, value) ? DECISIONS[value] : ['판정 미확인', 'neutral'];
   return `<span class="wc-status is-${tone}">${label}</span>`;
 }
 
@@ -82,53 +82,84 @@ function preferredScenarios(result, scenarios) {
 }
 
 /**
- * 조건 미충족 이유를 서버의 부족 투입량·초과 예산으로 표현한다.
+ * 입력된 업무 배치 범위와 서버가 확인한 월별 인원 부족을 표시한다.
  * Args: scenario(시나리오 결과).
- * Returns: 확인된 이유의 짧은 HTML. Raises: 없음. Side Effects: 없음. 차액을 계산하지 않는다.
+ * Returns: 월별 부족, 부족 없음, 미설정 또는 미확인 HTML.
+ * Raises: 없음. Side Effects: 없음. 인원 차이를 재계산하지 않는다.
  */
-function unmetReason(scenario) {
-  const capacity = scenario.decision?.capacity, budget = scenario.decision?.budget, reasons = [];
-  if (capacity?.status === 'SHORTFALL') reasons.push(`투입량 ${quantity(capacity.shortfallManMonths)} 부족`);
-  if (budget?.status === 'EXCEEDED') reasons.push(`인건비 한도 ${amount(budget.excessWon)} 초과`);
-  return reasons.join(' · ') || '운영 조건과 판정을 다시 확인하세요.';
+function monthlyAllocationStatus(scenario) {
+  if (!scenario.allocation) return '<span class="wc-missing">배치 미설정</span>';
+  const months = scenario.allocation.months;
+  if (!Array.isArray(months) || months.length !== 12 || new Set(months.map(item => item?.month)).size !== 12
+    || !months.every(item => Number.isInteger(item?.month) && item.month >= 1 && item.month <= 12
+      && Array.isArray(item.assignments) && Number.isSafeInteger(item.overallocatedManMonths) && item.overallocatedManMonths >= 0)) {
+    return '<span class="wc-missing">월별 배치 미확인</span>';
+  }
+  const entered = months.filter(item => item.assignments.length > 0);
+  if (!entered.length) return '<span class="wc-missing">배치 미설정</span>';
+  const shortages = entered.filter(item => item.overallocatedManMonths > 0).sort((left, right) => left.month - right.month);
+  if (!shortages.length) return `<span class="wc-allocation-clear">${entered.length === 12 ? '12개월 부족 없음' : `입력한 ${entered.length}개월에서 부족 없음`}</span>`;
+  return `<span class="wc-allocation-shortage">${shortages.slice(0, 2).map(item => `<span>${item.month}월 ${item.overallocatedManMonths.toLocaleString('ko-KR')}명 부족</span>`).join('')}${shortages.length > 2 ? `<small>외 ${shortages.length - 2}개월</small>` : ''}</span>`;
 }
 
 /**
  * 실제 운영 조건과 서버의 비용 비교를 근거로 경영진 검토 요약을 구성한다.
  * Args: result(서버 결과), scenarios(검증한 목록), busy(편집 잠금).
- * Returns: 우선 검토안·선정 근거·확인 사항 HTML. 우선 검토는 승인·실행이 아니다.
+ * Returns: 연간 우선 검토안과 근거, 조건 및 보고서 동작 HTML.
  * Raises: 없음. Side Effects: 없음. 필요한 조건이 없으면 저비용 안을 추천하지 않는다.
  */
 function executiveBrief(result, scenarios, busy) {
   const preferred = preferredScenarios(result, scenarios), support = result.scenarioComparison?.decisionSupport;
   const complete = hasDecisionConditions(result), locked = busy ? ' disabled' : '';
-  let title = '인건비 계산 완료 · 우선안 미선정', explanation = '필요 인력과 추가 인건비 한도를 정하면, 조건을 충족하는 운영안 중 비용이 가장 낮은 안을 표시합니다.', detail = '';
+  const year = result.inputs?.year;
+  const scope = result.profitComparison?.scope?.name || result.baselineSource?.organizationName;
+  const source = result.source === 'MOCK_BASELINE' || result.baselineSource?.source === 'MOCK' ? '목업 인력 기준'
+    : result.source === 'USER_INPUT' ? '직접 입력 기준' : '';
+  const context = [Number.isInteger(year) ? `${year}년` : '', scope, source].filter(Boolean).join(' · ');
+  let title = '인건비 계산 완료 · 우선안 미선정', explanation = '필요 투입량과 추가 인건비 한도를 설정해 연간 우선안을 비교할 수 있습니다.';
   if (preferred.length) {
     title = preferred.map(item => item.name).join(' · ');
-    explanation = preferred.length > 1 ? '운영 조건을 충족하며 추가 인건비가 같은 안입니다. 시점과 운영 여건을 함께 검토하세요.'
-      : '운영 조건을 충족하는 안 중 추가 인건비가 가장 낮습니다.';
-    detail = `<div class="wc-priority-facts">${preferred.map(item => `<div><strong>${esc(item.name)}</strong><span>연간 ${quantity(item.annualManMonths)}</span><span>추가 인건비 ${amount(item.deltaCostWon, true)}</span></div>`).join('')}</div>`;
+    explanation = preferred.length > 1 ? '연간 운영 조건을 충족하며 추가 인건비가 같은 안입니다.'
+      : '연간 운영 조건을 충족하는 안 중 추가 인건비가 가장 낮습니다.';
   } else if (complete && hasComparisonContract(result) && support?.status === 'NONE_FEASIBLE'
     && Array.isArray(support.feasibleScenarioIds) && !support.feasibleScenarioIds.length
     && Array.isArray(support.lowestAdditionalCostScenarioIds) && !support.lowestAdditionalCostScenarioIds.length
     && scenarios.every(item => item.decision?.status === 'INFEASIBLE')) {
     title = '조건을 모두 충족하는 안이 없습니다';
-    explanation = '미충족 항목을 확인하고 인원·시점 또는 운영 조건을 조정하세요.';
-    detail = `<ul class="wc-unmet">${scenarios.map(item => `<li><strong>${esc(item.name)}</strong><span>${unmetReason(item)}</span></li>`).join('')}</ul>`;
+    explanation = '연간 투입량과 추가 인건비 한도를 확인해 주세요.';
   } else if (complete) {
     title = '검토 우선안 확인 필요'; explanation = '같은 조건의 비교 결과를 다시 계산해 주세요. 현재 수치만으로 우선안을 지정하지 않습니다.';
   }
-  return `<section class="wc-executive-brief" aria-label="경영진 검토 요약"><div class="wc-brief-heading"><span>검토 우선안</span><div class="wc-brief-actions"><span class="wc-review-label">검토용 · 승인 전</span><button type="button" data-workforce-open-report${locked}>보고서 미리보기 <span aria-hidden="true">↗</span></button></div></div><h4>${esc(title)}</h4><p>${esc(explanation)}</p>${detail}<div class="wc-selection-basis"><strong>선정 근거</strong><span>연간 필요 투입량 ${quantity(result.constraints?.requiredAnnualManMonths)}</span><span>추가 인건비 한도 ${amount(result.constraints?.maxAdditionalCostWon)}</span><button type="button" data-workforce-chat="criteria"${locked}>조건 ${complete ? '변경' : '설정'}</button></div><details class="wc-review-boundaries"><summary>확인 필요</summary><ul><li>${result.source === 'MOCK_BASELINE' || result.baselineSource?.source === 'MOCK' ? '목업 인원·단가 기준입니다. 실제 인력 자료로 재확인이 필요합니다.' : result.source === 'USER_INPUT' ? '사용자가 입력한 인원·단가 가정입니다.' : '인원·단가의 출처를 확인해야 합니다.'}</li><li>영업이익 영향은 비용 변화만 반영합니다. 매출·생산성·업무 품질 효과는 검증되지 않았습니다.</li><li>필요 M/M와 인건비 한도 충족은 인사·예산 승인과 별개입니다.</li></ul></details></section>`;
+  return `<header class="wc-executive-brief"><div class="wc-brief-title"><span class="wc-brief-label">연간 조건 기준 우선안</span><h4>${esc(title)}</h4><p>${esc(explanation)}</p>${context ? `<p class="wc-brief-context">${esc(context)}</p>` : ''}</div><div class="wc-brief-actions"><button type="button" data-workforce-compose-open="true"${locked}>시나리오 변경</button><button type="button" data-workforce-open-report${locked}>보고서 미리보기 <span aria-hidden="true">↗</span></button></div></header>`;
 }
 
 /**
- * 계산 완료된 운영안의 핵심 효과와 복제 동작을 상시 카드로 표시한다.
+ * 연간 판정·비용과 월별 부족을 운영안별 한 행에 나란히 표시한다.
  * Args: scenarios(서버 결과 목록), selectedId(현재 보고서 선택), busy(잠금).
- * Returns: 접근 가능한 선택 버튼과 별도 복제 버튼의 카드 목록.
+ * Returns: 운영안 선택·복제와 연간 및 월별 상태를 담은 비교표 HTML.
  * Raises: 없음. Side Effects: 없음. 클릭은 상위 앱이 처리하며 결과를 수정하지 않는다.
  */
-function scenarioCards(scenarios, selectedId, busy) {
-  return `<div class="wc-scenario-cards" role="group" aria-label="운영안별 효과 비교">${scenarios.map((item, index) => `<article class="wc-scenario-card${item.id === selectedId ? ' is-selected' : ''}"><button type="button" class="wc-scenario-pick" data-workforce-select-scenario="${esc(item.id)}" aria-pressed="${item.id === selectedId}"${busy ? ' disabled' : ''}><span class="wc-card-heading"><span class="wc-card-index">${String(index + 1).padStart(2, '0')}</span><strong>${esc(item.name)}</strong><span class="wc-card-current">${item.id === selectedId ? '보고서 선택' : '보기'}</span></span><span class="wc-card-facts"><span><span>연간 투입량</span><strong>${quantity(item.annualManMonths)}</strong></span><span><span>추가 인건비</span><strong>${amount(item.deltaCostWon, true)}</strong></span><span><span>비용에 따른 이익 영향</span><strong>${amount(item.operatingProfitImpactWon, true)}</strong></span></span>${badge(item.decision?.status)}</button><button type="button" class="wc-duplicate" data-workforce-duplicate-scenario="${esc(item.id)}"${busy || scenarios.length >= 4 ? ' disabled' : ''}>복제해 비교 <span aria-hidden="true">↗</span></button></article>`).join('')}</div>`;
+function scenarioTable(scenarios, selectedId, busy) {
+  return `<div id="workforceDecision" class="wc-scenario-table-region" role="region" aria-label="운영안별 조건 비교" tabindex="0"><table class="wc-scenario-table"><thead><tr><th scope="col">운영안</th><th scope="col">연간 추가 인건비</th><th scope="col">연간 판정</th><th scope="col">월별 배치</th></tr></thead><tbody>${scenarios.map(item => {
+    const capacity = item.decision?.capacity, budget = item.decision?.budget;
+    const capacityNote = capacity?.status === 'SHORTFALL' ? `투입량 ${quantity(capacity.shortfallManMonths)} 부족` : '';
+    const budgetNote = budget?.status === 'EXCEEDED' ? `한도 ${amount(budget.excessWon)} 초과`
+      : budget?.status === 'WITHIN' ? `한도 내 ${amount(budget.headroomWon)} 여유` : '';
+    return `<tr data-workforce-decision-scenario="${esc(item.id)}"${item.id === selectedId ? ' class="is-selected"' : ''}><th scope="row"><button type="button" class="wc-scenario-pick" data-workforce-select-scenario="${esc(item.id)}" aria-pressed="${item.id === selectedId}"${busy ? ' disabled' : ''}>${esc(item.name)}</button><button type="button" class="wc-duplicate" data-workforce-duplicate-scenario="${esc(item.id)}"${busy || scenarios.length >= 4 ? ' disabled' : ''}>복제해 비교</button></th><td><strong class="wc-table-value">${amount(item.deltaCostWon, true)}</strong><span class="wc-table-note">총 인건비 ${amount(item.annualCostWon)}</span>${budgetNote ? `<span class="wc-table-note">${budgetNote}</span>` : ''}</td><td>${badge(item.decision?.status)}<span class="wc-table-note">투입 가능 ${quantity(item.annualManMonths)}${capacityNote ? ` · ${capacityNote}` : ''}</span></td><td>${monthlyAllocationStatus(item)}</td></tr>`;
+  }).join('')}</tbody></table></div>`;
+}
+
+/**
+ * 판정에 적용된 연간 목표와 비용 한도를 표시한다.
+ * Args: result(서버 결과), busy(편집 잠금).
+ * Returns: 명시된 조건, 결측 표시 및 설정 동작 HTML.
+ * Raises: 없음. Side Effects: 없음. 목표와 한도를 채우거나 변경하지 않는다.
+ */
+function selectionBasis(result, busy) {
+  const constraints = result.constraints;
+  const hasCapacity = Number.isSafeInteger(constraints?.requiredAnnualManMonths) && constraints.requiredAnnualManMonths >= 0;
+  const hasBudget = exactWon(constraints?.maxAdditionalCostWon) !== '—' && !constraints.maxAdditionalCostWon.startsWith('-');
+  return `<div class="wc-selection-basis"><strong>선정 근거</strong><span>${hasCapacity ? `연간 필요 투입량 ${quantity(constraints.requiredAnnualManMonths)}` : '필요 투입량 미설정'}</span><span>${hasBudget ? `추가 인건비 한도 ${amount(constraints.maxAdditionalCostWon)}` : '추가 인건비 한도 미설정'}</span><button type="button" data-workforce-chat="criteria"${busy ? ' disabled' : ''}>조건 ${hasDecisionConditions(result) ? '변경' : '설정'}</button><small>1 M/M = 1명이 한 달 일할 수 있는 양</small></div>`;
 }
 
 /**
@@ -168,7 +199,7 @@ function relativeComparison(result, scenarios, selected, referenceScenarioId, mo
 /**
  * 경영진 판단 근거와 운영안 간 비교를 하나의 읽기 흐름으로 구성한다.
  * Args: result(서버 계산), selectedScenarioId(선택안), referenceScenarioId(비교 기준안), selectedMonth(기간), busy(잠금).
- * Returns: 우선 검토 요약·운영안 카드·기간별 비교 HTML. 결과가 없으면 빈 문자열.
+ * Returns: 연간 우선안, 단일 운영안 비교표, 선택안의 기간 비교 HTML. 결과가 없으면 빈 문자열.
  * Raises: 없음. Side Effects: 없음. 순위·추천·금액은 서버가 반환한 값만 사용한다.
  */
 export function workforceComparisonMarkup({ result, selectedScenarioId = '', referenceScenarioId = '', selectedMonth = 0, busy = false } = {}) {
@@ -178,5 +209,5 @@ export function workforceComparisonMarkup({ result, selectedScenarioId = '', ref
   const selected = selectedScenarioId ? scenarios.find(item => item.id === selectedScenarioId) : scenarios[0];
   if (!selected) return '<p class="wc-comparison-empty" role="status">보고서에서 확인할 운영안을 다시 선택해 주세요.</p>';
   const month = Number.isInteger(selectedMonth) && selectedMonth >= 0 && selectedMonth <= 12 ? selectedMonth : 0;
-  return `<section class="workforce-comparison-workbench" aria-label="운영안 의사결정 비교">${executiveBrief(result, scenarios, busy)}${scenarioCards(scenarios, selected.id, busy)}${relativeComparison(result, scenarios, selected, referenceScenarioId, month, busy)}</section>`;
+  return `<section id="workforceDecisionSummary" class="workforce-comparison-workbench" aria-label="운영안 의사결정 비교" tabindex="-1">${executiveBrief(result, scenarios, busy)}${scenarioTable(scenarios, selected.id, busy)}${selectionBasis(result, busy)}<details class="wc-secondary-detail" data-workforce-report-detail="difference"><summary>두 운영안의 차이</summary>${relativeComparison(result, scenarios, selected, referenceScenarioId, month, busy)}</details><details class="wc-review-boundaries" data-workforce-report-detail="boundaries"><summary>검토 시 확인할 사항</summary><ul><li>${result.source === 'MOCK_BASELINE' || result.baselineSource?.source === 'MOCK' ? '목업 인원·단가 기준입니다. 실제 인력 자료로 재확인이 필요합니다.' : result.source === 'USER_INPUT' ? '사용자가 입력한 인원·단가 가정입니다.' : '인원·단가의 출처를 확인해야 합니다.'}</li><li>영업이익 영향은 비용 변화만 반영합니다. 매출·생산성·업무 품질 효과는 검증되지 않았습니다.</li><li>연간 판정은 인사·예산 승인과 별개입니다. 월별 배치 부족도 함께 확인하세요.</li></ul></details></section>`;
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initialWorkforceDraft as createWorkforceDraft } from './workforce-view.js';
-import { currentWorkspaceSelection, presetWorkforceDraft, updateWorkforceField, editWorkforceRows, duplicateWorkforceScenario, workforcePayload, workforceProfitRequest, selectedWorkforceBaseline, createWorkforceEditor, applyWorkforceInlineField, applyWorkforcePatch, workforceChatContext, createWorkforceComposer, applyWorkforceComposer } from './workforce-state.js';
+import { currentWorkspaceSelection, presetWorkforceDraft, updateWorkforceField, editWorkforceRows, duplicateWorkforceScenario, workforcePayload, workforceProfitRequest, selectedWorkforceBaseline, createWorkforceEditor, applyWorkforceInlineField, applyWorkforcePatch, workforceChatContext, createWorkforceComposer, applyWorkforceComposer, workforceExampleDraft, hasCompleteWorkforceBaseline } from './workforce-state.js';
 
 /**
  * 비교안 복제가 입퇴사·인건비 조정·단위·운영 조건을 보존하고 원본과 독립적인지 검사한다.
@@ -249,6 +249,66 @@ test('자연어 운영 기준은 부분 변경·해제를 보존하고 다른 �
   const context = workforceChatContext({ draft, revision: 2, view: 'workforce', selectedMonth: 7 }, {});
   assert.equal(context.selectedMonth, 7);
   assert.deepEqual(context.draft.constraints, draft.constraints);
+});
+
+/**
+ * 채팅 직접 입력에 목업 조회가 필요한 경우와 값 검증의 경계를 확인한다.
+ * Args: 없음. Returns: 없음. Raises: AssertionError 목업 의존·부분 입력·유효성 처리 문제.
+ * Side Effects: 메모리 초안만 사용한다.
+ */
+test('채팅에 인원과 단가가 있으면 목업 오류와 무관하며 한쪽 변경만 기존 기준을 사용한다', function completeBaselineOverridesMock() {
+  const draft = { ...inlineDraft(), baselineMode: 'mock', baselineHeadcount: '', annualCostPerPersonWon: '' };
+  const unavailable = { status: 'error', error: '목업 조회 실패' };
+  const patch = { settings: { baselineMode: 'manual', baselineHeadcount: 30, annualCostPerPersonWon: '60000000' }, scenarioUpdates: [], replaceScenarios: false };
+  assert.equal(hasCompleteWorkforceBaseline(patch.settings), true);
+  const direct = applyWorkforcePatch(draft, patch, unavailable, {});
+  assert.equal(direct.baselineMode, 'manual');
+  assert.equal(workforcePayload(direct).baselineHeadcount, 30);
+  assert.equal(workforcePayload(direct).annualCostPerPersonWon, '60000000');
+  assert.deepEqual(direct.scenarios, draft.scenarios);
+  const partial = { ...patch, settings: { baselineHeadcount: 0 } };
+  assert.equal(hasCompleteWorkforceBaseline(partial.settings), false);
+  assert.throws(() => applyWorkforcePatch(draft, partial, unavailable, {}), /목업 조회 실패/);
+  const countOnly = applyWorkforcePatch(draft, partial, inlineBaseline(), {});
+  assert.equal(workforcePayload(countOnly).baselineHeadcount, 0);
+  assert.equal(workforcePayload(countOnly).annualCostPerPersonWon, '60000000.123456');
+  assert.throws(() => applyWorkforcePatch(draft, { ...patch, settings: { ...patch.settings, baselineHeadcount: -1 } }, unavailable, {}), /기준 인원/);
+  assert.equal(draft.baselineMode, 'mock');
+});
+
+/**
+ * 예시 단계를 건너뛰어도 현재 작업의 조건이 예시에 넘어가지 않는지 확인한다.
+ * Args: 없음. Returns: 없음. Raises: AssertionError 예시 입력·변경 범위 문제.
+ * Side Effects: 메모리의 초안과 계산 요청만 사용한다.
+ */
+test('예시 단계마다 기준값과 필요한 가정만 새로 적용하고 현재 작업을 보존한다', function isolatedWorkforceExamples() {
+  const current = { ...inlineDraft(), year: '2027', moneyUnit: 'eok', profitTarget: '17', constraints: { requiredAnnualManMonths: '5000', maxAdditionalCostWon: '9' } };
+  current.scenarios[0].payAdjustment = { month: '1', ratePercent: '10' };
+  current.scenarios[0].allocations = [{ month: 3, name: '원래 업무', count: 20 }];
+  const original = structuredClone(current);
+  const first = workforceExampleDraft(current, '1');
+  assert.equal(first.profitTarget, '17');
+  assert.equal(first.year, '2027');
+  assert.equal(first.moneyUnit, 'eok');
+  assert.equal(first.baselineMode, 'manual');
+  const firstPayload = workforcePayload(first);
+  assert.deepEqual(firstPayload, { year: 2027, baselineHeadcount: 30, annualCostPerPersonWon: '60000000',
+    scenarios: [{ id: 'scenario-1', name: '현행 유지안', events: [] }] });
+  const allocations = [{ month: 1, name: '결산 지원', count: 4 }, { month: 1, name: '시스템 전환', count: 5 }, { month: 2, name: '시스템 전환', count: 6 }];
+  const second = workforcePayload(workforceExampleDraft(current, 2));
+  assert.equal(second.scenarios.length, 1);
+  assert.deepEqual(second.scenarios[0].allocations, allocations);
+  assert.equal(second.constraints, undefined);
+  const third = workforcePayload(workforceExampleDraft(current, 3));
+  assert.deepEqual(third.scenarios[0].allocations, allocations);
+  assert.deepEqual(third.scenarios[1].allocations, allocations);
+  assert.deepEqual(third.scenarios[1].events, [{ type: 'HIRE', count: 3, month: 2 }]);
+  assert.equal(third.constraints, undefined);
+  const fourth = workforcePayload(workforceExampleDraft(current, 4));
+  assert.deepEqual(fourth.scenarios, third.scenarios);
+  assert.deepEqual(fourth.constraints, { requiredAnnualManMonths: 380, maxAdditionalCostWon: '200000000' });
+  assert.throws(() => workforceExampleDraft(current, 5), /예시 단계/);
+  assert.deepEqual(current, original);
 });
 
 test('인라인 목업 편집은 단위를 보존한 스냅샷이며 변경 시에만 독립 직접 입력으로 전환한다', () => {

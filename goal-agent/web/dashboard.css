@@ -44,9 +44,6 @@ body.chat-first.dashboard-view {
 .chat-first.dashboard-view .top-right .text-btn:hover:not(:disabled) { color: #edf6f6; text-decoration: none; }
 .chat-first.dashboard-view .top-right .btn { min-height: 44px; border-color: #334d5b; background: #1b303b80; color: #dce9ef; font-size: 13px; border-radius: 10px; overflow: hidden; text-overflow: ellipsis; }
 .chat-first.dashboard-view .top-right .btn:hover:not(:disabled) { background: #2b5267; }
-.chat-first.dashboard-view .top-right .scene-motion-toggle { padding: 8px; border: 0; border-radius: 8px; color: #91aab8; font-size: 12px; text-decoration: none; }
-.chat-first.dashboard-view:not(.pnl-home-mode) .scene-motion-toggle { display: none; }
-.scene-motion-toggle[aria-pressed="false"] { background: #6ee8c20b; }
 .chat-first.dashboard-view .btn.dark { background: var(--ui-accent); color: #fff; box-shadow: none; }
 .chat-first.dashboard-view .btn.dark:hover:not(:disabled) { background: #05676c; box-shadow: none; }
 .chat-first.dashboard-view .workspace .basis-strip { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; gap: 6px; background: transparent; border: 0; border-radius: 0; }
@@ -65,7 +62,7 @@ body.chat-first.dashboard-view {
 .chat-first.dashboard-view summary:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 3px; }
 .chat-first.dashboard-view .topbar button:focus-visible { outline-color: #85e0d3; }
 .workspace-surface-nav { display: none; }
-.graph-chat-open { display: none; }
+.workspace-agent-label { display: none; }
 
 .erp-dashboard {
   --erp-ink: var(--ui-ink, #102d3d);
@@ -663,17 +660,6 @@ body.chat-first.dashboard-view {
 .chat-first.dashboard-view.pnl-home-mode #workGrid > .agent {
   border-color: #496470;
 }
-.pnl-home-mode .dashboard-chat-context {
-  margin: -16px -16px 0;
-  padding: 14px 16px;
-  align-items: center;
-  border-bottom: 1px solid #34505e;
-  background: #152a36;
-}
-.pnl-home-mode .dashboard-chat-context h2 { color: #e6f0f2; font-size: 14px; font-weight: 600; line-height: 1.5; margin: 0; }
-.pnl-home-mode .dashboard-chat-context p { color: #91aebc; font-size: 12px; line-height: 1.6; margin: 3px 0 0; }
-.pnl-home-mode .dashboard-chat-context button { color: #9db8c5; font-size: 12px; }
-.pnl-home-mode .dashboard-chat-context button:focus-visible { outline-color: #9be5cd; }
 .pnl-home-mode #intentInput { font-size: 16px; line-height: 1.65; }
 .pnl-home-mode .agent #intentWorkspace { border-top-color: #d8e7eb; }
 .chat-welcome { display: grid; justify-items: stretch; align-content: start; min-height: 0; height: auto; padding: 14px 0; }
@@ -708,7 +694,6 @@ body.chat-first.dashboard-view {
     bottom: -14px;
     padding: 10px 0 4px;
   }
-  .pnl-home-mode .dashboard-chat-context { margin: -14px -14px 0; }
 }
 
 @media (max-width: 540px) {
@@ -724,7 +709,6 @@ body.chat-first.dashboard-view {
   .chat-first.dashboard-view #basisSelect { flex-basis: 100px; }
   .chat-first.dashboard-view #refreshBasis { margin-left: 0; }
   .chat-first.dashboard-view #workGrid > .agent { padding: 12px; }
-  .pnl-home-mode .dashboard-chat-context { margin: -12px -12px 0; padding: 12px 14px; }
   .chat-first.dashboard-view .agent #intentWorkspace { bottom: -12px; }
   .chat-first.dashboard-view .erp-dashboard { padding: 14px 12px; }
   .chat-first.dashboard-view .pnl-home-dashboard { padding: 0; }

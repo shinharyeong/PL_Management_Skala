@@ -148,7 +148,7 @@ class ReviewNotesTests(unittest.IsolatedAsyncioTestCase):
         analysis = {"basis": self.basis, "evidence": [self.source], "warnings": []}
         run = {"trace": []}
         agent = Agent(Config(), self.client, analysis, run, provider=object())
-        state = {"messages": [], "tool_calls": 0, "calls": [{"id": "good", "name": "review_explanation", "args": {
+        state = {"messages": [], "calls": [{"id": "good", "name": "review_explanation", "args": {
             "evidenceId": "ev-signal", "reviewItemId": "500", "explanationId": "600"}}]}
         result = await agent.tool_node(state)
         observation = json.loads(result["messages"][-1]["output"])

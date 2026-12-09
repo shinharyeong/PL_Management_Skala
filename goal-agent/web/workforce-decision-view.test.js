@@ -93,10 +93,10 @@ test('연간 운영안 보드는 판정·부족 M/M·한도 여유와 초과를 
   assert.match(html, /조건 충족/);
   assert.match(html, /조건 미충족/);
   assert.match(html, /data-workforce-decision-scenario="b"/);
-  assert.match(html, /100 M\/M/);
-  assert.match(html, /title="100,000,000원">1억 원<\/span> 초과/);
-  assert.match(html, /title="14,000,000원">1,400만 원<\/span> 여유/);
-  assert.match(html, /연간 총 M\/M/);
+  assert.match(html, /투입량 100<small>M\/M<\/small> 부족/);
+  assert.match(html, /title="100,000,000원">1<small>억원<\/small><\/span> 초과/);
+  assert.match(html, /title="14,000,000원">0\.14<small>억원<\/small><\/span> 여유/);
+  assert.match(html, /1 M\/M = 1명이 한 달 일할 수 있는 양/);
   assert.match(html, /data-workforce-edit-event-index="0"/);
   assert.match(html, /data-workforce-edit-event-index="1"/);
 });
@@ -109,7 +109,7 @@ test('월 선택은 서버 active 조건과 월 breakdown만 사용하고 조건
   assert.match(html, /data-workforce-edit-setting="events" data-workforce-edit-scenario="a" data-workforce-edit-event-index="1"/);
   assert.doesNotMatch(html, /data-workforce-edit-event-index="0"/);
   assert.match(html, /data-workforce-edit-setting="pay-rate" data-workforce-edit-scenario="a"/);
-  assert.match(html, /연간 운영 조건/);
+  assert.match(html, /연간 조건 충족/);
   result.scenarios[0].months[6].costBreakdown = null;
   assert.doesNotMatch(workforceDecisionMarkup({ result, selectedMonth: 7 }), /data-workforce-waterfall/);
   result.scenarios[0].months[6].costBreakdown = { ...result.scenarios[0].costBreakdown, deltaCostWon: '123' };

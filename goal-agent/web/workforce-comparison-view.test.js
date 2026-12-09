@@ -124,6 +124,55 @@ test('조건 충족안이 없으면 운영안별 부족 투입량과 한도 초�
 });
 
 /**
+ * 연간 우선안의 월별 부족과 전체 급여를 미리보기 첫 표에서 확인한다.
+ * Args: 없음. Returns: 없음. Raises: AssertionError 연간 판정과 월 부족 혼동 또는 결과 위계 오류.
+ * Side Effects: 메모리 객체만 변경한다.
+ */
+test('연간 조건을 충족한 우선안도 월별 부족과 연간 총인건비를 같은 행에 표시한다', function annualFeasibleWithMonthlyShortage() {
+  const result = comparisonFixture();
+  const monthlyAllocation = Array.from({ length: 12 }, (_, index) => ({ month: index + 1, overallocatedManMonths: index ? 0 : 5,
+    assignments: index ? [] : [{ name: '결산 지원', count: 105 }] }));
+  result.scenarios[1].allocation = { months: monthlyAllocation };
+  const overview = workforceDecisionMarkup({ result, selectedScenarioId: 'b', focus: 'overview' });
+  const decision = workforceDecisionMarkup({ result, selectedScenarioId: 'b', focus: 'decision' });
+  for (const html of [overview, decision]) {
+    assert.match(html, /id="workforceDecisionSummary"[^>]*><header class="wc-executive-brief"[\s\S]*?<h4>분할 채용안<\/h4>/);
+    assert.equal((html.match(/class="wc-scenario-table"/g) || []).length, 1);
+    const recommended = html.match(/<tr data-workforce-decision-scenario="b"[\s\S]*?<\/tr>/)?.[0] || '';
+    assert.match(recommended, /title="\+140,000,000원"/);
+    assert.match(recommended, /총 인건비 <span class="wc-number" title="1,340,000,000원"/);
+    assert.match(recommended, /연간 조건 충족/);
+    assert.match(recommended, /1월 5명 부족/);
+    assert.match(html, /배치 미설정/);
+    assert.match(html, /data-workforce-report-detail="allocation"><summary>/);
+    assert.ok(html.indexOf('1월 5명 부족') < html.indexOf('data-workforce-report-detail="allocation"'));
+  }
+  assert.match(overview, /data-workforce-report-detail="drivers"><summary>/);
+  monthlyAllocation.pop();
+  const incomplete = workforceComparisonMarkup({ result });
+  assert.match(incomplete, /월별 배치 미확인/);
+  assert.doesNotMatch(incomplete, /부족 없음/);
+});
+
+/**
+ * 입력한 업무 배치가 없는 경우와 일부 또는 전체 기간에서 부족이 없는 경우를 구분한다.
+ * Args: 없음. Returns: 없음. Raises: AssertionError 검증한 월 범위 또는 미설정 표시 오류.
+ * Side Effects: 메모리 객체만 변경한다.
+ */
+test('배치 삭제 후 빈 결과와 입력한 월의 부족 없음은 다른 상태다', function allocationScope() {
+  const result = comparisonFixture();
+  const months = Array.from({ length: 12 }, (_, index) => ({ month: index + 1, overallocatedManMonths: 0, assignments: [] }));
+  result.scenarios[1].allocation = { months };
+  const empty = workforceComparisonMarkup({ result });
+  assert.equal([...empty.matchAll(/배치 미설정/g)].length, 2);
+  assert.doesNotMatch(empty, /부족 없음/);
+  months[0].assignments.push({ name: '결산 지원', count: 4 });
+  assert.match(workforceComparisonMarkup({ result }), /입력한 1개월에서 부족 없음/);
+  for (const month of months.slice(1)) month.assignments.push({ name: '결산 지원', count: 4 });
+  assert.match(workforceComparisonMarkup({ result }), /12개월 부족 없음/);
+});
+
+/**
  * 선택 방향과 기간이 일치하는 서버 차액만 정밀 표시한다.
  * Args: 없음. Returns: 없음. Raises: AssertionError 반올림·기간·방향 오류.
  * Side Effects: 메모리 HTML만 생성한다.
@@ -186,11 +235,11 @@ test('기준 미지정은 다른 운영안으로 시작하고 잘못된 명시 �
 });
 
 /**
- * 카드 선택·복제·기준 변경을 접근 가능한 별도 컨트롤로 제공한다.
+ * 운영안 선택·복제·기준 변경을 접근 가능한 별도 컨트롤로 제공한다.
  * Args: 없음. Returns: 없음. Raises: AssertionError 잠금·컨트롤 누락.
  * Side Effects: 메모리 객체만 변경한다.
  */
-test('운영안 카드는 선택 상태와 복제·참조 동작을 제공하고 계산 중 잠근다', function comparisonControls() {
+test('운영안 표는 선택 상태와 복제·참조 동작을 제공하고 계산 중 잠근다', function comparisonControls() {
   const result = comparisonFixture(), html = workforceComparisonMarkup({ result, selectedScenarioId: 'b' });
   assert.match(html, /data-workforce-select-scenario="b" aria-pressed="true"/);
   assert.match(html, /data-workforce-duplicate-scenario="b">복제해 비교/);
