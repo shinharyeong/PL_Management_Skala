@@ -200,7 +200,8 @@ def test_explanation_uses_korean_labels_and_display_rule_amounts():
 
 
 @pytest.mark.parametrize("question", ["2025년 매출 합계", "연도별 매출", "년도별 영업이익", "최근 3개월 매출", "3월과 4월 매출 비교",
-                                      "YTD 영업이익", "ytd 매출", "1분기 매출", "올해 매출", "최근 두 달 매출"])
+                                      "YTD 영업이익", "ytd 매출", "1분기 매출", "올해 매출", "최근 두 달 매출",
+                                      "12월까지 매출", "10월 까지 영업이익", "반기 매출", "1년 매출", "2년간 영업이익"])
 def test_period_questions_are_not_forced_to_one_month(question):
     """PR #215 리뷰: 연간·여러 달을 묻는 표현이면 월 조건 없는 SQL 을 막지 않는다(막으면 기준 월 한 달치로 바뀌어 답이 나간다).
 
@@ -211,7 +212,7 @@ def test_period_questions_are_not_forced_to_one_month(question):
     assert month_filter_issue(question, year_sql) is None
 
 
-@pytest.mark.parametrize("question", ["2026년 10월 매출", "조직별 영업이익 높은 순", "10월 매출", "최근 매출"])
+@pytest.mark.parametrize("question", ["2026년 10월 매출", "26년 10월 매출", "조직별 영업이익 높은 순", "10월 매출", "최근 매출"])
 def test_one_month_questions_still_need_a_month_filter(question):
     """연도 뒤에 월이 붙은 질문('2026년 10월')이나 기간 말이 없는 질문은 계속 한 달로 본다.
 
