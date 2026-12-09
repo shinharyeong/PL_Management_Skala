@@ -22,7 +22,7 @@
   radial-gradient(40% 30% at 85% 10%,rgba(47,214,123,.08),transparent 70%);z-index:0}
 main{position:relative;z-index:1}
 
-.nav{position:fixed;top:20px;right:28px;z-index:20;display:flex;align-items:center} /* 상단에는 로고만 둔다 */
+.nav{position:fixed;top:20px;left:28px;z-index:20;display:flex;align-items:center} /* 상단에는 로고만 둔다 */
 .logo{display:block;height:52px;width:auto;flex-shrink:0} /* 앱과 같은 로고(sheetfridge-logo-transparent.svg) */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:44px;padding:0 22px;border-radius:999px;border:0;font:inherit;font-size:15px;font-weight:600;cursor:pointer;text-decoration:none;white-space:nowrap}
 .btn.primary{background:var(--green);color:var(--green-ink)}
@@ -134,7 +134,7 @@ h1,h2,h3,p{margin:0}
 }
 /* 모바일 */
 @media (max-width:768px){
-  .nav{top:12px;right:16px}
+  .nav{top:12px;left:16px}
   .logo{height:40px}
   .ctas{margin-top:28px}
   .scene{padding:96px 20px 64px}
@@ -158,12 +158,14 @@ h1,h2,h3,p{margin:0}
 /* 인트로: 셀장고 글자가 하나씩 올라오고 → 셀이 차오르듯 아래부터 채워지고 → 상단 로고 자리로 날아가 앉는다 */
 .intro{position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:rgba(255,255,255,1);transition:background-color .7s ease .15s;pointer-events:none}
 .intro.fly{background:rgba(255,255,255,0)}
-.intro-word{display:flex;gap:.03em;font-size:clamp(72px,12vw,180px);font-weight:900;letter-spacing:-.04em;line-height:1.1;transform-origin:0 0;transition:transform .8s cubic-bezier(.7,0,.2,1),opacity .25s ease .55s}
-.intro.fly .intro-word{opacity:0}
+.intro-word{display:flex;gap:.03em;font-size:clamp(72px,12vw,180px);font-weight:900;letter-spacing:-.04em;line-height:1.1}
 .intro-word b{position:relative;display:inline-block;color:transparent;-webkit-text-stroke:1.5px #b9c1bd;opacity:0;transform:translateY(.28em);animation:fl-introRise .6s cubic-bezier(.2,.8,.2,1) forwards;animation-delay:calc(var(--i) * .12s)}
 .intro-word b::after{content:attr(data-ch);position:absolute;inset:0;color:var(--ink);-webkit-text-stroke:0;white-space:nowrap;clip-path:inset(100% -.3em 0 -.3em);animation:fl-introFill .6s cubic-bezier(.6,0,.2,1) forwards;animation-delay:calc(.7s + var(--i) * .13s)}
 .intro-word b:first-child::after{color:#0b6b32}
-.nav .logo{transition:opacity .3s ease}
+/* 날아갈 때(이동은 스크립트): 글자가 로고 칸으로 가며 로고 색으로 바뀐다 */
+.intro-word b::after{transition:color .5s ease .2s}
+.intro.fly .intro-word b::after{color:#0b6b32}
+.nav .logo{transition:opacity .35s ease}
 &.intro-on .nav .logo{opacity:0}
 
 @media (prefers-reduced-motion:reduce){
