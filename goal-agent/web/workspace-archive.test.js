@@ -56,6 +56,29 @@ test('archive survives new reads, isolates account and server, preserves exact s
   assert.deepEqual(readWorkspaceRecords('different-business|1', storage), []);
   assert.equal(workspaceArchiveDetail(restored[0]).includes('+1.26'), true);
   assert.match(workspaceArchiveDetail(restored[0]), /이 조건으로 다시 계산/);
+  assert.doesNotMatch(workspaceArchiveDetail(restored[0]), /월별 업무 배치와 전체 인건비/);
+});
+
+/**
+ * 보관 뒤 같은 운영안의 여러 월 배치와 당시 전체 인건비가 함께 표시되는지 확인한다.
+ * Args: 없음. Returns: 없음. Raises: AssertionError 표시 결과 불일치.
+ * Side Effects: 메모리 보관만 사용한다.
+ */
+test('업무 배치 기록은 여러 월의 업무와 같은 운영안의 저장 당시 인건비를 읽기 전용으로 표시한다', () => {
+  const storage = memoryStorage(), input = workforceRecord(), [scenario] = input.result.inputs.scenarios;
+  scenario.allocations = [
+    { month: 1, name: '결산 지원', count: 4 },
+    { month: 3, name: '<전환 검증>', count: 6 },
+  ];
+  input.result.scenarios[0].months = [{ month: 1, costWon: '150000000' }, { month: 3, costWon: '165000000' }];
+  input.result.scenarios.unshift({ id: 'b', name: '다른 운영안', annualCostWon: '2400000000',
+    months: [{ month: 1, costWon: '200000000' }] });
+  saveWorkspaceRecord('business|1', input, storage);
+  const html = workspaceArchiveDetail(readWorkspaceRecords('business|1', storage)[0]);
+  assert.match(html, /월별 업무 배치와 전체 인건비/);
+  assert.ok(html.includes('<th scope="row">1월</th><td><div>결산 지원 · 4명</div></td><td><span title="150,000,000원">1.5</span>'));
+  assert.ok(html.includes('<th scope="row">3월</th><td><div>&lt;전환 검증&gt; · 6명</div></td><td><span title="165,000,000원">1.65</span>'));
+  assert.doesNotMatch(html, /<전환 검증>|title="200,000,000원"|data-workforce-allocation-edit|data-workforce-month/);
 });
 
 /** 목적: 메모·단일 삭제 범위 검증. Args: 없음. Returns: 없음. Raises: AssertionError. Side Effects: 메모리만 사용. */

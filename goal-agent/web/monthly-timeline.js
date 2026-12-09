@@ -1,6 +1,7 @@
 import { exactWon } from './monthly-pnl.js';
 import { formatCompactNumber } from './display-numbers.js';
 import { escapeHtml as esc } from './presentation.js';
+import { exactEok } from './pnl-answer-view.js';
 
 const PLOT = Object.freeze({ left: 78, top: 28, width: 1104, height: 176 });
 const MONTH_STATUS = Object.freeze({ NO_CONFIRMED_MASTER: '확정본 없음', AFTER_BASIS: '기준월 이후', UNAVAILABLE: '조회 미확인' });
@@ -19,15 +20,16 @@ function compactAmount(value, signed = false) {
 
 /**
  * 결측을 실제 0과 구분하고 정확한 금액을 title에 보존한다.
- * Args: value(원 단위 문자열), signed(차액 부호 표시 여부), partial(전사 계획이 일부 조직 범위인지).
+ * Args: value(원 단위 문자열), signed(차액 부호 표시 여부), partial(전사 계획이 일부 조직 범위인지), exactInEok(반올림 없는 억원 표시).
  * Returns: 안전한 금액 HTML.
  * Raises: 없음. Side Effects: 없음.
  */
-function amountMarkup(value, signed = false, partial = false) {
+function amountMarkup(value, signed = false, partial = false, exactInEok = false) {
   const exact = exactWon(value, signed);
   if (exact === '—') return '<span class="timeline-missing">미제공</span>';
   const sign = /^-/.test(value) && /[1-9]/.test(value) ? 'negative' : /[1-9]/.test(value) ? 'positive' : 'zero';
-  return `<span class="timeline-amount" data-sign="${sign}" title="${esc(exact)}원${partial ? ' · 일부 조직 계획 기준' : ''}">${esc(compactAmount(value, signed))}</span>${partial ? '<small class="timeline-partial">일부 조직 계획 기준</small>' : ''}`;
+  const display = exactInEok ? `${esc(exactEok(value, signed))}<small class="timeline-summary-unit">억원</small>` : esc(compactAmount(value, signed));
+  return `<span class="timeline-amount" data-sign="${sign}" title="${esc(exact)}원${partial ? ' · 일부 조직 계획 기준' : ''}">${display}</span>${partial ? '<small class="timeline-partial">일부 조직 계획 기준</small>' : ''}`;
 }
 
 /**
@@ -140,13 +142,25 @@ function metricCell(entry, key, organizationId) {
  */
 function monthlyTable(months, organizationId, busy, companyOnly = false) {
   const rows = [['planWon', '승인 계획'], ['actualWon', '영업이익 실적'], ['gapWon', '실적 − 계획']].map(([key, label]) =>
-    `<tr><th scope="row">${label}</th>${months.map(entry => `<td>${metricCell(entry, key, organizationId)}</td>`).join('')}</tr>`).join('');
+    `<tr class="timeline-metric-row" data-metric="${key}"><th scope="row">${label}</th>${months.map(entry => `<td${entry.active ? ' class="timeline-active-cell"' : ''}>${metricCell(entry, key, organizationId)}</td>`).join('')}</tr>`).join('');
   const columns = `<tr><th scope="col">영업이익</th>${months.map(entry => `<th scope="col">${monthButton(entry, `${entry.month}월`, busy, organizationId)}</th>`).join('')}</tr>`;
   const sources = `<tr class="timeline-source-row"><th scope="row">월별 확정본</th>${months.map(entry => `<td>${entry.status === 'AVAILABLE' && entry.basis ? `<span title="${esc(`${entry.basis.year}년 ${entry.month}월 · 마스터 ${entry.basis.id}`)}">${esc(entry.basis.name || entry.basis.version || entry.basis.label || `확정본 ${entry.basis.id}`)}</span>` : esc(MONTH_STATUS[entry.status] || '조회 미확인')}</td>`).join('')}</tr>
     <tr class="timeline-source-row"><th scope="row">계획 출처·기간</th>${months.map(entry => `<td>${entry.status === 'AVAILABLE' ? `<span title="${esc(entry.monthly?.planSource?.label || '계획 출처 미제공')}">${entry.monthly?.planSource?.status === 'PARTIAL' ? '일부 조직 계획' : exactWon(metricsFor(entry, organizationId)?.planWon) === '—' ? '계획 미제공' : '승인 계획'}</span><small>${esc(entry.basis?.year || '')}년 ${entry.month}월</small>` : '—'}</td>`).join('')}</tr>`;
   return `<div class="timeline-table-scroll" tabindex="0" role="region" aria-label="12개월 영업이익 수치 표, 가로 스크롤"><table class="timeline-table"><caption class="timeline-sr-only">월별 영업이익 계획과 실적, 서버 차액${companyOnly ? '' : '과 수락 소명 건수'}</caption><thead>${columns}</thead><tbody>${rows}
     ${companyOnly ? '' : `<tr><th scope="row">수락 소명</th>${months.map(entry => `<td>${esc(acceptedLabel(entry, organizationId))}</td>`).join('')}</tr>${sources}`}
     </tbody></table></div>${companyOnly ? `<details class="timeline-basis"><summary>조회 기준·출처</summary><p>이전 월은 월별 최신 확정본, 기준월은 선택 확정본입니다. 계획과 실적은 같은 월을 비교합니다.</p><div class="timeline-table-scroll" tabindex="0" role="region" aria-label="월별 확정본과 계획 출처"><table class="timeline-table timeline-sources"><thead>${columns}</thead><tbody>${sources}</tbody></table></div></details>` : ''}`;
+}
+
+/**
+ * 월별 차트에서 선택한 확정본의 전사 영업이익 비교값을 요약한다.
+ * Args: entry(기간과 확정본을 검증한 월별 행).
+ * Returns: 선택월 실적·계획·차액 또는 확인할 행이 없을 때 빈 문자열. Raises: 없음.
+ * Side Effects: 없음. 연간 범위를 월간으로 합산하거나 차이를 계산하지 않는다.
+ */
+function companyMonthSummary(entry) {
+  if (entry?.status !== 'AVAILABLE' || !entry.company) return '';
+  const partial = entry.monthly?.planSource?.status === 'PARTIAL';
+  return `<dl class="timeline-month-summary" aria-label="${entry.month}월 전사 영업이익 비교"><div><dt>${entry.month}월 실적</dt><dd>${amountMarkup(entry.company.actualWon, false, false, true)}</dd></div><div><dt>${entry.month}월 계획</dt><dd>${amountMarkup(entry.company.planWon, false, partial, true)}</dd></div><div><dt>계획 대비 차이</dt><dd>${amountMarkup(entry.company.gapWon, true, partial, true)}</dd></div></dl>`;
 }
 
 /**
@@ -224,15 +238,18 @@ function barChart(months, organizationId, busy, gap = false) {
   const available = months.some(entry => keys.some(key => exactWon(metricsFor(entry, organizationId)?.[key]) !== '—'));
   const hasPartial = !organizationId && months.some(entry => entry.status === 'AVAILABLE' && entry.monthly?.planSource?.status === 'PARTIAL');
   if (!available) return `<div class="timeline-empty">${gap ? '계획 차액이 제공되지 않아 차이 차트를 표시할 수 없습니다.' : '계획·실적 금액이 제공되지 않아 막대 차트를 표시할 수 없습니다.'}</div>`;
+  const activeIndex = months.findIndex(entry => entry.active);
+  const activeBand = activeIndex < 0 ? '' : `<rect class="timeline-active-band" x="${plotX(activeIndex) - 42}" y="2" width="84" height="236" rx="5"/>`;
   const bars = months.map((entry, index) => keys.map((key, keyIndex) => {
     const value = metricsFor(entry, organizationId)?.[key];
     if (exactWon(value) === '—') return '';
     const x = plotX(index) + (gap ? 0 : keyIndex === 0 ? -17 : 17), y = plotY(value, scale), zero = plotY('0', scale);
     const label = key === 'planWon' ? '계획' : key === 'actualWon' ? '실적' : '차이';
     const partial = !organizationId && key !== 'actualWon' && entry.monthly?.planSource?.status === 'PARTIAL';
-    return `<g class="timeline-bar ${gap ? Number(value) < 0 ? 'is-negative' : 'is-positive' : key === 'planWon' ? 'is-plan' : 'is-actual'}" data-month="${entry.month}" data-value="${esc(value)}"${partial ? ' data-plan-partial="true"' : ''}><title>${entry.month}월 ${label} ${esc(exactWon(value, gap))}원${partial ? ' · 일부 조직 계획 기준' : ''}</title><rect x="${x - (gap ? 17 : 12)}" y="${Math.min(y, zero)}" width="${gap ? 34 : 24}" height="${Math.max(1, Math.abs(y - zero))}"/><text x="${x}" y="${Number(value) < 0 ? y + 15 : y - (key === 'planWon' ? 20 : 7)}" text-anchor="middle">${esc(compactAmount(value, gap))}${partial ? '*' : ''}</text></g>`;
+    const offset = Number(value) < 0 ? (gap || key === 'actualWon' ? 16 : 31) : key === 'planWon' ? -20 : -7;
+    return `<g class="timeline-bar ${gap ? Number(value) < 0 ? 'is-negative' : 'is-positive' : key === 'planWon' ? 'is-plan' : 'is-actual'}" data-month="${entry.month}" data-value="${esc(value)}"${partial ? ' data-plan-partial="true"' : ''}><title>${entry.month}월 ${label} ${esc(exactWon(value, gap))}원${partial ? ' · 일부 조직 계획 기준' : ''}</title><rect x="${x - (gap ? 17 : 12)}" y="${Math.min(y, zero)}" width="${gap ? 34 : 24}" height="${Math.max(1, Math.abs(y - zero))}"/><text x="${x}" y="${y + offset}" text-anchor="middle">${esc(compactAmount(value, gap))}${partial ? '*' : ''}</text></g>`;
   }).join('')).join('');
-  return `<div class="timeline-chart-scroll" tabindex="0" role="region" aria-label="${gap ? '월별 계획 차이' : '월별 영업이익 계획 실적'} 차트, 가로 스크롤"><div class="timeline-chart"><svg viewBox="0 0 1200 240" role="img" aria-label="${gap ? '영점을 기준으로 표시한 월별 계획 대비 차이. 음수는 미달, 양수는 초과' : '같은 금액 척도로 비교한 월별 영업이익 계획과 실적'}">${plotAxes(scale)}${bars}</svg>${chartMonths(months, busy, organizationId)}</div></div>${hasPartial ? '<p class="timeline-footnote">* 일부 조직 계획 기준: 계획·차액은 조회된 조직 범위의 값이며 전사 전체 계획으로 해석하지 않습니다.</p>' : ''}`;
+  return `<div class="timeline-chart-scroll" tabindex="0" role="region" aria-label="${gap ? '월별 계획 차이' : '월별 영업이익 계획 실적'} 차트, 가로 스크롤"><div class="timeline-chart"><svg viewBox="0 0 1200 240" role="img" aria-label="${gap ? '영점을 기준으로 표시한 월별 계획 대비 차이. 음수는 미달, 양수는 초과' : '같은 금액 척도로 비교한 월별 영업이익 계획과 실적'}">${activeBand}${plotAxes(scale)}${bars}</svg>${chartMonths(months, busy, organizationId)}</div></div>${hasPartial ? '<p class="timeline-footnote">* 일부 조직 계획 기준: 계획·차액은 조회된 조직 범위의 값이며 전사 전체 계획으로 해석하지 않습니다.</p>' : ''}`;
 }
 
 /**
@@ -308,15 +325,16 @@ function stateMarkup(status, message) {
 export function monthlyTimelineMarkup({ basis, timeline, status, message, busy = false, selectedOrganizationId = '', activeMasterId = '', mode = 'all' } = {}) {
   if (status !== 'ready') return stateMarkup(status || 'loading', message);
   if (!basis || !timeline?.basis || String(basis.id) !== String(timeline.basis.id) || basis.year !== timeline.basis.year || basis.month !== timeline.basis.month || timeline.period !== 'MONTHLY_SERIES' || timeline.unit !== 'KRW' || timeline.policy !== 'LATEST_CONFIRMED_MASTER_PER_MONTH_THROUGH_BASIS' || !Array.isArray(timeline.months)) return stateMarkup('error', '선택한 기준과 월별 조회 결과가 일치하지 않습니다.');
-  const months = monthEntries(timeline, basis, activeMasterId), organizations = organizationUnion(months);
+  const months = monthEntries(timeline, basis, activeMasterId || basis.id), organizations = organizationUnion(months);
   const companyOnly = mode === 'company', organizationsOnly = mode === 'organizations';
   const selectedId = companyOnly ? '' : String(selectedOrganizationId || '');
   const selectedName = selectedId ? organizations.find(organization => String(organization.id) === selectedId)?.name || '선택 조직' : '전사';
   const organizationSection = `<section class="timeline-section" data-focus-panel="timeline-organizations" data-focus-title="조직별 월간 실적과 소명"><div class="timeline-section-heading"><div>${organizationsOnly ? '' : '<span class="timeline-section-number">04</span>'}<h3>조직별 월간 실적과 소명</h3><p>월·조직을 선택해 질문합니다.</p></div><button type="button" class="text-btn focus-panel-open" data-focus-open="timeline-organizations" aria-label="조직별 월간 실적과 소명 크게 보기"${busy ? ' disabled' : ''}>크게 보기 ↗</button></div>${organizationTable(months, organizations, busy, selectedId)}<p class="timeline-footnote">소명 건수는 계획 차이 임계값을 넘은 보고 항목 기준입니다.</p></section>`;
   return `<div class="monthly-timeline" data-timeline-status="ready" data-timeline-mode="${companyOnly ? 'company' : organizationsOnly ? 'organizations' : 'all'}"><header class="timeline-header"><div><span class="timeline-eyebrow">${companyOnly ? '전사 월간 손익' : '월별 손익 관제'}</span><h2>${esc(basis.year)}년 영업이익</h2><p>1월부터 ${esc(basis.month)}월까지 · 월별 확정본 기준</p></div>${companyOnly ? '' : `<label class="timeline-filter">조회 조직<select id="timelineOrganization"${busy ? ' disabled' : ''}><option value=""${!selectedId ? ' selected' : ''}>${organizationsOnly ? '전체 조직' : '전사'}</option>${organizations.map(organization => `<option value="${esc(organization.id)}"${String(organization.id) === selectedId ? ' selected' : ''}>${esc(organization.name || organization.id)}</option>`).join('')}</select></label>`}</header>
+    ${companyOnly ? companyMonthSummary(months.find(entry => entry.active)) : ''}
     ${companyOnly ? '' : `<details class="timeline-basis"><summary>조회 기준</summary><p>이전 월 최신 확정본 · 기준월 선택 확정본</p><p class="timeline-policy">각 월의 확정 실적과 해당 월 승인 계획을 비교합니다. 기준월 이후·확정본 없음·조회 미확인은 구분하며, 연간 전망을 월간 실적에 합치지 않습니다.<br>월을 선택하면 아래 조직·소명과 오른쪽 대화가 해당 확정본으로 전환됩니다.</p>${timeline.message ? `<p class="timeline-notice">${esc(timeline.message)}</p>` : ''}</details>`}
     ${organizationsOnly ? organizationSection : ''}
-    ${!organizationsOnly || selectedId ? `<section class="timeline-section" data-focus-panel="timeline-profit" data-focus-title="${esc(selectedName)} 월별 영업이익"><div class="timeline-section-heading"><div>${companyOnly || organizationsOnly ? '' : '<span class="timeline-section-number">01</span>'}<h3>${esc(selectedName)} 월별 영업이익</h3><p>억 원 요약 · 정확한 금액은 숫자에 마우스를 올려 확인</p></div>${legend([['계획', 'plan'], ['실적', 'actual']])}<button type="button" class="text-btn focus-panel-open" data-focus-open="timeline-profit" aria-label="${esc(selectedName)} 월별 영업이익 크게 보기"${busy ? ' disabled' : ''}>크게 보기 ↗</button></div>${monthlyTable(months, selectedId, busy, companyOnly)}${barChart(months, selectedId, busy)}</section>` : ''}
+    ${!organizationsOnly || selectedId ? `<section class="timeline-section" data-focus-panel="timeline-profit" data-focus-title="${esc(selectedName)} 월별 영업이익"><div class="timeline-section-heading"><div>${companyOnly || organizationsOnly ? '' : '<span class="timeline-section-number">01</span>'}<h3>${esc(selectedName)} 월별 영업이익</h3><p>억 원 요약 · 정확한 금액은 숫자에 마우스를 올려 확인</p></div>${legend([['계획', 'plan'], ['실적', 'actual']])}<button type="button" class="text-btn focus-panel-open" data-focus-open="timeline-profit" aria-label="${esc(selectedName)} 월별 영업이익 크게 보기"${busy ? ' disabled' : ''}>크게 보기 ↗</button></div>${barChart(months, selectedId, busy)}${monthlyTable(months, selectedId, busy, companyOnly)}</section>` : ''}
     ${!companyOnly && !organizationsOnly ? `<section class="timeline-section" data-focus-panel="timeline-gap" data-focus-title="${esc(selectedName)} 계획 대비 차이"><div class="timeline-section-heading"><div><span class="timeline-section-number">02</span><h3>${esc(selectedName)} 계획 대비 차이</h3><p>실적 − 계획 · 음수는 미달, 양수는 초과</p></div>${legend([['계획 미달', 'negative'], ['계획 초과', 'positive']])}<button type="button" class="text-btn focus-panel-open" data-focus-open="timeline-gap" aria-label="${esc(selectedName)} 계획 대비 차이 크게 보기"${busy ? ' disabled' : ''}>크게 보기 ↗</button></div>${barChart(months, selectedId, busy, true)}</section>${companyTrend(months, busy)}${organizationSection}` : ''}
     </div>`;
 }

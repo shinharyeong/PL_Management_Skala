@@ -112,7 +112,7 @@ class FocusTests(unittest.IsolatedAsyncioTestCase):
                  ('review_explanation', {'evidenceId': 'ev-other', 'reviewItemId': '500', 'explanationId': '600'}),
                  ('insight_signal', {'signalId': '102'})]
         for name, args in calls:
-            result = await agent.tool_node({'messages': [], 'tool_calls': 0, 'calls': [{'id': name, 'name': name, 'args': args}]})
+            result = await agent.tool_node({'messages': [], 'calls': [{'id': name, 'name': name, 'args': args}]})
             self.assertTrue(json.loads(result['messages'][-1]['output'])['error'])
         with self.assertRaises(ValueError):
             agent.finish({'answer': '다른 사건의 설명입니다.', 'evidenceIds': ['ev-other'], 'actions': [], 'missingInformation': []})

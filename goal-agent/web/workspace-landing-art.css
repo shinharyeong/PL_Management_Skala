@@ -1,0 +1,236 @@
+body[data-workspace-design="new"] .pnl-landing-art {
+  --landing-ink: #080a14;
+  --landing-light: #f4f1f3;
+  --landing-muted: #c6c0d4;
+  --landing-apricot: #f6a870;
+  isolation: isolate;
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-artwork {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 60% 42%, #8f54544d 0, transparent 52%),
+    radial-gradient(ellipse at 43% 44%, #49466d59 0, transparent 66%);
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-artwork::before,
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-artwork::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-artwork::before {
+  background:
+    linear-gradient(#c6bdd311 1px, transparent 1px) center / 28px 28px,
+    linear-gradient(90deg, #c6bdd311 1px, transparent 1px) center / 28px 28px;
+  mask-image: radial-gradient(ellipse at 54% 47%, #000 5%, #000c 45%, transparent 72%);
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-artwork::after {
+  z-index: 3;
+  background:
+    radial-gradient(circle at 19% 42%, #f0c3a1 0 1.5px, transparent 2.2px),
+    radial-gradient(circle at 33% 76%, #b2aadc 0 1px, transparent 1.7px),
+    radial-gradient(circle at 54% 15%, #ded2f4 0 1px, transparent 1.7px),
+    radial-gradient(circle at 72% 73%, #ba92a4 0 1px, transparent 1.7px),
+    radial-gradient(circle at 85% 27%, #f4b38b 0 1.5px, transparent 2.2px),
+    radial-gradient(circle at 92% 56%, #beabd1 0 1px, transparent 1.7px);
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-axis {
+  position: absolute;
+  z-index: 1;
+  color: #bdb4d33d;
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-axis.is-horizontal {
+  inset: 47% 5% auto;
+  border-block-start: 1px solid currentColor;
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-axis.is-vertical {
+  inset: 7% auto 14% 55%;
+  border-inline-start: 1px dashed currentColor;
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-orbit {
+  position: absolute;
+  z-index: 1;
+  inset: 44% auto auto 54%;
+  inline-size: 90%;
+  aspect-ratio: 1.75;
+  border: 1px solid #a298c34f;
+  border-inline-end-color: #f6b082a1;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) rotate(-26deg);
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-orbit.is-inner {
+  inline-size: 77%;
+  border-style: dashed;
+  border-color: #bdabd33f;
+  transform: translate(-50%, -50%) rotate(-13deg);
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-sculpture {
+  position: absolute;
+  z-index: 2;
+  inset: 44% auto auto 54%;
+  inline-size: min(80%, 530px);
+  aspect-ratio: 1.36;
+  transform: translate(-50%, -50%) rotate(-16deg);
+  filter: drop-shadow(0 19px 22px #030409bb);
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-sculpture > i {
+  --contour-lift: 0%;
+  --contour-rotation: 0deg;
+  --contour-scale: 1;
+  --contour-light: #d68d70;
+  position: absolute;
+  inset: 50% auto auto 50%;
+  inline-size: 92%;
+  aspect-ratio: 1.28;
+  border: 1px solid #f3b18a;
+  border-block-end-color: #674551;
+  border-radius: 43% 57% 61% 39% / 52% 44% 56% 48%;
+  background:
+    radial-gradient(ellipse at 75% 65%, #ffce9c30, transparent 54%),
+    linear-gradient(152deg, #f6d0b83d, transparent 31% 73%, #0a0a14ae),
+    conic-gradient(from 225deg at 51% 42%, var(--contour-light), #8a555e 17%, #554563 37%, #252039 53%, #573b56 74%, #ab675b 90%, var(--contour-light));
+  box-shadow: 0 6px 0 #472d44, 0 10px 0 #211b32, 0 16px 19px #080a1470, inset 0 1px #f8cfad95;
+  transform:
+    translate(-50%, calc(-50% + var(--contour-lift)))
+    perspective(900px)
+    rotateX(59deg)
+    rotateZ(var(--contour-rotation))
+    scale(var(--contour-scale));
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-sculpture > i::before {
+  content: "";
+  position: absolute;
+  inset: 7%;
+  border: 1px solid #f4c3a842;
+  border-radius: inherit;
+  background:
+    radial-gradient(ellipse at 29% 33%, #f0b09630, transparent 55%),
+    repeating-radial-gradient(ellipse, transparent 0 12px, #eeccba21 13px, transparent 14px 19px);
+  mask-image: linear-gradient(135deg, #000, #000b 62%, transparent);
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-sculpture > i:nth-child(1) {
+  --contour-lift: 31%;
+  --contour-rotation: -28deg;
+  --contour-scale: .87;
+  --contour-light: #956375;
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-sculpture > i:nth-child(2) {
+  --contour-lift: 17%;
+  --contour-rotation: -19deg;
+  --contour-scale: .98;
+  --contour-light: #be7969;
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-sculpture > i:nth-child(3) {
+  --contour-lift: 4%;
+  --contour-rotation: -9deg;
+  --contour-scale: 1.05;
+  --contour-light: #dfa085;
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-sculpture > i:nth-child(4) {
+  --contour-lift: -10%;
+  --contour-rotation: 4deg;
+  --contour-scale: 1.06;
+  --contour-light: #f6a870;
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-sculpture > i:nth-child(5) {
+  --contour-lift: -24%;
+  --contour-rotation: 16deg;
+  --contour-scale: 1.01;
+  --contour-light: #ffb684;
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-sculpture > i:nth-child(6) {
+  --contour-lift: -37%;
+  --contour-rotation: 25deg;
+  --contour-scale: .89;
+  --contour-light: #ffd1a8;
+  border-block-start-color: #ffe1c4;
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-readout {
+  z-index: 4;
+  min-inline-size: 0;
+  box-sizing: border-box;
+  border-color: #8c778e99;
+  border-block-start-color: var(--landing-apricot);
+  background: linear-gradient(135deg, #201929, var(--landing-ink));
+  color: var(--landing-light);
+  box-shadow: 0 16px 36px #0007, 0 1px #ffcb983b inset;
+  font-variant-numeric: tabular-nums;
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-readout-head {
+  color: var(--landing-light);
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-state {
+  color: var(--landing-muted);
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-readout[data-landing-status="ready"] .pnl-landing-state {
+  color: var(--landing-apricot);
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-value {
+  color: var(--landing-light);
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-unit {
+  display: inline-block;
+  color: var(--landing-muted);
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-missing {
+  color: var(--landing-muted);
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-gap {
+  align-items: baseline;
+  color: var(--landing-muted);
+  overflow-wrap: anywhere;
+}
+
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-gap .pnl-landing-number { font-weight: 700; }
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-gap[data-tone="positive"] .pnl-landing-number { color: #a9dfbf; }
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-gap[data-tone="negative"] .pnl-landing-number { color: #ffb59b; }
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-gap .pnl-landing-unit { font-size: .85em; }
+body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-gap-scope { font-size: 12px; }
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  body[data-workspace-design="new"][data-scene-motion="running"] .pnl-landing-art .pnl-landing-sculpture {
+    transform:
+      translate(-50%, -50%)
+      perspective(1000px)
+      rotateX(var(--scene-x, 0deg))
+      rotateY(var(--scene-y, 0deg))
+      rotate(-16deg);
+    transition: transform .36s cubic-bezier(.2, .65, .25, 1);
+  }
+}
+
+@container pnl-home (max-width: 580px) {
+  body[data-workspace-design="new"] .pnl-landing-art .pnl-landing-sculpture {
+    inset-block-start: 42%;
+    inline-size: min(75%, 390px);
+  }
+}

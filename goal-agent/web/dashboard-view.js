@@ -214,18 +214,18 @@ function controlQueue(organizations, basis, scope, busy) {
  * 전사 손익 관계 홈 또는 선택한 조직·소명·관제 상세를 표시한다.
  * Args: basis(선택 기준), snapshot(대시보드 응답), status(화면 조회 상태),
  *   message(조회 오류), busy(동작 잠금), organizationMetric(조직 차트 지표), timeline(월별 응답),
- *   timelineBasis(연간 표 범위 기준), timelineStatus/timelineMessage(월별 조회 상태), timelineOrganizationId(선택 조직), displayMode(company/control/organizations/explanations), relation(홈에서 선택한 연결), relationOrganizationId(연결한 실제 조직), expanded(홈의 선택 상세 표시 여부)를 가진 객체.
+ *   timelineBasis(연간 표 범위 기준), timelineStatus/timelineMessage(월별 조회 상태), timelineOrganizationId(선택 조직), displayMode(company/control/organizations/explanations), relation(홈에서 선택한 연결), relationOrganizationId(연결한 실제 조직), expanded(홈의 선택 상세 표시 여부), landing(새 홈 소개를 표시할지)를 가진 객체.
  * Returns: 전사 홈의 차트·관계 탐색 또는 기존 상세 대시보드 HTML. 조회 안 된 값은 0으로 채우지 않는다.
  * Raises: 없음. Side Effects: 없음. 순위 및 차액은 서버 값을 쓰고 조회를 실행하지 않는다.
  */
 export function dashboardMarkup({ basis, snapshot, status = 'no-basis', message = '', busy = false, organizationMetric = 'actual',
   timeline = null, timelineBasis = basis, timelineStatus = 'no-basis', timelineMessage = '', timelineOrganizationId = '', displayMode = 'company',
-  relation = 'company', relationOrganizationId = '', expanded = false, role = 'PLANNER' } = {}) {
+  relation = 'company', relationOrganizationId = '', expanded = false, landing = false, role = 'PLANNER' } = {}) {
   const mode = ['company', 'control', 'organizations', 'explanations'].includes(displayMode) ? displayMode : 'company';
   const current = matchingSnapshot(basis, snapshot);
   if (mode === 'company') return `<div class="erp-dashboard pnl-home-dashboard" data-workspace-mode="company">${pnlHomeMarkup({
     basis, snapshot: current, status, message, busy, timeline, timelineBasis, timelineStatus, timelineMessage,
-    relation, organizationId: relationOrganizationId, expanded, role
+    relation, organizationId: relationOrganizationId, expanded, landing, role
   })}</div>`;
   const monthly = current?.monthly;
   const annual = current?.annual;
@@ -279,9 +279,11 @@ export function dashboardMarkup({ basis, snapshot, status = 'no-basis', message 
   const titles = { company: '전사 영업이익', control: '손익 관제', organizations: '조직별 비교', explanations: '소명 확인' };
   return `<div class="erp-dashboard" data-workspace-mode="${mode}">
     ${mode !== 'company' || timelineStatus !== 'ready' ? `<div class="erp-dashboard-header">
-      <div><h2>${titles[mode]}</h2></div>${heading}
-      ${mode !== 'company' ? `<button type="button" class="btn outline small" data-workspace-view="company"${busy ? ' disabled' : ''}>전사 영업이익</button>` : ''}
-      ${mode === 'control' ? `<button type="button" class="btn outline small" data-dashboard-topic="monthly-report"${controlsLocked ? ' disabled' : ''}>월간 보고 준비</button>` : ''}
+      <div class="erp-dashboard-title-group"><h2>${titles[mode]}</h2>${heading}</div>
+      <div class="erp-dashboard-actions">
+        ${mode !== 'company' ? `<button type="button" class="btn outline small" data-workspace-view="company"${busy ? ' disabled' : ''}>전사 영업이익</button>` : ''}
+        ${mode === 'control' ? `<button type="button" class="btn outline small" data-dashboard-topic="monthly-report"${controlsLocked ? ' disabled' : ''}>월간 보고 준비</button>` : ''}
+      </div>
     </div>` : ''}
     ${statusText && (mode !== 'company' || status === 'signed-out') ? `<div class="erp-dashboard-status" data-state="${esc(status)}"><span role="status">${esc(statusText)}</span>${statusAction}</div>` : ''}
     ${mode !== 'explanations' ? monthlyTimelineMarkup({ basis: timelineBasis, timeline, status: timelineStatus, message: timelineMessage,

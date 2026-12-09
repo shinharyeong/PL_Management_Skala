@@ -3,12 +3,15 @@ from copy import deepcopy
 from decimal import Decimal, ROUND_HALF_UP, localcontext
 import re
 
-from .workforce import HIRE_TYPES, MAX_ANNUAL_MAN_MONTHS, MAX_HEADCOUNT, _budget_cost, _cost, _event_cost, _decimal_text, _integer, _pay_rate
+from .workforce import (
+    HIRE_TYPES, MAX_ALLOCATIONS, MAX_ANNUAL_MAN_MONTHS, MAX_HEADCOUNT, _allocation_entries,
+    _budget_cost, _cost, _event_cost, _decimal_text, _integer, _pay_rate,
+)
 from .workforce_baseline import load_workforce_baselines
 
 
 VIEWS = {"company", "control", "organizations", "explanations", "workforce"}
-FOCUSES = {"overview", "settings", "cost", "headcount", "profit", "drivers", "decision"}
+FOCUSES = {"overview", "settings", "cost", "headcount", "allocation", "profit", "drivers", "decision"}
 PATCH_FIELDS = {"settings", "scenarioUpdates", "replaceScenarios", "focus", "autoCalculate"}
 SETTING_FIELDS = {"year", "baselineMode", "profitTarget", "baselineHeadcount", "annualCostPerPersonWon", "annualTotalCostWon",
                   "requiredAnnualManMonths", "maxAdditionalCostWon"}
@@ -149,7 +152,7 @@ def validate_workforce_context(value: object) -> dict:
         raise ValueError("인력 초안 시나리오는 네 개 이내여야 합니다.")
     scenario_ids, event_ids = set(), set()
     for scenario in scenarios:
-        if not isinstance(scenario, dict) or set(scenario) - {"id", "name", "events", "payAdjustment"} \
+        if not isinstance(scenario, dict) or set(scenario) - {"id", "name", "events", "payAdjustment", "allocations"} \
                 or not {"id", "name", "events"}.issubset(scenario):
             raise ValueError("인력 시나리오 초안 필드를 확인해 주세요.")
         identifier = _draft_id(scenario["id"], "시나리오")
@@ -186,6 +189,8 @@ def validate_workforce_context(value: object) -> dict:
                 rate = adjustment["ratePercent"]
                 item["payAdjustment"] = {"month": _draft_integer(adjustment["month"], "인건비 증감 월", 1, 12),
                     "ratePercent": "" if rate == "" else _decimal_text(_pay_rate(rate))}
+        if "allocations" in scenario:
+            item["allocations"] = _allocation_entries(scenario["allocations"])
         normalized["scenarios"].append(item)
     selected_id = value["selectedScenarioId"]
     if not isinstance(selected_id, str) or (selected_id and selected_id not in scenario_ids):
@@ -284,19 +289,19 @@ def _settings_patch(value: object, context: dict) -> tuple[dict, list[str]]:
     return settings, warnings
 
 
-def _scenario_patch(value: object, existing_ids: set[str], replace: bool) -> dict:
-    """하나의 시나리오에서 명시된 필드만 변경하며 미지정 인원·월은 빈 상태로 둔다.
+def _scenario_patch(value: object, existing: dict[str, dict], replace: bool) -> dict:
+    """시나리오의 입퇴사와 월별 업무 배치를 구분하여 명시된 변경만 검증한다.
 
-    Args: value 시나리오 변경, existing_ids 현재 초안 ID, replace 전체 교체 여부.
+    Args: value 시나리오 변경, existing 현재 초안의 ID별 시나리오, replace 전체 교체 여부.
     Returns: 검증된 부분 변경 객체.
     Raises: ValueError 미허용 필드·ID·인원·월·비용·증감률 또는 빈 변경.
     Side Effects: 없음. 기존 시나리오를 직접 수정하지 않는다.
     """
-    if not isinstance(value, dict) or not value or set(value) - {"id", "name", "events", "payAdjustment"}:
-        raise ValueError("시나리오 변경에는 기존 식별자·이름·입퇴사·인건비 증감만 지정해 주세요.")
+    if not isinstance(value, dict) or not value or set(value) - {"id", "name", "events", "payAdjustment", "allocationUpdates"}:
+        raise ValueError("시나리오 변경에는 이름·입퇴사·인건비 증감·업무 배치만 지정해 주세요.")
     result = {}
     if "id" in value:
-        if not isinstance(value["id"], str) or value["id"] not in existing_ids:
+        if not isinstance(value["id"], str) or value["id"] not in existing:
             raise ValueError("변경할 시나리오는 현재 초안의 식별자로 지정해 주세요.")
         result["id"] = value["id"]
     if "name" in value:
@@ -336,6 +341,20 @@ def _scenario_patch(value: object, existing_ids: set[str], replace: bool) -> dic
             result["payAdjustment"] = {
                 "month": None if adjustment["month"] is None else _integer(adjustment["month"], "인건비 증감 월", 1, 12),
                 "ratePercent": _decimal_text(_pay_rate(adjustment["ratePercent"]))}
+    if "allocationUpdates" in value:
+        allocations = _allocation_entries(value["allocationUpdates"], allow_zero=True)
+        if allocations:
+            before = [] if replace else existing.get(result.get("id"), {}).get("allocations", [])
+            remaining = {(entry["month"], entry["name"]) for entry in before}
+            for entry in allocations:
+                key = (entry["month"], entry["name"])
+                if entry["count"]:
+                    remaining.add(key)
+                else:
+                    remaining.discard(key)
+            if len(remaining) > MAX_ALLOCATIONS:
+                raise ValueError(f"시나리오당 월별 업무 배치는 {MAX_ALLOCATIONS}건 이내로 지정해 주세요.")
+            result["allocationUpdates"] = allocations
     if set(result) == {"id"}:
         raise ValueError("기존 시나리오에서 바꿀 조건을 함께 지정해 주세요.")
     return result
@@ -344,12 +363,31 @@ def _scenario_patch(value: object, existing_ids: set[str], replace: bool) -> dic
 def prepare_workforce_preview(args: object, context: dict, run_id: str) -> tuple[dict, list[str]]:
     """도구가 선택한 인력 변경을 현재 화면 revision에 묶인 적용 요청으로 만든다.
 
-    Args: args 도구 변경 인자와 선택적 보기 월 selectedMonth, context 검증한 현재 초안, run_id 서버 실행 ID.
+    Args: args 도구 변경 인자와 선택적 보기 월·선택안 배치, context 검증한 현재 초안, run_id 서버 실행 ID.
     Returns: workspaceSelection 객체와 필요한 단가 반올림 안내. 생략한 조건·보기 월은 patch에 넣지 않는다.
     Raises: ValueError 잘못된 변경 구조·중복 ID·개수·타입. BusinessError 없는 목업 기준.
     Side Effects: 총액 변환에 필요한 고정 목업 JSON만 읽는다. 계산 실행·ERP 쓰기·파일 생성 없음.
     """
-    if not isinstance(args, dict) or not PATCH_FIELDS.issubset(args) or set(args) - PATCH_FIELDS - {"selectedMonth"}:
+    fields = PATCH_FIELDS | {"selectedMonth", "allocationUpdates"}
+    if not isinstance(args, dict) or set(args) - fields:
+        raise ValueError("설정·시나리오 변경·전체 교체 여부·보기·계산 요청을 모두 지정해 주세요.")
+    if "allocationUpdates" in args:
+        args = {"settings": {}, "scenarioUpdates": [], "replaceScenarios": False,
+                "focus": "allocation", "autoCalculate": True, **args}
+        allocations = _allocation_entries(args.pop("allocationUpdates"), allow_zero=True)
+        selected_id = context["selectedScenarioId"]
+        updates = args["scenarioUpdates"]
+        if not allocations or not selected_id or args["replaceScenarios"] is not False or not isinstance(updates, list):
+            raise ValueError("선택한 운영안의 업무 배치와 월을 지정해 주세요. 전체 교체에는 운영안별 배치를 사용합니다.")
+        same = [item for item in updates if isinstance(item, dict) and item.get("id") == selected_id]
+        if len(same) > 1 or same and "allocationUpdates" in same[0]:
+            raise ValueError("같은 운영안의 업무 배치는 한 곳에만 지정해 주세요.")
+        change = {"id": selected_id, **(same[0] if same else {}), "allocationUpdates": allocations}
+        args["scenarioUpdates"] = [item for item in updates if not same or item is not same[0]] + [change]
+        months = {item["month"] for item in allocations}
+        if len(months) == 1:
+            args.setdefault("selectedMonth", next(iter(months)))
+    if not PATCH_FIELDS.issubset(args):
         raise ValueError("설정·시나리오 변경·전체 교체 여부·보기·계산 요청을 모두 지정해 주세요.")
     if type(args["replaceScenarios"]) is not bool or type(args["autoCalculate"]) is not bool \
             or not isinstance(args["focus"], str) or args["focus"] not in FOCUSES:
@@ -358,7 +396,7 @@ def prepare_workforce_preview(args: object, context: dict, run_id: str) -> tuple
             or (args["replaceScenarios"] and not args["scenarioUpdates"]):
         raise ValueError("시나리오 변경은 네 개 이내이며 전체 교체에는 새 안이 필요합니다.")
     settings, warnings = _settings_patch(args["settings"], context)
-    existing = {item["id"] for item in context["draft"]["scenarios"]}
+    existing = {item["id"]: item for item in context["draft"]["scenarios"]}
     updates = [_scenario_patch(item, existing, args["replaceScenarios"]) for item in args["scenarioUpdates"]]
     ids = [item["id"] for item in updates if "id" in item]
     if len(ids) != len(set(ids)) or (not args["replaceScenarios"] and len(existing) + sum("id" not in item for item in updates) > 4):
@@ -406,6 +444,10 @@ def workforce_preview_facts(observation: dict) -> list[dict]:
                 values.append((f"{path}/annualCostPerPersonWon", subject, "채용자 연간 일인당 비용 가정", "WON", "원", event["annualCostPerPersonWon"]))
             if "oneTimeCostPerPersonWon" in event:
                 values.append((f"{path}/oneTimeCostPerPersonWon", subject, f"{kind} 일인당 일회성 비용 가정", "WON", "원", event["oneTimeCostPerPersonWon"]))
+        for allocation_index, allocation in enumerate(item.get("allocationUpdates", [])):
+            path = f"{base}/allocationUpdates/{allocation_index}"
+            values.append((f"{path}/count", allocation["name"], "업무 배치 인원 가정", "COUNT", "명", allocation["count"]))
+            values.append((f"{path}/month", allocation["name"], "업무 배치 월 가정", "MONTH", "월", allocation["month"]))
         adjustment = item.get("payAdjustment")
         if adjustment:
             values.append((f"{base}/payAdjustment/ratePercent", subject, "전체 인건비 증감률 가정", "PERCENT", "%", adjustment["ratePercent"]))
