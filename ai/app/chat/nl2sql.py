@@ -9,7 +9,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, field
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 
 from ..config import Settings
 from ..services import ai_reasons, llm, response_cache
@@ -18,10 +18,11 @@ from ..services.numeric import amount_precision
 from ..services.key_messages import FORBIDDEN, numbers_in
 from . import schema
 
-SQL_VERSION, TEXT_VERSION = "chat-sql-v5", "chat-text-v1"
+SQL_VERSION, TEXT_VERSION = "chat-sql-v6", "chat-text-v3"
 SQL_SYSTEM = ("너는 재무 데이터 조회용 PostgreSQL SQL 작성 보조다. 아래 구조와 규칙만 따른다. 데이터 값은 모른다(질문과 해석된 값만 받는다). 숫자를 지어내지 않는다.\n\n"
               + schema.SCHEMA_DOC + "\n\n" + schema.RULES + "\n\n" + schema.EXAMPLES)
-TEXT_SYSTEM = ("너는 재무 조회 결과를 설명하는 보조다. 주어진 결과 행만 사용해 보고서체 1~3문장으로 쓴다. 숫자는 결과에 있는 값이나 억원 환산(소수 1자리)만 쓴다. "
+TEXT_SYSTEM = ("너는 재무 조회 결과를 설명하는 보조다. 주어진 결과 행만 사용해 보고서체 1~3문장으로 쓴다. 숫자는 결과에 있는 값이나 억원 환산만 쓴다. 억원 환산은 소수 둘째 자리까지(셋째 자리부터 버림) 쓰고 천 단위 쉼표를 붙인다(예: 10,482.29억원). 0.01억원 미만이면 억원 대신 원 단위로 쓴다(예: -400,000원). "
+               "영문 열 이름(revenue_won 등)은 쓰지 않고 한국어 이름(매출·영업비용·영업이익·계획·실적·차이)으로 쓴다. "
                "새 숫자, 원인, 추측, 전망을 쓰지 않는다. 결과가 0행이면 '해당 데이터가 없습니다.'라고만 쓴다. "
                '출력은 JSON {"text": "..."} 만.')
 
@@ -152,6 +153,26 @@ def _eok2(v) -> Decimal:
     return (Decimal(str(v)) / Decimal(10) ** 8).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+def _eok_cut(v) -> Decimal:
+    """화면 규칙(NFR-DISP-001)의 억원 값: 소수 셋째 자리부터 0 쪽으로 버린다."""
+    return (Decimal(str(v)) / Decimal(10) ** 8).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
+
+
+def eok_text(v) -> str:
+    """설명 문장용 억원 표기: 소수 둘째 자리까지 버림, 천 단위 쉼표, 끝자리 0 생략(예: 10,482.29)."""
+    text = format(_eok_cut(v), ",f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def money_text(v) -> str:
+    """설명 문장용 금액: 억원 표기(eok_text), 0.01억원 미만은 '0억원'이 되지 않게 원 단위로 쓴다(예: -400,000원)."""
+    won = Decimal(str(v))
+    if abs(won) / Decimal(10) ** 8 >= Decimal("0.01"):
+        return f"{eok_text(won)}억원"
+    text = format(won, ",f")
+    return (text.rstrip("0").rstrip(".") if "." in text else text) + "원"
+
+
 @amount_precision()
 def allowed_numbers(columns: list[str], rows: list[tuple], question: str, interp_values: dict, row_count: int) -> set[str]:
     """설명에 허용할 숫자를 조회 결과와 명시된 문맥에서 구성한다.
@@ -182,7 +203,7 @@ def allowed_numbers(columns: list[str], rows: list[tuple], question: str, interp
             for x in {v, abs(v)}:
                 ok.add(str(int(x)) if x == int(x) else str(x))
                 if money:
-                    ok |= {str(_eok(x)), str(_eok2(x)), str(_eok(x).quantize(Decimal(1), rounding=ROUND_HALF_UP))}
+                    ok |= {str(_eok(x)), str(_eok2(x)), str(_eok_cut(x)), eok_text(x), str(_eok(x).quantize(Decimal(1), rounding=ROUND_HALF_UP))}
                 else:
                     ok |= {str(round(Decimal(str(x)), 1)), str(round(Decimal(str(x)), 2))}
         for r in rows:
@@ -196,6 +217,9 @@ def validate_text(text: str, allowed: set[str]) -> list[str]:
     bad = [n for n in numbers_in(text) if n not in allowed]
     if bad:
         reasons.append(f"NUMBER_NOT_IN_RESULT:{','.join(bad)}")
+    cols = sorted(set(COLUMN_NAME.findall(text)))
+    if cols:
+        reasons.append(f"COLUMN_NAME:{','.join(cols)}")
     hit = [w for w in FORBIDDEN if w in text]
     if hit:
         reasons.append(f"FORBIDDEN_WORD:{','.join(hit)}")
@@ -211,7 +235,35 @@ def generate_text(s: Settings, question: str, columns: list[str], rows_preview: 
 
 
 LABELS = {"revenue_won": "매출", "cost_won": "영업비용", "op_won": "영업이익", "amount_won": "금액", "diff_won": "차이", "previous_won": "이전 값", "current_won": "현재 값",
-          "prev_op_won": "이전 영업이익"}
+          "prev_op_won": "이전 영업이익", "actual_op_won": "실적 영업이익", "plan_op_won": "계획 영업이익"}
+# AI 가 SQL 에서 붙인 열 이름(total_revenue_won 등)을 낱말로 나눠 한국어로 읽는다. 모르는 낱말만 남으면 '금액'.
+WORDS = {"revenue": "매출", "sales": "매출", "cost": "영업비용", "expense": "영업비용", "op": "영업이익", "profit": "영업이익", "plan": "계획",
+         "actual": "실적", "estimate": "추정", "prev": "이전", "previous": "이전", "current": "현재", "diff": "차이", "gap": "차이", "amount": "금액"}
+COLUMN_NAME = re.compile(r"(?<![A-Za-z0-9_])[a-z]+(?:_[a-z0-9]+)+(?![A-Za-z0-9_])")   # 한글이 바로 붙어도 잡는다(\b 는 한글을 낱말로 본다)
+
+
+def label(column: str) -> str:
+    """결과 열 이름을 사용자에게 보일 한국어 이름으로 바꾼다. 내부 열 이름은 그대로 내보내지 않는다."""
+    if column in LABELS:
+        return LABELS[column]
+    words = list(dict.fromkeys(WORDS[w] for w in column.lower().removesuffix("_won").split("_") if w in WORDS))
+    if "차이" in words:                                         # diff_revenue → 매출 차이, plan_diff → 계획 차이
+        words = [w for w in words if w != "차이"] + ["차이"]
+    return " ".join(words) or ("금액" if column.endswith("_won") else "값")
+
+
+# 미리보기 표 머리용 일반 열 이름(보고서용 뷰의 열). 모르는 열은 낱말로 읽고, 그래도 모르면 원래 이름을 둔다.
+TEXT_LABELS = {"org_name": "조직", "org_code": "조직 코드", "year": "연도", "month": "월", "scenario": "구분", "kind": "구분", "cat1": "대분류",
+               "cat2": "중분류", "item": "항목", "detail": "세부 항목", "team": "팀", "manager": "담당자", "gap_id": "Gap ID", "gap_type": "Gap 유형",
+               "basis": "비교 기준", "rate_percent": "차이율(%)", "status": "상태", "explanation_status": "소명 상태", "answer": "소명 내용",
+               "review_note": "검토 의견", "gap_count": "Gap 건수", "explanation_count": "소명 건수", "version": "버전", "label": "버전 이름"}
+
+
+def column_label(column: str) -> str:
+    """미리보기 표의 열 제목. 금액 열은 label(), 그 밖의 열은 알려진 이름만 한국어로 바꾼다."""
+    if column.endswith("_won"):
+        return label(column)
+    return TEXT_LABELS.get(column, column)
 
 
 @amount_precision()
@@ -237,8 +289,8 @@ def template_text(columns: list[str], rows: list[tuple], row_count: int, truncat
     for i in won_cols:
         vals = [r[i] for r in rows if isinstance(r[i], (int, float, Decimal))]
         if vals:
-            parts.append(f"{LABELS.get(columns[i], columns[i])} 합계는 {_eok(sum(vals))}억원입니다.")
+            parts.append(f"{label(columns[i])} 합계는 {money_text(sum(vals))}입니다.")
     text_i = next((i for i, c in enumerate(columns) if not c.endswith("_won") and isinstance(rows[0][i], str)), None)
     if won_cols and text_i is not None and isinstance(rows[0][won_cols[0]], (int, float, Decimal)):
-        parts.append(f"첫 행은 {rows[0][text_i]} {LABELS.get(columns[won_cols[0]], columns[won_cols[0]])} {_eok(rows[0][won_cols[0]])}억원입니다.")
+        parts.append(f"첫 행은 {rows[0][text_i]} {label(columns[won_cols[0]])} {money_text(rows[0][won_cols[0]])}입니다.")
     return " ".join(parts)

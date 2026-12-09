@@ -1,5 +1,5 @@
 """관찰의 금액·비율을 서버가 식별하고 모델의 숫자 대신 렌더링한다."""
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_DOWN, Context, Decimal, InvalidOperation
 import re
 from typing import Any
 from .workforce_chat import workforce_preview_facts
@@ -112,16 +112,36 @@ def collect_facts(value: Any, path: str, subject: str, observation: dict, result
                 continue
         except InvalidOperation:
             continue
-        display_value = numeric / Decimal(100000000) if unit == "WON" else numeric
-        display = format(display_value, "f")
-        if "." in display:
-            display = display.rstrip("0").rstrip(".")
+        if unit in ("WON", "EOK"):
+            display, money_unit = money_display(numeric if unit == "WON" else numeric.scaleb(8, Context(prec=len(numeric.as_tuple().digits) + 9)))
+        else:
+            display, money_unit = format(numeric, "f"), None
+            if "." in display:
+                display = display.rstrip("0").rstrip(".")
         label = ("보고서 셀의 원 금액" if report_money else None) or special_money or (MARGIN[key] if margin else None) or (INSIGHT_MONEY.get(key) if insight else None) or MONEY.get(key) or PERCENT.get(key) or EOK[key]
         if key == "actual" and observation["tool"] in {"historical_pnl", "monthly_pnl"}:
             label = "월 실적" if observation["data"].get("period") == "MONTH" else "연간 전망"
         result.append({"id": f"fact-{observation['id']}-{len(result)}", "evidenceId": observation["id"], "path": location,
             "subject": subject, "label": label, "value": str(raw), "unit": unit,
-            "display": display + ("%p" if unit == "PERCENT_POINT" else "%" if unit == "PERCENT" else "억 원")})
+            "display": display + ("%p" if unit == "PERCENT_POINT" else "%" if unit == "PERCENT" else money_unit)})
+
+
+def money_display(won: Decimal) -> tuple[str, str]:
+    """답변 문장용 금액 표시. 원 금액(value)은 바꾸지 않고 표시만 화면 규칙(NFR-DISP-001)을 따른다.
+
+    Args: won 원 단위 십진 금액. Returns: (쉼표가 붙은 숫자 문자열, 단위 "억 원" 또는 "원").
+    Raises: 없음. Side Effects: 없음.
+    0.01억 원 이상은 전사 손익 화면처럼 억 원 소수 셋째 자리부터 버리고(0 쪽으로) 끝자리 0은 생략한다.
+    그보다 작으면 0으로 보이지 않게 원 단위 정확한 값으로 쓴다.
+    """
+    # 기본 28자리 정밀도를 넘는 큰 금액도 반올림·예외 없이 다루도록 자릿수에 맞춘 정밀도를 쓴다.
+    context = Context(prec=max(28, len(won.as_tuple().digits) + abs(won.as_tuple().exponent) + 12))
+    eok = context.divide(won, Decimal(100000000))
+    if abs(eok) < Decimal("0.01"):
+        text = format(won, ",f")
+        return (text.rstrip("0").rstrip(".") if "." in text else text), "원"
+    text = format(eok.quantize(Decimal("0.01"), rounding=ROUND_DOWN, context=context), ",f")
+    return text.rstrip("0").rstrip("."), "억 원"
 
 
 def render_answer(answer: str, evidence: list[dict], selected_ids: list[str], *, compact: bool = False) -> tuple[str, list[dict]]:

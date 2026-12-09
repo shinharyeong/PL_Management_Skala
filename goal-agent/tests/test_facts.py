@@ -278,10 +278,22 @@ class TypedFactTests(unittest.TestCase):
         """
         source = observation("ev-tiny", {"op": "0.00001", "opMarginRate": "0.000000000000001"})
         facts = fact_catalog(source)
-        self.assertEqual(facts[0]["display"], "0.0000000000001억 원")
+        self.assertEqual(facts[0]["display"], "0.00001원")
         self.assertEqual(facts[1]["display"], "0.000000000000001%")
         answer, _ = render_answer(f"영업이익 [[{facts[0]['id']}]], 이익률 [[{facts[1]['id']}]]입니다.", [source], [source["id"]])
         self.assertNotRegex(answer, r"[0-9][eE][+-]?[0-9]")
+
+    def test_money_display_truncates_to_two_decimals_with_thousands_separator(self) -> None:
+        """답변 금액은 화면 규칙대로 억 원 둘째 자리까지 버리고 쉼표를 붙이며 원 금액은 그대로 둔다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError: 표시 규칙 위반·원 금액 변경. Side Effects: 없음.
+        """
+        source = observation("ev-big", {"op": "1048229075000", "vsPlanAmount": "-2569834999"})
+        facts = fact_catalog(source)
+        self.assertEqual((facts[0]["value"], facts[0]["display"]), ("1048229075000", "10,482.29억 원"))
+        self.assertEqual(facts[1]["display"], "-25.69억 원")
+        huge = fact_catalog(observation("ev-huge", {"op": "9" * 160}))
+        self.assertEqual(huge[0]["display"], f"{int('9' * 152):,}.99억 원")
 
     def test_large_observation_preserves_selectable_quote_and_fact_ids(self) -> None:
         """큰 원문 응답에서도 모델이 실제 ID를 선택하고 생략 범위를 알 수 있게 한다.
@@ -365,7 +377,7 @@ class TypedFactTests(unittest.TestCase):
             {"label": "미확인 매출", "value": "0", "won": "0", "missing": True}]}]}}, "report_template_preview")
         facts = fact_catalog(e)
         self.assertEqual(len(facts), 1)
-        self.assertEqual((facts[0]["value"], facts[0]["display"]), ("123456789", "1.23456789억 원"))
+        self.assertEqual((facts[0]["value"], facts[0]["display"]), ("123456789", "1.23억 원"))
 
     def test_orphan_numeric_references_keep_subject_and_metric_labels(self) -> None:
         """문장 끝에 나열된 인용은 의미 없는 금액 배열 대신 실제 조직·지표를 표시한다.

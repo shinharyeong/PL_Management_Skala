@@ -4,8 +4,10 @@
 - AI 를 못 쓰면(키 없음·상한 초과·실패) 예시 질문의 고정 SQL 로 대신 답한다. steps 에는 실제로 거친 단계만 기록한다."""
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
+import re
 from decimal import Decimal
 import logging
 import time
@@ -94,17 +96,31 @@ def _response(status_: str, **kw) -> dict:
     return base
 
 
-def _clean_ai_clarify(con, cl: dict) -> dict:
-    """AI 가 만든 되묻기를 정리한다: 조직을 고르는 질문이면 선택지는 DB(dim_org)의 실제 이름만 쓰고, DB 에 없는 선택지는 버린다(없으면 DB 의 전체 이름). '조직 코드' 같은 문구는 이름으로 바꾼다."""
+def _clean_ai_clarify(con, cl: dict, question: str | None = None) -> dict:
+    """AI 가 만든 되묻기를 정리한다: 조직을 고르는 질문이면 선택지는 DB(dim_org)의 실제 이름만 쓰고, DB 에 없는 선택지는 버린다(없으면 DB 의 전체 이름). '조직 코드' 같은 문구는 이름으로 바꾼다.
+    되묻는 문장이 사용자 질문을 그대로 되풀이하면(무엇을 고르라는지 알 수 없으므로) 기본 문구로 바꾼다."""
     names = list(dict.fromkeys(r["org_name"] for r in con.execute("SELECT org_name FROM dim_org ORDER BY org_code")))
     q = str(cl.get("question") or "").replace("조직 코드", "조직 이름").replace("코드", "이름")
     opts = [str(o) for o in (cl.get("options") or [])][:40]
     unit_words = set(interpret.GENERIC_UNIT_WORDS)
     org_related = any(w in q for w in unit_words) or any(o in names for o in opts)
+    if question and _repeats(q, question):
+        q = ""
     if org_related:
         valid = [o for o in opts if o in names]
-        return {"question": q or "어느 조직을 말씀하시나요?", "options": valid or names, "slot": "ai_org"}
-    return {"question": q, "options": opts[:6], "slot": "ai"}
+        return {"question": q or "어느 조직을 말씀하시나요? 이름으로 고르거나 직접 입력하세요.", "options": valid or names, "slot": "ai_org"}
+    return {"question": q or "질문을 조금 더 구체적으로 알려 주세요. 아래에서 고르거나 직접 입력하세요.", "options": opts[:6], "slot": "ai"}
+
+
+def _repeats(clarify_question: str, question: str) -> bool:
+    """되묻는 문장이 사용자 질문을 거의 그대로 되풀이했는지(문장부호·공백·끝맺음 말을 빼고 비교)."""
+    def core(t: str) -> str:
+        t = re.sub(r"[\s?!.,·'\"“”‘’()]", "", t)
+        return re.sub(r"(인가요|일까요|입니까|을까요|를까요|할까요|하나요|나요|까요|요)$", "", t)
+    a, b = core(clarify_question), core(question)
+    if not a or not b:
+        return False
+    return a in b or b in a or difflib.SequenceMatcher(None, a, b).ratio() >= 0.8
 
 
 def _conditions(it, base: dict | None = None) -> dict:
@@ -243,7 +259,7 @@ def nl_query(question: str, base_year: int, base_month: int, *, conversation_id:
     columns = list(r.get("columns") or [])
     rows = r.get("rows_preview") or []
     preview = {"dataStatus": "CONFIRMED" if row["kind"] == "master" else "PROVISIONAL" if status == "OK" else "NONE",
-               "columns": [{"key": c, "label": c, "type": _column_type(c, [x[i] for x in rows])} for i, c in enumerate(columns)],
+               "columns": [{"key": c, "label": nl2sql.column_label(c), "type": _column_type(c, [x[i] for x in rows])} for i, c in enumerate(columns)],
                "rows": [dict(zip(columns, x)) for x in rows]}
     return {"status": status, "sql": r.get("sql") if status == "OK" else None, "explanation": r.get("answer_text"),
             "clarifyQuestion": clarify.get("question") if status == "CLARIFY" else None,
