@@ -209,32 +209,44 @@
 | `api(path, options={})` | store.api에 화면 AbortSignal 연결 | HTTP Promise·오류; 인증 요청 |
 | `run(work)` | 모든 비동기 사용자 작업 직렬화 | 성공 여부; 오류를 화면에 표시; busy/error/notice 변경 |
 | `loadTemplates(reset=false)`, `initialize()` | 템플릿 페이지와 기간·모든 지표·분류 초기화 | Promise<void>·HTTP 오류; 목록 변경 |
-| `clearImages()` | 새 작업·unmount 시 object URL 해제 | void; 브라우저 메모리 해제 |
-| `openDefinition(value, record=null)` | 정의 검증 후 결과·편집·저장 상태 초기화 | void·Error; 현재 작업 교체 |
+| `clearImages()`, `resetPdfAnalysis()` | 화면을 떠나거나 PDF를 교체하면 이전 분석 요청과 대기를 취소하고 미리보기 object URL을 해제 | void. 브라우저 메모리·요청 상태 갱신 |
+| `openDefinition(value, record=null)` / `restart()` | 정의 검증 후 다른 초안을 열거나 시작 화면으로 돌아갈 때 이전 소명·계산 결과·편집안 분리 | void 또는 Promise<void>·정의 오류; 시작으로 돌아갈 때 미저장 변경이 있으면 확인 |
 | `loadTemplate(id)`, `startManual()` | 저장된 틀 조회 또는 기본 정의 생성 → openDefinition | Promise<void>/void·HTTP/정의 오류; 화면 변경 |
-| `refreshJob()`, `uploadPdf(event)` | FileUpload의 files에서 PDF 선택 → 업로드·상태 조회 → 성공 정의와 마스킹 이미지 | Promise<void>; 실패는 run 처리; 선택 파일 UI 초기화·서버 작업 생성·인증 이미지 조회 |
+| `requestPdfAnalysis / updatePdfJob / refreshJob / refreshPdfFromScreen / uploadPdf` | 현재 PDF 요청에서만 성공한 정의와 마스킹 이미지를 적용. 자동 조회와 수동 새로고침은 진행 중인 조회를 공유 | Promise. 현재 작업의 오류만 표시하며 PDF 작업 생성·인증 조회 수행 |
+| `waitPdfPoll / pollJob` | 같은 PDF 분석의 신호로 다음 상태 조회를 기다림. 교체·완료·화면 종료 시 현재 작업을 종료 | Promise. 상태 조회·타이머 갱신 |
 | `invalidate()` | 구성·기간 변경 후 데이터·AI 제안 초기화 | void; 메모리만 변경 |
 | `acknowledgeBlock(block)` | 확인 체크박스 → needs_review 해제 → invalidate | void; 확인 목록·화면 결과만 변경 |
 | `changeMonth(month)` | Select 모델 값 → 기준 월·데이터·소명·질문 초기화 | void; 메모리만 변경 |
 | `changePeriod(block, rule)`, `changeOffset(block, offset)` | 기간 Select·InputNumber → base/base_offset 규칙. 이동 값은 -24~24 정수 검사 | void; 잘못된 값은 화면 오류, 유효한 기간 변경 시 invalidate |
+| `changeScope(block, codes)` / `report-studio.js scopeOf` | 표·카드는 조직 배열, 차트는 차트 범위 배열 사용. 저장된 단일 조직 카드의 기존 코드도 선택에 표시 | 선택된 조직 배열 또는 void. 범위를 바꾸면 블록 정의와 미리보기만 갱신 |
 | `addBlock()`, `changeBlock(id, direction)` | 기본 지표/문장 블록 추가·이동·삭제 → invalidate | void·정의 오류; 숫자를 만들지 않음 |
-| `changeYear()` | 기준 연도 기간 조회·소명/질문 결과 초기화 | Promise<void>·HTTP 오류 |
-| `changeYearValue(year)` | InputNumber 모델 → 2000~9999 정수 검사 → run(changeYear) | Promise<boolean>; 잘못된 값은 요청 없이 안내, 유효하면 기준 연도 변경·조회 |
-| `loadExplanations()`, `classify(item, categoryId)` | 비교 기준의 승인 소명 조회·분류 저장 후 재조회 | Promise<void>·HTTP 오류; categoryId만 본문, comparison은 query |
-| `fill()` | 현재 정의·기준 월을 RPT-10으로 조회 | Promise<void>·HTTP/정의 오류; 서버값 표시·추론된 표 spec 유지 |
+| `changeYear(year)` / `changeYearValue(year)` | 입력 범위 검사 후 연도의 조회 가능 월을 읽고 성공한 때에만 기준 연월을 바꿈 | Promise<void/boolean>·HTTP 오류; 기준 변경 후 이전 소명·계산 결과 초기화 |
+| `reportExclusions(value, period, items)` / `toggleExplanationInclude(id)` | 저장한 선택에서 현재 연월의 제외 ID를 읽음. 구버전은 현재 수락 ID와 맞는 제외 상태를 복원 | ID 집합 또는 void. 체크 변경은 현재 초안에만 반영하고 미리보기 무효화 |
+| `loadExplanations()` / `classifyLocally(item, categoryId)` / `withClassificationTotals(value)` | 실적·추정 비교의 최신 수락 소명을 읽고 현재 초안의 분류와 합계를 적용 | Promise<void>·HTTP 오류, void 또는 합계를 갖춘 목록. 분류 변경은 서버에 쓰지 않고 미리보기를 새로 채우도록 처리 |
+| `fill()` / `saveBlockText(event)` | RPT-10으로 전체 보고서와 기준 월 소명 선택을 반영. 블록 문구 재조회는 같은 블록의 기간과 소명 목록을 사용 | Promise<void>·HTTP/정의 오류. 최신 서버값을 표시하고, 현재 버전 저장에 필요한 소명 선택 연월을 보관 |
 | `ask()`, `clarifyQuestion(option)` | RPT-11 질의 또는 기존 질문에 추가 조건 반영 | Promise<void>/void·HTTP 오류; 질문 변경 시 지난 SQL 결과 무효화 |
 | `blockTitle(block)` | 서버가 기간을 치환한 제목 우선 선택 | 문자열; 부작용 없음 |
 | `registerMetric()`, `addMetric(id)` | 확인한 SQL 등록 → metricId 참조 블록 추가 | Promise<void>/void·HTTP/SQL 오류; 지표 사전 저장·정의 변경 |
 | `requestEdit()` | 현재 정의와 기준 월을 RPT-15로 전달 | Promise<void>·HTTP 오류; 적용 전 제안 보관 |
 | `acceptEdit()`, `undoEdit()` | 제안 시점 정의 확인 → 패치 적용·재조회 / 마지막 패치 복원 | Promise<void>/void·오래된 제안/HTTP 오류; 메모리 변경 |
-| `saveTemplate()` | 신규 틀 또는 expectedVersion을 지정한 다음 버전 저장 | Promise<void>·HTTP/버전 충돌; 서버 버전 저장 |
-| `exportExcel()` | 저장된 틀 ID·버전·기준 월로 RPT-16 호출 | Promise<void>·미저장/HTTP 오류; 사용자 브라우저 다운로드 |
+| `saveTemplate()` | 현재 기준 월 미리보기 생성 후 신규 틀 또는 expectedVersion을 지정한 다음 버전 저장 | Promise<void>·미리보기/HTTP/버전 충돌; 서버 버전 저장 |
+| `exportExcel()` | 현재 미리보기와 일치하는 저장 틀 ID·버전·기준 월로 RPT-16 호출 | Promise<void>·미리보기/미저장/HTTP 오류; 사용자 브라우저 다운로드 |
 | `exportPng()` | reportPng → saveFile | Promise<void>·캔버스 오류; 사용자 브라우저 다운로드 |
 | `printReport()` | report-preview에 인쇄 스타일 적용 → window.print | void·브라우저 오류; 대화상자, 종료 시 스타일 해제 |
 | `blockStyle(block)` | family·8~40pt·bold → 표시 스타일 | 객체; 부작용 없음 |
 
 작업 중 PrimeVue 입력·실행 버튼을 비활성화하고 화면을 떠나면 요청을 취소한다. 저장과 사용자 다운로드는
 제품 기능이며, 개발 검증에서 해당 함수를 실행해 파일을 생성하지 않는다.
+
+| 보고서 백엔드 함수 | 입력과 연결 | 반환·예외·부작용 |
+| --- | --- | --- |
+| `data_select.py _block_orgs / apply_org_spec / fill_report` | 저장 틀의 조직 배열 또는 기존 카드의 단일 코드 → 동일한 조직 범위와 기준월을 가진 블록 조회 | 범위 제약이나 확인할 수 없는 조직을 블록 상태에 표시. 읽기 전용 조회 후 호출 전 표시·조직 문맥을 복구 |
+| `data_select.py _ordered_scope / _block_bases / _Acc / _card_ytd / _numbercards / _gap_count` | 선택 조직과 보고서 조회 결과 → 완전한 원 금액 합계·비교·누계·건수. 표 전체 합계에는 선택한 조직을 한 행씩 포함하며 금액이 비면 합계를 보류 | 금액이나 결측 상태 반환. 원 단위 값을 보존하며 조회 외 쓰기 없음 |
+| `data_select.py fill_spec_table` | 저장된 표 스펙에 현재 선택한 조직 행을 적용하고 같은 범위의 합계 계산 | 헤더·행·원 금액·결측 상태 반환. 저장 스펙은 변경하지 않음 |
+| `data_select.py eok / _fill_bridge_text` | 보고서 차트의 시작·기여·끝 원 금액을 설명 자리에 배치. 직접 연결하거나 위치로 나중에 연결해도 명시한 억원 단위를 적용 | 설명 문자열과 결측 여부 반환. 자리 수가 다르면 기존 문장 채움을 사용하며 차트 원 금액과 블록 단위는 변경하지 않음 |
+| `data_select.py _SELECTED_CURRENT_EXPLANATION / _confirmed_causes / _list_rows` | 저장본의 선택 소명 ID가 같은 확정본·기간·항목의 최신 수락 회차인지 검사 | 최신으로 확인된 선택만 표의 원인과 소명 목록에 연결. 읽기 전용 조회 |
+| `key_messages.py cache_key / _call_openai / validate_sentence / generate` | 사실 목록과 기준월 상태를 분리하여 요청·캐시·출력을 검증. 작성 메모를 제외하고 잠정 기준월 표기를 출력에 반영 | 검증된 문장 또는 정해진 문장 반환. 기존 모델 호출·메모리 캐시 사용 |
+| `ReportExportService.selectedBlocks / block / mergeHeaderCells / headerSpan / canMergeHeader / writeSourceMetadata` | 저장 시점과 다른 기준 월을 조회하면 해당 월의 수락 소명을 사용. `filled.period`의 별도 조회 월을 표시하며 헤더 병합과 조회 출처의 연월·버전을 기록 | XLSX 바이트에 조회 월·병합·출처 반영. 원본 JSON과 보고서 원 단위 값 유지 |
 
 ## PrimeVue 설치·메뉴·전역 안내
 

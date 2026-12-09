@@ -23,8 +23,11 @@ const jobLabel = computed(() => ({ RUNNING: '분석 중', SUCCEEDED: '완료', F
 const working = computed(() => props.uploading || props.job?.status === 'RUNNING')
 const jobClass = computed(() => ({ RUNNING: 'rs-tagrun', SUCCEEDED: 'rs-tagok', FAILED: 'rs-tagbad' }[props.job?.status] || 'rs-tagrun'))
 
-/** 고른 파일을 올린다. 형식·30MB 한도 검사는 요청 단계에서 한다. */
-function take(file) { if (file && !props.busy && !working.value) emit('pick', file) }
+/** 고른 파일을 올린다. 백그라운드 분석 중에도 새 파일을 선택할 수 있다.
+ * Args: file 선택한 PDF 파일. Returns: 없음. Raises: 없음.
+ * Side Effects: 상위 화면에 PDF 선택 이벤트를 전달한다. 형식·크기는 요청 단계에서 검사한다.
+ */
+function take(file) { if (file && !props.busy && !props.uploading) emit('pick', file) }
 function onDrop(event) { over.value = false; take(event.dataTransfer?.files?.[0]) }
 function onFile(event) { take(event.target.files?.[0]); event.target.value = '' }
 </script>
@@ -42,7 +45,11 @@ function onFile(event) { take(event.target.files?.[0]); event.target.value = '' 
         @click="fileInput?.click()" @keydown.enter.prevent="fileInput?.click()" @keydown.space.prevent="fileInput?.click()"
         @dragover.prevent="over = true" @dragleave="over = false" @drop.prevent="onDrop">
         <b>PDF 업로드</b><small>PDF 파일(30MB 이하)</small>
-        <input ref="fileInput" type="file" accept=".pdf,application/pdf" hidden :disabled="busy" @change="onFile" />
+      </div>
+      <input ref="fileInput" type="file" accept=".pdf,application/pdf" hidden :disabled="busy || uploading" @change="onFile" />
+      <div v-if="working && !uploading" class="rs-row">
+        <button type="button" class="rs-btn ghost" :disabled="busy" @click="fileInput?.click()">다른 PDF 올리기</button>
+        <button type="button" class="rs-btn ghost" :disabled="busy" @click="emit('refresh')">상태 새로고침</button>
       </div>
       <div v-if="job && !working" class="rs-row"><span>분석 상태</span><span :class="jobClass">{{ jobLabel }}</span>
         <button type="button" class="rs-btn ghost" :disabled="busy" @click="emit('refresh')">상태 새로고침</button>
