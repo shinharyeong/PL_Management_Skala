@@ -19,6 +19,7 @@ from dotenv import dotenv_values
 
 AI_DIR = Path(__file__).resolve().parents[1]          # ai/
 REPO_ROOT = AI_DIR.parent                              # 저장소 루트
+DEFAULT_MODEL = "gpt-6.2-astra"
 logger = logging.getLogger("ai.config")
 
 
@@ -76,7 +77,7 @@ class Settings:
     backend_url: str | None = None              # PDF 분석 결과를 보고할 backend 주소(AI_BACKEND_URL, 예 http://backend:8080)
     require_internal_token: bool = False        # AI_REQUIRE_INTERNAL_TOKEN. true(운영)면 REPORT_AI_TOKEN 이 없을 때 계약 API 거부·결과 보고 안 함
     key_source: str = "none"
-    openai_model: str = "gpt-4o-mini"
+    openai_model: str = DEFAULT_MODEL
     # GPT-6 Responses 전용. 기존 Chat Completions의 AI_REASONING_EFFORT와 독립적으로 적용한다.
     openai_reasoning_effort: str = "low"
     vlm_model: str = ""                          # 그림 읽기(VLM) 전용 모델. 비우면 openai_model
@@ -150,7 +151,7 @@ def get_settings() -> Settings:
         report_service_token=_read("REPORT_AI_TOKEN")[0],
         backend_url=_read("AI_BACKEND_URL")[0],
         require_internal_token=str(_read("AI_REQUIRE_INTERNAL_TOKEN", "false")[0]).strip().lower() in ("1", "true", "yes", "on"),
-        openai_model=_read("OPENAI_MODEL", "gpt-4o-mini")[0],
+        openai_model=_read("OPENAI_MODEL", DEFAULT_MODEL)[0],
         openai_reasoning_effort=_read("OPENAI_REASONING_EFFORT", "low")[0],
         vlm_model=_read("AI_VLM_MODEL", "")[0],
         ai_reasoning_effort=str(_read("AI_REASONING_EFFORT", "none")[0]).strip() or "none",

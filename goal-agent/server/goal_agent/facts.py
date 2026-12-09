@@ -20,6 +20,8 @@ INSIGHT_MONEY = {"amountWon": "소명 항목 차액", "impactWon": "기준 항�
     "estimate": "항목 추정", "diff": "항목 계획 차이", "cumulative": "항목 누적 계획 차이"}
 MONTHLY_OP_MONEY = {"actualWon": "기준월 영업이익 실적", "planWon": "기준월 영업이익 계획",
                     "gapWon": "기준월 영업이익 계획 대비 차이"}
+TIMELINE_MONEY = {"actualWon": "영업이익 실적", "planWon": "영업이익 승인 계획", "gapWon": "영업이익 계획 대비 차이",
+                  "revenueWon": "매출 실적", "costWon": "영업비용 실적"}
 PERIODS = {"month": "대상 월", "baseMonth": "최초 기준 월", "targetMonth": "예정 월", "periodFrom": "시작 월",
            "periodTo": "마지막 월", "firstMonth": "최초 월", "lastMonth": "마지막 월"}
 
@@ -41,7 +43,7 @@ def fact_catalog(observation: dict) -> list[dict]:
         result.append({"id": f"fact-{observation['id']}-0", "evidenceId": observation["id"], "path": "/items",
             "subject": subject, "label": "이번 응답의 항목 수", "value": str(count), "unit": "COUNT", "display": f"{count}건"})
     basis = observation["data"].get("basis") if isinstance(observation["data"], dict) else None
-    if (observation["tool"].startswith("historical_") or observation["tool"] == "monthly_pnl") and isinstance(basis, dict) and type(basis.get("year")) is int and type(basis.get("month")) is int:
+    if (observation["tool"].startswith("historical_") or observation["tool"] in {"monthly_pnl", "monthly_timeline"}) and isinstance(basis, dict) and type(basis.get("year")) is int and type(basis.get("month")) is int:
         subject = f"{basis['year']}년 {basis['month']}월 · {subject}"
         result.append({"id": f"fact-{observation['id']}-0", "evidenceId": observation["id"], "path": "/basis",
             "subject": subject, "label": "비교 기준 월", "value": f"{basis['year']:04d}-{basis['month']:02d}",
@@ -64,6 +66,14 @@ def collect_facts(value: Any, path: str, subject: str, observation: dict, result
         return
     if not isinstance(value, dict):
         return
+    if observation["tool"] == "monthly_timeline" and re.fullmatch(r"/months/\d+", path) and value.get("status") == "AVAILABLE":
+        basis = value.get("basis")
+        if isinstance(basis, dict) and type(basis.get("year")) is int and type(basis.get("month")) is int:
+            period = f"{basis['year']}년 {basis['month']}월"
+            subject = f"{period} · 전사"
+            result.append({"id": f"fact-{observation['id']}-{len(result)}", "evidenceId": observation["id"], "path": f"{path}/basis",
+                "subject": subject, "label": "확정 실적 월", "value": f"{basis['year']:04d}-{basis['month']:02d}",
+                "unit": "PERIOD", "display": period})
     if observation["tool"] == "report_template_preview" and value.get("missing") is True:
         return
     org = value.get("organization")
@@ -102,6 +112,8 @@ def collect_facts(value: Any, path: str, subject: str, observation: dict, result
         special_money = "워터폴 금액" if observation["tool"] == "waterfall" and key == "amount" else "전사 영업이익 계획 차이" if observation["tool"] == "profit_drivers" and key == "total" and path == "" else None
         if observation["tool"] == "monthly_pnl" and (path == "/worstUnderperformance" or re.fullmatch(r"/organizations/\d+", path)):
             special_money = MONTHLY_OP_MONEY.get(key)
+        if observation["tool"] == "monthly_timeline" and re.fullmatch(r"/months/\d+/company", path):
+            special_money = TIMELINE_MONEY.get(key)
         margin = observation["tool"] in {"company_pnl", "historical_pnl", "monthly_pnl"} and path.endswith("/opMargin") and key in MARGIN
         unit = "PERCENT_POINT" if margin and key.endswith("Point") else "PERCENT" if margin else "WON" if key in MONEY or (insight and key in INSIGHT_MONEY) or report_money or special_money else "PERCENT" if key in PERCENT else "EOK" if key in EOK and observation["tool"] == "calculate_scenarios" else None
         if unit is None or raw is None or isinstance(raw, bool):

@@ -265,6 +265,7 @@ bash scripts/dev-down.sh          # DB 볼륨은 보존
 
 - [문서 목록](docs/README.md) — PRD·인프라·ERD·API 명세·개발 문서
 - [경영진 역할과 P&L Agent](docs/development/executive-pl-agent.md) · [소명 인사이트 파이프라인](docs/development/insight-pipeline.md) · [플랫폼 도움말](docs/development/platform-helper.md)
+- [AI Agent 통합 골든셋과 평가 기준](docs/development/ai-agent-golden-set.md)
 - [협업 규칙](CONTRIBUTING.md) — 브랜치 전략, 커밋·이슈·PR 규칙. 입력 데이터, 실행 결과, `.env` 등 비밀 정보는 커밋하지 않습니다.
 
 ## 용어 사전

@@ -54,7 +54,7 @@ docker compose -f compose.yaml -f compose.remote-data.yaml up --no-deps --detach
 
 손익·확정본·업로드 원본·플랫폼 챗봇은 배포 API의 자료를 사용한다. 화면에서 발송·수정·업로드·승인 등을 실행하면 공용 플랫폼에 반영된다. 로컬 백엔드를 원격 DB에 직접 연결하거나 로컬 DB를 덮어쓰는 구성이 아니며, 원격 조회 실패를 로컬 자료로 대체하지 않는다. 플랫폼의 Bearer 토큰은 서버별 세션이므로 기존 로컬 로그인은 종료하고 배포 계정으로 다시 로그인한다.
 
-2026-12-07 모델 선택은 `gpt-5.6-sol`이다. overlay는 로컬 `ai`에 `OPENAI_MODEL=gpt-5.6-sol`·`AI_REASONING_EFFORT=none`, 로컬 `goal-agent`에 같은 모델·`OPENAI_REASONING_EFFORT=low`를 전달한다. 모델 변경은 해당 컨테이너를 다시 만들어야 적용된다. 로컬 AI 설정은 `/api`가 연결된 공용 플랫폼 헬퍼의 모델을 바꾸지 않는다.
+overlay는 로컬 `ai`의 텍스트·보고서 이미지 모델과 로컬 `goal-agent`에 `gpt-6.2-astra`를 전달한다. 두 서비스는 Responses 추론 수준 `low`를 사용한다. 설정을 적용하려면 해당 컨테이너를 재생성한다. 이 overlay의 `/api`는 배포 플랫폼 헬퍼에 연결된다.
 
 공용 헬퍼는 배포 backend → `ai` 서비스를 사용한다. `k8s/ai.yaml`의 모델 값은 해당 서비스의 보고서·인사이트에도 공통으로 적용된다. 2026-12-07 사용자의 모델 변경 요청에 따라 팀 전용 `p1-2.yaml`의 `skala-pg/p1-2`에서 공용 `ai`·`goal-agent`의 실행 모델을 `gpt-5.6-sol`로 변경했다. AI는 `AI_REASONING_EFFORT=none`, Agent는 `OPENAI_REASONING_EFFORT=low`를 사용한다. 업무 API·DB 연결은 유지한다. 실행 환경변수와 매니페스트를 같은 값으로 유지한다. 이후 배포에서도 유지하려면 이 매니페스트 변경이 배포 브랜치에 포함되어야 한다. 기본 kube context는 폐기된 클러스터일 수 있으므로 팀 전용 설정의 대상을 확인한다.
 

@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 from goal_agent.app import public_analysis
 from goal_agent.config import Config
 from goal_agent.graph import Agent, TOOLS
+from goal_agent.monthly_timeline import current_period_comparison_request, selected_timeline_request
 from goal_agent.provider import ModelUnavailable
 
 
@@ -184,6 +185,50 @@ class WorkspaceSelectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([item["tool"] for item in run["trace"]], ["model", "open_workspace", "model", "finish_answer"])
         self.assertEqual(json.loads(provider.inputs[0][1]["content"])["context"]["mode"], "PNL_QUERY")
         business.query.assert_not_awaited()
+
+    async def test_golden_pnl_open_monthly_control_does_not_run_timeline_query(self) -> None:
+        """월별 관제 화면 이동만 요청하면 기존 화면 선택만 완료한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 자료 조회가 화면 이동을 가로채는 경우.
+        Side Effects: LangGraph·합성 모델과 분석 메모리만 사용한다.
+        """
+        analysis, run, business = fixture()
+        await Agent(Config(), business, analysis, run, WorkspaceProvider({"view": "control"})).execute("이 버전의 월별 영업이익 화면을 열어줘.")
+        self.assertEqual(run["status"], "COMPLETED")
+        self.assertEqual(analysis["workspaceSelection"]["view"], "control")
+        self.assertEqual([step["tool"] for step in run["trace"] if step["tool"] != "model"], ["open_workspace", "finish_answer"])
+        business.query.assert_not_awaited()
+
+    def test_golden_pnl_explicit_org_period_and_screen_are_not_forced_to_corporate_timeline(self) -> None:
+        """특정 조직·다른 연도·요청월·단순 화면은 전사 월별 조회로 강제하지 않는다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 사용자가 지정한 범위를 덮어쓰는 경우.
+        Side Effects: 없음. 문장 분류만 메모리에서 검사한다.
+        """
+        for question in ("미디어사업부 월별 영업이익 보여줘", "이 버전 기준 월별 미디어 실적 보여줘",
+                         "이 확정본으로 월별 영업이익 중 12월은 얼마야?", "2025년 전사 월별 실적 추이를 알려줘",
+                         "이 버전의 월별 영업이익 화면을 열어줘", "전사 월별 실적 제출 현황을 알려줘"):
+            with self.subTest(question=question):
+                self.assertFalse(selected_timeline_request(question, 2026))
+        self.assertTrue(selected_timeline_request("전사 월별 영업이익 계획 대비 실적을 알려줘", 2026))
+
+    def test_current_period_comparison_gate_preserves_other_scopes(self) -> None:
+        """현재 전사 두 기간을 모두 요구할 때만 고정 조회를 사용한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 지정 범위를 서버가 덮어쓸 때.
+        Side Effects: 없음. 질문 문자열만 검사한다.
+        """
+        self.assertTrue(current_period_comparison_request("이번 기준월 전사 영업이익 실적과 올해 연간 전망을 비교해서 보여줘", 2026))
+        for question in ("네트워크인프라부문 이번 기준월 영업이익 실적과 연간 전망을 비교해줘",
+                         "이번 기준월 전사 영업이익 실적과 2025년 연간 전망을 비교해줘",
+                         "12월 전사 영업이익 실적과 연간 전망을 비교해줘",
+                         "전사 연간 영업이익 전망을 알려줘"):
+            with self.subTest(question=question):
+                self.assertFalse(current_period_comparison_request(question, 2026))
+        prompt = "이 버전 기준 월별 손익과 소명을 보여줘.\n\n대시보드 선택 문맥: "
+        suffix = ". 실제 질문을 우선하세요. 선택 소명을 묻는 경우 해당 소명 ID와 조직 ID의 수락 원문을 조회하세요."
+        self.assertTrue(selected_timeline_request(prompt + '{"label":"11월 전사 손익","relation":"monthly"}' + suffix, 2026))
+        self.assertFalse(selected_timeline_request(prompt + '{"organizationId":"20","relation":"organization"}' + suffix, 2026))
 
     async def test_new_run_clears_old_selection_even_if_model_fails(self) -> None:
         """새 질문이 모델 실패로 끝나도 이전 화면 선택 이벤트가 남지 않는다.

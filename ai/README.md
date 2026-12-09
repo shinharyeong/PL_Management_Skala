@@ -25,20 +25,19 @@ GPT-5·o 계열은 기존 `max_completion_tokens`·`AI_REASONING_EFFORT`를 전�
 
 설정 우선순위는 `ai/.env` → 셸 환경변수 → 기본값입니다. 실제 비밀값은 저장소나 로그에 남기지 않습니다.
 
-2026-11-27 검증 실행과 `.env.example`은 `OPENAI_MODEL=gpt-6-luna`,
-`OPENAI_REASONING_EFFORT=low`를 사용합니다. 배포 환경에도 두 값을 명시해야 하며,
-설정이 없는 기존 실행의 기본 모델은 호환성을 위해 아래와 같이 유지합니다.
-Luna의 출력 상한·사용량에는 추론 토큰이 포함됩니다. JSON이 문법상 유효해도 제공자가 출력 한도로
+`.env.example`과 배포 매니페스트는 `OPENAI_MODEL=gpt-6.2-astra`,
+`OPENAI_REASONING_EFFORT=low`를 사용합니다. 보고서 이미지 판독도 같은 모델을 사용합니다.
+GPT-6의 출력 상한과 사용량에는 추론 토큰이 포함됩니다. 제공자가 출력 한도로
 미완료 처리한 결과는 `ModelOutputLimitError`로 거부합니다.
 추론 설정은 모델 계열별로 분리되어 있습니다. `OPENAI_REASONING_EFFORT`는 GPT-6 Responses에,
 `AI_REASONING_EFFORT`는 GPT-5·o 계열 Chat Completions에만 적용됩니다. 서로의 별칭이나
 대체값이 아니며, 텍스트·VLM 호출마다 실제 선택한 모델을 기준으로 적용합니다.
-기존 `AI_REASONING_EFFORT=none` 설정을 유지해도 Luna의 기본 추론 `low`를 덮어쓰지 않습니다.
-추론 수준의 지원 여부는 선택한 제공자 모델에 따릅니다.
+Astra 호출의 기본 추론 수준은 `low`입니다. 소명 문장 유사도 계산은 별도의 임베딩 모델을 사용합니다.
 
 | 설정 | 기본값 | 의미 |
 |---|---|---|
-| `OPENAI_MODEL` | `gpt-4o-mini` | 공통 텍스트 모델 |
+| `OPENAI_MODEL` | `gpt-6.2-astra` | 공통 생성 모델 |
+| `AI_VLM_MODEL` | `OPENAI_MODEL`과 동일 | 보고서 이미지 판독 모델 |
 | `OPENAI_REASONING_EFFORT` | `low` | GPT-6 Responses 추론 수준 |
 | `AI_REASONING_EFFORT` | `none` | GPT-5·o 계열 Chat Completions의 기존 추론 수준 |
 | `AI_TIMEOUT_SECONDS` / `AI_MAX_RETRIES` | `30` / `0` | 호출 제한 시간·SDK 재시도 |
