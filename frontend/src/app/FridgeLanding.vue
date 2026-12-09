@@ -70,13 +70,24 @@ function playIntro(heroReady) {
   introOn.value = true
   Promise.race([Promise.all([wait(1700), heroReady]), wait(4200)]).then(() => {
     if (unmounted) return
+    // 글자 하나하나를 로고의 칸(셀·장·고) 가운데로 보낸다. 칸 위치는 로고 SVG(620×240) 기준이다.
     const word = intro.value.querySelector('.intro-word'), logo = page.value.querySelector('.nav .logo')
-    const a = word.getBoundingClientRect(), b = logo.getBoundingClientRect()
-    const sc = b.height * .62 / a.height // 로고 속 글자 크기에 맞춘다
-    word.style.transform = `translate(${b.left + b.width / 2 - a.left - a.width * sc / 2}px, ${b.top + b.height / 2 - a.top - a.height * sc / 2}px) scale(${sc})`
+    const L = logo.getBoundingClientRect(), fs = parseFloat(getComputedStyle(word).fontSize)
+    const cells = [126, 316, 496], sc = L.height * .46 / (fs * .8) // 로고 글자 높이 ≈ 로고 높이의 46%
+    word.querySelectorAll('b').forEach((ch, i) => {
+      const r = ch.getBoundingClientRect()
+      const dx = L.left + L.width * cells[i] / 620 - (r.left + r.width / 2), dy = L.top + L.height / 2 - (r.top + r.height / 2)
+      const to = `translate(${dx}px, ${dy}px) scale(${sc})`
+      // CSS 등장 애니메이션 위에 덮어 움직인다. 80%까지 날아가 앉고, 나머지 동안 로고와 겹치며 사라진다.
+      ch.animate([
+        { transform: 'none', opacity: 1, easing: 'cubic-bezier(.65,0,.25,1)' },
+        { transform: to, opacity: 1, offset: .8, easing: 'ease-out' },
+        { transform: to, opacity: 0 },
+      ], { duration: 1100, fill: 'forwards' })
+    })
     intro.value.classList.add('fly'); open()
-    setTimeout(() => { introOn.value = false }, 650)
-    setTimeout(() => intro.value?.remove(), 1000)
+    setTimeout(() => { introOn.value = false }, 750) // 글자가 거의 앉을 때 로고를 겹쳐 띄운다
+    setTimeout(() => intro.value?.remove(), 1300)
   })
   return gate
 }
@@ -94,21 +105,12 @@ function buildDecor() {
 }
 
 function watchScenes() {
-  // 화면에 들어온 장면: 글자를 밝히고 내비 문구를 타자기처럼 바꾼다
-  const tick = page.value.querySelector('#tick')
-  let typing
-  const type = text => {
-    clearInterval(typing)
-    if (reduce) { tick.textContent = text; return }
-    let n = 0; tick.textContent = ''
-    typing = setInterval(() => { tick.textContent = text.slice(0, ++n); if (n >= text.length) clearInterval(typing) }, 55)
-  }
+  // 화면에 들어온 장면의 글자를 밝힌다
   const io = new IntersectionObserver(entries => entries.forEach(e => {
     e.target.querySelectorAll('.reveal').forEach(r => r.classList.toggle('on', e.isIntersecting))
-    if (e.isIntersecting && tick.textContent !== e.target.dataset.name) type(e.target.dataset.name)
   }), { threshold: .45 })
   page.value.querySelectorAll('.scene').forEach(s => io.observe(s))
-  cleanups.push(() => { io.disconnect(); clearInterval(typing) })
+  cleanups.push(() => io.disconnect())
 }
 
 onMounted(async () => {
@@ -145,9 +147,7 @@ onUnmounted(() => {
   <div class="intro" ref="intro" aria-hidden="true"><div class="intro-word"><b data-ch="셀" style="--i:0">셀</b><b data-ch="장" style="--i:1">장</b><b data-ch="고" style="--i:2">고</b></div></div>
 
   <nav class="nav" aria-label="주 메뉴">
-    <img class="logo" src="/assets/sheetfridge-logo-transparent.svg?v=2" alt="셀장고" width="78" height="30">
-    <div class="ticker" aria-live="polite"><i>→</i><span id="tick">서비스 소개</span><span class="caret" aria-hidden="true"></span></div>
-    <a class="btn primary" href="#/login" @click.prevent="start">시작하기</a>
+    <img class="logo" src="/assets/sheetfridge-logo-transparent.svg?v=2" alt="셀장고" width="135" height="52">
   </nav>
 
   <main>
