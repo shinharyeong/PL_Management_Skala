@@ -90,16 +90,19 @@ class TrackExtractionError(ValueError):
     """모든 입력의 추출 결과를 확인하지 못해 추적 실행 전체를 실패시키는 계약 오류."""
 
 
-def _extract_track_items(settings: Settings, items: list[dict], *, max_tokens: int = 4000) -> dict[str, dict]:
+def _extract_track_items(settings: Settings, items: list[dict], *, max_tokens: int = 4000,
+                         retry_missing: bool = True) -> dict[str, dict]:
     """출력 한도로 잘린 배치만 분할하고 모든 입력 소명의 결과가 모여야 반환한다.
 
     Args: settings 모델 설정, items 추적 엔진이 전달한 최대 20개 소명의 ID·본문·기준월,
-        max_tokens 기본 4000이며 단일 항목의 길이 실패 재시도에만 내부적으로 8000을 사용한다.
+        max_tokens 기본 4000이며 단일 항목의 길이 실패 재시도에만 내부적으로 8000을 사용한다,
+        retry_missing 응답에서 빠진 ID를 한 번 다시 물을지(재시도 호출에서는 False).
     Returns: 입력 ID마다 정확히 하나의 완성된 추출 결과를 가진 사전.
-    Raises: ModelOutputLimitError: 한 항목도 출력 한도로 실패. TrackExtractionError: 입력·응답 ID 누락·중복·범위 불일치.
+    Raises: ModelOutputLimitError: 한 항목도 출력 한도로 실패. TrackExtractionError: 응답 ID 중복·입력 밖 ID·형식 오류,
+        또는 빠진 ID를 다시 물어도 빠짐.
         JSONDecodeError 또는 SDK 오류: 길이 이외의 모델 실패는 재시도하지 않는다.
     Side Effects: 모델 호출만 수행한다. 길이 실패 때만 절반씩 나누고 단일 항목은 8000으로 한 번만 재시도한다.
-        최대 3N-1회 호출하며 부분 결과·원문·ID를 저장하거나 로그로 남기지 않는다.
+        응답에서 일부 ID만 빠지면 빠진 항목만 한 번 더 묻는다. 부분 결과·원문·ID를 저장하거나 로그로 남기지 않는다.
     """
     if not items:
         return {}
@@ -113,19 +116,25 @@ def _extract_track_items(settings: Settings, items: list[dict], *, max_tokens: i
         if len(items) == 1:
             if max_tokens >= 8000:
                 raise
-            return _extract_track_items(settings, items, max_tokens=8000)
+            return _extract_track_items(settings, items, max_tokens=8000, retry_missing=retry_missing)
         middle = len(items) // 2
-        left = _extract_track_items(settings, items[:middle])
-        right = _extract_track_items(settings, items[middle:])
+        left = _extract_track_items(settings, items[:middle], retry_missing=retry_missing)
+        right = _extract_track_items(settings, items[middle:], retry_missing=retry_missing)
         return {**left, **right}
     rows = reply.data.get("items") if isinstance(reply.data, dict) else None
     if not isinstance(rows, list) or any(not isinstance(row, dict) or type(row.get("id")) not in (str, int)
                                        or row.get("claimType") not in tracking.CLAIM_TYPES for row in rows):
         raise TrackExtractionError("소명 추출 결과의 형식을 확인하지 못했습니다.")
     ids = [str(row["id"]) for row in rows]
-    if len(ids) != len(expected) or len(set(ids)) != len(ids) or set(ids) != set(expected):
+    if len(set(ids)) != len(ids) or not set(ids) <= set(expected):
         raise TrackExtractionError("모든 소명의 추출 결과를 확인하지 못했습니다.")
     by_id = {str(row["id"]): row for row in rows}
+    missing = [item for item in items if str(item["id"]) not in by_id]
+    if missing:
+        # 모델이 일부 ID를 빠뜨린 경우: 빠진 항목만 한 번 다시 묻는다. 다시 빠지면 실패한다(기본값으로 채우지 않음).
+        if not retry_missing:
+            raise TrackExtractionError("모든 소명의 추출 결과를 확인하지 못했습니다.")
+        by_id.update(_extract_track_items(settings, missing, retry_missing=False))
     return {identifier: by_id[identifier] for identifier in expected}
 
 
