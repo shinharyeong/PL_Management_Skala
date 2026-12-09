@@ -200,10 +200,12 @@ class StatelessRuntimeTests(unittest.TestCase):
         """
         value = Decimal("9007199254740993.123456")
         source = ast.parse((AI_ROOT / "app/pdf_structure/data_select.py").read_text())
+        helpers = {"_numbercards", "_block_bases", "_metric_in", "eok", "_won", "_retime_card_label", "_special_card", "_pct", "_ytd"}
         selected = [node for node in source.body if isinstance(node, ast.FunctionDef)
-                    and node.name in {"_numbercards", "_metric_in", "eok", "_won", "_retime_card_label", "_special_card", "_pct", "_ytd"}]
+                    and node.name in helpers]
         scope = {"re": __import__("re"), "Decimal": Decimal, "ROUND_HALF_UP": ROUND_HALF_UP, "METRIC_COL": {"매출": "revenue_won"},
                  "UNIT": SimpleNamespace(get=lambda: "억원"), "SCOPE_ORG": SimpleNamespace(get=lambda: None),
+                 "SCOPE_ORGS": SimpleNamespace(get=lambda: ()),
                  "UNIT_DIV": {"억원": Decimal(10) ** 8}, "UNIT_DIGITS": {"억원": "0.1"}, "COMPARE_WORDS": [],
                  "_bases": lambda *args: {"현재": value}, "CARD_METRIC": SimpleNamespace(get=lambda: None),
                  "_MONTH_LEAD": __import__("re").compile(r"^(\d{1,2})월"), "_YTD_LABEL": __import__("re").compile(r"1\s*~\s*(\d{1,2})월"), "_CMP_LABEL": __import__("re").compile(r"(전년 동월|전월|지난달|계획|추정)\s*대비")}
