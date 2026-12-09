@@ -2,7 +2,7 @@
 
 SKALA 플랫폼이 제공하는 EKS 공유 클러스터(`skala-pg`)에 팀 네임스페이스 `p1-2` 하나로 배포합니다. 진입은 플랫폼 공용 NGINX Ingress Controller(`public-nginx`), 이미지 저장소는 ECR, 배포는 **main에 push되면 GitHub Actions(`deploy.yml`)가 캠퍼스 PC의 self-hosted runner에서** 합니다. 보안 사후 조치로 이전 클러스터(`skala-2026`)가 삭제되고 2026-11-24에 새로 만들어졌습니다(Harbor → ECR). Namespace·쿼터·RDS·S3·도메인과 플랫폼 Secret(`rds-credentials`, `team-tls`)은 그대로 옮겨졌고, 팀이 만든 것은 다시 만들었습니다. 구성도는 [architecture.png](architecture.png)입니다.
 
-- **1차 배포(현재)**: frontend·backend·ai 세 파드. backend가 파서를 자식 프로세스로 실행하고, 업로드 원본은 backend PVC에 둡니다. 매니페스트는 [`k8s/`](../k8s), 절차는 아래 4절입니다.
+- **1차 배포(현재)**: frontend·backend·ai 세 파드. backend가 파서를 자식 프로세스로 실행하고, 업로드 원본 등 파일은 S3 팀 버킷에 둡니다(제출 양식만 PVC). 매니페스트는 [`k8s/`](../k8s), 절차는 아래 4절입니다.
 - **목표 구성(2차)**: 아래 2절 표처럼 RabbitMQ·parser-worker·db-mcp를 더하고 원본을 S3로 옮깁니다.
 
 > 비밀번호·키·토큰과 RDS 주소는 저장소에 넣지 않습니다(Secret과 팀 내부 문서). 팀 도메인, ECR 저장소 주소, Ingress의 캠퍼스 IP 허용 목록은 매니페스트에 필요해서 `k8s/`에 있습니다.
@@ -29,7 +29,7 @@ SKALA 플랫폼이 제공하는 EKS 공유 클러스터(`skala-pg`)에 팀 네�
 | 파드 | requests | limits | 비고 |
 | --- | --- | --- | --- |
 | frontend | 50m / 64Mi | 200m / 128Mi | nginx 8080(비루트) |
-| backend | 500m / 1.5Gi | 1.5 / 2Gi | 파서 포함 이미지, PVC `backend-data` 5Gi를 `/data`에. 볼륨이 한 파드에만 붙으므로 Recreate로 교체 |
+| backend | 500m / 1.5Gi | 1.5 / 2Gi | 파서 포함 이미지, 파일은 S3(ServiceAccount `s3-access`). 제출 양식용 PVC `backend-data` 5Gi를 `/data`에. 볼륨이 한 파드에만 붙으므로 Recreate로 교체 |
 | ai | 200m / 512Mi | 1 / 1Gi | 클러스터 내부 전용(`http://ai:8000`). 조회 DB는 팀 DB의 `ai` 스키마(`AI_DATABASE_URL`) |
 | goal-agent | 100m / 256Mi | 1 / 768Mi | P&L Agent. Ingress `goal-agent`가 `/pl-agent/…`를 앞부분을 떼고 전달(18700). backend 조회 API만 부르고 DB 직접 접근 없음. 세션·대화는 메모리(×1). `OPENAI_API_KEY`만 `app-secrets`에서 받음 |
 
@@ -121,7 +121,7 @@ PL_Management_Skala/
 - 여러 팀이 같이 쓰는 인스턴스이고 팀 DB 계정이 하나 주어집니다.
 - 제출본, 버전, 소명, master, 자료 틀, 알림을 저장합니다.
 - backend와 parser-worker는 팀 계정을 씁니다. db-mcp는 보고서용 뷰(`report` 스키마의 `fact`·`v_op`·`gap`·`explanation`·`dim_version`·`dim_org`, 마이그레이션 `V20261124_1500__report_views.sql`)에만 SELECT 권한이 있는 읽기 전용 역할을 씁니다. SELECT 이외의 구문, 실행 시간, 행 수는 db-mcp가 실행 전에 한 번 더 검사합니다.
-- 원본 파일의 메타데이터는 `stored_object`, 파일 자체는 1차 배포에서 backend PVC(`/data/storage`)에 둡니다. S3 `uploads/` 연결은 2차 과제입니다.
+- 원본 파일의 메타데이터는 `stored_object`, 파일 자체는 S3 팀 버킷에 같은 키(`uploads/…`, `drafts/…`, `masters/…`, `results/…`)로 둡니다. backend가 ServiceAccount `s3-access`(IRSA)로 접근합니다. PVC에 있던 파일은 `k8s/jobs/storage-to-s3.yaml`로 옮깁니다.
 - 팀 계정 동시 연결은 50개까지라 backend 연결 풀을 5로 둡니다(`application-prod.yml`). 접속 값은 플랫폼 Secret `rds-credentials`(`SPRING_DATASOURCE_URL`, `DATABASE_URL`, `PGHOST`·`PGPORT`·`PGDATABASE`·`PGUSER`·`PGPASSWORD`·`PGSSLMODE`)에서 받습니다. backend는 `PGUSER`·`PGPASSWORD`를 Spring 이름으로 넘겨받습니다(`k8s/backend.yaml`).
 - 공용 인스턴스라 자동 스냅샷으로 팀별 복원이 안 됩니다. 발표 전 등 중요한 시점에는 `pg_dump`로 직접 백업합니다(플랫폼 가이드 "백업과 복원").
 
@@ -151,6 +151,6 @@ PL_Management_Skala/
 | --- | --- |
 | DB 읽기 전용 역할 | 팀 계정으로 역할을 만들 수 있는지. 안 되면 운영 측에 요청하고, 그래도 안 되면 NFR-SEC-004를 db-mcp 검사 기준으로 수정 |
 | 파서 분리(2차) | 1차는 backend가 파서를 자식 프로세스로 실행하고 DB 작업 큐를 씀. parser-worker 분리와 RabbitMQ 전환 작업 필요 |
-| 원본 S3 전환(2차) | `LocalFileStorage`(PVC)를 S3로 바꾸는 작업. 버킷 `skala-2026-finalproj-p1-2`와 `s3-access`·`s3-config`는 새 클러스터에도 있다. 옮기면 클러스터를 다시 만들어도 파일이 남는다 |
+| 제출 양식 S3 이전 | 파일 저장은 S3로 옮겼다(`STORAGE_PROVIDER=s3`). 제출 양식(`/data/templates`)만 PVC에 남아 있어, 이것까지 옮기면 PVC와 Recreate 교체를 없앨 수 있다 |
 | SSE | 대화 편집을 스트리밍으로 보내면 Ingress에 `proxy-buffering: "off"` 주석 추가(`proxy-read-timeout`은 120초로 이미 있음) |
 | 자료 렌더링 | 차트·표 이미지 생성을 브라우저에서 할지 서버에서 할지 결정 |

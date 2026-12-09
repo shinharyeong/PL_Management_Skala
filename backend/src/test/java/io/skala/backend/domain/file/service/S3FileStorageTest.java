@@ -40,4 +40,10 @@ class S3FileStorageTest {
             assertThatThrownBy(()->storage.open(StoredObject.create("missing.xlsx","application/test",1,"hash"))).isInstanceOf(BusinessException.class);
         }
     }
+
+    /** 운영 파드는 IRSA로 자격 증명을 받는다. 기본 자격 증명 체인이 웹 ID 토큰을 쓰려면 sts 모듈이 클래스패스에 있어야 한다. */
+    @Test void webIdentityCredentialsAreAvailableForIrsa() {
+        assertThatCode(() -> Class.forName("software.amazon.awssdk.services.sts.StsClient")).doesNotThrowAnyException();
+        assertThatCode(() -> Class.forName("software.amazon.awssdk.services.sts.internal.StsWebIdentityCredentialsProviderFactory")).doesNotThrowAnyException();
+    }
 }

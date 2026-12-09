@@ -1,0 +1,45 @@
+# PVC backend-data의 /data/storage 파일을 S3 팀 버킷에 같은 키로 복사한다(PVC → S3 전환 때 한 번).
+# object key 규칙이 LocalFileStorage·S3FileStorage에서 같아서 stored_object는 고치지 않는다.
+# 평소 배포(kustomization.yaml)에는 넣지 않는다. 개인 kubectl로 실행한다:
+#   kubectl -n p1-2 scale deploy/backend --replicas=0      # 복사 중 새 파일이 생기지 않게
+#   kubectl -n p1-2 apply -f k8s/jobs/storage-to-s3.yaml
+#   kubectl -n p1-2 wait --for=condition=complete job/storage-to-s3 --timeout=15m && kubectl -n p1-2 logs job/storage-to-s3
+# 그다음 S3 설정이 들어간 backend를 배포한다. 다시 실행해도 같은 파일은 건너뛴다(sync).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: storage-to-s3
+  namespace: p1-2
+  labels: { app.kubernetes.io/part-of: pl-management }
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600   # 팀 권한으로 Job을 지울 수 없어 쿠버네티스가 지우게 한다
+  template:
+    spec:
+      restartPolicy: Never
+      serviceAccountName: s3-access
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001 }   # backend와 같은 사용자(파일 소유자)
+      containers:
+        - name: sync
+          image: public.ecr.aws/aws-cli/aws-cli:2.22.35
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              local_count=$(find /data/storage -type f ! -name '*.tmp' | wc -l)
+              aws s3 sync /data/storage/ "s3://$S3_BUCKET/" --exclude '*.tmp' --only-show-errors
+              s3_count=$(aws s3 ls "s3://$S3_BUCKET/" --recursive | grep -v '_check/' | wc -l)
+              echo "local=$local_count s3=$s3_count"
+              [ "$s3_count" -ge "$local_count" ]
+          env:
+            - { name: HOME, value: /tmp }
+          envFrom:
+            - configMapRef: { name: s3-config }   # S3_BUCKET, AWS_REGION
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          volumeMounts: [{ name: data, mountPath: /data, readOnly: true }]
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: backend-data, readOnly: true }
