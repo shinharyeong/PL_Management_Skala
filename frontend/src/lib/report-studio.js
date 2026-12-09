@@ -174,9 +174,12 @@ export function scopeNeeded(block) {
   return false
 }
 
-/** 지금 고른 조직 코드들. 서버 계약의 필드 이름이 종류마다 달라도(표 scope_orgs·차트 scope·숫자카드 scope_org 단일값) 배열 하나로 다룬다. */
+/** 지금 고른 조직 코드와 기존 단일 조직 카드의 저장값을 같은 형식으로 읽는다.
+ * Args: block 보고서 블록. Returns: 선택한 조직 코드 배열. Raises: 없음. Side Effects: 없음. */
 export function scopeOf(block) {
-  return (block.kind === 'chart' ? block.scope : block.kind === 'numbercard' ? [block.scope_org].filter(Boolean) : block.scope_orgs) || []
+  if (block.kind === 'chart') return block.scope || []
+  if (Array.isArray(block.scope_orgs)) return block.scope_orgs
+  return block.kind === 'numbercard' && block.scope_org ? [block.scope_org] : []
 }
 
 /** 조직 코드 하나를 고르거나 뺐을 때의 다음 선택 목록. single 은 새로 고르면 이전 선택을 대체하고, max_count 가 있으면 상한을 넘겨 고를 수 없다. */
