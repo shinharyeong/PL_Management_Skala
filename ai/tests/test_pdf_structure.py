@@ -1218,7 +1218,7 @@ def test_subtotal_and_total_are_sums_of_org_rows_and_no_data_when_any_part_is_mi
     D.SCOPE_ORGS.set(["F10"])
     try:
         rows, _ = _fill(monkeypatch, sp)
-        assert all(c["text"] == "데이터 없음" for c in rows[-1][1:])                          # 범위 필터가 걸리면 합계는 만들지 않는다
+        assert [c["text"] for c in rows[-1][1:]] == ["8.6", "9.0", "+0.4", "2.0", "2.4", "+0.4", "데이터 없음"]
     finally:
         D.SCOPE_ORGS.set([])
 
