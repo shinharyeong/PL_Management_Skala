@@ -151,7 +151,7 @@ def interpret(con: db.Conn, question: str, *, version: str | None = None) -> Int
     unit_words = sorted(set(GENERIC_UNIT_WORDS) | set(_name_prefixes(orgs)), key=len, reverse=True)
     sm = re.search(r"(?:" + "|".join(SELF_PRONOUNS) + r")\s*(?:" + "|".join(re.escape(w) for w in unit_words) + ")", q)
     it.by_org = bool(GROUP_ALL.search(q))
-    if not it.orgs and sm and not it.by_org:                                # (a) 누구인지 알 수 없는 지칭
+    if not it.orgs and sm:                                                  # (a) 누구인지 알 수 없는 지칭('우리 사업부 팀별'도 범위부터 묻는다)
         it.clarify = {"question": "어느 조직을 말씀하시나요? 이름으로 고르거나 직접 입력하세요.", "options": list(dict.fromkeys(n for _, n in orgs)), "slot": "org", "replace": sm.group(0)}
         return it
     # 지표(메트릭)

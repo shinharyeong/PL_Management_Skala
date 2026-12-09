@@ -203,7 +203,7 @@ def allowed_numbers(columns: list[str], rows: list[tuple], question: str, interp
             for x in {v, abs(v)}:
                 ok.add(str(int(x)) if x == int(x) else str(x))
                 if money:
-                    ok |= {str(_eok(x)), str(_eok2(x)), str(_eok_cut(x)), eok_text(x), str(_eok(x).quantize(Decimal(1), rounding=ROUND_HALF_UP))}
+                    ok |= {str(_eok(x)), str(_eok2(x)), str(_eok_cut(x)), str(_eok(x).quantize(Decimal(1), rounding=ROUND_HALF_UP))}
                 else:
                     ok |= {str(round(Decimal(str(x)), 1)), str(round(Decimal(str(x)), 2))}
         for r in rows:
