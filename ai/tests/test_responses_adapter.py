@@ -1,4 +1,4 @@
-"""Luna 전송의 함수 왕복·이미지·추론 상태·길이 제한을 무네트워크로 검사한다."""
+"""GPT-6 전송의 함수 왕복·이미지·추론 상태·길이 제한을 무네트워크로 검사한다."""
 from copy import deepcopy
 from types import SimpleNamespace
 import unittest
@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 
-from app.config import Settings
+from app.config import Settings, get_settings
 from app.services import llm, openai_client
 from app.services.responses_adapter import response_input, response_message
 
@@ -77,8 +77,8 @@ class ResponsesAdapterTests(unittest.TestCase):
         self.assertEqual(answer.usage_metadata["output_tokens"], 30)
         self.assertEqual(answer.response_metadata["reasoning_tokens"], 10)
 
-    def test_luna_json_and_image_input_use_responses_contract(self):
-        """기존 이미지·JSON 호출도 같은 SDK 생성 경로로 유지한다.
+    def test_astra_default_json_and_image_input_use_responses_contract(self):
+        """기본 Astra 설정에서 이미지·JSON 호출의 Responses 계약을 확인한다.
 
         Args: 없음. Returns: 없음. Raises: AssertionError. Side Effects: 외부 요청 대체.
         """
@@ -86,10 +86,14 @@ class ResponsesAdapterTests(unittest.TestCase):
         client = SimpleNamespace(responses=SimpleNamespace(create=create))
         content = [{"type": "text", "text": "Return JSON."},
                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA", "detail": "high"}}]
-        with patch.object(openai_client, "make_client", return_value=client):
-            result = llm.ask_json(Settings(openai_model="gpt-6-luna", ai_reasoning_effort="medium"),
-                                  "Return JSON.", content, max_tokens=1000)
+        env = {"AI_ENV_FILE": "/nonexistent", "OPENAI_MODEL": "", "OPENAI_REASONING_EFFORT": "low",
+               "AI_REASONING_EFFORT": "medium"}
+        with patch.dict("os.environ", env), patch.object(openai_client, "make_client", return_value=client):
+            settings = get_settings()
+            result = llm.ask_json(settings, "Return JSON.", content, max_tokens=1000)
         self.assertTrue(result.data["ok"])
+        self.assertEqual(Settings().openai_model, "gpt-6.2-astra")
+        self.assertEqual(create.call_args.kwargs["model"], Settings().openai_model)
         self.assertEqual(create.call_args.kwargs["reasoning"], {"effort": "low"})
         self.assertEqual(create.call_args.kwargs["text"], {"format": {"type": "json_object"}})
         self.assertEqual(create.call_args.kwargs["input"][1]["content"][1]["type"], "input_image")

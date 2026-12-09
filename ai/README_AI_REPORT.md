@@ -13,7 +13,7 @@ PDF/PNG/JPG 보고서 한 장을 올리면 구성을 읽어 **보고서 틀**로
 ## 켜는 법
 ```
 cd ai
-AI_PDF_DEV=1 AI_VLM_MODEL=gpt-4o AI_TIMEOUT_SECONDS=120 AI_DAILY_CALL_LIMIT=1000000 \
+AI_PDF_DEV=1 AI_VLM_MODEL=gpt-6.2-astra AI_TIMEOUT_SECONDS=120 AI_DAILY_CALL_LIMIT=1000000 \
   python3.11 -m uvicorn app.main:app --port 8000
 ```
 - 화면: 보고서 기능은 셀장고 프론트(`frontend/`의 보고서 생성 Agent)에서 쓴다. 확인용 데모 화면(`ai/demo/ai_report_studio.html`)은 2026-12-08 삭제했다.

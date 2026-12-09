@@ -15,7 +15,7 @@ GitHub 필수 리뷰가 없거나 실행기가 대기 중이면 배포 완료로
 ## 모델 설정과 요청 시간
 
 - AI는 기존 `app-secrets`에서 `OPENAI_API_KEY`와 `REPORT_AI_TOKEN`을 읽는다. 실제 키는 Git·이미지·명령 인자·로그에 포함하지 않는다. 설정 확인에서는 값 대신 존재 여부만 출력한다.
-- `k8s/ai.yaml`에서 모델 `gpt-5.6-sol`, Chat Completions reasoning `none`(`AI_REASONING_EFFORT`), 조회 스키마 `report`를 명시한다. `k8s/goal-agent.yaml`은 같은 모델과 Responses reasoning `low`(`OPENAI_REASONING_EFFORT`)를 사용한다. 공용 AI 모델은 헬퍼·보고서·인사이트에 함께 적용된다. 사용자 요청으로 해제한 일일 호출 제한은 현재 구현의 정수 한도 `2147483647`로 반영한다. 실행 한 건의 도구·모델 호출 및 시간 제한은 별도로 유지한다.
+- `k8s/ai.yaml`과 `k8s/goal-agent.yaml`은 생성 모델 `gpt-6.2-astra`와 Responses 추론 수준 `low`를 지정한다. 공용 AI의 모델은 헬퍼·보고서·소명 추적에 적용되며, 보고서 이미지 판독도 같은 모델을 사용한다. 조회 스키마는 `report`, 일일 호출 한도는 `2147483647`이다. 실행당 도구·모델 호출과 시간 제한은 별도로 관리한다.
 - 2026-12-07에는 사용자가 명시적으로 승인한 모델 변경만 공용 `ai`·`goal-agent` Deployment의 환경변수에 적용했다. 모델 전환 때 이미지·업무 데이터는 변경하지 않았다. 이후 배포 전에 같은 매니페스트 변경을 배포 브랜치에 포함해야 이전 모델로 되돌아가지 않는다.
 - Agent 기본 실행 제한은 180초, backend의 AI 응답 대기는 240초다. 공용 Ingress와 frontend nginx의 응답 대기는 모두 300초로 두어 프록시가 먼저 504를 반환하지 않게 한다.
 - Secret을 갱신해도 기존 Pod 환경은 자동 갱신되지 않는다. 새 이미지 rollout 후 키 존재·선택 모델·내부 인증·실제 응답을 다시 확인한다.
