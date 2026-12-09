@@ -18,10 +18,10 @@ from ..services.numeric import amount_precision
 from ..services.key_messages import FORBIDDEN, numbers_in
 from . import schema
 
-SQL_VERSION, TEXT_VERSION = "chat-sql-v6", "chat-text-v2"
+SQL_VERSION, TEXT_VERSION = "chat-sql-v6", "chat-text-v3"
 SQL_SYSTEM = ("너는 재무 데이터 조회용 PostgreSQL SQL 작성 보조다. 아래 구조와 규칙만 따른다. 데이터 값은 모른다(질문과 해석된 값만 받는다). 숫자를 지어내지 않는다.\n\n"
               + schema.SCHEMA_DOC + "\n\n" + schema.RULES + "\n\n" + schema.EXAMPLES)
-TEXT_SYSTEM = ("너는 재무 조회 결과를 설명하는 보조다. 주어진 결과 행만 사용해 보고서체 1~3문장으로 쓴다. 숫자는 결과에 있는 값이나 억원 환산만 쓴다. 억원 환산은 소수 둘째 자리까지(셋째 자리부터 버림) 쓰고 천 단위 쉼표를 붙인다(예: 10,482.29억원). "
+TEXT_SYSTEM = ("너는 재무 조회 결과를 설명하는 보조다. 주어진 결과 행만 사용해 보고서체 1~3문장으로 쓴다. 숫자는 결과에 있는 값이나 억원 환산만 쓴다. 억원 환산은 소수 둘째 자리까지(셋째 자리부터 버림) 쓰고 천 단위 쉼표를 붙인다(예: 10,482.29억원). 0.01억원 미만이면 억원 대신 원 단위로 쓴다(예: -400,000원). "
                "영문 열 이름(revenue_won 등)은 쓰지 않고 한국어 이름(매출·영업비용·영업이익·계획·실적·차이)으로 쓴다. "
                "새 숫자, 원인, 추측, 전망을 쓰지 않는다. 결과가 0행이면 '해당 데이터가 없습니다.'라고만 쓴다. "
                '출력은 JSON {"text": "..."} 만.')
@@ -164,6 +164,15 @@ def eok_text(v) -> str:
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 
+def money_text(v) -> str:
+    """설명 문장용 금액: 억원 표기(eok_text), 0.01억원 미만은 '0억원'이 되지 않게 원 단위로 쓴다(예: -400,000원)."""
+    won = Decimal(str(v))
+    if abs(won) / Decimal(10) ** 8 >= Decimal("0.01"):
+        return f"{eok_text(won)}억원"
+    text = format(won, ",f")
+    return (text.rstrip("0").rstrip(".") if "." in text else text) + "원"
+
+
 @amount_precision()
 def allowed_numbers(columns: list[str], rows: list[tuple], question: str, interp_values: dict, row_count: int) -> set[str]:
     """설명에 허용할 숫자를 조회 결과와 명시된 문맥에서 구성한다.
@@ -280,8 +289,8 @@ def template_text(columns: list[str], rows: list[tuple], row_count: int, truncat
     for i in won_cols:
         vals = [r[i] for r in rows if isinstance(r[i], (int, float, Decimal))]
         if vals:
-            parts.append(f"{label(columns[i])} 합계는 {eok_text(sum(vals))}억원입니다.")
+            parts.append(f"{label(columns[i])} 합계는 {money_text(sum(vals))}입니다.")
     text_i = next((i for i, c in enumerate(columns) if not c.endswith("_won") and isinstance(rows[0][i], str)), None)
     if won_cols and text_i is not None and isinstance(rows[0][won_cols[0]], (int, float, Decimal)):
-        parts.append(f"첫 행은 {rows[0][text_i]} {label(columns[won_cols[0]])} {eok_text(rows[0][won_cols[0]])}억원입니다.")
+        parts.append(f"첫 행은 {rows[0][text_i]} {label(columns[won_cols[0]])} {money_text(rows[0][won_cols[0]])}입니다.")
     return " ".join(parts)

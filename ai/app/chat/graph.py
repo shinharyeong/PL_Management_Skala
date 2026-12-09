@@ -24,7 +24,9 @@ from . import db, followup, interpret, memory, nl2sql, quick, sqlguard
 GUARD_STEP_CODES = ("EMPTY", "MULTI_OR_SEMICOLON", "COMMENT", "NOT_SELECT", "FORBIDDEN_KEYWORD", "RECURSIVE", "TABLE_NOT_ALLOWED",
                     "NO_VERSION_FILTER", "VERSION_LITERAL", "NO_MONTH_FILTER")
 # 여러 달을 함께 보라는 말. 이런 말이 없으면 한 달(기준 월 또는 질문의 월)만 본다
-SPAN_WORDS = re.compile(r"(추이|월별|달별|매월|매달|누계|누적|연간|올해|작년|전년|지난해|분기|상반기|하반기|전체\s*기간|지금까지|그동안|언제|몇\s*월|\d+\s*월\s*(부터|~|-))")
+SPAN_WORDS = re.compile(r"(추이|월별|달별|매월|매달|누계|누적|연간|올해|작년|전년|지난해|분기|상반기|하반기|전체\s*기간|지금까지|그동안|언제|몇\s*월|\d+\s*월\s*(부터|~|-)"
+                        r"|\d{4}\s*년(?!\s*\d{1,2}\s*월)|(연|년)도\s*별|\d+\s*개월|(두|세|네|석|넉)\s*달|최근\s*\d+|ytd"
+                        r"|\d{1,2}\s*월.*\d{1,2}\s*월)", re.I)
 MONTH_TABLES = re.compile(r"\b(fact|v_op|gap)\b", re.I)
 MONTH_FILTER = re.compile(r"\bmonth\s*(=|<|>|in\b|between\b)|:base_month\b", re.I)
 

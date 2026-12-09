@@ -199,6 +199,66 @@ def test_explanation_uses_korean_labels_and_display_rule_amounts():
     assert nl2sql.validate_text("사업부1의 total_revenue_won은 10,482.29억원입니다.", allowed)[0].startswith("COLUMN_NAME:total_revenue_won")
 
 
+@pytest.mark.parametrize("question", ["2025년 매출 합계", "연도별 매출", "년도별 영업이익", "최근 3개월 매출", "3월과 4월 매출 비교",
+                                      "YTD 영업이익", "ytd 매출", "1분기 매출", "올해 매출", "최근 두 달 매출"])
+def test_period_questions_are_not_forced_to_one_month(question):
+    """PR #215 리뷰: 연간·여러 달을 묻는 표현이면 월 조건 없는 SQL 을 막지 않는다(막으면 기준 월 한 달치로 바뀌어 답이 나간다).
+
+    Args: question 여러 달을 묻는 질문. Returns: 없음. Raises: AssertionError: 한 달 질문으로 잘못 봄. Side Effects: 없음.
+    """
+    from app.chat.graph import month_filter_issue
+    year_sql = "SELECT SUM(revenue_won) AS revenue_won FROM v_op WHERE version = :version AND year = :base_year AND scenario = :scn"
+    assert month_filter_issue(question, year_sql) is None
+
+
+@pytest.mark.parametrize("question", ["2026년 10월 매출", "조직별 영업이익 높은 순", "10월 매출", "최근 매출"])
+def test_one_month_questions_still_need_a_month_filter(question):
+    """연도 뒤에 월이 붙은 질문('2026년 10월')이나 기간 말이 없는 질문은 계속 한 달로 본다.
+
+    Args: question 한 달을 묻는 질문. Returns: 없음. Raises: AssertionError: 월 조건 없는 SQL 을 통과시킴. Side Effects: 없음.
+    """
+    from app.chat.graph import month_filter_issue
+    year_sql = "SELECT SUM(revenue_won) AS revenue_won FROM v_op WHERE version = :version AND year = :base_year AND scenario = :scn"
+    assert month_filter_issue(question, year_sql) is not None
+
+
+def test_tiny_amounts_are_written_in_won_not_zero_eok():
+    """PR #215 리뷰: 0.01억원 미만 금액은 '-0억원'이 아니라 원 단위로 쓴다(P&L Agent 와 같은 규칙).
+
+    Args: 없음. Returns: 없음. Raises: AssertionError: 0억원 표기 또는 검증 거부. Side Effects: 없음.
+    """
+    from decimal import Decimal
+    from app.chat import nl2sql
+    assert nl2sql.money_text(Decimal("-400000.000000")) == "-400,000원"
+    assert nl2sql.money_text(Decimal("1048229075000")) == "10,482.29억원"
+    assert nl2sql.money_text(Decimal("1000000")) == "0.01억원"                       # 0.01억원부터는 억원
+    text = nl2sql.template_text(["org_name", "diff_won"], [("사업부1", Decimal("-400000"))], 1, False)
+    assert "-400,000원" in text and "억원" not in text
+    allowed = nl2sql.allowed_numbers(["org_name", "diff_won"], [("사업부1", Decimal("-400000"))], "10월 차이", {}, 1)
+    assert nl2sql.validate_text("사업부1 차이는 -400,000원입니다.", allowed) == []
+
+
+def test_whole_division_total_and_plan_to_plan_comparison_keep_their_meaning():
+    """PR #215 리뷰: '전체 사업부'는 전사 합계로, '지난달 대비 계획 변화'는 계획끼리 비교로 읽는다.
+
+    Args: 없음. Returns: 없음. Raises: AssertionError: 조직별로 나누거나 실적 대비 계획으로 바꿈.
+    Side Effects: 테스트 스키마만 읽는다.
+    """
+    from app.chat.interpret import interpret
+    seed()
+    con = db.open_writer()
+    try:
+        whole = interpret(con, "11월 전체 사업부 매출")
+        assert not whole.by_org and whole.scope_all
+        assert interpret(con, "11월 사업부별 매출").by_org and interpret(con, "11월 각 사업부 매출").by_org
+        plan = interpret(con, "11월 매출 지난달 대비 계획 변화")
+        assert plan.scenario == "PLAN" and not plan.vs_plan
+        gap = interpret(con, "11월 매출 계획 대비 차이")
+        assert gap.scenario == "ACTUAL" and gap.vs_plan
+    finally:
+        con.close()
+
+
 # ------------------------------------------------------------------ 2. 대화 기억
 def first_turn(ai, cid="c1"):
     c = ai({"sql": OP_SQL}, TEXT)
