@@ -30,7 +30,7 @@ from .workforce import simulate_workforce
 from .workforce_baseline import attach_workforce_baseline, load_workforce_baselines, resolve_workforce_baseline
 from .workforce_profit import attach_workforce_profit, validate_workforce_comparison
 from .workforce_chat import validate_workforce_context
-from .workflow import WorkflowClient, prepare_action, public_context, verify_prepared, verify_action_response
+from .workflow import WorkflowClient, prepare_action, public_context, verify_prepared, verify_action_response, workflow_write_requested
 from .request_center import request_overview, request_public, prepare_request, verify_request, verify_request_response
 
 
@@ -357,6 +357,7 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
             if me.get("role") not in ALLOWED_ROLES or not isinstance(upstream_user, dict) or str(upstream_user.get("id")) != session["actor"]["id"]:
                 await discard_session(sid)
                 raise problem(403, "PLANNER_REQUIRED", "경영기획팀 권한이 필요합니다.")
+            session["actor"]["role"] = me["role"]
             session["checked"] = time.monotonic()
         return session
 
@@ -1130,10 +1131,11 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
             analysis.pop("busy", None)
         tasks.pop(run["id"], None)
 
-    async def execute_run(session: dict, analysis: dict, run: dict, message: str):
+    async def execute_run(session: dict, analysis: dict, run: dict, message: str, actor_role: str) -> None:
         """요청을 백그라운드에서 실행하고 같은 검토안에 원자적으로 반영한다.
 
-        Args: session 소유자, analysis 실행 대상, run 진행 결과, message 요청.
+        Args: session 소유자, analysis 실행 대상, run 진행 결과, message 요청,
+            actor_role 작업 시작 시 서버에서 확인한 역할.
         Returns: 없음.
         Raises: CancelledError: 로그아웃·서버 종료 취소.
         Side Effects: 실제 LangGraph/읽기 API 실행과 메모리 revision 증가.
@@ -1142,7 +1144,7 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
         try:
             working = deepcopy(analysis)
             working.update(answer=None, answerEvidenceIds=[], answerFacts=[], missingInformation=[], decisionBrief=None)
-            await Agent(cfg, client(session), working, run, provider).execute(message)
+            await Agent(cfg, client(session), working, run, provider, actor_role=actor_role).execute(message)
         except asyncio.CancelledError:
             run.update(status="FAILED", phase="DONE", error="로그아웃 또는 서버 종료로 실행을 취소했습니다.")
             raise
@@ -1178,6 +1180,14 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
             raise problem(422, "EMPTY_REQUEST", "검토할 요청을 입력해 주세요.")
         if payload.focusSignalId and payload.selectedExplanation:
             raise problem(422, "CONFLICTING_FOCUS", "소명 추적과 관제 소명 중 한 가지 대상을 선택해 주세요.")
+        actor_role = session["actor"]["role"]
+        if analysis.get("mode") == "PNL_QUERY" and workflow_write_requested(payload.message, analysis):
+            actor = await workflow_actor(request, session, client(session))
+            analysis = get_analysis(session, identifier, payload.expectedRevision)
+            actor_role = actor["role"]
+            read_only_workflow = actor_role == "EXECUTIVE"
+        else:
+            read_only_workflow = False
         focus = focus_signal_context(analysis["evidence"], analysis["basis"], payload.focusSignalId) if payload.focusSignalId else {}
         if payload.selectedExplanation:
             focus["selectedExplanation"] = payload.selectedExplanation.model_dump()
@@ -1185,7 +1195,7 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
             if analysis.get("mode") != "PNL_QUERY":
                 raise problem(422, "WORKFORCE_CONTEXT_UNAVAILABLE", "인력 대화 문맥은 손익 조회 화면에서만 사용할 수 있습니다.")
             focus["workforceContext"] = validate_workforce_context(payload.workforceContext)
-        if not cfg.api_key and provider is None:
+        if not cfg.api_key and provider is None and not read_only_workflow:
             raise problem(503, "MODEL_NOT_CONFIGURED", "서버의 OPENAI_API_KEY를 설정해 주세요. 계산·조회는 사용할 수 있습니다.")
         if len(tasks) >= 4 or len(session["runs"]) >= 60:
             raise problem(429, "RUN_CAPACITY", "진행 중인 실행 또는 세션 기록이 많습니다. 완료 후 다시 시도해 주세요.")
@@ -1197,7 +1207,7 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
                "preserveWorkspace": payload.preserveWorkspace, "usage": {"inputTokens": 0, "outputTokens": 0}, **focus}
         session["runs"][rid] = run
         analysis["busy"] = rid
-        task = asyncio.create_task(execute_run(session, analysis, run, payload.message.strip()))
+        task = asyncio.create_task(execute_run(session, analysis, run, payload.message.strip(), actor_role))
         tasks[rid] = task
         task.add_done_callback(partial(run_finished, session=session, analysis=analysis, run=run))
         return {"id": rid, "status": "QUEUED"}

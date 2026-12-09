@@ -144,10 +144,10 @@ class ControlledAgent:
         self.gate, self.started, self.cancelled = asyncio.Event(), asyncio.Event(), asyncio.Event()
         self.fail_init = False
 
-    def __call__(self, config, client, analysis: dict, run: dict, provider=None):
+    def __call__(self, config, client, analysis: dict, run: dict, provider=None, *, actor_role: str | None = None):
         """Agent 생성 시점 장애 또는 실행 객체를 제공한다.
 
-        Args: config 설정, client 대역, analysis 작업 사본, run 상태, provider 미사용.
+        Args: config 설정, client 대역, analysis 작업 사본, run 상태, provider 미사용, actor_role 실행의 인증 역할.
         Returns: 실행 대역. Raises: RuntimeError: 선택한 초기화 장애.
         Side Effects: 현재 테스트 실행의 메모리 참조 설정.
         """

@@ -124,6 +124,42 @@ export function filterEvidence(items, query) {
 }
 
 /**
+ * 답변에 인용된 월별 조회의 확정본·금액·소명 상태를 근거 표로 표시한다.
+ * Args: evidence(검증된 월별 도구 관찰).
+ * Returns: 같은 출처의 월별 영업이익 근거 HTML 또는 빈 문자열.
+ * Raises: 없음. Side Effects: 없음. 금액 재계산·추가 조회를 수행하지 않는다.
+ */
+function timelineEvidenceMarkup(evidence) {
+  const data = evidence.data, basis = data?.basis, params = evidence.source?.params;
+  if (evidence.tool !== 'monthly_timeline' || !basis || data.period !== 'MONTHLY_SERIES' || data.unit !== 'KRW'
+    || typeof basis.id !== 'string' || !Number.isInteger(basis.year) || !Number.isInteger(basis.month)
+    || !Array.isArray(data.months) || !params || params.masterId !== basis.id || params.year !== basis.year) return '';
+  const states = { NO_CONFIRMED_MASTER: '확정본 없음', AFTER_BASIS: '기준월 이후', UNAVAILABLE: '조회 미확인' };
+  const rows = [];
+  for (const month of data.months) {
+    if (!Number.isInteger(month?.month) || month.month < 1 || month.month > 12) continue;
+    const source = month.planSource;
+    const sameScope = month.month <= basis.month && month.basis?.year === basis.year && month.basis.month === month.month
+      && (month.month !== basis.month || month.basis.id === basis.id)
+      && source?.year === basis.year && source.fromMonth === month.month && source.toMonth === month.month;
+    if (month.status !== 'AVAILABLE' || !sameScope) {
+      rows.push(`<tr><th scope="row">${month.month}월</th><td colspan="4">${states[month.status] || states.UNAVAILABLE}</td></tr>`);
+      continue;
+    }
+    const values = ['planWon', 'actualWon', 'gapWon'].map(key => {
+      const value = month.company?.[key];
+      return `<td class="num">${typeof value === 'string' && /^-?\d+(?:\.\d+)?$/.test(value) ? escapeHtml(value) : '미확인'}</td>`;
+    }).join('');
+    rows.push(`<tr><th scope="row">${month.month}월</th><td>${escapeHtml(month.basis.label || month.basis.id)}${source.label ? `<br>${escapeHtml(source.label)}` : ''}</td>${values}</tr>`);
+  }
+  if (!rows.length) return '';
+  const scope = data.explanationScope;
+  const explanation = scope?.status === 'AVAILABLE' && Number.isSafeInteger(scope.acceptedCount) && scope.acceptedCount >= 0
+    ? `기준월 수락 소명 ${scope.acceptedCount}건` : '기준월 수락 소명 조회 미확인';
+  return `<div class="evidence-table-wrap"><table class="evidence-facts"><caption>월별 영업이익 · 원</caption><thead><tr><th scope="col">월</th><th scope="col">확정본 · 계획 출처</th><th scope="col">계획</th><th scope="col">실적</th><th scope="col">차이</th></tr></thead><tbody>${rows.join('')}</tbody></table></div><p class="server-note">${explanation}</p>`;
+}
+
+/**
  * 조회 근거를 수치·소명 원문과 상세 출처 순으로 구성한다.
  * Args: items(서버 evidence 배열), query(선택한 조직·지표·원문 검색어).
  * Returns: 이스케이프된 근거 카드 HTML.
@@ -146,9 +182,11 @@ export function evidenceCards(items, query = '') {
       for (const quote of quotes) if ([quote.organizationName, quote.text].join(' ').toLocaleLowerCase('ko-KR').includes(needle)) matchingQuotes.push(quote);
       facts = matchingFacts; quotes = matchingQuotes;
     }
-    const factSummary = evidenceFacts(facts.slice(0, 6));
+    const timelineSummary = needle ? '' : timelineEvidenceMarkup(evidence);
+    const factSummary = timelineSummary || evidenceFacts(facts.slice(0, 6));
     const quoteSummary = evidenceQuotes(quotes.slice(0, 2));
-    html += `<section class="source-card"><div class="source-top"><div><h3>${escapeHtml(label)}</h3><p>${escapeHtml(evidence.capturedAt || '')}</p></div><span class="source-count">수치 ${facts.length} · 원문 ${quotes.length}</span></div>${factSummary}${quoteSummary}${!factSummary && !quoteSummary ? '<p class="server-note">이 자료에는 표시용 수치·소명 원문이 없습니다. 조회 조건과 원본을 확인하세요.</p>' : ''}${facts.length > 6 || quotes.length > 2 ? `<details class="evidence-more"><summary>이 자료의 수치·소명 모두 보기</summary>${evidenceFacts(facts.slice(6))}${evidenceQuotes(quotes.slice(2))}</details>` : ''}<details class="evidence-source"><summary>조회 조건과 원본 데이터</summary><dl><dt>조회 출처</dt><dd class="report-evidence-link">${escapeHtml(path || '서버 도구 관찰')}</dd><dt>조회 조건</dt><dd>${escapeHtml(params || '해당 없음')}</dd></dl><pre class="evidence-raw">${escapeHtml(content)}</pre></details></section>`;
+    const moreFacts = timelineSummary ? facts : facts.slice(6);
+    html += `<section class="source-card"><div class="source-top"><div><h3>${escapeHtml(label)}</h3><p>${escapeHtml(evidence.capturedAt || '')}</p></div><span class="source-count">수치 ${facts.length} · 원문 ${quotes.length}</span></div>${factSummary}${quoteSummary}${!factSummary && !quoteSummary ? '<p class="server-note">이 자료에는 표시용 수치·소명 원문이 없습니다. 조회 조건과 원본을 확인하세요.</p>' : ''}${moreFacts.length || quotes.length > 2 ? `<details class="evidence-more"><summary>이 자료의 수치·소명 모두 보기</summary>${evidenceFacts(moreFacts)}${evidenceQuotes(quotes.slice(2))}</details>` : ''}<details class="evidence-source"><summary>조회 조건과 원본 데이터</summary><dl><dt>조회 출처</dt><dd class="report-evidence-link">${escapeHtml(path || '서버 도구 관찰')}</dd><dt>조회 조건</dt><dd>${escapeHtml(params || '해당 없음')}</dd></dl><pre class="evidence-raw">${escapeHtml(content)}</pre></details></section>`;
   }
   return html;
 }

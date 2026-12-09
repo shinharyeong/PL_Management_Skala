@@ -386,6 +386,23 @@ class WorkforceProvider:
 class WorkforceGraphTests(unittest.IsolatedAsyncioTestCase):
     """UI 초안이 이어지는 실제 LangGraph 실행과 모드별 도구 범위를 확인한다."""
 
+    async def test_golden_workforce_missing_event_month_has_explicit_input_status(self) -> None:
+        """모델이 누락 안내를 생략해도 서버가 적용 월 입력 필요를 표시한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 적용 월·완료 상태 오표기.
+        Side Effects: 합성 모델과 현재 초안 메모리만 사용한다.
+        """
+        analysis, run, business = fixture()
+        run["workforceContext"] = workforce_context()
+        cases = [{"id": "scenario-a", "events": [{"type": "HIRE", "count": 10, "month": None}]},
+                 {"id": "scenario-b", "events": [{"type": "HIRE", "count": 20, "month": None}]}]
+        await Agent(Config(), business, analysis, run, WorkforceProvider(patch(scenarioUpdates=cases))).execute("채용 10명과 20명을 비교해줘.")
+        self.assertEqual(run["status"], "PARTIAL")
+        self.assertIn("입퇴사 반영 월을 입력해 주세요.", run["answer"])
+        self.assertEqual(analysis["missingInformation"], ["입퇴사 반영 월을 입력해 주세요."])
+        self.assertEqual(analysis["workspaceSelection"]["workforcePatch"]["scenarioUpdates"], cases)
+        business.query.assert_not_awaited()
+
     async def test_continuous_turns_use_fresh_revision_and_preserve_selected_scenario(self) -> None:
         """채용 인원·인건비 증감·월·보기 변경이 각 최신 초안과 같은 시나리오에 연결된다.
 

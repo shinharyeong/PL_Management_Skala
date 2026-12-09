@@ -1537,6 +1537,24 @@ test('관계에서 고른 조직은 차이·소명·질문 문맥에 이어지�
   assert.equal(h.calls.length, 2);
 });
 
+/**
+ * 기준본을 고르기 전에는 사업 숫자를 불러오지 않고 선택 안내를 표시한다.
+ * Args: 없음. Returns: Promise<void>. Raises: AssertionError 안내·조회 경계 위반.
+ * Side Effects: 메모리 화면에서만 질문을 제출한다.
+ */
+test('확정본 미선택 질문은 선택 안내를 표시하고 조회하지 않는다', async function chooseFinancialBasisBeforeChat() {
+  const h = harness();
+  h.app.state.actor = { id: '1', role: 'PLANNER' };
+  const input = h.document.getElementById('intentInput');
+  input.value = '이번 달 영업이익 보여줘';
+  h.document.emit('submit', h.document.getElementById('intentForm'));
+  await nextTurn();
+  assert.match(h.document.getElementById('connectionMessage').textContent, /확정 기준본을 선택/);
+  assert.equal(input.value, '이번 달 영업이익 보여줘');
+  assert.equal(h.app.state.run, null);
+  assert.deepEqual(h.calls, []);
+});
+
 test('오른쪽 채팅 제출은 홈에서 선택한 조직을 보내고 선택 상세를 유지한다', async () => {
   const h = harness(); preparePnlHome(h);
   await clickPnlHome(h, 'data-pnl-relation', 'organizations'); await clickPnlHome(h, 'data-pnl-organization', '7');

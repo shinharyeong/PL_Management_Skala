@@ -91,3 +91,29 @@ function compactEvidenceKeepsSources() {
   assert.deepEqual(evidence, before);
 }
 test('화면 수치는 정수로 보여주고 소명 원문·서버 원값은 그대로 남긴다', compactEvidenceKeepsSources);
+
+/**
+ * 선택 기준의 정확한 월별 금액과 버전 및 소명 조회 상태를 확인한다.
+ * Args: 없음. Returns: 없음.
+ * Raises: AssertionError 월·버전·금액·소명 상태가 근거와 다르거나 잘못된 범위가 표시될 때.
+ * Side Effects: 메모리 마크업만 검증한다.
+ */
+function timelineEvidenceKeepsBasisAndUnavailableReason() {
+  const basis = { id: '1', year: 2026, month: 11, label: '11월 이전 확정본' };
+  const evidence = { tool: 'monthly_timeline', label: '월별 손익',
+    source: { path: '/api/dashboard/timeline', params: { masterId: '1', year: 2026 } },
+    data: { basis, period: 'MONTHLY_SERIES', unit: 'KRW', explanationScope: { status: 'UNAVAILABLE', acceptedCount: null }, months: [
+      { month: 11, status: 'AVAILABLE', basis, planSource: { year: 2026, fromMonth: 11, toMonth: 11, label: '승인 계획' },
+        company: { planWon: '2030000000', actualWon: '1610000000.25', gapWon: '-419999999.75' } },
+      { month: 12, status: 'AFTER_BASIS' },
+    ] } };
+  const visible = evidenceCards([evidence]).split('<details class="evidence-source">')[0];
+  assert.match(visible, /11월 이전 확정본<br>승인 계획/);
+  assert.match(visible, /2030000000.*1610000000\.25.*-419999999\.75/);
+  assert.match(visible, /12월.*기준월 이후/);
+  assert.match(visible, /기준월 수락 소명 조회 미확인/);
+  assert.doesNotMatch(visible, /수락 소명 0건/);
+  evidence.data.months[0].basis = { ...basis, id: '2', label: '다른 확정본' };
+  assert.doesNotMatch(evidenceCards([evidence]).split('<details class="evidence-source">')[0], /다른 확정본|1610000000/);
+}
+test('월별 채팅 근거에 선택 확정본과 원 단위 금액을 표시하고 다른 버전은 가린다', timelineEvidenceKeepsBasisAndUnavailableReason);
