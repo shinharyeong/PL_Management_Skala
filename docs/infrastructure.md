@@ -2,7 +2,7 @@
 
 SKALA 플랫폼이 제공하는 EKS 공유 클러스터(`skala-pg`)에 팀 네임스페이스 `p1-2` 하나로 배포합니다. 진입은 플랫폼 공용 NGINX Ingress Controller(`public-nginx`), 이미지 저장소는 ECR, 배포는 **main에 push되면 GitHub Actions(`deploy.yml`)가 캠퍼스 PC의 self-hosted runner에서** 합니다. 보안 사후 조치로 이전 클러스터(`skala-2026`)가 삭제되고 2026-11-24에 새로 만들어졌습니다(Harbor → ECR). Namespace·쿼터·RDS·S3·도메인과 플랫폼 Secret(`rds-credentials`, `team-tls`)은 그대로 옮겨졌고, 팀이 만든 것은 다시 만들었습니다. 구성도는 [architecture.png](architecture.png)입니다.
 
-- **1차 배포(현재)**: frontend·backend·ai 세 파드. backend가 파서를 자식 프로세스로 실행하고, 업로드 원본 등 파일은 S3 팀 버킷에 둡니다(제출 양식만 PVC). 매니페스트는 [`k8s/`](../k8s), 절차는 아래 4절입니다.
+- **1차 배포(현재)**: frontend·backend·ai 세 파드. backend가 파서를 자식 프로세스로 실행하고, 업로드 원본 등 파일은 제출 양식까지 모두 S3 팀 버킷에 둡니다. 매니페스트는 [`k8s/`](../k8s), 절차는 아래 4절입니다.
 - **목표 구성(2차)**: 아래 2절 표처럼 RabbitMQ·parser-worker·db-mcp를 더하고 원본을 S3로 옮깁니다.
 
 > 비밀번호·키·토큰과 RDS 주소는 저장소에 넣지 않습니다(Secret과 팀 내부 문서). 팀 도메인, ECR 저장소 주소, Ingress의 캠퍼스 IP 허용 목록은 매니페스트에 필요해서 `k8s/`에 있습니다.
@@ -29,7 +29,7 @@ SKALA 플랫폼이 제공하는 EKS 공유 클러스터(`skala-pg`)에 팀 네�
 | 파드 | requests | limits | 비고 |
 | --- | --- | --- | --- |
 | frontend | 50m / 64Mi | 200m / 128Mi | nginx 8080(비루트) |
-| backend | 500m / 1.5Gi | 1.5 / 2Gi | 파서 포함 이미지, 파일은 S3(ServiceAccount `s3-access`). 제출 양식용 PVC `backend-data` 5Gi를 `/data`에. 볼륨이 한 파드에만 붙으므로 Recreate로 교체 |
+| backend | 500m / 1.5Gi | 1.5 / 2Gi | 파서 포함 이미지, 파일·제출 양식은 S3(ServiceAccount `s3-access`, 양식 키 `templates/submission-template.xlsb`). 볼륨이 없어 RollingUpdate로 중단 없이 교체 |
 | ai | 200m / 512Mi | 1 / 1Gi | 클러스터 내부 전용(`http://ai:8000`). 조회 DB는 팀 DB의 `ai` 스키마(`AI_DATABASE_URL`) |
 | goal-agent | 100m / 256Mi | 1 / 768Mi | P&L Agent. Ingress `goal-agent`가 `/pl-agent/…`를 앞부분을 떼고 전달(18700). backend 조회 API만 부르고 DB 직접 접근 없음. 세션·대화는 메모리(×1). `OPENAI_API_KEY`만 `app-secrets`에서 받음 |
 
@@ -95,7 +95,7 @@ PL_Management_Skala/
 ├── k8s/                        # kubectl apply -k 로 배포하는 매니페스트(Kustomize)
 │   ├── kustomization.yaml      # 이미지 태그는 자리표시(<서비스>-main). deploy.yml이 임시 복사본에서 커밋 해시로 바꿔 적용
 │   ├── backend.yaml  ai.yaml  frontend.yaml  ingress.yaml
-│   ├── once/                   # 개인 kubectl로 한 번만 적용: PVC backend-data, NetworkPolicy(Actions Role 권한 밖)
+│   ├── once/                   # 개인 kubectl로 한 번만 적용: PVC backend-data(예전 파일·되돌리기용, backend는 안 씀), NetworkPolicy(Actions Role 권한 밖)
 │   └── jobs/seed-demo.yaml     # 체험 계정 시드 Job(deploy.yml을 seed=true로 수동 실행할 때)
 ├── docs/
 └── scripts/                    # deploy.sh(빌드 없이 태그로 적용)·seed-demo.sh·upload-template.sh, 로컬 개발·검증 스크립트
@@ -151,6 +151,6 @@ PL_Management_Skala/
 | --- | --- |
 | DB 읽기 전용 역할 | 팀 계정으로 역할을 만들 수 있는지. 안 되면 운영 측에 요청하고, 그래도 안 되면 NFR-SEC-004를 db-mcp 검사 기준으로 수정 |
 | 파서 분리(2차) | 1차는 backend가 파서를 자식 프로세스로 실행하고 DB 작업 큐를 씀. parser-worker 분리와 RabbitMQ 전환 작업 필요 |
-| 제출 양식 S3 이전 | 파일 저장은 S3로 옮겼다(`STORAGE_PROVIDER=s3`). 제출 양식(`/data/templates`)만 PVC에 남아 있어, 이것까지 옮기면 PVC와 Recreate 교체를 없앨 수 있다 |
+| PVC `backend-data` 정리 | 파일과 제출 양식을 모두 S3로 옮겨 backend는 PVC를 쓰지 않는다. 되돌릴 일이 없다고 판단되면 개인 kubectl로 PVC를 지운다(양식을 바꿀 때는 `aws s3 cp 파일 s3://$S3_BUCKET/templates/submission-template.xlsb`) |
 | SSE | 대화 편집을 스트리밍으로 보내면 Ingress에 `proxy-buffering: "off"` 주석 추가(`proxy-read-timeout`은 120초로 이미 있음) |
 | 자료 렌더링 | 차트·표 이미지 생성을 브라우저에서 할지 서버에서 할지 결정 |
