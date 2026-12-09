@@ -15,15 +15,15 @@ function inlineFixture(key) {
   ] }, editor: { key, scenarioId: 'b', eventId: 'exit-b', values: { baselineHeadcount: '300', annualCostPerPersonWon: '9,150', moneyUnit: 'manwon', count: '20', type: 'EXIT', month: '9', ratePercent: '5' }, error: '' } };
 }
 
-test('인력 채팅은 설정·보기 키워드와 보조 예시를 제공하고 직접 전송하지 않는다', () => {
-  const html = workforceChatMarkup({ draft: { baselineMode: 'mock' } });
-  for (const key of ['baseline', 'cost-setting', 'events', 'month', 'pay-rate', 'cost', 'headcount', 'profit', 'overview']) {
+test('직접 입력을 시작한 대화의 세부 설정에서 필요한 키워드를 다시 열 수 있다', () => {
+  const html = workforceChatMarkup({ entryMode: 'manual', ...inlineFixture('cost-setting') });
+  assert.match(html, /<details class="workforce-chat-more"><summary>세부 설정과 보기/);
+  for (const key of ['baseline', 'cost-setting', 'events', 'month', 'pay-rate', 'cost', 'headcount', 'profit', 'allocation']) {
     assert.ok(html.includes(`data-workforce-chat="${key}"`));
   }
   assert.match(html, />설정<\/span>/);
   assert.match(html, />보기<\/span>/);
   assert.match(html, /목업 기준/);
-  assert.match(html, /입력 필요/);
   assert.match(html, /<details class="workforce-chat-examples"><summary>/);
   assert.match(html, /data-workforce-prompt="1인당 연간 인건비를 9,150만원으로 바꿔줘"/);
   assert.match(html, /data-workforce-prompt="기준 연간 총인건비를 4,000억원으로 설정해줘"/);
@@ -37,7 +37,9 @@ test('선택한 설정 키워드는 실제 입력을 표시하고 예시는 접�
   assert.match(html, /data-workforce-inline-field="ratePercent" aria-label="전체 인건비 조정률" value="5"/);
   assert.match(html, /<details class="workforce-chat-examples"><summary>인상률 채팅 예시/);
   assert.match(html, /data-workforce-prompt="시나리오 A에 7월부터 인건비 5% 인상을 반영해줘"/);
-  assert.doesNotMatch(html, /data-workforce-prompt="기준 인원을|data-workforce-prompt="1인당/);
+  const contextualExamples = html.match(/<details class="workforce-chat-examples">([\s\S]*?)<\/details>/)?.[1];
+  assert.ok(contextualExamples);
+  assert.doesNotMatch(contextualExamples, /data-workforce-prompt="기준 인원을|data-workforce-prompt="1인당/);
   assert.match(workforceChatMarkup({ focus: 'cost' }), /data-workforce-chat="cost" aria-pressed="true"/);
   assert.doesNotMatch(workforceChatMarkup({ focus: 'cost' }), /<details[^>]* open/);
 });
@@ -186,36 +188,54 @@ test('운영 조건은 연간 총 M/M와 순증 비용 한도를 직접 편집�
   assert.match(empty, /data-workforce-inline-field="maxAdditionalCostWon"[^>]*value=""/);
 });
 
-test('채팅 첫 화면은 현재 운영안과 핵심 동작 네 개를 보여 주고 나머지 설정은 접는다', () => {
+test('채팅 첫 화면은 예시와 직접 입력만 열어 두고 계산 결과나 편집을 먼저 내보이지 않는다', () => {
   const html = workforceChatMarkup({ ...inlineFixture('overview'), editor: null });
-  assert.match(html, /현재 운영안<\/span><strong>시나리오 B<\/strong>/);
-  const primary = html.match(/<div class="workforce-chat-primary"[^>]*>(.*?)<\/div>/s)?.[1];
-  assert.ok(primary);
-  assert.equal((primary.match(/<button\b/g) || []).length, 4);
-  for (const key of ['events', 'cost', 'profit', 'decision']) assert.ok(primary.includes(`data-workforce-chat="${key}"`));
-  assert.match(html, /<details class="workforce-chat-more"><summary>기준·세부 조건/);
-  assert.match(html, /<p class="workforce-chat-next"><span>다음<\/span>/);
-  assert.doesNotMatch(primary, /baseline|pay-rate|cost-setting|headcount/);
-  assert.match(workforceChatMarkup(inlineFixture('baseline')), /<details class="workforce-chat-more" open>/);
-  assert.match(workforceChatMarkup(inlineFixture('headcount')), /<details class="workforce-chat-more" open>/);
+  assert.match(html, /data-workforce-entry="examples">예시로 시작/);
+  assert.match(html, /data-workforce-entry="manual">내 조건 입력/);
+  assert.equal((html.match(/<button\b/g) || []).length, 2);
+  assert.doesNotMatch(html, /<details|data-workforce-chat|시나리오 B|비교 결과 보기/);
 });
 
-test('직접 입력 후에는 선택한 계산안의 추가 인건비만 간결하게 보여 주고 상태가 바뀌면 숨긴다', () => {
+/**
+ * 고정 가정 실행과 복사할 질문 문장, 예시 보고서의 조건을 검사한다.
+ * Args: 없음. Returns: 없음. Raises: AssertionError 단계·실행 잠금·보고서·복원 동작 오류.
+ * Side Effects: 메모리에서 마크업만 렌더한다.
+ */
+test('인력비 검토는 독립 단계와 직접 입력 예시 문장, 예시 결과 보고서를 표시한다', function exampleSequenceUsesFixedSteps() {
+  const markup = workforceChatMarkup({ entryMode: 'examples' });
+  const sequence = markup.match(/<details id="workforceQuestionSequence" class="workforce-question-sequence" open>([\s\S]*?)<\/details>/)?.[1];
+  assert.ok(sequence);
+  assert.deepEqual([...sequence.matchAll(/data-workforce-example-step="([^"]+)"/g)].map(match => match[1]), ['1', '2', '3', '4']);
+  assert.doesNotMatch(sequence, /data-workforce-prompt/);
+  const prompts = sequence.match(/<summary>채팅으로 입력할 예시 문장<\/summary><ol>([\s\S]*?)<\/ol>/)?.[1];
+  assert.match(prompts, /30명.*6천만 원.*입퇴사 없이/);
+  assert.match(prompts, /1월.*4명.*5명.*2월.*6명/);
+  assert.match(prompts, /현행 유지안.*2월 3명 채용안.*두 안 모두.*4명.*5명.*6명 배치를 유지/);
+  assert.match(prompts, /380 M\/M.*2억 원/);
+  assert.doesNotMatch(sequence, /data-workforce-open-report/);
+  assert.match(workforceChatMarkup({ entryMode: 'examples', examplesOpen: false }), /id="workforceQuestionSequence" class="workforce-question-sequence">/);
+  const result = { kind: 'WORKFORCE_SIMULATION', scenarios: [{}] };
+  const ready = workforceChatMarkup({ examplesOpen: true, exampleActive: true, result });
+  assert.match(ready, /id="workforceQuestionSequence" class="workforce-question-sequence" open/);
+  assert.match(ready, /data-workforce-open-report><strong>비교 보고서 열기/);
+  assert.match(ready, /data-workforce-entry="manual">내 조건으로 돌아가기/);
+  assert.doesNotMatch(workforceChatMarkup({ examplesOpen: true, result }), /data-workforce-open-report|내 조건으로 돌아가기/);
+  const busy = workforceChatMarkup({ examplesOpen: true, exampleActive: true, busy: true, result });
+  assert.equal([...busy.matchAll(/data-workforce-example-step="[1-4]" disabled/g)].length, 4);
+  assert.match(busy, /data-workforce-open-report disabled/);
+});
+
+test('직접 입력 후에는 같은 비교로 안내하고 선택안의 금액을 다시 표시하지 않는다', () => {
   const props = inlineFixture('cost');
   props.result = { kind: 'WORKFORCE_SIMULATION', scenarios: [
     { id: 'a', name: '결과 A', deltaCostWon: '99900000000' },
     { id: 'b', name: '결과 B', deltaCostWon: '2100000000.125' },
   ] };
   const html = workforceChatMarkup(props);
-  assert.match(html, /선택안 · 연간 추가 인건비/);
-  assert.match(html, /title="\+2,100,000,000.125원">\+21.00000000125/);
-  assert.match(html, />결과 보기 ↗<\/button>/);
-  assert.doesNotMatch(html, /999,000|99900000000/);
-  for (const extra of [{ busy: true }, { error: '적용월을 확인해 주세요.' }, { selectedScenarioId: 'missing' }, { selectedScenarioId: '' }]) {
-    assert.doesNotMatch(workforceChatMarkup({ ...props, ...extra }), /class="workforce-chat-result"/);
-  }
-  props.result.scenarios.push(structuredClone(props.result.scenarios[1]));
-  assert.doesNotMatch(workforceChatMarkup(props), /class="workforce-chat-result"/);
+  assert.match(html, /data-workforce-chat="overview">비교 결과 보기/);
+  assert.match(html, /2개 시나리오를 비교합니다/);
+  assert.doesNotMatch(html, /999,000|99900000000|2100000000|2,100,000,000|선택안 · 연간 추가 인건비/);
+  assert.match(workforceChatMarkup({ ...props, busy: true }), /data-workforce-chat="overview" disabled>비교 결과 보기/);
 });
 
 test('편집 취소는 정상·작성 중·오류 상태의 편집기 하단에 항상 있고 계산 중에만 잠긴다', () => {

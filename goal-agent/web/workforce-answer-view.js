@@ -75,7 +75,8 @@ function receiptSource(draft, result, baselineContext) {
  * Returns: 원값을 보존한 조건 목록 HTML. Raises: 없음. Side Effects: 없음. 결측 인원·월을 채우지 않는다.
  */
 function receiptConditions(scenario, complete) {
-  const events = Array.isArray(scenario?.events) ? scenario.events : [];
+  const events = Array.isArray(scenario?.events) ? scenario.events.filter(event => !Array.isArray(scenario.allocations)
+    || ['month', 'count', 'annualCostPerPersonWon', 'oneTimeCostPerPersonWon', 'hireType'].some(key => String(event?.[key] ?? '').trim())) : [];
   const conditions = events.map(event => {
     const month = String(event?.month ?? '').trim(), count = String(event?.count ?? '').trim();
     const hire = { NEW_GRAD: '신입 채용', EXPERIENCED: '경력 채용', CONTRACT: '계약 채용' }[event?.hireType] || '채용';
@@ -91,6 +92,23 @@ function receiptConditions(scenario, complete) {
   if (!conditions.length) conditions.push(scenario && Array.isArray(scenario.events) ? '현재 인원 유지' : '변경할 운영안과 조건을 선택해 주세요.');
   const list = conditions.map(value => `<li>${esc(value)}</li>`);
   return `<section class="wfa-conditions"><h4>${complete ? '반영한 조건' : '입력한 조건'}</h4><ul>${list.slice(0, 3).join('')}</ul>${list.length > 3 ? `<details><summary>나머지 조건 ${list.length - 3}개</summary><ul>${list.slice(3).join('')}</ul></details>` : ''}</section>`;
+}
+
+/**
+ * 실제 계산 결과의 선택 월 배치와 전체 인건비를 짧게 표시한다.
+ * Args: scenario(선택 계산안), selectedMonth(대화에서 선택한 월).
+ * Returns: 가용·배치·미배치·부족과 월 전체 인건비 HTML 또는 빈 문자열.
+ * Raises: 없음. Side Effects: 없음. 급여나 운영안을 다시 계산하지 않는다.
+ */
+function receiptAllocation(scenario, selectedMonth) {
+  const rows = scenario?.allocation?.months;
+  if (!Array.isArray(rows)) return '';
+  const month = rows.find(row => row.month === selectedMonth) || rows.find(row => row.assignments?.length);
+  if (!month) return '';
+  const cost = scenario.months?.find(row => row.month === month.month);
+  return `<section class="wfa-allocation" aria-label="업무 배치 요약"><strong>${month.month}월 업무 배치</strong>
+    <p>가용 ${receiptQuantity(month.headcount, '명')} · 배치 ${receiptQuantity(month.assignedManMonths, '명')} · 미배치 ${receiptQuantity(month.unassignedManMonths, '명')}${month.overallocatedManMonths ? ` · 부족 ${receiptQuantity(month.overallocatedManMonths, '명')}` : ''}</p>
+    <p>${month.month}월 전체 인건비 ${receiptMoney(cost?.costWon)}</p></section>`;
 }
 
 /**
@@ -147,11 +165,11 @@ function receiptInterpretation(interpretation) {
 
 /**
  * 대화로 적용한 입력과 계산 결과를 같은 답변 안에서 단계별로 표시한다.
- * Args: draft/result/baselineContext(그때의 스냅샷), selectedScenarioId(선택안), status(pending/ready/needs-input/error/applied), error/notice(상태 설명), interpretation(원문), actionsDisabled(과거 답변 동작 잠금).
- * Returns: 조건→서버 효과→비교→다음 행동의 답변 HTML. status 미지정은 입력 필요이며 ready에서만 수치를 표시한다.
+ * Args: draft/result/baselineContext(그때의 스냅샷), selectedScenarioId(선택안), selectedMonth(선택 월), status(대화 결과 상태), error/notice(상태 설명), interpretation(원문), actionsDisabled(과거 답변 동작 잠금), detailOpen(상세 펼침 유지 여부).
+ * Returns: 결과 열기와 접힌 계산 상세 또는 현재 입력 안내 HTML. ready에서만 수치를 표시한다.
  * Raises: 없음. Side Effects: 없음. 이전 result가 있어도 대기·입력 필요·실패를 완료로 바꾸지 않으며 초안과 결과 일치는 호출자가 보장한다.
  */
-export function workforceAnswerMarkup({ draft, result, baselineContext = {}, selectedScenarioId = '', status = 'needs-input', error = '', notice = '', interpretation = '', actionsDisabled = false } = {}) {
+export function workforceAnswerMarkup({ draft, result, baselineContext = {}, selectedScenarioId = '', selectedMonth = 0, status = 'needs-input', error = '', notice = '', interpretation = '', actionsDisabled = false, detailOpen = false } = {}) {
   let state = Object.hasOwn(STATES, status) ? status : 'needs-input';
   const ready = state === 'ready' ? checkedReceiptResult(result, selectedScenarioId, draft) : null;
   if (state === 'ready' && !ready) state = 'error';
@@ -161,5 +179,14 @@ export function workforceAnswerMarkup({ draft, result, baselineContext = {}, sel
   const message = state === 'error' ? error || '현재 조건의 계산 결과를 확인하지 못했습니다. 조건을 확인해 다시 계산해 주세요.'
     : state === 'needs-input' && error ? error : notice || (state === 'pending' ? '입력한 조건으로 인건비와 투입량을 계산하고 있습니다.'
       : state === 'needs-input' ? '필요한 값을 입력하면 결과를 계산합니다.' : state === 'applied' ? '입력 조건을 반영했습니다. 계산을 완료하면 결과가 표시됩니다.' : '');
-  return `<article class="workforce-answer" data-workforce-answer-state="${state}" aria-label="인력 시뮬레이션 결과"><header><div><span class="wfa-status"${state === 'error' ? ' role="alert"' : ' role="status"'}>${STATES[state]}</span><h3>${esc(selected?.name || selectedDraft?.name || '인력 시뮬레이션')}</h3></div><span class="wfa-source">${esc(receiptSource(draft, ready ? result : null, baselineContext))}</span></header>${message ? `<p class="wfa-message">${esc(message)}</p>` : ''}${receiptConditions(scenario, Boolean(ready))}${ready ? `${receiptBaseline(result)}${receiptMetrics(selected)}${receiptComparison(result, selected.id, disabled)}${receiptMonths(selected)}` : ''}<div class="wfa-next"><button type="button" data-workforce-chat="events"${locked}>조건 변경</button>${ready ? `<button type="button" data-workforce-chat="profit"${locked}>손익 연결</button><button type="button" data-workforce-chat="decision"${locked}>비교 보기</button><button type="button" data-workforce-open-report${locked}>보고서</button>` : `<button type="button" data-workforce-chat="baseline"${locked}>인력 기준 확인</button>`}</div>${receiptInterpretation(interpretation)}</article>`;
+  const conditions = receiptConditions(scenario, Boolean(ready));
+  const actions = `<div class="wfa-next"><button type="button" data-workforce-chat="events"${locked}>조건 변경</button><button type="button" data-workforce-chat="allocation"${locked}>업무 배치</button>${ready ? `<button type="button" data-workforce-chat="profit"${locked}>손익 연결</button><button type="button" data-workforce-chat="decision"${locked}>조건 판단</button><button type="button" data-workforce-open-report${locked}>보고서</button>` : `<button type="button" data-workforce-chat="baseline"${locked}>인력 기준 확인</button>`}</div>`;
+  const explanation = receiptInterpretation(interpretation);
+  const body = ready
+    ? `<button class="wfa-brief-link" type="button" data-workforce-chat="overview"${locked}>비교 결과 보기 <span aria-hidden="true">↗</span></button>
+      <details class="wfa-calculation-details"${detailOpen ? ' open' : ''}><summary>입력 조건과 계산 상세</summary>
+      <h3>${esc(selected.name)}</h3>${conditions}${receiptAllocation(selected, selectedMonth)}${receiptBaseline(result)}
+      ${receiptMetrics(selected)}${receiptComparison(result, selected.id, disabled)}${receiptMonths(selected)}${actions}${explanation}</details>`
+    : conditions + actions + explanation;
+  return `<article class="workforce-answer" data-workforce-answer-state="${state}" aria-label="인력 시뮬레이션 결과"><header><div><span class="wfa-status"${state === 'error' ? ' role="alert"' : ' role="status"'}>${STATES[state]}</span><h3>${ready ? '인력비 비교' : esc(selectedDraft?.name || '인력 시뮬레이션')}</h3></div><span class="wfa-source">${esc(receiptSource(draft, ready ? result : null, baselineContext))}</span></header>${message ? `<p class="wfa-message">${esc(message)}</p>` : ''}${body}</article>`;
 }

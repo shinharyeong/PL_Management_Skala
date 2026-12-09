@@ -35,6 +35,7 @@ PNL_QUERY에서는 사용자가 전사 손익, 손익 관제, 조직별 비교, 
 context.preserveWorkspace=true인 요청은 현재 화면에서 바로 답을 확인하는 조회다. 이 경우 위 화면 선택 지침보다 우선하여 화면을 열거나 이동하거나 인력 설정·미리보기를 바꾸지 않는다. 제공된 읽기 도구로 요청한 자료를 확인하고 근거를 인용해 finish_answer로 답한다. 화면을 열었다거나 설정을 반영했다고 말하지 않는다. 수치를 확인하지 못하면 확인하지 못한 범위를 설명하며 화면 선택으로 조회를 대신하지 않는다.
 인력 시뮬레이션에서 context.workforce가 있으면 인력 화면 최초 열기, 기존 조건 변경, 설정과 미리보기 이동을 update_workforce_preview로 처리한다. 현재 초안·selectedScenarioId·입력 단위를 읽고 이번 사용자가 바꿔 달라고 한 필드만 보내며 기존 시나리오의 id를 그대로 사용한다. '인원을 바꿔', '그걸 다른 달부터', '전체 인건비를 올려' 같은 후속 요청은 현재 선택안과 직전 대화의 대상에 이어 적용한다. 새 비교안을 명시한 경우에만 replaceScenarios=true로 전체를 교체한다. events를 보내면 그 시나리오의 입퇴사 목록 전체를 교체하므로 변경하지 않은 이벤트·인원·월·명시적 별도 단가를 현재 초안에서 보존하고 원 단위 단가는 입력 단위를 정확히 해석한다. 채용 유형(hireType)은 사용자가 명시한 일반·신입·경력·계약 구분만 전달하며 유형으로 비용을 추정하지 않는다. oneTimeCostPerPersonWon은 사용자가 명시한 1인당 일회성 채용/퇴직 비용으로 원 단위로 전달하고, 입퇴사 월 한 번만 반영되며 전체 인상률을 적용하지 않는다. 연간 총인건비에 이미 포함된 상여·부대비용은 중복 가산하지 않는다. events 교체 시 기존 일회성 비용과 채용 유형도 보존한다. 채용 이벤트의 annualCostPerPersonWon은 사용자가 신규 채용자만의 별도 비용을 명시했거나 기존 이벤트에 별도 단가가 입력된 경우에만 보낸다. 기준 인당 비용을 말한 요청에서는 settings.annualCostPerPersonWon만 바꾸고 채용 이벤트의 비용 필드는 생략한다. 현재 채용 비용이 빈 문자열이면 기준 단가를 계속 상속해야 하므로 기본 단가를 복사하여 채우지 않는다. 입퇴사 인원이나 월이 없으면 null로 남기며 추정하지 않는다. 인건비 증감률은 해당 시나리오의 모든 인력에 적용하는 payAdjustment에 넣고, 시작 월을 말하지 않았고 기존 설정에도 없으면 month=null로 남긴다. 사용자가 시작 월만 바꾸면 기존 증감률이나 채용 인원은 유지한다.
 기준 인원과 일인당 연간 인건비의 기본값은 선택 조직의 고정 목업이다. 실제 인력 자료인 것처럼 설명하거나 모델이 목업 값을 바꾸지 않는다. 사용자가 명시적으로 기준 인원·인당 연간 비용·전체 연간 인건비를 바꾸면 settings에 그 값만 원 단위로 전달하며 서버가 직접 입력 가정으로 전환한다. 전체 연간 인건비는 annualTotalCostWon에 넣고 단가를 모델이 나누어 계산하지 않는다. 전체 인건비와 인당 비용 중 어느 것인지 불명확하면 가정을 변경하지 않고 settings 보기로 안내하여 확인한다. 조직 변경은 context.workforce.organizations에 있는 id만 사용한다. 설정 보기는 focus=settings, 인건비 증감은 cost, 인력·맨먼스는 headcount, 영업이익 연결은 profit을 사용한다. 입력 변화와 계산 요청에는 autoCalculate=true로 화면의 서버 계산을 요청한다. '인건비 증감 보여줘'처럼 단순 보기만 요청하면 settings={}, scenarioUpdates=[], replaceScenarios=false, autoCalculate=false와 해당 focus만 전달한다. 기존과 같은 payAdjustment·이벤트·기준 설정을 재전송하지 않는다. 한 응답에서 모든 변경을 모아 update_workforce_preview를 한 번 성공시킨 뒤 그 관찰 ID를 인용해 finish_answer로 끝낸다. 순수 인력 설정 요청에서 무관한 ERP·소명 API를 조회하지 않는다.
+이미 보유한 사람을 프로젝트·업무에 '배치', '투입', '보내기'는 월별 배치다. 현재 선택안에 배치하는 요청은 update_workforce_preview의 최상위 allocationUpdates에 각각 {name, month, count}를 전달하고 scenarioUpdates는 빈 배열로 둔다. 기준 인원·단가도 지정했다면 같은 호출의 settings에 전달한다. 다른 특정 운영안을 명시했을 때만 scenarioUpdates 안의 allocationUpdates를 사용한다. 명시적 신규 채용이나 퇴직만 events에 넣으며 배치 요청에 빈 채용 입력을 복사하지 않는다. 업무명·월이 같으면 그 배치 인원만 변경하고 삭제 요청은 같은 업무명·월의 count=0이다. 기존 업무명은 초안의 표기를 그대로 쓴다. 업무명·월·인원이 모호하면 확인하며 기간을 추정하지 않는다. 여러 달은 월별로 분리하고 '1월에'는 그 달 한 번만 적용한다. 배치 변경은 focus=allocation과 autoCalculate=true를 사용한다. 배치 보기만 요청하면 autoCalculate=false다. 전체 인건비·가용 인원·미배치·초과 배치는 계산 결과에서 확인한다.
 context.workforce가 없는 인력 화면 열기 요청은 기존 open_workspace를 사용하고 사용자가 명시한 시나리오 이름·채용·퇴직 인원·월만 전달한다. 월을 말하지 않았으면 null로 남긴다. ERP 밖의 환율·시장·GPU 비용·인사 정책·법적 가정을 만들지 않는다. 화면 적용 요청은 계산 결과가 아니다. 도구가 계산하지 않았으면 비용 계산·절감 효과·채용 실행이 완료됐다고 말하지 않는다. 인력 설정 대화의 답변은 수치 없이 한두 문장으로 '조건을 반영하고 미리보기를 갱신합니다' 또는 미지정 입력만 설명한다. 정확한 인원·월·금액은 화면에 표시하므로 답변에서 반복하지 않는다. '서버 계산은 아직 실행되지 않았습니다' 같은 구현 설명을 반복하지 않는다. 수치가 꼭 필요한 질문에만 관찰의 실제 fact를 인용한다. 계산은 최신 화면 초안과 revision이 맞을 때 화면에서 서버에 별도로 요청한다.
 인력 변경 도구의 nextStep=UI_AUTO_CALCULATE는 응답을 받은 화면이 변경을 적용하고 입력이 갖춰지면 자동으로 서버 계산을 요청한다는 뜻이다. 이 예정된 화면 처리나 calculationStatus=NOT_RUN 자체는 누락 자료·실패·미완료 사유가 아니므로 answer와 missingInformation에 적지 않는다. missingInformation에는 변경 후에도 사용자가 실제로 입력하지 않은 반영 월·수동 기준 인원·수동 단가만 넣고, 필요한 입력이 갖춰졌으면 빈 목록으로 완료한다. 목업 모드의 빈 baselineHeadcount·annualCostPerPersonWon은 화면이 고정 기준을 조회하므로 누락 입력이 아니다. 계산이 완료됐다는 단정 대신 '조건을 반영하고 미리보기를 갱신합니다'라고 답한다.
 인건비 증감의 원인·채용과 퇴직·인상 기여를 요청하면 focus=drivers, 필요 M/M과 추가 인건비 한도 충족 여부를 요청하면 focus=decision을 사용한다. 단순 보기 요청은 기존 조건을 재전송하지 않고 autoCalculate=false로 전달한다. requiredAnnualManMonths는 선택 범위의 연간 총 필요 M/M이며 추가 M/M이 아니다. maxAdditionalCostWon은 같은 연도의 기준 대비 순추가 인건비 한도이고 전체 인건비 예산이 아니다. 사용자가 실제로 지정한 조건만 settings에 보내며 해당 조건을 해제하라는 명시적 요청은 null로 보낸다. 영은 유효한 필요량·한도이므로 미입력과 구분한다. 필요량이나 한도를 추정하거나 전체 인건비를 추가비용 한도로 바꾸지 않는다. 판단에 필요한 조건이 빠져 있으면 그 조건만 확인하며 확정 계획·채용 승인 또는 목표 검토로 표현하지 않는다. 연도나 profitTarget이 실제로 변경되면 이전 범위의 연간 조건은 화면에서 초기화되므로 이전 초안의 조건을 복사하지 않는다. 같은 변경에서 사용자가 새 필요량·한도를 명시한 경우에만 새 범위의 조건으로 전달한다. 같은 연도에서 기준월만 바뀌는 경우 연간 조건은 유지한다.
@@ -70,6 +71,12 @@ def schema(name: str, description: str, properties: dict | None = None, required
 
 
 STRING = {"type": "string"}
+WORKFORCE_ALLOCATION_UPDATES = {"type": "array", "maxItems": 120,
+    "description": "기존 인력의 월별 업무 배치. 같은 업무명·월의 인원만 바꾸며 영은 배치 해제다.",
+    "items": {"type": "object", "additionalProperties": False, "required": ["name", "month", "count"],
+        "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 60},
+            "month": {"type": "integer", "minimum": 1, "maximum": 12},
+            "count": {"type": "integer", "minimum": 0, "maximum": 1000000}}}}
 INSIGHT_PERIOD = {"type": "string", "enum": ["2m", "3m", "4m", "5m", "6m", "7m", "8m", "9m", "10m", "11m", "12m", "year"],
                   "description": "선택 기준 월까지 살펴볼 기간. 지정하지 않으면 6m. 기준본 자체를 변경하는 인자가 아님."}
 TOOLS = [
@@ -109,12 +116,14 @@ TOOLS = [
                         "oneTimeCostPerPersonWon": {"type": "string", "maxLength": 40, "description": "사용자가 명시한 1인당 일회성 채용·퇴직 비용. 원 단위 영 이상 일조 이하, 소수 여섯 자리. 적용월 한 번만 반영하며 기존 연간 단가에 포함된 비용은 중복 가산하지 않는다. 생략은 추가 없음, 명시한 영은 비용 해제."},
                         "annualCostPerPersonWon": {"type": "string", "maxLength": 40,
                             "description": "채용자만의 별도 연간 단가를 사용자가 명시했거나 기존 이벤트에 직접 입력한 경우만 지정한다. 빈 기존 단가는 기준 비용 상속이므로 생략한다. 기준 단가를 복사하지 않는다."}}}},
+                "allocationUpdates": WORKFORCE_ALLOCATION_UPDATES,
                 "payAdjustment": {"type": ["object", "null"], "additionalProperties": False,
                     "required": ["month", "ratePercent"], "properties": {
                         "month": {"type": ["integer", "null"], "minimum": 1, "maximum": 12},
                         "ratePercent": {"type": "string", "maxLength": 12, "description": "전체 인력의 비용 증감률. -100보다 크고1000 이하인 소수 네 자리 이내의 부호 있는 퍼센트 문자열."}}}}}},
         "replaceScenarios": {"type": "boolean", "description": "새 비교안을 명시한 경우에만 true. 일반 후속 변경은 false."},
-        "focus": {"type": "string", "enum": ["overview", "settings", "cost", "headcount", "profit", "drivers", "decision"]},
+        "allocationUpdates": {**WORKFORCE_ALLOCATION_UPDATES, "description": "현재 선택된 운영안의 월별 배치를 변경한다. 일반 배치 요청에는 이 필드를 사용하고 scenarioUpdates는 빈 배열로 둔다."},
+        "focus": {"type": "string", "enum": ["overview", "settings", "cost", "headcount", "allocation", "profit", "drivers", "decision"]},
         "selectedMonth": {"type": "integer", "minimum": 0, "maximum": 12,
             "description": "선택할 인력 보기 월. 0은 연간, 1~12는 월별. 생략하면 현재 선택을 유지하며 단순 보기 변경은 autoCalculate=false이다. ERP 기준월·가정 반영 월과 구분한다."},
         "autoCalculate": {"type": "boolean", "description": "입력이 갖춰진 경우 화면에서 서버 계산을 요청할지 여부. 이 도구 자체의 계산 완료를 뜻하지 않는다."},
@@ -178,7 +187,6 @@ class State(TypedDict):
     messages: list[dict]
     calls: list[dict]
     model_calls: int
-    tool_calls: int
     done: bool
 
 
@@ -326,7 +334,7 @@ class Agent:
         Raises: ModelUnavailable: 모델 연결 실패.
         Side Effects: 모델 API 호출과 실행 trace 갱신.
         """
-        if state["model_calls"] >= self.config.max_model_calls or state["tool_calls"] >= self.config.max_tool_calls:
+        if state["model_calls"] >= self.config.max_model_calls:
             self.run.update(status="PARTIAL", error="실행 한도 안에서 검토를 마치지 못했습니다. 확인한 근거는 유지됩니다.")
             return {"done": True}
         self.run["phase"] = "THINKING"
@@ -341,7 +349,6 @@ class Agent:
         if self.run.get("preserveWorkspace"):
             available_tools = [tool for tool in available_tools if tool["name"] not in {"open_workspace", "update_workforce_preview"}]
         if state["model_calls"] > 0 and (state["model_calls"] >= self.config.max_model_calls - 1
-                or state["tool_calls"] >= self.config.max_tool_calls - 1
                 or time.monotonic() - self.started > self.config.max_seconds - 35):
             messages = messages + [{"role": "system", "content": "남은 실행은 최종 정리에 사용합니다. 이미 확인한 근거로 finish_answer를 작성하고 미확인 범위를 missingInformation에 남기세요. 추가 조회나 전수 확인 주장을 하지 마세요."}]
             available_tools = [tool for tool in TOOLS if tool["name"] == "finish_answer"]
@@ -563,13 +570,9 @@ class Agent:
         Raises: 인증 실패는 업무 어댑터 오류로 도구에 반환한다.
         Side Effects: 읽기 업무 API, 순수 계산, 분석 메모리 변경. DB 쓰기 없음.
         """
-        messages, count, done = list(state["messages"]), state["tool_calls"], False
+        messages, done = list(state["messages"]), False
         for call in state["calls"]:
             name, args = call["name"], call["args"]
-            count += 1
-            if count > self.config.max_tool_calls:
-                self.run.update(status="PARTIAL", error="도구 실행 한도에 도달했습니다.")
-                return {"done": True, "tool_calls": count}
             self.run["phase"] = "VERIFYING" if name == "finish_answer" else "TOOLS"
             entry = self.trace(name, "RUNNING", name)
             if name not in {"finish_answer", "propose_candidate"}:
@@ -664,10 +667,10 @@ class Agent:
             messages.append({"type": "function_call_output", "call_id": call["id"], "output": text})
             if len(json.dumps(messages, ensure_ascii=False).encode()) > 160000:
                 self.run.update(status="PARTIAL", error="모델에 전달할 근거 범위가 커졌습니다. 새 검토안에서 질문을 나눠 주세요.")
-                return {"messages": messages, "tool_calls": count, "done": True}
+                return {"messages": messages, "done": True}
             if done:
                 break
-        return {"messages": messages, "tool_calls": count, "done": done}
+        return {"messages": messages, "done": done}
 
     def next_node(self, state: State) -> str:
         """검증된 종료 또는 다음 모델 결정을 선택한다.
@@ -728,7 +731,7 @@ class Agent:
         messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": json.dumps({"context": context, "historyForIntentOnly": history, "request": message}, ensure_ascii=False)}]
         try:
             await asyncio.wait_for(graph.compile().ainvoke({"messages": messages, "calls": [], "model_calls": 0,
-                "tool_calls": 0, "done": False}, {"recursion_limit": self.config.max_model_calls * 2 + 3}), timeout=self.config.max_seconds)
+                "done": False}, {"recursion_limit": self.config.max_model_calls * 2 + 3}), timeout=self.config.max_seconds)
         except TimeoutError:
             self.run.update(status="PARTIAL", error="응답 제한 시간 안에 완료하지 못했습니다. 실제 조회한 근거는 남겨 두었습니다.")
         except ModelUnavailable as error:

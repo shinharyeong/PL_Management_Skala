@@ -217,11 +217,11 @@ function withoutMonthlyExplanations(report, excludedIds) {
 
 /**
  * 월간 원 조회가 전사일 때 대표 조직 밖의 수락 원문도 같은 근거로 표시한다.
- * Args: report(조회 조직을 보존한 월간 자료), interpretation(동일 실행의 해석).
+ * Args: report(조회 조직을 보존한 월간 자료), interpretation(동일 실행의 해석), comparisonMarkup(같은 조회의 조직 비교표 HTML).
  * Returns: 대표 손익·추가 조직 원문 markup, 실제 표시 cards, 모호한 excludedIds. scope 미확인/조직 조회는 확장하지 않는다.
  * Raises: 없음. Side Effects: 없음. 대표 조직 선택과 원 조회 범위를 구분하고 금액을 합산하지 않는다.
  */
-function monthlyResponseParts(report, interpretation) {
+function monthlyResponseParts(report, interpretation, comparisonMarkup) {
   let markup = pnlAnswerMarkup(report, interpretation);
   const excludedIds = new Set();
   if (!markup) return { markup: '', cards: [], excludedIds };
@@ -238,6 +238,7 @@ function monthlyResponseParts(report, interpretation) {
     markup = pnlAnswerMarkup(report, interpretation)
       + explanationNoticeMarkup('같은 소명 ID가 월간 근거에 중복되어 해당 원문을 제외했습니다. 소명 연결을 다시 확인해 주세요.');
   }
+  markup += comparisonMarkup;
   const primary = matchedExplanations(report, row);
   if (report.queriedOrganizationId !== null || typeof report.evidenceId !== 'string' || !report.evidenceId) return { markup, cards: primary, excludedIds };
   if (report.explanationScope?.status !== 'AVAILABLE') return { markup: markup
@@ -258,13 +259,13 @@ function monthlyResponseParts(report, interpretation) {
 /**
  * 같은 실행의 월간 손익과 별도 수락 소명을 손실 없이 하나의 답변으로 조합한다.
  * Args: monthlyReport(검증된 월간 손익 또는 null), explanationReport(검증된 소명 조회 또는 null),
- *   interpretation(같은 실행의 해석 원문; 기본 빈 문자열).
+ *   interpretation(같은 실행의 해석 원문), comparisonMarkup(같은 조회의 내부 비교표 HTML).
  * Returns: 손익·전사 조회의 다른 조직 원문·별도 소명 원문·조회 제한 HTML. 지원하는 자료가 없으면 빈 문자열.
  * Raises: 없음. Side Effects: 없음. 같은 기준에서 실제 표시된 완전히 동일한 소명만 중복 제거하며,
  * 같은 ID의 원문·조직·금액 충돌은 양쪽 표시에서 제외한다. 해석은 한 번만 표시한다.
  */
-export function pnlResponseMarkup(monthlyReport, explanationReport, interpretation = '') {
-  const parts = monthlyResponseParts(monthlyReport, interpretation), monthly = parts.markup;
+export function pnlResponseMarkup(monthlyReport, explanationReport, interpretation = '', comparisonMarkup = '') {
+  const parts = monthlyResponseParts(monthlyReport, interpretation, comparisonMarkup), monthly = parts.markup;
   if (!monthly) return explanationAnswerMarkup(explanationReport, interpretation);
   if (!explanationAnswerMarkup(explanationReport)) return monthly;
   if (monthlyReport.basis.id == null || explanationReport.basis.id == null
@@ -282,7 +283,7 @@ export function pnlResponseMarkup(monthlyReport, explanationReport, interpretati
   }
   let content = monthly;
   if (conflicts.size) {
-    content = monthlyResponseParts(withoutMonthlyExplanations(monthlyReport, conflicts), interpretation).markup
+    content = monthlyResponseParts(withoutMonthlyExplanations(monthlyReport, conflicts), interpretation, comparisonMarkup).markup
       + explanationNoticeMarkup('같은 소명 ID의 원문·조직·기간·항목·금액이 일치하지 않아 해당 소명을 제외했습니다. 원문 연결을 다시 확인해 주세요.');
   }
   const remaining = explanationReport.cards.filter(card => !duplicates.has(card?.explanationId) && !conflicts.has(card?.explanationId));
@@ -319,19 +320,35 @@ function provenanceMarkup(report, row) {
 }
 
 /**
- * 같은 실행의 검증된 손익 근거를 핵심 차이·비교표·차트 중심의 대화 카드로 만든다.
+ * 검증된 월간 보고에서 대표 비교와 표시할 최대 미달 여부를 정한다.
+ * Args: report(검증된 월간 보고). Returns: 표시 값과 대표 조직 또는 null.
+ * Raises: 없음. Side Effects: 없음. 조회 밖의 순위를 만들지 않는다.
+ */
+export function pnlAnswerSelection(report) {
+  if (!report?.basis || report.period !== 'MONTH' || report.unit !== 'KRW'
+    || report.comparison !== 'ACTUAL_VS_PLAN' || !Array.isArray(report.organizations)) return null;
+  const selected = report.selectedOrganizationId;
+  const row = selected ? report.organizations.find(item => item.organization.id === selected) : report.worstRow || null;
+  if (selected && !row) return null;
+  const actual = row ? row.actualWon : report.total?.op, gap = row ? row.gapWon : report.total?.vsPlanAmount;
+  if (!row && exactWon(actual) === '—' && exactWon(gap) === '—') return null;
+  const whole = report.queriedOrganizationId === null || (report.queriedOrganizationId === undefined && !selected);
+  const worst = Boolean(whole && row && row.organization.id === report.worstRow?.organization.id
+    && report.rankingStatus === 'COMPLETE');
+  return { row, actual, gap, worst };
+}
+
+/**
+ * 같은 실행의 검증된 손익 근거를 핵심 차이·비교표·차트 중심의 카드로 만든다.
  * Args: report(monthlyPnlReport가 검증한 보고), content(같은 실행의 모델 해석 원문).
  * Returns: 안전한 카드 HTML. 근거 또는 명시된 선택 조직이 없으면 빈 문자열.
  * Raises: 없음. Side Effects: 없음. 모델 문장에서 금액·조직을 추출하지 않는다.
  */
 export function pnlAnswerMarkup(report, content = '') {
-  if (!report?.basis || report.period !== 'MONTH' || report.unit !== 'KRW' || report.comparison !== 'ACTUAL_VS_PLAN' || !Array.isArray(report.organizations)) return '';
-  const selected = report.selectedOrganizationId;
-  const row = selected ? report.organizations.find(item => item.organization.id === selected) : report.worstRow || null;
-  if (selected && !row) return '';
-  const actual = row ? row.actualWon : report.total?.op, gap = row ? row.gapWon : report.total?.vsPlanAmount;
+  const selection = pnlAnswerSelection(report);
+  if (!selection) return '';
+  const { row, actual, gap, worst } = selection;
   const plan = row ? row.planWon : null;
-  if (!row && exactWon(actual) === '—' && exactWon(gap) === '—') return '';
   const tone = moneyState(gap), actualState = moneyState(actual);
   const gapLabel = { positive: '계획 상회', negative: '계획 미달', zero: '계획 일치', missing: '계획 비교 미확인' }[tone];
   const status = { positive: '영업이익', negative: '영업손실', zero: '영업이익 0', missing: '실적 미확인' }[actualState];
@@ -339,5 +356,5 @@ export function pnlAnswerMarkup(report, content = '') {
     ? `<section class="pnl-answer-company" aria-label="같은 기준월 전사 참고"><header><strong>전사 참고</strong><span>같은 기준월</span></header><dl><div><dt>영업이익</dt><dd>${amountMarkup(report.total?.op)}<small>억원</small></dd></div><div><dt>계획 대비</dt><dd>${amountMarkup(report.total?.vsPlanAmount, true)}<small>억원</small></dd></div></dl><p>전사 합계 · 위 조직 수치와 구분</p></section>` : '';
   const interpretation = typeof content === 'string' && content.trim()
     ? `<details class="pnl-answer-details"><summary>해석</summary><div class="pnl-answer-detail-body pnl-answer-interpretation">${content.trim().split(/\n\s*\n/).map(paragraph => `<p>${esc(paragraph).replaceAll('\n', '<br>')}</p>`).join('')}</div></details>` : '';
-  return `<section class="pnl-answer-card" aria-label="${esc(row?.organization.name || '전사')} 월간 영업이익 비교"><header class="pnl-answer-heading"><span>${esc(report.basis.year)}년 ${esc(report.basis.month)}월 · 기준월</span><h3>${esc(row?.organization.name || '전사 영업이익')}</h3></header><div class="pnl-answer-headline" data-tone="${tone}"><span>${gapLabel}</span><strong>${amountMarkup(gap, true)}${tone !== 'missing' ? '<small>억원</small>' : ''}</strong><div class="pnl-answer-tags"><span data-state="${actualState}">${status}</span>${!selected && row && report.rankingStatus === 'COMPLETE' ? '<span>최대 미달 조직</span>' : ''}${report.explanationScope?.planSubmissionVerified === false ? '<span class="is-unverified">계획본 연결 미확인</span>' : ''}</div></div>${comparisonChart(plan, actual)}${comparisonTable(plan, actual, gap)}${explanationMarkup(report, row)}${decisionMarkup(report, row, actual, gap)}${company}<div class="pnl-answer-footnotes">${provenanceMarkup(report, row)}${interpretation}</div></section>`;
+  return `<section class="pnl-answer-card" aria-label="${esc(row?.organization.name || '전사')} 월간 영업이익 비교"><header class="pnl-answer-heading"><span>${esc(report.basis.year)}년 ${esc(report.basis.month)}월 · 기준월</span><h3>${esc(row?.organization.name || '전사 영업이익')}</h3></header><div class="pnl-answer-headline" data-tone="${tone}"><span>${gapLabel}</span><strong>${amountMarkup(gap, true)}${tone !== 'missing' ? '<small>억원</small>' : ''}</strong><div class="pnl-answer-tags"><span data-state="${actualState}">${status}</span>${worst ? '<span>최대 미달 조직</span>' : ''}${report.explanationScope?.planSubmissionVerified === false ? '<span class="is-unverified">계획본 연결 미확인</span>' : ''}</div></div>${comparisonChart(plan, actual)}${comparisonTable(plan, actual, gap)}${explanationMarkup(report, row)}${decisionMarkup(report, row, actual, gap)}${company}<div class="pnl-answer-footnotes">${provenanceMarkup(report, row)}${interpretation}</div></section>`;
 }

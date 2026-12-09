@@ -31,13 +31,92 @@ function fixture() {
 test('기본 홈은 실제 조직과 업무 관계만 보여 주고 차트·상세는 선택까지 만들지 않는다', () => {
   const html = pnlHomeMarkup(fixture());
   for (const relation of ['company', 'organizations', 'gap', 'explanations', 'workforce', 'workflow']) assert.match(html, new RegExp(`data-pnl-relation="${relation}"`));
-  for (const label of ['조직별 구성', '계획과 비교', '소명으로 확인', '비용 가정', '소명 · 재제출 요청']) assert.ok(html.includes(label));
+  for (const label of ['조직별 구성', '계획과 비교', '수락 소명', '인력 가정', '소명 · 재제출 요청']) assert.ok(html.includes(label));
   assert.match(html, /data-pnl-expanded="false"/);
   assert.doesNotMatch(html, /pnl-home-heading|P&L WORKSPACE|pnl-scene-caption|pnl-home-basis|<h2>전사 손익<\/h2>/);
+  assert.match(html, /class="pnl-map-basis"[^>]*><time datetime="2026-03">2026년 3월<\/time><span title="3월 확정본">3월 확정본<\/span>/);
   assert.match(html, /title="0원"/);
+  assert.match(html, /pnl-core-gap" data-tone="negative">계획 대비 <span[^>]*data-pnl-amount="-550000000"/);
+  assert.match(html, /pnl-node-status" data-tone="negative" title="가장 큰 계획 미달 · 조직 A · -200,000,000원"/);
   assert.match(html, /data-pnl-organization="7"/);
-  assert.match(html, /조직 A/);
   assert.doesNotMatch(html, /data-timeline-mode=|data-pnl-detail=|추가 용역 투입|88,888,888,888|timeline-org-table|pnl-home-table|pnlWorkflowSlot/);
+});
+
+/**
+ * 기존 화면의 왼쪽 조직 허브와 개별 조직선이 PR 배치를 유지하는지 검사한다.
+ * Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: 메모리만 변경한다.
+ */
+test('기존 관계도는 조직 허브와 개별 조직을 PR 배치의 좌표로 연결한다', function classicOrganizationMap() {
+  const data = fixture();
+  const html = pnlHomeMarkup({ ...data, relation: 'organizations', organizationId: '9' });
+  assert.match(html, /class="pnl-relation-map pnl-pr-scene"/);
+  assert.match(html, /viewBox="0 0 1000 640"/);
+  assert.match(html, /data-pnl-edge="organizations" d="M550 314L230 301"/);
+  assert.match(html, /data-pnl-edge="gap" d="M550 314L740 128"/);
+  assert.match(html, /data-pnl-edge="explanations" d="M550 314L850 365"/);
+  assert.match(html, /data-pnl-edge="workforce" d="M550 314L650 538"/);
+  assert.match(html, /data-pnl-edge="workflow" d="M550 314L460 64"/);
+  assert.equal((html.match(/data-pnl-edge="organization"/g) || []).length, data.snapshot.monthly.organizations.length);
+  assert.match(html, /pnl-organization-edge is-selected" data-pnl-edge="organization" d="M230 301L171\.86 493\.25"/);
+  assert.match(html, /data-pnl-organization="9"[^>]*style="--node-x:17\.19%;--node-y:77\.07%"/);
+  assert.match(html, /class="pnl-relation-branch is-organizations"><span class="pnl-edge-label">조직별 구성<\/span>/);
+  assert.match(html, /<\/div><\/div>\s*<div class="pnl-organization-nodes"/);
+  assert.doesNotMatch(html, /pnl-organization-bank|pnl-landing-hero/);
+});
+
+/**
+ * 새 홈에서 지도와 월별 보고서에 진입하고 검증된 원본을 볼 수 있는지 검사한다.
+ * Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: 메모리만 변경한다.
+ */
+test('새 시작 화면은 정확한 전사 금액과 관계도·월별 손익 진입을 연결한다', function landingNavigation() {
+  const data = fixture();
+  data.snapshot.monthly.total.op = '9007199254740993123.12';
+  const html = pnlHomeMarkup({ ...data, landing: true });
+  assert.match(html, /data-pnl-landing="true"/);
+  assert.match(html, /class="pnl-landing-hero" aria-labelledby="pnlLandingTitle" data-pnl-scene="spatial"/);
+  assert.match(html, /id="pnlLandingTitle" tabindex="-1"/);
+  assert.match(html, /class="pnl-landing-kicker"[^>]*><span>P&amp;L Agent<\/span><time datetime="2026-03">2026년 3월/);
+  assert.match(html, /href="#pnlOntology">손익 지도 보기/);
+  assert.match(html, /class="pnl-landing-secondary" data-pnl-relation="company">월별 손익/);
+  assert.match(html, /id="pnlOntology" aria-labelledby="pnlOntologyTitle" tabindex="-1"[\s\S]*?class="pnl-relation-map"/);
+  assert.match(html, /class="pnl-organization-bank"/);
+  assert.match(html, /data-pnl-edge="organizations" d="M490 300H248"/);
+  assert.doesNotMatch(html, /pnl-pr-scene|data-pnl-edge="organization"/);
+  assert.match(html, /pnl-landing-artwork" aria-hidden="true"/);
+  assert.match(html, /title="9,007,199,254,740,993,123\.12원" data-pnl-amount="9007199254740993123\.12">90,071,992,547\.4099312312<small class="pnl-landing-unit">억원/);
+  assert.match(html, /pnl-landing-gap" data-tone="negative"[\s\S]*?title="-550,000,000원" data-pnl-amount="-550000000">-5\.5</);
+  assert.doesNotMatch(html, /data-pnl-detail=|data-timeline-mode=|추가 용역 투입|88,888,888,888/);
+  assert.doesNotMatch(pnlHomeMarkup(data), /pnl-landing-hero|id="pnlOntology"/);
+  assert.doesNotMatch(pnlHomeMarkup({ ...data, landing: true, expanded: true }), /pnl-landing-hero|id="pnlOntology"/);
+});
+
+/**
+ * 계획 기간과 기준본이 맞는지 확인하고 소실된 금액·연결 상태를 표시하는지 검사한다.
+ * Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: 메모리만 변경한다.
+ */
+test('새 시작 화면은 계획 범위와 결측을 구분하고 계정 연결을 제공한다', function landingAvailability() {
+  const data = fixture();
+  data.snapshot.monthly.planSource.status = 'PARTIAL';
+  let html = pnlHomeMarkup({ ...data, landing: true, busy: true });
+  assert.match(html, /pnl-landing-gap-scope">일부 조직 계획 기준/);
+  assert.match(html, /class="pnl-landing-secondary" data-pnl-relation="company" disabled/);
+  assert.match(html, /pnl-landing-value"[\s\S]*?title="0원" data-pnl-amount="0">0<small/);
+
+  data.snapshot.monthly.planSource.toMonth = 12;
+  html = pnlHomeMarkup({ ...data, landing: true });
+  assert.doesNotMatch(html, /pnl-landing-gap/);
+
+  data.snapshot.basis.id = '34';
+  html = pnlHomeMarkup({ ...data, landing: true });
+  assert.match(html, /data-landing-status="missing"/);
+  assert.doesNotMatch(html, /data-pnl-amount=|pnl-landing-secondary|조직 A/);
+
+  html = pnlHomeMarkup({ ...data, landing: true, status: 'signed-out' });
+  const hero = html.slice(0, html.indexOf('id="pnlOntology"'));
+  assert.match(hero, /data-landing-status="signed-out"/);
+  assert.match(hero, /pnl-landing-primary" data-dashboard-connect>계정 연결/);
+  assert.doesNotMatch(hero, /<time|data-pnl-amount=|pnl-landing-secondary/);
+  assert.equal((html.match(/data-dashboard-connect/g) || []).length, 1);
 });
 
 /**
@@ -55,7 +134,12 @@ test('관계도 조직은 계획 상태와 소명 범위를 따로 표시하고 
   data.snapshot.monthly.explanationScope.status = 'UNAVAILABLE';
   html = pnlHomeMarkup(data);
   assert.match(html, /조직 A · 계획 미확인 · 소명 미확인/);
-  assert.doesNotMatch(html, /aria-label="조직 A · 계획 미달/);
+  assert.doesNotMatch(html, /aria-label="조직 A · 계획 미달|pnl-core-gap|pnl-node-status/);
+  data.snapshot.monthly.planSource.fromMonth = 3;
+  data.snapshot.monthly.rankingStatus = 'PARTIAL';
+  html = pnlHomeMarkup(data);
+  assert.match(html, /pnl-core-gap" data-tone="negative"/);
+  assert.doesNotMatch(html, /pnl-node-status/);
 });
 
 /**
@@ -83,6 +167,12 @@ test('전사 노드 선택 후에만 같은 기준의 월별 계획·실적 차�
   assert.match(html, /전사 월별 영업이익/);
   assert.match(html, /class="timeline-bar is-plan"/);
   assert.match(html, /class="timeline-bar is-actual"/);
+  const summary = html.match(/class="timeline-month-summary"([\s\S]*?)<\/dl>/)[1];
+  assert.match(summary, /3월 전사 영업이익 비교/);
+  assert.match(summary, /title="0원">0<small/);
+  assert.match(summary, /title="-550,000,000원">-5\.5<small/);
+  assert.ok(html.indexOf('timeline-month-summary') < html.indexOf('timeline-chart-scroll'));
+  assert.ok(html.indexOf('timeline-chart-scroll') < html.indexOf('timeline-table-scroll'));
   assert.match(html, /조회 기준·출처/);
   assert.match(html, /data-pnl-overview/);
   assert.doesNotMatch(html, /추가 용역 투입|88,888,888,888|timeline-org-table/);
@@ -91,9 +181,8 @@ test('전사 노드 선택 후에만 같은 기준의 월별 계획·실적 차�
 test('공간 장식은 접근성 탐색에서 제외하고 실제 관계 버튼과 선택 상태를 유지한다', () => {
   for (const relation of ['company', 'organizations', 'gap', 'explanations', 'workforce', 'workflow']) {
     const html = pnlHomeMarkup({ ...fixture(), expanded: true, relation });
-    const scene = html.match(/<section class="pnl-relation-map"([\s\S]*?)<\/section>/)[1];
+    const scene = html.match(/<section class="pnl-relation-map pnl-pr-scene"([\s\S]*?)<\/section>/)[1];
     assert.ok(scene.includes(`data-pnl-active="${relation}"`));
-    assert.match(scene, /class="pnl-network-halo" aria-hidden="true"/);
     assert.match(scene, /class="pnl-relation-lines"[^>]*aria-hidden="true"/);
     const buttons = scene.match(/<button[^>]*data-pnl-relation="[^"]+"[^>]*>/g);
     assert.equal(buttons.length, 6);
@@ -256,6 +345,19 @@ test('관계 전환 후에도 명시적으로 선택한 조직의 차이와 수�
   assert.doesNotMatch(noCases, /추가 용역 투입/);
 });
 
+/**
+ * 선택한 조직의 결측 차이를 전사 숫자로 표시하지 않는지 검증한다.
+ * Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: 메모리만 사용한다.
+ */
+test('조직 차이가 미제공이면 전사 차이를 선택 조직의 금액으로 표시하지 않는다', function organizationGapMissing() {
+  const html = pnlHomeMarkup({ ...fixture(), expanded: true, relation: 'gap', organizationId: '8' });
+  const focus = html.match(/class="pnl-gap-focus"([\s\S]*?)class="pnl-linked-explanations"/)[1];
+  assert.match(focus, /data-tone="missing"/);
+  assert.match(focus, /<h4>조직 C<\/h4>/);
+  assert.match(focus, /차이 미제공/);
+  assert.doesNotMatch(focus, /-550000000|data-pnl-amount=/);
+});
+
 test('부분 조회와 조회 실패는 수락 소명 없음과 구분한다', () => {
   const data = fixture();
   assert.match(pnlHomeMarkup({ ...data, expanded: true, relation: 'explanations' }), /일부 조직의 수락 소명을 확인하지 못했습니다/);
@@ -276,7 +378,8 @@ test('확정본 ID·연도·월이 바뀌면 이전 조직과 수락 원문을 �
     for (const relation of ['organizations', 'gap', 'explanations']) {
       const html = pnlHomeMarkup({ ...data, expanded: true, relation, organizationId: '7' });
       assert.match(html, /선택한 조직이 현재 기준에 없습니다/);
-      assert.doesNotMatch(html, /조직 A|추가 용역 투입|data-pnl-organization="7"|data-dashboard-case="91"/);
+      assert.match(html, /pnl-map-basis[^>]*><time datetime="2026-03">2026년 3월<\/time>/);
+      assert.doesNotMatch(html, /조직 A|추가 용역 투입|data-pnl-organization="7"|data-dashboard-case="91"|pnl-core-gap/);
     }
   }
 });
@@ -330,7 +433,7 @@ test('기준·조직·소명·오류 문자열을 HTML로 실행하지 않는다
   data.snapshot.monthly.organizations[1].explanationCases[0].reason = '<img src=x onerror="alert(2)">';
   data.snapshot.monthly.organizations[1].explanationCases[0].item = '<svg onload="alert(3)">';
   const html = pnlHomeMarkup({ ...data, expanded: true, relation: 'explanations' });
-  assert.doesNotMatch(html, /alert\(1\)/);
+  assert.match(html, /title="&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;"/);
   assert.match(html, /&lt;script&gt;조직&lt;\/script&gt;/);
   assert.match(html, /&lt;svg onload=&quot;alert\(3\)&quot;&gt;/);
   assert.doesNotMatch(html, /<script>|<img|<svg onload/);
@@ -347,7 +450,7 @@ test('권한·로딩·오류 상태는 남아 있는 스냅샷을 관계 수치�
     const html = pnlHomeMarkup({ ...fixture(), expanded: true, status, timelineStatus: status, relation: 'organizations' });
     assert.doesNotMatch(html, /data-pnl-amount=|조직 A|조직 B|추가 용역 투입/);
     assert.match(html, /role="status"/);
-    const map = html.match(/<section class="pnl-relation-map"([\s\S]*?)<\/section>/)[1];
+    const map = html.match(/<section class="pnl-relation-map pnl-pr-scene"([\s\S]*?)<\/section>/)[1];
     assert.ok(map.match(/<button[^>]*>/g).every(button => button.includes(' disabled')));
   }
 });
@@ -375,15 +478,15 @@ test('조직과 소명 상세에서 같은 선택 범위의 업무 요청으로 
   }
 });
 
-test('조직 관계도는 서버의 모든 유효한 조직을 순서대로 표시하고 시각 좌표만 만든다', () => {
+test('조직 관계도는 서버의 모든 유효한 조직을 순서대로 표시한다', () => {
   const data = fixture();
-  data.snapshot.monthly.organizations = Array.from({ length: 16 }, (_, index) => ({
+  data.snapshot.monthly.organizations = Array.from({ length: 20 }, (_, index) => ({
     ...data.snapshot.monthly.organizations[0], organization: { id: String(index + 1), name: `조직 ${index + 1}` }
   }));
   const html = pnlHomeMarkup(data);
   const buttons = [...html.matchAll(/data-pnl-organization="(\d+)"/g)].map(match => match[1]);
-  assert.deepEqual(buttons, Array.from({ length: 16 }, (_, index) => String(index + 1)));
-  assert.match(html, /is-many-organizations/);
+  assert.deepEqual(buttons, Array.from({ length: 20 }, (_, index) => String(index + 1)));
+  assert.match(html, /class="pnl-organization-nodes" role="group"/);
   assert.doesNotMatch(html, /NaN|Infinity|data-pnl-detail=/);
 });
 
@@ -391,7 +494,7 @@ test('조직 관계도는 서버의 모든 유효한 조직을 순서대로 표�
 test('경영진은 요청 실행 진입 없이 근거를 조회하고 기획팀 요청 동작은 유지한다', () => {
   for (const relation of ['company', 'organizations', 'gap', 'explanations', 'workflow']) {
     const html = pnlHomeMarkup({ ...fixture(), role: 'EXECUTIVE', expanded: true, relation, organizationId: '8' });
-    assert.doesNotMatch(html, /data-pnl-relation="workflow"|data-pnl-answer-action="workflow"|id="pnlWorkflowSlot"/);
+    assert.doesNotMatch(html, /data-pnl-relation="workflow"|data-pnl-edge="workflow"|data-pnl-answer-action="workflow"|id="pnlWorkflowSlot"/);
   }
   assert.match(pnlHomeMarkup({ ...fixture(), role: 'PLANNER' }), /data-pnl-relation="workflow"/);
 });

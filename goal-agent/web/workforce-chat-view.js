@@ -1,6 +1,4 @@
 import { escapeHtml as esc } from './presentation.js';
-import { exactWon } from './monthly-pnl.js';
-import { exactEok } from './pnl-answer-view.js';
 
 const SETTINGS = Object.freeze([
   { key: 'baseline', label: '기준 인원', example: '기준 인원을 300명으로 바꿔줘', hint: '직접 입력 기준으로 전환하고 현재 인원을 설정합니다.' },
@@ -14,14 +12,53 @@ const VIEWS = Object.freeze([
   { key: 'drivers', label: '증감 원인' },
   { key: 'decision', label: '조건 판단' },
   { key: 'cost', label: '인건비 증감' },
-  { key: 'headcount', label: 'M/M' },
+  { key: 'headcount', label: '가용 인원' },
+  { key: 'allocation', label: '업무 배치' },
   { key: 'profit', label: '영업이익' }
 ]);
 const MONEY_UNITS = Object.freeze({ won: '원', manwon: '만원', eok: '억원' });
-const PRIMARY_ACTIONS = Object.freeze([
-  { key: 'events', label: '조건 변경' }, { key: 'cost', label: '인건비' },
-  { key: 'profit', label: '손익' }, { key: 'decision', label: '비교·보고' }
+const QUESTION_SEQUENCE = Object.freeze([
+  {
+    title: '비교 기준 잡기',
+    prompt: '기준 인원을 30명, 1인당 연간 인건비를 6천만 원으로 설정하고 입퇴사 없이 비교해줘.',
+    check: '월 1.5억 원 · 연 18억 원'
+  },
+  {
+    title: '월별 업무 배치',
+    prompt: '1월 결산 지원에 4명과 시스템 전환에 5명, 2월 시스템 전환에 6명을 배치해줘.',
+    check: '1월 9명 배치 · 21명 미배치 · 인건비 유지'
+  },
+  {
+    title: '현행안과 채용안 비교',
+    prompt: '기준 인원과 단가는 유지하고 현행 유지안과 2월 3명 채용안, 두 안으로 교체해 비교해줘. 두 안 모두 1월 결산 지원 4명과 시스템 전환 5명, 2월 시스템 전환 6명 배치를 유지해줘. 현행 유지안은 입퇴사 없이, 채용안은 2월부터 3명을 신규 채용해줘.',
+    check: '채용안은 2월부터 월 1,500만 원 증가 · 연 1.65억 원 추가'
+  },
+  {
+    title: '인력과 예산 조건 판단',
+    prompt: '연간 필요 투입량을 380 M/M, 연간 추가 인건비 한도를 2억 원으로 설정하고 두 안 중 조건에 맞는 안을 비교해줘.',
+    check: '현행안 360 M/M · 채용안 393 M/M · 채용안만 두 조건 충족'
+  }
 ]);
+
+/**
+ * 가상 조건으로 인력비를 검토하는 순서와 결과 보고서 바로가기를 제공한다.
+ * Args: open(기존 펼침 상태), busy(동작 잠금), hasExampleResult(예시 보고서를 열 수 있는 계산 여부).
+ * Returns: 단계별 실행 버튼, 직접 입력할 예시 문장과 보고서 버튼 HTML.
+ * Raises: 없음. Side Effects: 없음. 예시 계산과 보고서 열기는 상위 클릭 핸들러가 담당한다.
+ */
+function questionSequenceMarkup(open, busy, hasExampleResult) {
+  const locked = busy ? ' disabled' : '';
+  return `<details id="workforceQuestionSequence" class="workforce-question-sequence"${open ? ' open' : ''}>
+    <summary>예시 질문 순서</summary>
+    <p>단계를 선택하면 해당 단계까지의 예시 가정으로 계산합니다. 기존 검토 조건은 그대로 보관됩니다.</p>
+    <ol>${QUESTION_SEQUENCE.map((step, index) => `<li>
+      <button type="button" data-workforce-example-step="${index + 1}"${locked}><strong>${esc(step.title)}</strong><span>${esc(step.check)}</span></button>
+    </li>`).join('')}
+      ${hasExampleResult ? `<li><button type="button" data-workforce-open-report${locked}><strong>비교 보고서 열기</strong></button></li>` : ''}
+    </ol>
+    <details class="workforce-chat-examples"><summary>채팅으로 입력할 예시 문장</summary><ol>${QUESTION_SEQUENCE.map(step => `<li>${esc(step.prompt)}</li>`).join('')}</ol></details>
+  </details>`;
+}
 
 /**
  * 채팅 안의 설정·결과 이동 버튼을 선택 상태와 함께 표시한다.
@@ -125,31 +162,29 @@ function inlineEditorMarkup(draft, editor, focus, selectedScenarioId, selectedEv
 }
 
 /**
- * 현재 운영안과 다음 확인을 먼저 보여 주고 자주 쓰는 네 동작만 펼친다.
- * Args: draft(초안), result(현재 표시 결과), baselineContext(기준 조회 상태), focus(선택 키워드), busy(동작 잠금), error(오류), notice(상태 안내), editor(선택 설정의 편집 스냅샷), selectedScenarioId(선택 시나리오), selectedEventId(선택 입퇴사).
- * Returns: 현재 운영안·상태·핵심 동작·선택한 편집 HTML. 보조 설정/보기와 채팅 예시는 접어서 보존한다.
+ * 시작 방식, 선택한 편집 항목, 결과 이동을 현재 대화 단계에 맞춰 표시한다.
+ * Args: draft(초안), result(현재 표시 결과), baselineContext(기준 조회 상태), focus(선택 키워드), busy(동작 잠금), error(오류), notice(상태 안내), editor(선택 설정의 편집 스냅샷), selectedScenarioId(선택 시나리오), selectedEventId(선택 입퇴사), examplesOpen(예시 목록의 펼침 상태), entryMode(시작·예시·직접 입력), exampleActive(독립 예시를 검토 중인지 여부).
+ * Returns: 시작 동작 또는 대화에서 사용할 편집·이동 HTML. 결과 금액은 비교 화면에서 표시한다.
  * Raises: 없음. Side Effects: 없음. 직접 계산·입력 변경·메시지 전송을 하지 않는다.
  */
-export function workforceChatMarkup({ draft, result, baselineContext = {}, focus = 'overview', busy = false, error = '', notice = '', editor = null, selectedScenarioId = '', selectedEventId = '' } = {}) {
+export function workforceChatMarkup({ draft, result, baselineContext = {}, focus = 'overview', busy = false, error = '', notice = '', editor = null, selectedScenarioId = '', selectedEventId = '', examplesOpen, entryMode = 'start', exampleActive = false } = {}) {
   const status = chatStatus(draft, result, baselineContext, busy, error, notice);
   const selected = SETTINGS.find(item => item.key === focus);
-  const mock = result?.baselineSource?.source === 'MOCK' || !result && draft?.baselineMode === 'mock';
-  const scenarios = Array.isArray(draft?.scenarios) ? draft.scenarios : Array.isArray(result?.scenarios) ? result.scenarios : [];
-  const scenario = scenarios.find(item => item?.id === selectedScenarioId);
-  const extraFocus = SETTINGS.some(item => item.key === focus && item.key !== 'events') || ['drivers', 'headcount'].includes(focus);
-  const next = busy ? '계산이 끝나면 결과가 같은 답변에 표시됩니다.' : error ? '입력한 조건을 확인해 주세요.'
-    : result ? '인건비 변화와 손익 영향을 확인하세요.' : '채용·퇴직 인원과 적용월부터 정하세요.';
-  const results = result?.kind === 'WORKFORCE_SIMULATION' && Array.isArray(result.scenarios)
-    ? result.scenarios.filter(item => item?.id === selectedScenarioId) : [];
-  const live = !busy && !error && results.length === 1 && exactWon(results[0].deltaCostWon) !== '—' ? results[0] : null;
-  return `<section class="workforce-chat" aria-label="인력 시뮬레이션 대화"><header><div><span>현재 운영안</span><strong>${esc(scenario?.name || (selectedScenarioId ? '선택 운영안 확인 필요' : '운영안 선택'))}</strong></div><button type="button" class="workforce-chat-overview" data-workforce-chat="overview"${busy ? ' disabled' : ''}>미리보기 ↗</button></header>
-    <div class="workforce-chat-status" data-state="${status.state}"${error ? ' role="alert"' : ' role="status"'}><span>${esc(status.label)}</span>${mock ? '<small>목업 기준</small>' : ''}<p>${esc(status.detail)}</p></div>
-    ${live ? `<div class="workforce-chat-result"><div><span>선택안 · 연간 추가 인건비</span><strong title="${esc(exactWon(live.deltaCostWon, true))}원">${esc(exactEok(live.deltaCostWon, true))}<small>억원</small></strong></div><button type="button" data-workforce-chat="cost">결과 보기 ↗</button></div>` : ''}
-    <p class="workforce-chat-next"><span>다음</span>${esc(next)}</p><div class="workforce-chat-primary" role="group" aria-label="인력 시뮬레이션 주요 동작">${PRIMARY_ACTIONS.map(item => keywordButton(item, focus, busy)).join('')}</div>
-    <details class="workforce-chat-more"${extraFocus ? ' open' : ''}><summary>기준·세부 조건</summary><div class="workforce-chat-group"><span>설정</span><div>${SETTINGS.filter(item => item.key !== 'events').map(item => keywordButton(item, focus, busy)).join('')}</div></div><div class="workforce-chat-group"><span>보기</span><div>${VIEWS.filter(item => !['cost', 'profit', 'decision'].includes(item.key)).map(item => keywordButton(item, focus, busy)).join('')}</div></div></details>
+  const hasResult = result?.kind === 'WORKFORCE_SIMULATION' && Array.isArray(result.scenarios) && result.scenarios.length > 0;
+  const guided = exampleActive || entryMode === 'examples' || Boolean(examplesOpen);
+  const starting = !hasResult && !selected && !editor && focus === 'overview' && entryMode === 'start' && !guided;
+  const locked = busy ? ' disabled' : '';
+  const chatStatusMarkup = status.state === 'idle' ? '' : `<div class="workforce-chat-status" data-state="${status.state}" role="${status.state === 'error' ? 'alert' : 'status'}"><span>${esc(status.label)}</span><p>${esc(status.detail)}</p></div>`;
+  return `<section class="workforce-chat" aria-label="인력 시뮬레이션 대화"><header><strong>인력 시뮬레이션</strong></header>
+    ${chatStatusMarkup}
+    ${starting ? `<div class="workforce-chat-start"><button type="button" data-workforce-entry="examples"${locked}>예시로 시작</button><button type="button" data-workforce-entry="manual"${locked}>내 조건 입력</button></div>` : ''}
+    ${exampleActive ? `<div class="workforce-chat-start"><button type="button" data-workforce-entry="manual"${locked}>내 조건으로 돌아가기</button></div>` : ''}
+    ${hasResult ? `<button type="button" class="workforce-chat-compare" data-workforce-chat="overview"${locked}>비교 결과 보기 <span aria-hidden="true">↗</span></button>` : ''}
     ${inlineEditorMarkup(draft, editor, focus, selectedScenarioId, selectedEventId, busy)}
     ${VIEWS.some(item => item.key === focus) ? `<div class="workforce-inline-preview">${inlineScenarioSelect(result?.scenarios || draft?.scenarios, selectedScenarioId, true, busy)}</div>` : ''}
-    <details class="workforce-chat-examples"><summary>${selected ? `${selected.label} 채팅 예시` : '채팅으로 입력하기'}</summary>${(selected ? [selected] : SETTINGS.slice(1, 3)).map(item => `<div><p>${esc(item.hint)}</p>${[item.example, item.extraExample].filter(Boolean).map(example => `<button type="button" data-workforce-prompt="${esc(example)}"${busy ? ' disabled' : ''}>${esc(example)}</button>`).join('')}</div>`).join('')}</details></section>`;
+    ${guided ? questionSequenceMarkup(examplesOpen ?? true, busy, hasResult && exampleActive) : ''}
+    ${starting || (guided && !hasResult && !selected) ? '' : `<details class="workforce-chat-more"><summary>세부 설정과 보기</summary><div class="workforce-chat-group"><span>설정</span><div>${SETTINGS.map(item => keywordButton(item, focus, busy)).join('')}</div></div><div class="workforce-chat-group"><span>보기</span><div>${VIEWS.map(item => keywordButton(item, focus, busy)).join('')}${guided ? '' : `<button type="button" data-workforce-entry="examples"${locked}>예시 질문</button>`}</div></div></details>`}
+    ${selected ? `<details class="workforce-chat-examples"><summary>${selected.label} 채팅 예시</summary><p>${esc(selected.hint)}</p>${[selected.example, selected.extraExample].filter(Boolean).map(example => `<button type="button" data-workforce-prompt="${esc(example)}"${locked}>${esc(example)}</button>`).join('')}</details>` : ''}</section>`;
 }
 
 /**

@@ -94,11 +94,15 @@ test('명시한 입퇴사 0명은 현행 유지안이며 누락된 입력을 0�
   assert.match(html, /data-workforce-action="add-event" data-workforce-scenario="scenario-1"/);
 });
 
-test('초기 화면은 숫자 결과를 만들지 않고 입력·버튼·고정 결과 컨테이너를 제공한다', () => {
+test('초기 화면은 시작 방법만 제시하고 편집 폼과 고정 결과 컨테이너를 보존한다', () => {
   const html = workforceMarkup();
-  assert.match(html, /<h2>인력 시나리오<\/h2>/);
+  assert.match(html, /<h2>인력 시뮬레이션<\/h2>/);
+  assert.match(html, /class="workforce-entry-source">2026년 · 전사 · 목업 인력 기준/);
+  assert.match(html, /data-workforce-entry="examples">예시로 시작/);
+  assert.match(html, /data-workforce-entry="manual">내 조건 입력/);
+  assert.match(html, /id="workforceInputs" class="workforce-inputs" hidden>/);
   assert.doesNotMatch(html, /인력 운영 시뮬레이션 보고서|class="workforce-view-nav"/);
-  assert.match(html, /id="workforceScenarioStudio" class="workforce-studio-shell" open/);
+  assert.match(html, /id="workforceScenarioStudio" class="workforce-studio-shell">/);
   assert.match(html, /id="workforceForm"/);
   assert.match(html, /id="workforceResults"/);
   assert.match(html, /id="workforceError" class="workforce-error" role="alert" hidden/);
@@ -314,25 +318,56 @@ test('직접 입력 전환과 방식 없는 기존 초안은 입력값을 보존
   }
 });
 
-test('현재 기준을 먼저 읽고 변경 조건 뒤 결과를 보며 세부 폼은 기본 접힘을 유지한다', () => {
+test('계산 후 비교 결과를 조건보다 먼저 표시하고 세부 보기와 편집은 접어 둔다', () => {
   const result = fixtureResult();
   const html = workforceMarkup({ result });
+  assert.ok(html.indexOf('id="workforceResults"') < html.indexOf('id="workforceInputs"'));
   assert.ok(html.indexOf('id="workforceBasis"') < html.indexOf('id="workforceScenarioStudio"'));
-  assert.ok(html.indexOf('id="workforceScenarioStudio"') < html.indexOf('id="workforceResults"'));
   assert.match(html, /class="workforce-view-nav"/);
+  assert.match(html, /data-workforce-chat="overview" aria-pressed="true">비교/);
+  assert.match(html, /data-workforce-chat="allocation" aria-pressed="false">월별 배치/);
+  assert.match(html, /data-workforce-chat="cost" aria-pressed="false">인건비/);
+  assert.match(html, /data-workforce-chat="profit" aria-pressed="false">손익/);
+  assert.match(html, /<details class="workforce-other-views"><summary>세부 보기/);
+  assert.match(html, /id="workforceInputs" class="workforce-inputs">/);
   assert.match(html, /id="workforceSettings" class="workforce-settings"><summary>/);
-  assert.match(workforceMarkup({ result, focus: 'settings' }), /id="workforceSettings" class="workforce-settings"><summary>/);
-  assert.match(workforceMarkup(), /id="workforceSettings" class="workforce-settings"><summary>/);
-  assert.match(workforceMarkup(), /id="workforceScenarioStudio" class="workforce-studio-shell" open/);
+  assert.match(workforceMarkup({ result, focus: 'settings' }), /id="workforceInputs" class="workforce-inputs" open>/);
+  assert.match(workforceMarkup({ result, entryMode: 'examples' }), /data-workforce-entry="examples">다음 예시 질문/);
+  assert.match(workforceMarkup({ result, entryMode: 'examples', exampleActive: true }), /data-workforce-entry="manual">내 조건으로 돌아가기/);
+  assert.match(workforceMarkup({ entryMode: 'examples', exampleActive: true }), /data-workforce-entry="manual">내 조건으로 돌아가기/);
   assert.match(workforceMarkup({ result, focus: 'cost' }), /data-workforce-focus="cost"/);
   assert.match(workforceMarkup({ result, focus: '<img>' }), /data-workforce-focus="overview"/);
+});
+
+/**
+ * 업무 배치 보기는 계산 전·후와 미적용 편집 중에 폼을 조건 편집 접기 밖에 표시한다.
+ * Args: 없음. Returns: 없음. Raises: AssertionError 폼 숨김, 중복, 편집값 소실.
+ * Side Effects: 메모리 HTML만 생성한다.
+ */
+test('월별 배치 보기에서 폼을 열어 두고 작성 중인 입력을 보존한다', function allocationEditorVisibility() {
+  const result = fixtureResult();
+  const edit = { month: '8', name: '결산 지원', count: '4' };
+  for (const options of [{}, { result }, { result, allocationEdit: edit }]) {
+    const html = workforceMarkup({ ...options, focus: 'allocation' });
+    const section = html.match(/<section id="workforceAllocationSettings"[\s\S]*?<\/section>/)?.[0] || '';
+    assert.match(section, /id="workforceAllocationForm"/);
+    assert.match(section, />배치 적용<\/button>/);
+    assert.equal([...html.matchAll(/id="workforceAllocationForm"/g)].length, 1);
+    assert.ok(html.indexOf(section) < html.indexOf('id="workforceResults"'));
+    assert.match(html, /id="workforceInputs" class="workforce-inputs">/);
+    if (options.allocationEdit) {
+      assert.match(section, /value="8" selected>8월/);
+      assert.match(section, /value="결산 지원"/);
+      assert.match(section, /value="4" type="number"/);
+    }
+  }
 });
 
 test('첫 입력 경로는 기준 확인과 조건 편집이며 고정 식별자와 세부 폼 값을 보존한다', () => {
   const draft = initialWorkforceDraft();
   draft.scenarios[0].events[0] = { ...draft.scenarios[0].events[0], count: '120', month: '8' };
   const before = structuredClone(draft);
-  const html = workforceMarkup({ draft, baselineContext: baselineFixture() });
+  const html = workforceMarkup({ draft, baselineContext: baselineFixture(), entryMode: 'manual' });
   const form = html.slice(html.indexOf('<form id="workforceForm"'), html.indexOf('</form>') + 7);
   assert.match(form, /id="workforceBasis"/);
   assert.match(form, /id="workforceSettings" class="workforce-settings"><summary>/);
@@ -342,7 +377,9 @@ test('첫 입력 경로는 기준 확인과 조건 편집이며 고정 식별자
   for (const id of ['workforceForm', 'workforceBasis', 'workforceSettings', 'workforceScenarioStudio', 'workforceScenarioStudioContent', 'workforceResults']) {
     assert.equal(html.split(`id="${id}"`).length - 1, 1, `${id}는 한 번만 존재해야 한다`);
   }
-  assert.match(html, /<div id="workforceResults" aria-live="polite"><\/div>/);
+  assert.match(html, /<div id="workforceResults" aria-live="polite" tabindex="-1"><\/div>/);
+  assert.match(html, /id="workforceInputs" class="workforce-inputs" open>/);
+  assert.match(html, /id="workforceScenarioStudio" class="workforce-studio-shell" open/);
   assert.doesNotMatch(html, /class="workforce-view-nav"|class="workforce-result-section-heading"/);
   assert.deepEqual(draft, before);
 });
@@ -353,7 +390,7 @@ test('인건비 증감 미리보기는 같은 시나리오의 서버 연간·월
   result.scenarios[1].months[0].deltaManMonths = -10;
   result.scenarios[1].months[1].deltaCostWon = null;
   const html = workforceMarkup({ result, profitScenarioId: 'scenario-2', focus: 'cost' });
-  const preview = html.slice(html.indexOf('id="workforceResults"'));
+  const preview = html.slice(html.indexOf('id="workforceResults"'), html.indexOf('id="workforceInputs"'));
   assert.match(preview, /시나리오 B/);
   assert.match(preview, /기준 연간 인건비/);
   assert.match(preview, /title="-250,000,000원"/);
@@ -368,7 +405,7 @@ test('인건비 증감 미리보기는 같은 시나리오의 서버 연간·월
 test('인건비 보기는 선택안 비용 표와 차트만 표시하고 다른 결과 패널을 렌더링하지 않는다', () => {
   const result = profitFixtureResult(), before = structuredClone(result);
   const html = workforceMarkup({ result, profitScenarioId: 'scenario-2', focus: 'cost' });
-  const preview = html.slice(html.indexOf('id="workforceResults"'));
+  const preview = html.slice(html.indexOf('id="workforceResults"'), html.indexOf('id="workforceInputs"'));
   assert.match(preview, /data-workforce-result-view="cost" aria-label="인건비 보기"/);
   assert.match(preview, /<option value="scenario-2" selected>시나리오 B/);
   assert.match(preview, /title="-250,000,000원"/);
@@ -387,7 +424,7 @@ test('인원 보기는 선택안의 서버 M/M와 증감·인원 차트만 표�
   Object.assign(result.scenarios[1].months[1], { headcount: null, manMonths: null, deltaManMonths: null });
   const before = structuredClone(result);
   const html = workforceMarkup({ result, profitScenarioId: 'scenario-2', focus: 'headcount' });
-  const preview = html.slice(html.indexOf('id="workforceResults"'));
+  const preview = html.slice(html.indexOf('id="workforceResults"'), html.indexOf('id="workforceInputs"'));
   assert.match(preview, /data-workforce-result-view="headcount"/);
   assert.match(preview, /id="workforceHeadcount"/);
   assert.match(preview, /<select data-workforce-profit-scenario>/);
@@ -411,7 +448,7 @@ test('인원 보기는 선택안의 서버 M/M와 증감·인원 차트만 표�
 test('영업이익 보기는 선택 시나리오의 연결 결과만 보여주고 다른 결과를 숨긴다', () => {
   const result = profitFixtureResult(), before = structuredClone(result);
   const html = workforceMarkup({ result, profitScenarioId: 'scenario-2', focus: 'profit' });
-  const preview = html.slice(html.indexOf('id="workforceResults"'));
+  const preview = html.slice(html.indexOf('id="workforceResults"'), html.indexOf('id="workforceInputs"'));
   assert.match(preview, /data-workforce-result-view="profit" aria-label="영업이익 보기"/);
   assert.match(preview, /id="workforceProfit"/);
   assert.match(preview, /<option value="scenario-2" selected>시나리오 B/);
@@ -425,7 +462,7 @@ test('영업이익 보기는 선택 시나리오의 연결 결과만 보여주�
 test('손익 연결이 없거나 기준이 맞지 않으면 가정 영업이익을 만들지 않고 설정을 안내한다', () => {
   for (const result of [fixtureResult(), { ...profitFixtureResult(), inputs: { year: 2027 } }]) {
     const html = workforceMarkup({ result, focus: 'profit' });
-    const preview = html.slice(html.indexOf('id="workforceResults"'));
+    const preview = html.slice(html.indexOf('id="workforceResults"'), html.indexOf('id="workforceInputs"'));
     assert.match(preview, /id="workforceProfit"/);
     assert.match(preview, /연결된 월별 영업이익이 없습니다|손익 연결 기준을 확인하지 못했습니다/);
     assert.match(preview, /설정에서 전사 또는 조직의 영업이익을 선택하고 확정본과 같은 연도로 계산해 주세요/);
@@ -445,7 +482,7 @@ test('전체 보기와 설정 보기는 전체 결과를 유지하고 집중 보
   }
   for (const focus of ['cost', 'headcount', 'profit']) {
     const html = workforceMarkup({ result, focus, previewPending: true, profitScenarioId: 'scenario-2' });
-    const preview = html.slice(html.indexOf('id="workforceResults"'));
+    const preview = html.slice(html.indexOf('id="workforceResults"'), html.indexOf('id="workforceInputs"'));
     assert.match(html, /새 조건 계산 중 · 아래는 직전 조건의 미리보기입니다/);
     assert.ok([...preview.matchAll(/<select\b[^>]*>/g)].every(([tag]) => tag.includes(' disabled')));
     assert.match(preview, /<option value="scenario-2" selected>/);

@@ -17,7 +17,6 @@ class Config:
     cookie_path: str = "/"
     dev_login: bool = True
     max_model_calls: int = 12
-    max_tool_calls: int = 24
     max_seconds: float = 210
     session_seconds: int = 7200
 

@@ -517,7 +517,7 @@ class AppLifecycleTests(unittest.IsolatedAsyncioTestCase):
         stored["candidateIds"] = ["candidate-test"]
         run = {"trace": [], "usage": {"inputTokens": 0, "outputTokens": 0}}
         agent = RealAgent(Config(), object(), stored, run, object())
-        state = {"messages": [], "calls": [{"id": "calculate-test", "name": "calculate_scenarios", "args": {}}], "tool_calls": 0}
+        state = {"messages": [], "calls": [{"id": "calculate-test", "name": "calculate_scenarios", "args": {}}]}
         await agent.tool_node(state)
         excluded_reason = stored["candidates"][0]["exclusionReason"]
         no_candidates = next(w for w in stored["warnings"] if "선택 후보가 없습니다" in w)

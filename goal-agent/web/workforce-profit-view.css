@@ -51,3 +51,52 @@
   .workforce-profit-heading label { width: 100%; }
   .workforce-profit-heading select { max-width: 100%; }
 }
+
+body[data-workspace-design="new"] .workforce-profit {
+  --workforce-profit-plan: #696d85;
+  border-color: var(--workforce-line);
+  border-top: 3px solid var(--workforce-action);
+  border-radius: 3px;
+  background: var(--workforce-paper);
+  color: var(--workforce-ink);
+}
+body[data-workspace-design="new"] .workforce-profit .workforce-profit-heading { flex-wrap: wrap; }
+body[data-workspace-design="new"] .workforce-profit .workforce-profit-heading h3 { font-size: clamp(20px, 2.9vw, 30px); }
+body[data-workspace-design="new"] .workforce-profit :is(.workforce-profit-heading p, .workforce-profit-heading label, .workforce-profit-note, .workforce-profit-legend, .workforce-profit-sources, .workforce-profit-state) {
+  color: var(--workforce-muted);
+  font-size: 13px;
+}
+body[data-workspace-design="new"] .workforce-profit :is(.workforce-profit-partial, .workforce-profit-kicker) { color: var(--workforce-assumption); font-size: 12px; }
+body[data-workspace-design="new"] .workforce-profit .workforce-profit-line { --profit-series: var(--workforce-ink); }
+body[data-workspace-design="new"] .workforce-profit .workforce-profit-line.is-plan { --profit-series: var(--workforce-profit-plan); }
+body[data-workspace-design="new"] .workforce-profit .workforce-profit-line.is-adjusted { --profit-series: var(--workforce-action); }
+body[data-workspace-design="new"] .workforce-profit .workforce-profit-legend i { border-top-color: var(--workforce-ink); }
+body[data-workspace-design="new"] .workforce-profit .workforce-profit-legend .is-plan { border-top-color: var(--workforce-profit-plan); }
+body[data-workspace-design="new"] .workforce-profit .workforce-profit-legend .is-adjusted { border-top-color: var(--workforce-action); }
+body[data-workspace-design="new"] .workforce-profit :is(.workforce-profit-grid text, .workforce-profit-month) { fill: var(--workforce-muted); }
+body[data-workspace-design="new"] .workforce-profit .workforce-profit-table { font-size: 14px; }
+body[data-workspace-design="new"] .workforce-profit .workforce-profit-table th { color: var(--workforce-ink); font-size: 13px; }
+body[data-workspace-design="new"] .workforce-profit .workforce-profit-table thead th { background: var(--workforce-ivory); }
+body[data-workspace-design="new"] .workforce-profit .workforce-profit-table .is-emphasis > * { background: var(--workforce-mint); color: var(--workforce-action); }
+body[data-workspace-design="new"] .workforce-profit :is(select, .workforce-profit-scroll):focus-visible { outline-color: var(--workforce-action); }
+
+body[data-workspace-design="new"] .workforce-profit { container: workforce-profit / inline-size; }
+body[data-workspace-design="new"] .workforce-profit .workforce-profit-heading > div { min-inline-size: 0; }
+body[data-workspace-design="new"] .workforce-profit :is(.workforce-profit-sources summary, .workforce-profit-actions button) {
+  align-content: center;
+  min-block-size: 44px;
+  box-sizing: border-box;
+}
+body[data-workspace-design="new"] .workforce-profit .workforce-profit-actions { flex-wrap: wrap; }
+body[data-workspace-design="new"] .workforce-profit .workforce-profit-scroll:focus-visible { outline-offset: -2px; }
+@container workforce-profit (max-width: 480px) {
+  body[data-workspace-design="new"] .workforce-profit .workforce-profit-heading > label { inline-size: 100%; }
+  body[data-workspace-design="new"] .workforce-profit .workforce-profit-heading select { inline-size: 100%; min-inline-size: 0; max-inline-size: none; }
+  body[data-workspace-design="new"] .workforce-profit .workforce-profit-legend { justify-content: start; }
+  body[data-workspace-design="new"] .workforce-profit .workforce-profit-table th:first-child {
+    min-inline-size: 112px;
+    max-inline-size: 112px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

@@ -3,14 +3,50 @@ import { exactWon } from './monthly-pnl.js';
 import { formatCompactNumber } from './display-numbers.js';
 import { monthlyTimelineMarkup } from './monthly-timeline.js';
 import { pnlDecision, pnlMoneyState } from './pnl-decision.js';
+import { exactEok } from './pnl-answer-view.js';
 
 const RELATIONS = Object.freeze([
-  { id: 'organizations', title: '조직', edge: '조직별 구성', icon: 'organization' },
-  { id: 'gap', title: '계획 차이', edge: '계획과 비교', icon: 'difference' },
-  { id: 'explanations', title: '수락 소명', edge: '소명으로 확인', icon: 'document' },
-  { id: 'workforce', title: '인력 가정', edge: '비용 가정', icon: 'workforce' },
-  { id: 'workflow', title: '업무 요청', edge: '소명 · 재제출 요청', icon: 'workflow' }
+  { id: 'organizations', title: '조직별 손익', icon: 'organization' },
+  { id: 'gap', title: '계획 대비 차이', icon: 'difference' },
+  { id: 'explanations', title: '수락 소명', icon: 'document' },
+  { id: 'workforce', title: '인력 시뮬레이션', icon: 'workforce' },
+  { id: 'workflow', title: '업무 요청', icon: 'workflow' }
 ]);
+
+const PR_RELATIONS = Object.freeze({
+  organizations: { title: '조직', edge: '조직별 구성', anchor: '230 301' },
+  gap: { title: '계획 차이', edge: '계획과 비교', anchor: '740 128' },
+  explanations: { title: '수락 소명', edge: '소명으로 확인', anchor: '850 365' },
+  workforce: { title: '인력 가정', edge: '비용 가정', anchor: '650 538' },
+  workflow: { title: '업무 요청', edge: '소명 · 재제출 요청', anchor: '460 64' }
+});
+
+/**
+ * 어두운 관계도의 배경에 투영된 입자 구를 그린다.
+ * Args: 없음.
+ * Returns: 관계선 및 수치와 독립적인 장식 SVG 문자열.
+ * Raises: 없음.
+ * Side Effects: 없음. 좌표는 정해진 공식으로 만들며 업무 데이터·포인터·외부 자산을 읽지 않는다.
+ */
+function ontologyFieldMarkup() {
+  const count = 1150;
+  const layers = [[], [], []];
+  for (let index = 0; index < count; index += 1) {
+    const z = 1 - 2 * (index + 0.5) / count;
+    const angle = index * Math.PI * (3 - Math.sqrt(5));
+    const radius = Math.sqrt(1 - z * z);
+    const y = Math.sin(angle) * radius;
+    const depth = y * 0.33 + z * 0.944;
+    const projection = (1 + 0.022 * Math.sin(index * 2.09)) / (1 - 0.073 * depth);
+    const px = 400 + Math.cos(angle) * radius * 344 * projection;
+    const py = 400 + (y * 0.944 - z * 0.33) * 344 * projection;
+    const layer = depth < -0.10 ? 0 : index % 7 === 0 ? 2 : 1;
+    layers[layer].push(`M${px.toFixed(1)} ${py.toFixed(1)}h.06`);
+  }
+  return `<svg class="pnl-ontology-field" viewBox="0 0 800 800" aria-hidden="true" focusable="false"><g fill="none" stroke-linecap="round">${layers.map((dots, index) => `<path class="pnl-dust-layer-${index}" d="${dots.join('')}"/>`).join('')}<ellipse class="pnl-dust-orbit" cx="400" cy="400" rx="377" ry="129" transform="rotate(-27 400 400)"/><ellipse class="pnl-dust-orbit is-secondary" cx="400" cy="400" rx="366" ry="147" transform="rotate(35 400 400)"/></g></svg>`;
+}
+
+export const ONTOLOGY_FIELD = ontologyFieldMarkup();
 
 /**
  * 화면 관계를 구분하는 장식용 선 아이콘을 만든다.
@@ -54,6 +90,16 @@ function matchingPlan(monthly, basis) {
 }
 
 /**
+ * 검증된 월간 응답에서 전사 영업이익 실적을 읽는다.
+ * Args: monthly(선택 확정본과 일치하는 월간 응답).
+ * Returns: 합계 또는 기존 영업이익 KPI의 원 단위 금액. Raises: 없음.
+ * Side Effects: 없음. 조직 실적을 합치거나 다른 기간으로 대체하지 않는다.
+ */
+function companyOperatingProfit(monthly) {
+  return monthly?.total?.op ?? monthly?.kpis?.find(item => item.key === 'OP')?.actual;
+}
+
+/**
  * 식별자가 중복되지 않는 조직 목록을 서버 순서 그대로 읽는다.
  * Args: monthly(현재 월간 응답). Returns: 유효한 조직 행 배열 또는 빈 배열.
  * Raises: 없음. Side Effects: 없음. 순위·금액·조직 순서를 재산정하지 않는다.
@@ -73,14 +119,20 @@ function organizationRows(monthly) {
 
 /**
  * 금액의 읽기 쉬운 단위와 정확한 원값을 함께 표시한다.
- * Args: value(서버 원 문자열), signed(증감 부호 여부). Returns: 금액 HTML 또는 미확인 대시.
+ * Args: value(서버 원 문자열), signed(증감 부호 여부), emphasize(중앙 금액의 단위 분리).
+ * Returns: 금액 HTML 또는 미확인 대시.
  * Raises: 없음. Side Effects: 없음. 금액 합계·차이·비율을 계산하지 않는다.
  */
-function amount(value, signed = false) {
+function amount(value, signed = false, emphasize = false) {
   if (exactWon(value) === '—') return '<span class="pnl-home-missing">—</span>';
   const digits = value.replace(/^-/, '').split('.')[0].replace(/^0+/, '').length;
   const options = digits >= 9 ? { unit: '억 원', scale: 8, signed } : digits >= 5 ? { unit: '만 원', scale: 4, signed } : { unit: '원', signed };
-  return `<span title="${esc(exactWon(value, signed))}원" data-pnl-amount="${esc(value)}">${esc(formatCompactNumber(value, options))}</span>`;
+  const display = formatCompactNumber(value, options);
+  const parts = emphasize ? /^(약 )?([+−]?[\d,]+)(억 원|만 원|원)$/.exec(display) : null;
+  const content = parts
+    ? `${parts[1] ? '<span class="pnl-core-approx">약 </span>' : ''}<span class="pnl-core-figure${parts[2].length > 7 ? ' long' : ''}">${parts[2]}</span><span class="pnl-core-unit">${parts[3]}</span>`
+    : esc(display);
+  return `<span title="${esc(exactWon(value, signed))}원" data-pnl-amount="${esc(value)}">${content}</span>`;
 }
 
 /**
@@ -119,39 +171,175 @@ function organizationStatus(row, planValid, scope) {
 }
 
 /**
+ * 관계도의 현재 기준월과 확정본 이름을 표시한다.
+ * Args: basis(선택 확정본). Returns: 유효한 월과 마스터의 표기 또는 빈 문자열.
+ * Raises: 없음. Side Effects: 없음. 월간 응답의 기준을 재사용하지 않는다.
+ */
+function mapBasis(basis) {
+  if (!basis || !Number.isSafeInteger(basis.year) || !Number.isInteger(basis.month) || basis.month < 1 || basis.month > 12) return '';
+  const period = `${basis.year}년 ${basis.month}월`;
+  const master = basis.label || basis.name || basis.version || (basis.id ? `확정본 ${basis.id}` : '');
+  return `<header class="pnl-map-header"><div class="pnl-map-basis" aria-label="조회 기준"><time datetime="${esc(basis.year)}-${String(basis.month).padStart(2, '0')}">${period}</time>${master ? `<span title="${esc(master)}">${esc(master)}</span>` : ''}</div></header>`;
+}
+
+/**
+ * 시작 화면 금액을 정확한 억원 숫자와 원 단위 원본으로 보여 준다.
+ * Args: value(서버 원 금액), signed(양수 차이 부호를 표시할지 여부).
+ * Returns: 금액 HTML 또는 미확인 표기. Raises: 없음.
+ * Side Effects: 없음. 표시 단위만 바꾸며 금액을 반올림하거나 재산정하지 않는다.
+ */
+function landingAmount(value, signed = false) {
+  const won = exactWon(value, signed);
+  if (won === '—') return '<span class="pnl-landing-missing">미확인</span>';
+  return `<span class="pnl-landing-number" title="${esc(won)}원" data-pnl-amount="${esc(value)}">${esc(exactEok(value, signed))}<small class="pnl-landing-unit">억원</small></span>`;
+}
+
+/**
+ * 조회 기준과 일치하는 전사 영업이익과 승인 계획 차이를 시작 화면에 표시한다.
+ * Args: monthly(검증된 월간 응답), basis(선택 확정본), status(조회 상태).
+ * Returns: 확인된 금액·범위 또는 명시적인 조회 상태. Raises: 없음.
+ * Side Effects: 없음. 다른 확정본의 숫자와 소명을 연결하거나 추정하지 않는다.
+ */
+function landingReadout(monthly, basis, status) {
+  const actual = companyOperatingProfit(monthly);
+  const gap = matchingPlan(monthly, basis) ? monthly.total?.vsPlanAmount : null;
+  const tone = pnlMoneyState(gap);
+  const knownStatuses = {
+    ready: '확정 실적', loading: '실적 확인 중', missing: '실적 미확인',
+    'no-basis': '확정본 선택 필요', error: '조회 오류', 'signed-out': '계정 연결 필요'
+  };
+  const viewStatus = pnlMoneyState(actual) !== 'missing' ? 'ready'
+    : status !== 'ready' && Object.hasOwn(knownStatuses, status) ? status : 'missing';
+  return `<section class="pnl-landing-readout" aria-labelledby="pnlLandingProfitLabel" data-landing-status="${viewStatus}">
+    <div class="pnl-landing-readout-head"><span id="pnlLandingProfitLabel">기준월 전사 영업이익</span><span class="pnl-landing-state">${knownStatuses[viewStatus]}</span></div>
+    <strong class="pnl-landing-value">${landingAmount(actual)}</strong>
+    ${tone === 'missing' ? '' : `<div class="pnl-landing-gap" data-tone="${tone}"><span>계획 대비</span>${landingAmount(gap, true)}${monthly.planSource.status === 'PARTIAL' ? '<small class="pnl-landing-gap-scope">일부 조직 계획 기준</small>' : ''}</div>`}
+  </section>`;
+}
+
+/**
+ * 손익 시작 화면의 장식과 기존 관계도·월별 손익 진입을 구성한다.
+ * Args: monthly(검증된 월간 응답), basis(선택 확정본), status(조회 상태), busy(동작 잠금).
+ * Returns: 시작 화면 마크업. Raises: 없음.
+ * Side Effects: 없음. 장식은 데이터에 의존하지 않으며 조회·질문·보고서 진입은 사용자가 선택한다.
+ */
+function landingHero(monthly, basis, status, busy) {
+  const knownMonth = status !== 'signed-out' && Number.isSafeInteger(basis?.year)
+    && Number.isInteger(basis?.month) && basis.month >= 1 && basis.month <= 12;
+  return `<section class="pnl-landing-hero" aria-labelledby="pnlLandingTitle" data-pnl-scene="spatial">
+    <div class="pnl-landing-copy">
+      <div class="pnl-landing-kicker"><span>P&amp;L Agent</span>${knownMonth ? `<time datetime="${basis.year}-${String(basis.month).padStart(2, '0')}">${basis.year}년 ${basis.month}월</time>` : ''}</div>
+      <h2 id="pnlLandingTitle" tabindex="-1">월간 손익,<br><em>차이와 소명까지.</em></h2>
+      <p>조직별 계획과 실적을 비교하고, 차이가 난 항목의 수락 소명을 확인하세요.</p>
+      <div class="pnl-landing-actions">
+        ${status === 'signed-out'
+          ? '<button type="button" class="pnl-landing-primary" data-dashboard-connect>계정 연결 <span aria-hidden="true">↗</span></button>'
+          : '<a class="pnl-landing-primary" href="#pnlOntology">손익 지도 보기 <span aria-hidden="true">↓</span></a>'}
+        ${monthly ? `<button type="button" class="pnl-landing-secondary" data-pnl-relation="company"${busy ? ' disabled' : ''}>월별 손익 <span aria-hidden="true">↗</span></button>` : ''}
+      </div>
+    </div>
+    <div class="pnl-landing-art" data-pnl-scene="spatial">
+      <div class="pnl-landing-artwork" aria-hidden="true">
+        <div class="pnl-landing-sculpture"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <i class="pnl-landing-axis is-horizontal"></i><i class="pnl-landing-axis is-vertical"></i>
+        <i class="pnl-landing-orbit is-inner"></i><i class="pnl-landing-orbit is-outer"></i>
+      </div>
+      ${landingReadout(monthly, basis, status)}
+    </div>
+  </section>`;
+}
+
+/**
+ * 관계 이름과 조회 상태를 같은 선택 버튼에 표시한다.
+ * Args: item(업무 관계), summary(렌더링할 조회 상태), relation(선택 관계), busy(버튼 잠금), center(세로 연결 위치).
+ * Returns: 기존 선택 동작을 사용하는 관계 분기 HTML. Raises: 없음.
+ * Side Effects: 없음. 버튼이 조회나 업무 요청을 직접 실행하지 않는다.
+ */
+function relationBranch(item, summary, relation, busy, center = null) {
+  const edgeLabel = item.edge ? `<span class="pnl-edge-label">${item.edge}</span>` : '';
+  const indicator = !item.edge ? '<span class="pnl-node-arrow" aria-hidden="true">↗</span>'
+    : item.id === 'workforce' ? '<span class="pnl-assumption-mark">가정</span>' : '';
+  return `<div class="pnl-relation-branch is-${item.id}"${center === null ? '' : ` style="--branch-center:${center}%"`}>${edgeLabel}<button type="button" data-pnl-relation="${item.id}" class="pnl-relation-node" aria-pressed="${relation === item.id}"${busy ? ' disabled' : ''}><span class="pnl-node-icon">${relationIcon(item.icon)}</span><span><strong>${item.title}</strong>${summary}</span>${indicator}</button></div>`;
+}
+
+/**
+ * 기존 관계도의 조직 노드를 왼쪽 연결점 주위에 배치한다.
+ * Args: index(서버 순서), total(전체 조직 수).
+ * Returns: 조직 버튼과 연결선에 공통으로 적용할 백분율 좌표. Raises: 없음.
+ * Side Effects: 없음. 조직 순서나 손익을 변경하지 않는다.
+ */
+function prOrganizationPosition(index, total) {
+  const angle = (110 + index * 300 / Math.max(total - 1, 1)) * Math.PI / 180;
+  return { x: 23 + 17 * Math.cos(angle), y: 47 + 32 * Math.sin(angle) };
+}
+
+/**
+ * 장식용 관계선을 그리며 인력 비용 가정을 점선으로 구분한다.
+ * Args: id(업무 관계), path(고정 화면 좌표 경로).
+ * Returns: SVG 경로 HTML. Raises: 없음.
+ * Side Effects: 없음. 관계의 세기나 금액을 추정하지 않는다.
+ */
+function relationEdge(id, path) {
+  return `<path${id === 'workforce' ? ' class="is-assumption"' : ''} data-pnl-edge="${id}" d="${path}"/>`;
+}
+
+/**
  * 전사 월간 영업이익과 연결된 업무 개체를 고정된 의미 관계로 표시한다.
- * Args: monthly(현재 월간 자료), basis(선택 월), rows(조직 목록), relation(선택 관계), busy(잠금), ready(자료 확인), organizationId(선택 조직).
+ * Args: monthly(현재 월간 자료), basis(선택 월), rows(조직 목록), relation(선택 관계), busy(잠금), ready(자료 확인), organizationId(선택 조직), role(조회 역할), classic(기존 관계도 배치).
  * Returns: 실제 조회와 비용 가정을 구분한 공간형 관계 캔버스 HTML.
  * Raises: 없음. Side Effects: 없음. 연결선은 업무 관계이며 인과관계·영향 크기를 추정하지 않는다.
  */
-function relationMap(monthly, basis, rows, relation, busy, ready, organizationId, role) {
-  const actual = monthly?.total?.op ?? monthly?.kpis?.find(item => item.key === 'OP')?.actual;
+function relationMap(monthly, basis, rows, relation, busy, ready, organizationId, role, classic) {
+  const actual = companyOperatingProfit(monthly);
   const planValid = matchingPlan(monthly, basis), scope = monthly?.explanationScope;
+  const companyGap = planValid ? monthly.total?.vsPlanAmount : null;
+  const companyGapTone = pnlMoneyState(companyGap);
+  const worst = !organizationId && planValid && monthly.rankingStatus === 'COMPLETE'
+    ? rows.find(row => row.rank === 1 && pnlMoneyState(row.gapWon) === 'negative') : null;
   const notes = {
-    organizations: ready ? Array.isArray(monthly?.organizations) && rows.length === monthly.organizations.length ? `${rows.length.toLocaleString('ko-KR')}개 조직` : '조직 미확인' : '조회 전',
-    gap: planValid ? monthly.planSource.status === 'PARTIAL' ? '일부 계획 제공' : '월간 계획 대비' : '계획 미확인',
-    explanations: scope?.status === 'AVAILABLE' ? count(scope.acceptedCount) : '조회 미확인',
-    workforce: '인건비 시뮬레이션',
-    workflow: '소명 요청 · 재제출'
+    organizations: ready ? Array.isArray(monthly?.organizations) && rows.length === monthly.organizations.length ? `${count(rows.length, '개')} 조직` : '조직 미확인' : '조회 전',
+    gap: planValid ? monthly.planSource.status === 'PARTIAL' ? '일부 조직의 계획 제공' : '기준월 승인 계획' : '계획 미확인',
+    explanations: scope?.status === 'AVAILABLE' ? `${count(scope.acceptedCount)}${classic ? '' : ' · 임계값 초과 항목'}` : '조회 미확인',
+    workforce: classic ? '인건비 시뮬레이션' : '채용 · 퇴직 · 인건비',
+    workflow: classic ? '소명 요청 · 재제출' : '소명 · 재제출 요청'
   };
-  const organizationNodes = rows.map((row, index) => {
-    const angle = (90 + index * 360 / Math.max(rows.length, 1)) * Math.PI / 180;
-    return { row, x: 30 + 23 * Math.cos(angle), y: 50 + 38 * Math.sin(angle) };
-  });
-  return `<section class="pnl-relation-map" data-pnl-scene="spatial" data-pnl-active="${relation}" data-pnl-selected-organization="${esc(organizationId)}" aria-label="전사 손익과 연결된 업무">
-    <div class="pnl-spatial-world${rows.length > 12 ? ' is-many-organizations' : ''}" style="--scene-width:${Math.max(900, rows.length * 90)}px;--scene-height:${Math.max(740, rows.length * 65)}px">
-      <div class="pnl-network-halo" aria-hidden="true"></div>
-      <svg class="pnl-relation-lines" viewBox="0 0 1000 640" preserveAspectRatio="none" aria-hidden="true"><path data-pnl-edge="organizations" d="M690 307L300 320"/><path data-pnl-edge="gap" d="M690 307L820 115"/><path data-pnl-edge="explanations" d="M690 307L900 339"/><path class="is-assumption" data-pnl-edge="workforce" d="M690 307L790 538"/><path data-pnl-edge="workflow" d="M690 307L600 51"${role === 'EXECUTIVE' ? ' style="display:none"' : ''}/>${organizationNodes.map(({ row, x, y }) => `<path class="pnl-organization-edge${row.organization.id === organizationId ? ' is-selected' : ''}" data-pnl-edge="organization" d="M300 320L${(x * 10).toFixed(2)} ${(y * 6.4).toFixed(2)}"/>`).join('')}</svg>
+  const visibleRelations = RELATIONS.filter(item => role !== 'EXECUTIVE' || item.id !== 'workflow');
+  const rightBranches = visibleRelations.slice(1);
+  const shortfall = worst ? `<small class="pnl-node-status" data-tone="negative" title="가장 큰 계획 미달 · ${esc(worst.organization.name)} · ${esc(exactWon(worst.gapWon, true))}원"><span class="pnl-gap-organization">최대 미달 · ${esc(worst.organization.name)}</span>${amount(worst.gapWon, true)}</small>` : '';
+  const branchLayout = classic
+    ? visibleRelations.map(item => ({ item: { ...item, ...PR_RELATIONS[item.id] }, center: null }))
+    : rightBranches.map((item, index) => ({ item, center: (16 + 68 * (index + 0.5) / rightBranches.length).toFixed(4) }));
+  const branchNodes = branchLayout.map(({ item, center }) => {
+    const summary = item.id === 'gap' && shortfall ? shortfall : `<small>${esc(notes[item.id])}</small>`;
+    return relationBranch(item, summary, relation, busy, center);
+  }).join('');
+  const positions = classic ? rows.map((_, index) => prOrganizationPosition(index, rows.length)) : [];
+  const organizationNodes = `<div class="pnl-organization-nodes" role="group" aria-label="연결된 조직">${rows.map((row, index) => {
+    const status = organizationStatus(row, planValid, scope);
+    const position = classic ? ` style="--node-x:${positions[index].x.toFixed(2)}%;--node-y:${positions[index].y.toFixed(2)}%"` : '';
+    return `<button type="button" class="pnl-organization-node" data-pnl-organization="${esc(row.organization.id)}" data-pnl-plan-state="${status.tone}" aria-pressed="${row.organization.id === organizationId}" aria-label="${esc(row.organization.name)} · ${status.plan} · ${esc(status.explanation)}"${position}${busy ? ' disabled' : ''}><span class="pnl-organization-dot" aria-hidden="true"></span><span>${esc(row.organization.name)}</span><small class="pnl-organization-status"><b>${status.plan}</b><span>${esc(status.explanation)}</span></small></button>`;
+  }).join('')}</div>`;
+  const edges = classic
+    ? branchLayout.map(({ item }) => relationEdge(item.id, `M550 314L${item.anchor}`)).join('') + positions.map(({ x, y }, index) =>
+      `<path class="pnl-organization-edge${rows[index].organization.id === organizationId ? ' is-selected' : ''}" data-pnl-edge="organization" d="M230 301L${(x * 10).toFixed(2)} ${(y * 6.4).toFixed(2)}"/>`).join('')
+    : relationEdge('organizations', 'M490 300H248') + branchLayout.map(({ item, center }) => {
+      const y = (Number(center) * 6).toFixed(3);
+      return relationEdge(item.id, `M490 300C620 300 615 ${y} 730 ${y}`);
+    }).join('');
+  return `<section class="pnl-relation-map${classic ? ' pnl-pr-scene' : ''}" data-pnl-scene="spatial" data-pnl-active="${relation}" data-pnl-selected-organization="${esc(organizationId)}" aria-label="전사 손익과 연결된 업무">
+    ${mapBasis(basis)}
+    <div class="pnl-spatial-world${classic && rows.length > 10 ? ' is-many-organizations' : ''}">
+      <svg class="pnl-relation-lines" viewBox="0 0 1000 ${classic ? 640 : 600}" preserveAspectRatio="none" aria-hidden="true">${edges}</svg>
       <div class="pnl-core-zone">
-        <button type="button" class="pnl-core-node" data-pnl-relation="company" aria-pressed="${relation === 'company'}"${busy ? ' disabled' : ''}><span class="pnl-core-dot" aria-hidden="true"></span><span class="pnl-core-title">전사 손익</span><strong>${amount(actual)}</strong><small>${basis?.month ? `${esc(basis.month)}월` : '전사'} 영업이익</small><span class="pnl-core-open">월별 손익 보기 <span aria-hidden="true">↗</span></span></button>
+        <button type="button" class="pnl-core-node" data-pnl-relation="company" aria-pressed="${relation === 'company'}"${busy ? ' disabled' : ''}><span class="pnl-core-dot" aria-hidden="true"></span><span class="pnl-core-title">전사 손익</span><strong>${amount(actual, false, true)}</strong><small>${basis?.month ? `${esc(basis.month)}월 ` : ''}영업이익</small>${companyGapTone === 'missing' ? '' : `<span class="pnl-core-gap" data-tone="${companyGapTone}">계획 대비 ${amount(companyGap, true)}</span>`}<span class="pnl-core-open">월별 손익 보기 <span aria-hidden="true">↗</span></span></button>
       </div>
-      <div class="pnl-relation-nodes">${RELATIONS.filter(item => role !== 'EXECUTIVE' || item.id !== 'workflow').map(item => `<div class="pnl-relation-branch is-${item.id}"><span class="pnl-edge-label">${item.edge}</span><button type="button" data-pnl-relation="${item.id}" class="pnl-relation-node" aria-pressed="${relation === item.id}"${busy ? ' disabled' : ''}><span class="pnl-node-icon">${relationIcon(item.icon)}</span><span><strong>${item.title}</strong><small>${esc(notes[item.id])}</small></span>${item.id === 'workforce' ? '<span class="pnl-assumption-mark">가정</span>' : ''}</button></div>`).join('')}</div>
-      <div class="pnl-organization-nodes" aria-label="연결된 조직">${organizationNodes.map(({ row, x, y }) => {
-        const status = organizationStatus(row, planValid, scope);
-        return `<button type="button" class="pnl-organization-node" data-pnl-organization="${esc(row.organization.id)}" data-pnl-plan-state="${status.tone}" aria-pressed="${row.organization.id === organizationId}" aria-label="${esc(row.organization.name)} · ${status.plan} · ${esc(status.explanation)}" style="--node-x:${x.toFixed(2)}%;--node-y:${y.toFixed(2)}%"${busy ? ' disabled' : ''}><span class="pnl-organization-dot" aria-hidden="true"></span><span>${esc(row.organization.name)}</span><small class="pnl-organization-status"><b>${status.plan}</b><span>${esc(status.explanation)}</span></small></button>`;
-      }).join('')}</div>
+      <div class="pnl-relation-nodes">${branchNodes}</div>
+      ${classic ? organizationNodes : `<div class="pnl-organization-bank">
+        ${relationBranch(RELATIONS[0], `<small>${esc(notes.organizations)}</small>`, relation, busy)}
+        ${organizationNodes}
+      </div>`}
     </div>
-    <div class="pnl-scene-footer"><div class="pnl-scene-legend"><span><i></i>업무 연결</span><span><i class="is-assumption"></i>비용 가정</span><span class="pnl-scene-scope">소명: 임계값 초과 항목</span></div><button type="button" class="pnl-network-control" data-pnl-open="control"${busy ? ' disabled' : ''}>손익 관제 <span aria-hidden="true">↗</span></button></div>
+    <div class="pnl-scene-footer"><div class="pnl-scene-legend"><span><i></i>업무 연결</span><span><i class="is-assumption"></i>비용 가정</span>${classic ? '<span class="pnl-scene-scope">소명 · 임계값 초과 항목</span>' : ''}</div><button type="button" class="pnl-network-control" data-pnl-open="control"${busy ? ' disabled' : ''}>손익 관제 <span aria-hidden="true">↗</span></button></div>
   </section>`;
 }
 
@@ -165,17 +353,17 @@ function selectedOrganization(row, planValid, busy) {
   if (!row) return '';
   const decision = pnlDecision({ actualWon: row.actualWon, gapWon: row.gapWon, planAvailable: planValid, organization: true });
   const state = { negative: '영업손실', positive: '영업이익', zero: '영업이익 0', missing: '실적 미확인' }[decision.profit];
-  return `<section class="pnl-selected-organization" aria-label="선택 조직 손익"><header><span>선택 조직</span><strong>${esc(row.organization.name)}</strong><span class="pnl-selected-profit" data-state="${decision.profit}">${state}</span></header>${actions('organizations', '조직 분석', busy, 'organizations')}</section>`;
+  return `<section class="pnl-selected-organization" aria-label="선택 조직 손익"><header><strong>${esc(row.organization.name)}</strong><span class="pnl-selected-profit" data-state="${decision.profit}">${state}</span></header>
+    <dl aria-label="영업이익 단위 억원"><div><dt>영업이익 실적</dt><dd>${tableAmount(row.actualWon)}</dd></div><div><dt>승인 계획</dt><dd>${tableAmount(planValid ? row.planWon : null)}</dd></div><div><dt>계획 대비 차이</dt><dd>${tableAmount(planValid ? row.gapWon : null, true)}</dd></div></dl>
+    <footer><span>단위 억원</span>${actions('organizations', '조직 분석', busy, 'organizations')}</footer></section>`;
 }
 
 /**
- * 서버 순서와 원금액을 유지한 조직 선택 표를 표시한다.
- * Args: rows(조직 행), planValid(동일 월 계획), selectedId(선택 조직), busy(잠금).
- * Returns: 가로 스크롤 가능한 선택 표 HTML. Raises: 없음.
- * Side Effects: 없음. 조직 순위나 차이를 클라이언트에서 만들지 않는다.
+ * 원 금액을 억원 소수 둘째 자리까지 표시하고 정확한 값을 포커스와 마우스로 확인하게 한다.
+ * Args: value(서버 원 금액), signed(양수 부호 표시).
+ * Returns: 정밀 원 금액을 보존한 표시 또는 결측 HTML. Raises: 없음.
+ * Side Effects: 없음. 화면에서 단위만 바꾸며 금액을 계산하지 않는다.
  */
-
-// Display-only decimal shift using integer strings; original won remains available on focus.
 function tableAmount(value, signed = false) {
   if (exactWon(value) === '—') return '<span class="pnl-home-missing">—</span>';
   const raw = value.replace(/^-/, '').split('.')[0];
@@ -186,6 +374,12 @@ function tableAmount(value, signed = false) {
   return `<span tabindex="0" title="${esc(exactWon(value, signed))}원" aria-label="${esc(exactWon(value, signed))}원" data-pnl-amount="${esc(value)}">${formatted}</span>`;
 }
 
+/**
+ * 서버 순서와 원금액을 유지한 조직 선택 표를 표시한다.
+ * Args: rows(조직 행), planValid(동일 월 계획), selectedId(선택 조직), busy(잠금).
+ * Returns: 가로 스크롤 가능한 선택 표 HTML. Raises: 없음.
+ * Side Effects: 없음. 조직 순위나 차이를 클라이언트에서 만들지 않는다.
+ */
 function organizationTable(rows, planValid, selectedId, busy) {
   if (!rows.length) return '<p class="pnl-home-empty">이 기준월의 조직별 손익을 확인할 수 없습니다.</p>';
   return `<div class="pnl-home-table-scroll" role="region" tabindex="0" aria-label="기준월 조직별 손익"><table class="pnl-home-table"><caption>단위 억원</caption><thead><tr><th scope="col">조직</th><th scope="col">계획</th><th scope="col">실적</th><th scope="col">차이</th><th scope="col">수락 소명</th></tr></thead><tbody>${rows.map(row => `<tr${row.organization.id === selectedId ? ' class="is-selected"' : ''}><th scope="row"><button type="button" data-pnl-organization="${esc(row.organization.id)}" aria-pressed="${row.organization.id === selectedId}"${busy ? ' disabled' : ''}>${esc(row.organization.name)}</button></th><td>${tableAmount(planValid ? row.planWon : null)}</td><td>${tableAmount(row.actualWon)}</td><td class="${typeof row.gapWon === 'string' && row.gapWon.startsWith('-') ? 'is-negative' : ''}">${tableAmount(planValid ? row.gapWon : null, true)}</td><td>${['AVAILABLE', 'NONE_IN_THRESHOLD_SCOPE'].includes(row.explanationStatus) ? count(row.acceptedCount) : '미확인'}</td></tr>`).join('')}</tbody></table></div>`;
@@ -297,7 +491,11 @@ function relationPanel(relation, monthly, basis, rows, organizationId, busy, rea
   else if (relation === 'gap') {
     const worst = planValid ? rows.find(row => row.rank === 1 && typeof row.gapWon === 'string' && /^-\d+(?:\.\d+)?$/.test(row.gapWon) && /[1-9]/.test(row.gapWon)) : null;
     const target = selected || worst;
-    body = `<div class="pnl-gap-focus"><span>${selected ? '선택 조직' : worst ? monthly.rankingStatus === 'COMPLETE' ? '가장 큰 계획 미달' : '비교 가능한 조직 중 가장 큰 미달' : '기준월 계획 비교'}</span><h4>${esc(target?.organization.name || '전사')}</h4><strong>${amount(planValid ? target?.gapWon ?? monthly?.total?.vsPlanAmount : null, true)}</strong><p>${planValid ? '실적 − 계획' : '같은 월의 승인 계획을 확인할 수 없습니다.'}</p></div>${target ? `<button type="button" class="pnl-gap-select" data-pnl-organization="${esc(target.organization.id)}"${locked ? ' disabled' : ''}>${esc(target.organization.name)} 연결 보기</button>` : ''}${target ? relatedExplanations(target, basis, scope, locked) : ''}${organizationDecision(target, basis, scope, planValid, locked, role)}${target ? organizationTable([target], planValid, target.organization.id, locked) : ''}${actions('gap', '차이 분석', locked, 'organizations')}`;
+    const gap = planValid ? (target ? target.gapWon : monthly.total?.vsPlanAmount) : null;
+    const gapState = pnlMoneyState(gap);
+    const title = selected ? '선택 조직' : worst ? monthly.rankingStatus === 'COMPLETE' ? '가장 큰 계획 미달' : '비교 가능한 조직 중 가장 큰 미달' : '기준월 계획 비교';
+    const source = !planValid ? '같은 월의 승인 계획을 확인할 수 없습니다.' : gapState === 'missing' ? '차이 미제공' : '실적 − 계획';
+    body = `<div class="pnl-gap-focus" data-tone="${gapState}"><div><span>${title}</span><h4>${esc(target?.organization.name || '전사')}</h4>${target && !selected ? `<button type="button" class="pnl-gap-select" data-pnl-organization="${esc(target.organization.id)}"${locked ? ' disabled' : ''}>이 조직 선택 <span aria-hidden="true">↗</span></button>` : ''}</div><div class="pnl-gap-figure"><strong>${amount(gap, true)}</strong><p>${source}</p></div></div>${target ? relatedExplanations(target, basis, scope, locked) : ''}${organizationDecision(target, basis, scope, planValid, locked, role)}${target ? organizationTable([target], planValid, target.organization.id, locked) : ''}${actions('gap', '차이 분석', locked, 'organizations')}`;
   } else if (relation === 'explanations') {
     const selectionUnavailable = selected && (selected.caseCoverage === 'UNAVAILABLE' || !['AVAILABLE', 'NONE_IN_THRESHOLD_SCOPE'].includes(selected.explanationStatus));
     const available = scope?.status === 'AVAILABLE' && scope.caseCoverage !== 'UNAVAILABLE' && !selectionUnavailable;
@@ -311,26 +509,30 @@ function relationPanel(relation, monthly, basis, rows, organizationId, busy, rea
     body = `<div id="pnlWorkflowSlot"></div>`;
   }
   const focusable = ['organizations', 'gap', 'explanations'].includes(relation);
-  return `<section id="pnlRelationDetail" class="pnl-relation-detail" data-pnl-detail="${relation}"${focusable ? ` data-focus-panel="home-${relation}" data-focus-title="${esc(name)} · ${titles[relation]}"` : ''} tabindex="-1"><header class="pnl-detail-heading"><div><span>${basis?.month ? `${esc(basis.month)}월` : '선택월'} · ${esc(name)}</span><h3>${titles[relation]}</h3></div>${focusable ? `<button type="button" class="text-btn focus-panel-open" data-focus-open="home-${relation}" aria-label="${titles[relation]} 크게 보기"${busy ? ' disabled' : ''}>크게 보기 ↗</button>` : ''}<button type="button" class="pnl-detail-close" data-pnl-overview${busy ? ' disabled' : ''}>관계도로</button></header>${body}${role !== 'EXECUTIVE' && ['organizations', 'explanations'].includes(relation) ? `<div class="pnl-home-actions"><button type="button" data-pnl-relation="workflow"${locked ? ' disabled' : ''}>업무 요청</button></div>` : ''}${planValid && ['organizations', 'gap'].includes(relation) ? `<p class="pnl-plan-source">${esc(monthly.planSource.label || '승인 계획')} · ${esc(basis.year)}년 ${esc(basis.month)}월${monthly.planSource.status === 'PARTIAL' ? ' · 일부 조직 계획 제공' : ''}</p>` : ''}</section>`;
+  return `<section id="pnlRelationDetail" class="pnl-relation-detail" data-pnl-detail="${relation}"${focusable ? ` data-focus-panel="home-${relation}" data-focus-title="${esc(name)} · ${titles[relation]}"` : ''} tabindex="-1"><header class="pnl-detail-heading"><div><span>${basis?.month ? `${esc(basis.month)}월` : '선택월'} · ${esc(name)}</span><h3>${titles[relation]}</h3></div><div class="pnl-detail-actions">${focusable ? `<button type="button" class="text-btn focus-panel-open" data-focus-open="home-${relation}" aria-label="${titles[relation]} 크게 보기"${busy ? ' disabled' : ''}>크게 보기 ↗</button>` : ''}<button type="button" class="pnl-detail-close" data-pnl-overview${busy ? ' disabled' : ''}>관계도로</button></div></header>${body}${role !== 'EXECUTIVE' && ['organizations', 'explanations'].includes(relation) ? `<div class="pnl-home-actions"><button type="button" data-pnl-relation="workflow"${locked ? ' disabled' : ''}>업무 요청</button></div>` : ''}${planValid && ['organizations', 'gap'].includes(relation) ? `<p class="pnl-plan-source">${esc(monthly.planSource.label || '승인 계획')} · ${esc(basis.year)}년 ${esc(basis.month)}월${monthly.planSource.status === 'PARTIAL' ? ' · 일부 조직 계획 제공' : ''}</p>` : ''}</section>`;
 }
 
 /**
- * 별도 페이지 제목 없이 관계도와 선택한 업무 내용만 이어지는 홈 화면을 구성한다.
- * Args: basis/snapshot/status/message(선택월 자료), timeline/timelineBasis/timelineStatus/timelineMessage(월별 범위), relation(선택 관계), organizationId(선택 조직), busy(잠금), expanded(선택 상세 표시 여부).
- * Returns: 제목 프레임 없는 관계도 또는 작은 관계 탐색과 선택 상세 HTML. 전사 선택 때에만 기존 월별 차트를 재사용한다.
+ * 선택한 화면에서 손익 시작 화면, 관계도, 업무 상세를 구성한다.
+ * Args: basis/snapshot/status/message(선택월 자료), timeline/timelineBasis/timelineStatus/timelineMessage(월별 범위), relation(선택 관계), organizationId(선택 조직), busy(잠금), expanded(선택 상세 표시), role(조회 역할), landing(새 디자인의 시작 화면 허용).
+ * Returns: 시작 화면과 관계도, 기존 관계도 또는 관계 탐색과 선택 상세 HTML. 전사 선택 때에만 기존 월별 차트를 재사용한다.
  * Raises: 없음. Side Effects: 없음. 금액·순위·기간을 재산정하거나 조회·업무 실행을 하지 않는다.
  */
 export function pnlHomeMarkup({ basis, snapshot, status = 'no-basis', message = '', busy = false, timeline = null,
-  timelineBasis = basis, timelineStatus = 'no-basis', timelineMessage = '', relation = 'company', organizationId = '', expanded = false, role = 'PLANNER' } = {}) {
+  timelineBasis = basis, timelineStatus = 'no-basis', timelineMessage = '', relation = 'company', organizationId = '', expanded = false, role = 'PLANNER', landing = false } = {}) {
   const selected = role === 'EXECUTIVE' && relation === 'workflow' ? 'company' : ['company', ...RELATIONS.map(item => item.id)].includes(relation) ? relation : 'company';
   const monthly = currentMonthly(basis, snapshot, status), rows = organizationRows(monthly), ready = Boolean(monthly);
+  const overview = landing && !expanded && selected === 'company' && !organizationId;
   const stateText = status === 'signed-out' ? '계정을 연결해 손익을 확인하세요.' : status === 'error' ? message || '손익을 조회하지 못했습니다.'
     : status === 'loading' ? '확정 손익을 불러오는 중입니다.' : !basis ? '확정 기준본을 선택하세요.' : !ready ? '선택 기준의 월간 자료를 확인하지 못했습니다.' : '';
-  const stateAction = status === 'signed-out' ? '<button type="button" data-dashboard-connect>계정 연결</button>'
+  const stateAction = status === 'signed-out' && !overview ? '<button type="button" data-dashboard-connect>계정 연결</button>'
     : status === 'error' ? '<button type="button" data-dashboard-retry>다시 조회</button>' : '';
+  const state = stateText ? `<div class="pnl-home-status" role="status"><span>${esc(stateText)}</span>${stateAction}</div>` : '';
+  const graph = relationMap(monthly, basis, rows, selected, busy || !ready, ready, String(organizationId || ''), role, !landing);
   const detail = !expanded ? '' : selected !== 'company'
     ? relationPanel(selected, monthly, basis, rows, String(organizationId || ''), busy, ready, role)
-    : `<section id="pnlRelationDetail" class="pnl-home-chart" data-pnl-detail="company" tabindex="-1" aria-label="전사 월별 영업이익과 연결"><div class="pnl-chart-caption"><span>월별 계획 · 실적</span><div>${actions('company', '월별 흐름 분석', busy || !ready)}<button type="button" class="pnl-detail-close" data-pnl-overview${busy ? ' disabled' : ''}>관계도로</button></div></div>${monthlyTimelineMarkup({ basis: timelineBasis, timeline, status: timelineStatus, message: timelineMessage, busy,
+    : `<section id="pnlRelationDetail" class="pnl-home-chart" data-pnl-detail="company" tabindex="-1" aria-label="전사 월별 영업이익과 연결"><div class="pnl-chart-caption" aria-label="월별 손익 동작">${actions('company', '월별 흐름 분석', busy || !ready)}<button type="button" class="pnl-detail-close" data-pnl-overview${busy ? ' disabled' : ''}>관계도로</button></div>${monthlyTimelineMarkup({ basis: timelineBasis, timeline, status: timelineStatus, message: timelineMessage, busy,
       activeMasterId: basis?.id ? String(basis.id) : '', mode: 'company' })}</section>`;
-  return `<div class="pnl-home" data-pnl-home="${selected}" data-pnl-expanded="${Boolean(expanded)}">${stateText ? `<div class="pnl-home-status" role="status"><span>${esc(stateText)}</span>${stateAction}</div>` : ''}${relationMap(monthly, basis, rows, selected, busy || !ready, ready, String(organizationId || ''), role)}${detail}</div>`;
+  const content = overview ? `${landingHero(monthly, basis, status, busy)}<section class="pnl-landing-route" id="pnlOntology" aria-labelledby="pnlOntologyTitle" tabindex="-1"><h2 class="pnl-landing-route-heading" id="pnlOntologyTitle">손익 관계도</h2>${state}${graph}</section>` : `${state}${graph}${detail}`;
+  return `<div class="pnl-home" data-pnl-home="${selected}" data-pnl-expanded="${Boolean(expanded)}"${overview ? ' data-pnl-landing="true"' : ''}>${content}</div>`;
 }

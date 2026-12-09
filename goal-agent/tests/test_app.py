@@ -36,6 +36,8 @@ class MockBusiness:
         self.roles: dict[str, str] = {}
         self.planner_role = "PLANNER"
         self.master_label = "master_ver11.01"
+        self.latest_master_id: str | None = None
+        self.monthly_gaps: dict[str, str | None] = {"company": "-440000000", "20": "-520000000", "30": "80000000"}
         self.pnl_errors: dict[str, int] = {}
         self.explanations: dict | int | None = None
         self.transport = httpx.MockTransport(self.respond)
@@ -79,23 +81,28 @@ class MockBusiness:
         if path == "/api/v1/dev/accounts":
             return httpx.Response(200, json=[{"email": "planner@example.test", "name": "경영기획팀", "hint": "테스트"}])
         if path == "/api/v1/masters":
-            return httpx.Response(200, json={"items": [{"id": "1", "year": 2026, "month": 11, "seq": 1,
-                "label": self.master_label, "state": "CONFIRMED", "createdAt": "2026-11-25T00:00:00Z"}]})
+            master = {"id": "1", "year": 2026, "month": 11, "seq": 1, "label": self.master_label,
+                      "state": "CONFIRMED", "createdAt": "2026-11-25T00:00:00Z"}
+            items = [master]
+            if self.latest_master_id is not None:
+                items.append({**master, "id": self.latest_master_id, "seq": 2, "label": "master_ver11.02",
+                              "createdAt": "2026-11-26T00:00:00Z"})
+            return httpx.Response(200, json={"items": items})
         if path == "/api/v1/home/pnl":
             period = request.url.params.get("period")
             if period in self.pnl_errors:
                 return httpx.Response(self.pnl_errors[period])
             if period == "MONTH":
                 return httpx.Response(200, json={"dataStatus": "CONFIRMED", "kpis": [
-                    {"key": "OP", "actual": "1610000000", "vsPlanAmount": "-440000000"}]})
+                    {"key": "OP", "actual": "1610000000", "vsPlanAmount": self.monthly_gaps["company"]}]})
             return httpx.Response(200, json={"dataStatus": "CONFIRMED", "kpis": [
                 {"key": "OP", "actual": "92000000000", "plan": "100000000000"}]})
         if path == "/api/v1/home/divisions":
             if request.url.params.get("period") == "MONTH":
                 return httpx.Response(200, json={"dataStatus": "CONFIRMED", "columns": [
-                    {"organization": {"id": "20", "name": "미디어사업부", "code": "F20"}, "op": "530000000", "vsPlanAmount": "-520000000"},
-                    {"organization": {"id": "30", "name": "플랫폼사업부", "code": "F30"}, "op": "1080000000", "vsPlanAmount": "80000000"}],
-                    "total": {"op": "1610000000", "vsPlanAmount": "-440000000"}})
+                    {"organization": {"id": "20", "name": "미디어사업부", "code": "F20"}, "op": "530000000", "vsPlanAmount": self.monthly_gaps["20"]},
+                    {"organization": {"id": "30", "name": "플랫폼사업부", "code": "F30"}, "op": "1080000000", "vsPlanAmount": self.monthly_gaps["30"]}],
+                    "total": {"op": "1610000000", "vsPlanAmount": self.monthly_gaps["company"]}})
             return httpx.Response(200, json={"dataStatus": "CONFIRMED", "columns": [
                 {"organization": {"id": "20", "name": "미디어사업부", "code": "F20"},
                  "op": "10000000000", "reason": QUOTE}], "total": {"op": "92000000000"}})
@@ -198,11 +205,36 @@ class MonthlyProvider:
                             if message.get("type") == "function_call_output"), None)
         name, args = "monthly_pnl", {}
         if observation:
-            gap = next(fact for fact in observation["facts"] if fact["path"] == "/worstUnderperformance/gapWon")
+            gap = next((fact for fact in observation["facts"] if fact["path"] == "/worstUnderperformance/gapWon"), None)
+            answer = (f"미디어사업부의 계획 대비 차이는 [[{gap['id']}]]입니다." if gap else
+                      "승인 계획 비교값을 확인하지 못했습니다." if observation["data"]["planSource"]["status"] == "UNAVAILABLE" else
+                      "조회 범위에 계획을 미달한 조직이 없습니다.")
             name = "finish_answer"
-            args = {"answer": f"미디어사업부의 계획 대비 차이는 [[{gap['id']}]]입니다.",
+            args = {"answer": answer,
                     "evidenceIds": [observation["id"]], "actions": [], "missingInformation": []}
         return {"items": [], "calls": [{"id": name, "name": name, "args": args}], "usage": {}}
+
+
+class MultiReadMonthlyProvider(MonthlyProvider):
+    """도구 24회 경계를 지나는 조회 목록을 반환하는 월간 모델 대역."""
+
+    async def generate(self, messages: list[dict], tools: list[dict]) -> dict:
+        """월간 관찰을 반복해 읽은 뒤 다른 도구를 호출하고 같은 근거로 종료한다.
+
+        Args: messages 실제 그래프 메시지, tools 현재 허용 도구.
+        Returns: 25개 읽기 요청 또는 검증된 최종 답변 요청.
+        Raises: AssertionError: 월간 답변에 필요한 도구·근거가 제공되지 않음.
+        Side Effects: 없음. 외부 모델에 연결하지 않는다.
+        """
+        result = await super().generate(messages, tools)
+        outputs = [message for message in messages if message.get("type") == "function_call_output"]
+        if len(outputs) == 1:
+            observation = json.loads(outputs[0]["output"])
+            args = {"evidenceId": observation["id"], "section": "data", "path": "/worstUnderperformance/gapWon"}
+            result["calls"] = [{"id": f"reuse-{index}", "name": "read_evidence", "args": args}
+                               for index in range(23)]
+            result["calls"].append({"id": "yearly", "name": "company_pnl", "args": {}})
+        return result
 
 
 class AppIntegrationTests(unittest.TestCase):
@@ -401,35 +433,180 @@ class AppIntegrationTests(unittest.TestCase):
             self.assertEqual(client.get(path.replace("masterId=1", "masterId=9") + "&organizationId=20").status_code, 404)
             self.assertEqual(provider.messages, [])
 
-    def test_monthly_query_runs_without_annual_snapshot_or_goal(self) -> None:
-        """확정본 선택에서 월간 도구·인용·보고서 연결까지 목표 없이 진행한다.
+    def golden_monthly_report(self, client: TestClient) -> tuple[dict, dict]:
+        """로그인된 합성 세션의 대표 질의를 실행하고 같은 관찰을 인용한 보고서를 읽는다.
 
-        Args: 없음. Returns: 없음. Raises: AssertionError: 기준·도구·인용 불일치.
-        Side Effects: 실제 FastAPI·LangGraph를 합성 업무 HTTP 및 모델로 실행한다.
+        Args: client 메모리 앱의 로그인된 테스트 클라이언트.
+        Returns: 완료 실행과 같은 월간 관찰을 담은 보고서 JSON.
+        Raises: AssertionError: 기준·도구·인용·보고서 연결이 일치하지 않는 경우.
+        Side Effects: 실제 FastAPI·LangGraph를 합성 업무 HTTP 및 모델로만 실행한다.
         """
+        response = client.post("/api/analyses", json={"masterId": "1", "year": 2026, "mode": "PNL_QUERY"})
+        self.assertEqual(response.status_code, 201, response.text)
+        analysis = response.json()
+        self.assertIsNone(analysis["goal"])
+        self.assertIsNone(analysis["metrics"])
+        run = self.complete_run(client, analysis, "이번 기준월에 영업이익이 계획보다 가장 많이 미달한 조직이 어디야? 차이 금액과 관련 소명도 보여줘.")
+        self.assertEqual(run["status"], "COMPLETED", run)
+        self.assertEqual(run["trace"][1]["tool"], "monthly_pnl")
+        result = run["analysis"]
+        observation, = result["evidence"]
+        self.assertEqual(result["monthlyPnlEvidenceId"], observation["id"])
+        self.assertEqual(run["citations"], [observation["id"]])
+        response = client.get(f"/api/analyses/{analysis['id']}/report?expectedRevision={result['revision']}")
+        self.assertEqual(response.status_code, 200, response.text)
+        report = response.json()
+        self.assertEqual(report["kind"], "MONTHLY_REPORT")
+        self.assertEqual(report["evidenceId"], observation["id"])
+        self.assertEqual(report["monthly"], observation["data"])
+        return run, report
+
+    def test_golden_pnl_rank_amounts_and_scoped_accepted_reason(self) -> None:
+        """대표 질의에서 순위·금액·계획 출처와 수락 원문이 실제 집계와 연결되는지 확인한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError: 금액·범위·원문 연결 불일치.
+        Side Effects: 메모리 API에서 손익과 원문만 조회한다.
+        """
+        reason = f"{QUOTE}\n근거 자료를 확인 중입니다."
+        self.business.explanations = {"items": [
+            {"organization": {"id": "20", "name": "미디어사업부"}, "explanationId": "10",
+             "item": "외주비", "gapAmount": "-300000000", "answer": reason}
+        ], "reviewing": []}
         with TestClient(self.application(MonthlyProvider())) as client:
             self.login(client)
-            response = client.post("/api/analyses", json={"masterId": "1", "year": 2026, "mode": "PNL_QUERY"})
-            self.assertEqual(response.status_code, 201, response.text)
-            analysis = response.json()
-            self.assertIsNone(analysis["goal"])
-            self.assertIsNone(analysis["metrics"])
-            run = self.complete_run(client, analysis, "이번 기준월에 영업이익이 계획보다 가장 많이 미달한 조직이 어디야? 차이 금액과 관련 소명도 보여줘.")
-            self.assertEqual(run["status"], "COMPLETED", run)
-            self.assertEqual(run["trace"][1]["tool"], "monthly_pnl")
-            result = run["analysis"]
-            observation = result["evidence"][0]
-            self.assertEqual(result["monthlyPnlEvidenceId"], observation["id"])
-            self.assertEqual(observation["data"]["worstUnderperformance"]["gapWon"], "-520000000")
+            run, report = self.golden_monthly_report(client)
+            monthly = report["monthly"]
+            worst = monthly["worstUnderperformance"]
+            self.assertEqual((worst["organizationId"], worst["rank"], worst["gapWon"]), ("20", 1, "-520000000"))
             self.assertIn("-5.2억 원", run["answer"])
-            self.assertEqual([record["params"]["period"] for record in self.business.requests
-                              if record["path"].startswith("/api/v1/home/")], ["MONTH", "MONTH"])
-            report = client.get(f"/api/analyses/{analysis['id']}/report?expectedRevision={result['revision']}")
-            self.assertEqual(report.status_code, 200, report.text)
-            self.assertEqual(report.json()["kind"], "MONTHLY_REPORT")
-            self.assertEqual(report.json()["evidenceId"], observation["id"])
-            self.assertEqual(report.json()["monthly"]["worstUnderperformance"]["gapWon"], "-520000000")
-            self.assertEqual(client.get(f"/api/analyses/{analysis['id']}/report?format=html").status_code, 422)
+            fields = ("planWon", "actualWon", "gapWon", "rank")
+            first, second = monthly["organizations"]
+            self.assertEqual(tuple(first[field] for field in fields), ("1050000000", "530000000", "-520000000", 1))
+            self.assertEqual(tuple(second[field] for field in fields), ("1000000000", "1080000000", "80000000", 2))
+            plan = monthly["planSource"]
+            self.assertEqual((plan["kind"], plan["year"], plan["fromMonth"], plan["toMonth"], plan["submissionId"]),
+                             ("HOME_APPROVED_PLAN", 2026, 11, 11, None))
+            self.assertIs(monthly["explanationScope"]["planSubmissionVerified"], False)
+            accepted = first["explanations"][0]
+            self.assertEqual((accepted["answer"], accepted["gapAmount"], accepted["comparisonKey"]),
+                             (reason, "-300000000", "1:2026:11:ACTUAL_VS_PLAN:20"))
+            self.assertEqual((second["explanationStatus"], second["acceptedCount"], second["explanations"]),
+                             ("NONE_IN_THRESHOLD_SCOPE", 0, []))
+            home_queries = [record["params"] for record in self.business.requests if record["path"].startswith("/api/v1/home/")]
+            self.assertEqual(home_queries, [{"masterId": "1", "year": "2026", "month": "11", "period": "MONTH"}] * 2)
+
+            dashboard = client.get("/api/dashboard", params={"year": 2026, "masterId": "1"})
+            self.assertEqual(dashboard.status_code, 200, dashboard.text)
+            dashboard_monthly = dashboard.json()["monthly"]
+            self.assertEqual([tuple(row[field] for field in fields) for row in dashboard_monthly["organizations"]],
+                             [tuple(row[field] for field in fields) for row in monthly["organizations"]])
+            self.assertEqual(dashboard_monthly["organizations"][0]["explanationCases"][0]["reason"], reason)
+            detail_path = "/api/dashboard/explanations/10"
+            params = {"year": 2026, "masterId": "1", "organizationId": "20"}
+            detail = client.get(detail_path, params=params)
+            self.assertEqual(detail.status_code, 200, detail.text)
+            self.assertEqual(detail.json(), {**params, "month": 11, "comparison": "ACTUAL_VS_PLAN",
+                                             "explanationId": "10", "reason": reason})
+            self.assertEqual(client.get(detail_path, params={**params, "organizationId": "30"}).status_code, 404)
+            self.assertEqual(client.get(f"/api/analyses/{run['analysisId']}/report?format=html").status_code, 422)
+
+    def test_golden_pnl_empty_explanations_differ_from_upstream_unavailable(self) -> None:
+        """같은 집계의 범위 내 소명 없음과 원천 조회 실패를 구분한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError: 범위 또는 값이 상태에 따라 뒤섞이는 경우.
+        Side Effects: 메모리 API를 합성 빈 응답과 합성 503으로 각각 실행한다.
+        """
+        for upstream, scope, row_status, count in (
+            ({"items": [], "reviewing": []}, "AVAILABLE", "NONE_IN_THRESHOLD_SCOPE", 0),
+            (503, "UNAVAILABLE", "UNAVAILABLE", None),
+        ):
+            with self.subTest(scope=scope), TestClient(self.application(MonthlyProvider())) as client:
+                self.business.explanations = upstream
+                self.login(client)
+                _, report = self.golden_monthly_report(client)
+                monthly = report["monthly"]
+                self.assertEqual(monthly["explanationScope"]["status"], scope)
+                self.assertEqual(monthly["worstUnderperformance"]["gapWon"], "-520000000")
+                for row in monthly["organizations"]:
+                    self.assertEqual((row["explanationStatus"], row["acceptedCount"], row["explanations"]),
+                                     (row_status, count, []))
+
+    def test_golden_pnl_old_same_month_master_does_not_borrow_latest_reason(self) -> None:
+        """같은 월의 구버전 손익과 최신본에서만 검증할 수 있는 소명을 분리한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError: 다른 확정본 원문 또는 손익을 재사용하는 경우.
+        Side Effects: 합성 마스터·손익과 최신 소명만 읽으며 상태 변경을 시도하지 않는다.
+        """
+        self.business.latest_master_id = "2"
+        self.business.explanations = {"items": [
+            {"organization": {"id": "20", "name": "미디어사업부"}, "explanationId": "10",
+             "item": "외주비", "gapAmount": "-300000000", "answer": QUOTE},
+        ], "reviewing": []}
+        with TestClient(self.application(MonthlyProvider())) as client:
+            self.login(client)
+            _, report = self.golden_monthly_report(client)
+            monthly = report["monthly"]
+            self.assertEqual((monthly["basis"]["id"], monthly["basis"]["month"]), ("1", 11))
+            self.assertEqual(monthly["worstUnderperformance"]["gapWon"], "-520000000")
+            self.assertEqual(monthly["explanationScope"]["code"], "BASIS_MISMATCH")
+            self.assertIsNone(monthly["organizations"][0]["acceptedCount"])
+            self.assertNotIn(QUOTE, json.dumps(monthly, ensure_ascii=False))
+            params = {"year": 2026, "organizationId": "20"}
+            old_reason = client.get("/api/dashboard/explanations/10", params={**params, "masterId": "1"})
+            self.assertEqual(old_reason.status_code, 409, old_reason.text)
+            self.assertEqual(old_reason.json()["detail"]["code"], "BASIS_MISMATCH")
+            self.assertFalse(any(record["path"] == "/api/v1/report/explanations" for record in self.business.requests))
+            new_reason = client.get("/api/dashboard/explanations/10", params={**params, "masterId": "2"})
+            self.assertEqual(new_reason.status_code, 200, new_reason.text)
+            self.assertEqual((new_reason.json()["masterId"], new_reason.json()["reason"]), ("2", QUOTE))
+
+    def test_golden_pnl_no_deficit_differs_from_missing_approved_plan(self) -> None:
+        """미달 조직이 없는 경우와 계획 비교 금액이 없는 경우를 구분한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError: 없는 조직 순위나 계획값을 생성한 경우.
+        Side Effects: 합성 비교 금액 두 범위로 메모리 API만 실행한다.
+        """
+        self.business.explanations = {"items": [], "reviewing": []}
+        for gaps, status, ranks in (
+            ({"company": "80000000", "20": "0", "30": "80000000"}, "AVAILABLE", [1, 2]),
+            ({"company": None, "20": None, "30": None}, "UNAVAILABLE", [None, None]),
+        ):
+            with self.subTest(plan=status), TestClient(self.application(MonthlyProvider())) as client:
+                self.business.monthly_gaps = gaps
+                self.login(client)
+                run, report = self.golden_monthly_report(client)
+                monthly = report["monthly"]
+                self.assertIsNone(monthly["worstUnderperformance"])
+                self.assertEqual(monthly["planSource"]["status"], status)
+                self.assertEqual([row["rank"] for row in monthly["organizations"]], ranks)
+                if status == "UNAVAILABLE":
+                    self.assertTrue(all(row["gapWon"] is None and row["planWon"] is None for row in monthly["organizations"]))
+                    self.assertIn("승인 계획 비교값", run["answer"])
+                else:
+                    first = monthly["organizations"][0]
+                    self.assertEqual((first["gapWon"], first["planWon"]), ("0", "530000000"))
+                    self.assertIn("계획을 미달한 조직이 없습니다", run["answer"])
+
+    def test_golden_pnl_executive_can_read_but_not_preview_workflow(self) -> None:
+        """경영진이 같은 월의 보고를 읽어도 업무 요청을 준비할 수 없는지 확인한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError: 조회 권한이 쓰기 권한으로 확대되는 경우.
+        Side Effects: 메모리 API에 권한 검증 요청을 보내고 업무 HTTP 대역은 쓰지 않는다.
+        """
+        self.business.planner_role = "EXECUTIVE"
+        self.business.explanations = {"items": [], "reviewing": []}
+        with TestClient(self.application(MonthlyProvider())) as client:
+            actor = self.login(client)["actor"]
+            self.assertEqual(actor["role"], "EXECUTIVE")
+            _, report = self.golden_monthly_report(client)
+            self.assertEqual(report["monthly"]["worstUnderperformance"]["gapWon"], "-520000000")
+            response = client.post("/api/workflow/actions/preview",
+                                   json={"year": 2026, "masterId": "1", "organizationId": "20", "submissionId": "9",
+                                         "action": "REQUEST_RESUBMISSION", "comment": "근거 보완이 필요합니다."})
+            self.assertEqual(response.status_code, 403, response.text)
+            self.assertEqual(response.json()["detail"]["code"], "PLANNER_REQUIRED")
+            self.assertFalse(any(record["method"] != "GET" and record["path"] != "/api/v1/dev/sessions"
+                                 for record in self.business.requests))
 
     def test_real_langgraph_executes_observe_calculate_finish(self) -> None:
         """실제 graph가 모델 선택·업무 조회·계산·근거 답변까지 완료되는지 검증한다.
@@ -774,7 +951,7 @@ class AppIntegrationTests(unittest.TestCase):
         self.assertEqual(analysis["evidence"], preserved)
 
     def test_run_budget_returns_partial_with_actual_observation(self) -> None:
-        """호출 한도에 도달하면 관찰을 남기고 PARTIAL로 종료한다.
+        """모델 호출 한도에 도달하면 관찰을 남기고 PARTIAL로 종료한다.
 
         Args: 없음. Returns: 없음. Raises: AssertionError: 한도 초과 또는 관찰 손실. Side Effects: 합성 제한 실행.
         """
@@ -786,6 +963,26 @@ class AppIntegrationTests(unittest.TestCase):
             self.assertEqual(provider.calls, ["organization_pnl"])
             self.assertIn("organization_pnl", [item["tool"] for item in run["analysis"]["evidence"]])
             self.assertIsNone(run["analysis"]["answer"])
+
+    def test_more_than_24_tool_calls_can_finish_one_run(self) -> None:
+        """월간 조회와 23건의 근거 재사용 뒤 연간 조회와 최종 답변을 검증한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError: 조회 누락 또는 답변 중단.
+        Side Effects: 실제 FastAPI·LangGraph를 메모리 업무 HTTP 및 모델 대역으로 실행한다.
+        """
+        with TestClient(self.application(MultiReadMonthlyProvider())) as client:
+            self.login(client)
+            response = client.post("/api/analyses", json={"masterId": "1", "year": 2026, "mode": "PNL_QUERY"})
+            self.assertEqual(response.status_code, 201, response.text)
+            run = self.complete_run(client, response.json(), "기준월과 연간 전망을 확인해 주세요.")
+            self.assertEqual(run["status"], "COMPLETED", run.get("error"))
+            reads = [(item["tool"], item["status"]) for item in run["trace"]
+                     if item["tool"] in {"monthly_pnl", "read_evidence", "company_pnl", "finish_answer"}]
+            self.assertEqual(reads, [("monthly_pnl", "SUCCESS")] + [("read_evidence", "REUSED")] * 23
+                             + [("company_pnl", "SUCCESS"), ("finish_answer", "SUCCESS")])
+            periods = [item["params"]["period"] for item in self.business.requests
+                       if item["path"].startswith("/api/v1/home/")]
+            self.assertEqual(periods, ["MONTH", "MONTH", "YEAR"])
 
     def test_query_scope_warning_survives_scenario_calculation(self) -> None:
         """계산 도구가 앞서 확인한 자료 범위와 비교 기준 제한을 지우지 않는다.

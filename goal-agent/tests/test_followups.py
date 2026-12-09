@@ -196,11 +196,11 @@ class FollowupTests(unittest.IsolatedAsyncioTestCase):
         finish = {"answer": "확인 요청 초안을 준비했습니다.", "evidenceIds": ["ev-case"], "actions": ["OPEN_DRAFT"], "missingInformation": []}
         with self.assertRaises(ValueError):
             agent.finish(finish)
-        failed = await agent.tool_node({"messages": [], "tool_calls": 0, "calls": [
+        failed = await agent.tool_node({"messages": [], "calls": [
             {"id": "bad", "name": "prepare_followup", "args": args | {"explanationId": "999"}}]})
         self.assertTrue(json.loads(failed["messages"][-1]["output"])["error"])
         self.assertNotIn("followupEvidenceId", analysis)
-        await agent.tool_node({"messages": [], "tool_calls": 0, "calls": [{"id": "good", "name": "prepare_followup", "args": args}]})
+        await agent.tool_node({"messages": [], "calls": [{"id": "good", "name": "prepare_followup", "args": args}]})
         with self.assertRaises(ValueError):
             agent.finish(finish)
         agent.finish(finish | {"evidenceIds": ["ev-case", analysis["followupEvidenceId"]]})
@@ -234,7 +234,7 @@ class FollowupTests(unittest.IsolatedAsyncioTestCase):
         analysis, run, args = fixture()
         run["focusSignalId"] = "200"
         agent = Agent(Config(), object(), analysis, run, provider=object())
-        result = await agent.tool_node({"messages": [], "tool_calls": 0, "calls": [{"id": "blocked", "name": "prepare_followup", "args": args}]})
+        result = await agent.tool_node({"messages": [], "calls": [{"id": "blocked", "name": "prepare_followup", "args": args}]})
         self.assertTrue(json.loads(result["messages"][-1]["output"])["error"])
         self.assertNotIn("followupEvidenceId", analysis)
 
