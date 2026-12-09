@@ -94,21 +94,12 @@ function buildDecor() {
 }
 
 function watchScenes() {
-  // 화면에 들어온 장면: 글자를 밝히고 내비 문구를 타자기처럼 바꾼다
-  const tick = page.value.querySelector('#tick')
-  let typing
-  const type = text => {
-    clearInterval(typing)
-    if (reduce) { tick.textContent = text; return }
-    let n = 0; tick.textContent = ''
-    typing = setInterval(() => { tick.textContent = text.slice(0, ++n); if (n >= text.length) clearInterval(typing) }, 55)
-  }
+  // 화면에 들어온 장면의 글자를 밝힌다
   const io = new IntersectionObserver(entries => entries.forEach(e => {
     e.target.querySelectorAll('.reveal').forEach(r => r.classList.toggle('on', e.isIntersecting))
-    if (e.isIntersecting && tick.textContent !== e.target.dataset.name) type(e.target.dataset.name)
   }), { threshold: .45 })
   page.value.querySelectorAll('.scene').forEach(s => io.observe(s))
-  cleanups.push(() => { io.disconnect(); clearInterval(typing) })
+  cleanups.push(() => io.disconnect())
 }
 
 onMounted(async () => {
@@ -145,9 +136,7 @@ onUnmounted(() => {
   <div class="intro" ref="intro" aria-hidden="true"><div class="intro-word"><b data-ch="셀" style="--i:0">셀</b><b data-ch="장" style="--i:1">장</b><b data-ch="고" style="--i:2">고</b></div></div>
 
   <nav class="nav" aria-label="주 메뉴">
-    <img class="logo" src="/assets/sheetfridge-logo-transparent.svg?v=2" alt="셀장고" width="78" height="30">
-    <div class="ticker" aria-live="polite"><i>→</i><span id="tick">서비스 소개</span><span class="caret" aria-hidden="true"></span></div>
-    <a class="btn primary" href="#/login" @click.prevent="start">시작하기</a>
+    <img class="logo" src="/assets/sheetfridge-logo-transparent.svg?v=2" alt="셀장고" width="135" height="52">
   </nav>
 
   <main>
