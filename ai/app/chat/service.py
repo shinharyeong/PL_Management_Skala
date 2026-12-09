@@ -120,7 +120,8 @@ def _repeats(clarify_question: str, question: str) -> bool:
     a, b = core(clarify_question), core(question)
     if not a or not b:
         return False
-    return a in b or b in a or difflib.SequenceMatcher(None, a, b).ratio() >= 0.8
+    # '매출'처럼 짧은 질문은 구체적인 되물음('어느 달 매출을 볼까요') 안에 들어가도 되풀이가 아니다
+    return a in b or (b in a and len(b) >= len(a) * 0.8) or difflib.SequenceMatcher(None, a, b).ratio() >= 0.8
 
 
 def _conditions(it, base: dict | None = None) -> dict:
