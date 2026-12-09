@@ -76,8 +76,8 @@ AUTH-02 응답은 `token`, `expiresAt`, `me`이며 오류는 `INVALID_AUTH_CODE`
 GAP-01/02는 `baseSubmissionId`만 받는다. 처리하지 않는 `unit`·`organizationId`를
 문서에서 제거했다. 조직은 제출본으로 결정하고 금액은 원 단위로 제공한다.
 
-현재 파일 저장은 로컬/PVC, 파싱은 프로세스 내 실행기, AI 분석 호출은 HTTP다.
-S3·RabbitMQ·db-mcp 전환과 초안 7일/PDF 30일 자동 정리는 2차 목표다.
+현재 파일 저장은 로컬 디스크(개발)·S3(운영), 파싱은 프로세스 내 실행기, AI 분석 호출은 HTTP다.
+RabbitMQ·db-mcp 전환과 초안 7일/PDF 30일 자동 정리는 2차 목표다.
 OpenAPI의 현재 구현 설명과 미래 목표를 구분했으며, 자동 정리가 실행된다고 안내하지 않는다.
 
 ## 검증과 제한
