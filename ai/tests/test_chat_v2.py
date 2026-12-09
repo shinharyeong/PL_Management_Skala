@@ -125,6 +125,80 @@ def test_ai_clarify_options_are_replaced_by_db_org_names_and_code_wording_remove
     assert r["clarify"]["options"] == ["사업부2"]                                                        # DB 에 있는 것만 남김
 
 
+BY_ORG_SQL = ("SELECT org_name, SUM(revenue_won) AS total_revenue_won FROM v_op WHERE version = :version AND year = :base_year AND month = :base_month "
+              "AND scenario = :scn GROUP BY org_name ORDER BY total_revenue_won DESC")
+
+
+def test_by_org_question_is_not_asked_back_for_one_org_and_keeps_actual(ai):
+    """BUG-23: '사업부별 계획 차이'는 모든 조직을 나눠 보는 질문이라 조직 하나를 되묻지 않고, 계획만 조회하지도 않는다.
+
+    Args: ai: 모의 OpenAI fixture. Returns: 없음. Raises: AssertionError: 조직을 되묻거나 PLAN 으로 바뀜.
+    Side Effects: 모의 호출과 테스트 스키마만 사용한다.
+    """
+    seed()
+    c = ai({"sql": None, "clarify": {"question": "어느 사업부의 계획 차이를 볼까요?", "options": ["사업부1", "사업부2"]}, "unknown": None},
+           {"sql": BY_ORG_SQL}, TEXT)
+    r = ask("11월 사업부별 계획 차이")
+    assert r["status"] == "ok" and r["clarify"] is None and r["scope"] == "조직별 전체" and r["row_count"] == 3
+    assert "조직별 전체" in c.users[0] and "조직을 되묻지 않음" in c.users[0]                  # AI 에 조직별 전체라고 먼저 알린다
+    assert "조직 하나를 되묻지 말고" in c.users[1] and "ACTUAL 과 PLAN" in c.users[1]           # 그래도 되물으면 한 번 다시 만들게 한다
+    assert "같은 월의 실적(ACTUAL)과 계획(PLAN)" in c.users[0]                                   # 계획 대비 비교라는 해석을 처음부터 알린다
+    c = ai({"sql": None, "clarify": {"question": "비교할 계획을 선택하세요.", "options": ["PLAN"]}, "unknown": None}, {"sql": BY_ORG_SQL}, TEXT)
+    assert ask("11월 사업부별 계획 대비 차이")["status"] == "ok" and c.calls == 3            # 조직이 아닌 이유로 되물어도 다시 만든다
+    assert r["params"]["scn"] == "ACTUAL"                                                      # '계획 차이'는 실적과 계획 비교: 계획만 조회하지 않는다
+    assert ask("우리 사업부 영업이익 알려줘")["clarify"]["slot"] == "org"                         # '~별'이 없는 지칭은 여전히 되묻는다
+
+
+def test_single_month_question_without_month_filter_is_sent_back_to_fix(ai):
+    """TC-10 재시험: 기간 말이 없는 질문을 월 조건 없이 여러 달 합산하면 검사에서 막고 기준 월로 고치게 한다.
+
+    Args: ai: 모의 OpenAI fixture. Returns: 없음. Raises: AssertionError: 여러 달 합산 결과가 그대로 나감.
+    Side Effects: 모의 호출과 테스트 스키마만 사용한다.
+    """
+    from app.chat.graph import month_filter_issue
+    seed()
+    no_month = "SELECT org_name, SUM(op_won) AS op_won FROM v_op WHERE version = :version AND scenario = :scn GROUP BY org_name ORDER BY op_won DESC"
+    c = ai({"sql": no_month}, {"sql": BY_ORG_SQL}, TEXT)
+    r = ask("조직별 영업이익 높은 순")
+    assert r["status"] == "ok" and r["sql"] == BY_ORG_SQL and "month = :base_month" in c.users[1]
+    assert any(x["status"] == "fail" and "NO_MONTH_FILTER" in x["detail"] for x in r["steps"])
+    assert month_filter_issue("사업부1 월별 영업이익 추이", no_month) is None                   # 여러 달을 묻는 질문은 막지 않는다
+    assert month_filter_issue("조직별 영업이익", "SELECT * FROM explanation WHERE version = :version") is None
+    assert month_filter_issue("조직별 영업이익", no_month.replace("scenario = :scn", "month = 10 AND scenario = :scn")) is None
+
+
+def test_ai_clarify_that_repeats_the_question_gets_a_real_question(ai):
+    """BUG-23: 되묻는 문장이 질문을 그대로 되풀이하면 무엇을 고를지 알려 주는 기본 문구로 바꾼다.
+
+    Args: ai: 모의 OpenAI fixture. Returns: 없음. Raises: AssertionError: 질문 되풀이가 그대로 노출.
+    Side Effects: 모의 호출과 테스트 스키마만 사용한다.
+    """
+    seed()
+    ai({"sql": None, "clarify": {"question": "영업이익 흐름 알려줘?", "options": ["사업부1", "사업부3"]}, "unknown": None})
+    r = ask("영업이익 흐름 알려줘")
+    assert r["status"] == "clarify" and r["clarify"]["question"] == "어느 조직을 말씀하시나요? 이름으로 고르거나 직접 입력하세요."
+    assert r["clarify"]["options"] == ["사업부1", "사업부3"]
+    ai({"sql": None, "clarify": {"question": "영업이익 흐름 알려줘", "options": ["월별", "분기별"]}, "unknown": None})
+    r = ask("영업이익 흐름 알려줘 2")
+    assert r["clarify"]["slot"] == "ai" and r["clarify"]["question"].startswith("질문을 조금 더 구체적으로")
+
+
+def test_explanation_uses_korean_labels_and_display_rule_amounts():
+    """BUG-23·NFR-DISP-001: 설명에 내부 열 이름을 쓰지 않고, 억원은 둘째 자리까지 버림·천 단위 쉼표로 쓴다.
+
+    Args: 없음. Returns: 없음. Raises: AssertionError: 열 이름 노출·표기 규칙 위반. Side Effects: 없음.
+    """
+    from decimal import Decimal
+    from app.chat import nl2sql
+    text = nl2sql.template_text(["org_name", "total_revenue_won"], [("사업부1", Decimal("1048229075000")), ("사업부2", Decimal("-256983499"))], 2, False)
+    assert "total_revenue_won" not in text and "매출 합계는 10,479.72억원" in text and "첫 행은 사업부1 매출 10,482.29억원" in text
+    assert [nl2sql.label(c) for c in ("plan_op_won", "actual_op_won", "plan_diff_won", "diff_revenue_won", "xyz_won", "org_count")] == ["계획 영업이익", "실적 영업이익", "계획 차이", "매출 차이", "금액", "값"]
+    assert [nl2sql.column_label(c) for c in ("org_name", "total_revenue_won", "month", "custom_text")] == ["조직", "매출", "월", "custom_text"]
+    allowed = nl2sql.allowed_numbers(["org_name", "op_won"], [("사업부1", Decimal("1048229075000"))], "10월 매출", {}, 1)
+    assert nl2sql.validate_text("사업부1 영업이익은 10,482.29억원입니다.", allowed) == []
+    assert nl2sql.validate_text("사업부1의 total_revenue_won은 10,482.29억원입니다.", allowed)[0].startswith("COLUMN_NAME:total_revenue_won")
+
+
 # ------------------------------------------------------------------ 2. 대화 기억
 def first_turn(ai, cid="c1"):
     c = ai({"sql": OP_SQL}, TEXT)

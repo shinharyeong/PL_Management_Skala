@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import re
 import time
 from typing import Any, TypedDict
 
@@ -21,7 +22,23 @@ from langgraph.graph import END, START, StateGraph
 from . import db, followup, interpret, memory, nl2sql, quick, sqlguard
 
 GUARD_STEP_CODES = ("EMPTY", "MULTI_OR_SEMICOLON", "COMMENT", "NOT_SELECT", "FORBIDDEN_KEYWORD", "RECURSIVE", "TABLE_NOT_ALLOWED",
-                    "NO_VERSION_FILTER", "VERSION_LITERAL")
+                    "NO_VERSION_FILTER", "VERSION_LITERAL", "NO_MONTH_FILTER")
+# 여러 달을 함께 보라는 말. 이런 말이 없으면 한 달(기준 월 또는 질문의 월)만 본다
+SPAN_WORDS = re.compile(r"(추이|월별|달별|매월|매달|누계|누적|연간|올해|작년|전년|지난해|분기|상반기|하반기|전체\s*기간|지금까지|그동안|언제|몇\s*월|\d+\s*월\s*(부터|~|-))")
+MONTH_TABLES = re.compile(r"\b(fact|v_op|gap)\b", re.I)
+MONTH_FILTER = re.compile(r"\bmonth\s*(=|<|>|in\b|between\b)|:base_month\b", re.I)
+
+
+def month_filter_issue(question: str, sql: str) -> str | None:
+    """한 달을 묻는 질문인데 월 조건 없이 여러 달을 합치는 SQL 이면 고칠 이유를 돌려준다.
+
+    Args: question 사용자 질문, sql AI 가 만든 SQL. Returns: 오류 설명 또는 None. Raises: 없음. Side Effects: 없음.
+    모든 달을 자기 달의 확정본에서 읽는 형태(version = 'master-' || ...)는 이미 기간을 정한 것이므로 검사하지 않는다.
+    """
+    if SPAN_WORDS.search(question) or not MONTH_TABLES.search(sql) or MONTH_FILTER.search(sql) or "'master-' ||" in sql:
+        return None
+    return ("질문에 기간(추이·월별·누계·연간 등)이 없으므로 한 달만 본다. fact/v_op/gap 을 읽는 모든 부분에 "
+            "year = :base_year AND month = :base_month 조건을 넣는다(질문에 월이 있으면 그 월). 여러 달을 합치지 않는다.")
 
 
 class ChatState(TypedDict, total=False):
@@ -198,6 +215,8 @@ def ai_cached(state: ChatState) -> dict:
         t0 = time.perf_counter()
         try:
             sqlguard.validate(cached["sql"])
+            if month_filter_issue(state["question"], cached["sql"]):
+                raise sqlguard.SqlRejected("NO_MONTH_FILTER", "저장된 SQL 에 기간 조건이 없음")
             res = _run_sql(state, cached["sql"], state["params"])
             budget.cache_hits += 1
             steps.add("SQL 생성", "ok", "같은 질문의 저장된 SQL 을 재사용(AI 호출 없음)", t0)
@@ -233,8 +252,24 @@ def ai_generate(state: ChatState) -> dict:
             return {"ai_kind": "blocked", **_end(state, "blocked", answer_text=BLOCK_TEXT["write"])}
         return {"ai_kind": "unknown", **_end(state, "unknown", answer_text=msg, version=it.version)}
     cl = resp.get("clarify")
+    if isinstance(cl, dict) and cl.get("question") and ((it.by_org and not it.orgs) or it.vs_plan):
+        # '사업부별 계획 차이'처럼 범위(모든 조직)와 비교(실적 대 계획)가 이미 정해진 질문인데 되물으면 한 번만 다시 만들게 한다
+        steps.add("되묻기", "skip", "조직별 전체·계획 대비가 정해진 질문이라 되묻지 않고 SQL 을 다시 만듭니다", t0)
+        fix = " ".join(x for x in ("조직 하나를 되묻지 말고 조직 필터 없이 org_name 으로 나눈다." if it.by_org and not it.orgs else "",
+                                   "어떤 계획인지 되묻지 말고 같은 월의 ACTUAL 과 PLAN 을 각각 집계해 차이를 구한다." if it.vs_plan else "") if x)
+        try:
+            resp = nl2sql.generate_sql(s, state["question"], it.values(), list(nl2sql.schema.PARAMS), budget,
+                                       previous=("(SQL 없음: 되물음)", "되묻지 않아도 되는 질문이다. " + fix + " SQL 을 만든다."),
+                                       context=state.get("ctx"))
+        except nl2sql.AiUnavailable as e:
+            budget.add_reason(nl2sql.reason_ko(e.reason))
+            steps.add("SQL 생성", "fail", f"AI 호출 실패: {nl2sql.reason_ko(e.reason)}", t0)
+            return {"ai_kind": "fallback"}
+        if resp.get("unknown"):
+            return {"ai_kind": "unknown", **_end(state, "unknown", answer_text=str(resp["unknown"]), version=it.version)}
+        cl = resp.get("clarify")
     if isinstance(cl, dict) and cl.get("question"):
-        cleaned = _clean_ai_clarify(state["con"], cl)
+        cleaned = _clean_ai_clarify(state["con"], cl, state["question"])
         steps.add("되묻기", "clarify", "AI 가 질문이 모호하다고 판단(선택지는 DB 값만 사용)", t0)
         if state["st"]:
             state["st"].pending = cleaned["slot"]
@@ -249,7 +284,10 @@ def ai_check(state: ChatState) -> dict:
     t1 = time.perf_counter()
     try:
         sqlguard.validate(sql)
-        steps.add("SQL 검사", "ok", "SELECT 한 문장 · 허용 테이블/함수 · version 조건 확인", t1)
+        issue = month_filter_issue(state["question"], sql)
+        if issue:
+            raise sqlguard.SqlRejected("NO_MONTH_FILTER", issue)
+        steps.add("SQL 검사", "ok", "SELECT 한 문장 · 허용 테이블/함수 · version·기간 조건 확인", t1)
         t2 = time.perf_counter()
         res = _run_sql(state, sql, state["params"])
         steps.add("실행", "ok", f"{res.row_count}행 · {res.seconds}초" + (" · 행 상한으로 잘림" if res.truncated else ""), t2)
@@ -352,7 +390,7 @@ def respond(state: ChatState) -> dict:
         st.pending = None
         st.last_sql, st.last_params, st.last_columns, st.last_rows = state["sql"], dict(params), list(res.columns), res.row_count
         st.turns.append({k: v for k, v in merged.items() if k in ("org_names", "year", "months", "metric")})
-    scope = "전사 기준" if not merged.get("orgs") else None
+    scope = None if merged.get("orgs") else ("조직별 전체" if it.by_org else "전사 기준")
     preview = res.rows[:20]
     return {"resp": _response("ok", answer_text=state["text"], answer_source=state["text_source"], sql_source=state["sql_source"], sql=state["sql"],
                               params=params, version=it.version, basis=state["basis"], scope=scope, steps=state["steps"].items, columns=res.columns,
