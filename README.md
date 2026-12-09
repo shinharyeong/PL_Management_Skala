@@ -194,7 +194,7 @@ flowchart LR
 ```
 
 - 브라우저는 frontend와 backend(`/api`), P&L Agent(`/pl-agent/`)만 부릅니다. ai 서버는 클러스터 안에서 backend만 호출합니다(NetworkPolicy, 내부 토큰).
-- 엑셀 파싱은 backend Pod 안에서 parser를 자식 프로세스로 실행합니다. 업로드 원본은 PVC에 보관합니다.
+- 엑셀 파싱은 backend Pod 안에서 parser를 자식 프로세스로 실행합니다. 업로드 원본·첨부·제출 양식 등 파일은 S3 팀 버킷에 보관합니다(로컬 개발은 디스크).
 - 상세: [인프라 구성](docs/infrastructure.md) · [ERD(DBML)](docs/erd/physical-erd.dbml) · [API 명세](docs/api/api-spec.md) · [OpenAPI](docs/api/openapi.yaml)
 
 </details>
