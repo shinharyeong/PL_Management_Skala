@@ -682,7 +682,7 @@ def _why(kind, res, b, metrics, orgs) -> list[str]:
         if not _metric_in(txt, metrics):
             out.append(f"문장에서 지표 이름({mlist})을 찾지 못해 어느 DB 값을 넣을지 정할 수 없는 자리입니다" + (" (Gap 합계 문장만 자동으로 계산합니다)" if kind == "footnote" else ""))
         else:
-            out.append("비교 말(계획·전월·전년·추정)에 해당하는 값이 DB 에 없거나, 숫자 자리가 비교 말보다 많아 어느 값인지 정할 수 없는 자리입니다")
+            out.append("문장의 조직·세부 항목·비교 기준을 데이터와 연결하지 못했거나 해당 값이 없습니다")
     elif kind in ("table", "spec_table", "breakdown", "metric_table"):
         rows = res.get("rows") or []
         hr = int(res.get("header_rows") or 1)
@@ -784,6 +784,19 @@ def _fill_text(con, info, base, txt, metrics, gset, orgs):
     """제목·문장·각주의 {수치}를 채운다. 조직 수·Gap 건수는 조회 값으로, 지표 문장은 _fill_sentence 로 채우고, 못 채우면 [값]. 반환: (글, 못 채운 자리가 있는가)."""
     if "{수치}" not in txt:
         return txt, False
+    # 지표 이름이 포함돼도 '제휴상품 매출'은 전사 매출이 아니다.
+    # 항목별 숫자 연결을 지원하지 않는 문장은 전사 합계로 대신 채우지 않는다.
+    metric = _metric_in(txt, metrics)
+    if metric:
+        prefix = txt[:txt.index(metric)].strip()
+        qualifier = re.search(r"([A-Za-z가-힣0-9_/]+)\s*$", prefix)
+        general = {"전사", "전체", "당월", "이번달", "현재", "누계", "연간", "월간", "올해", "작년", "전년", "총"}
+        general.update(o[key] for o in orgs for key in ("name", "code") if o.get(key))
+        named_org = match_org(txt, orgs)
+        if ((qualifier and qualifier.group(1) not in general
+             and not re.fullmatch(r"\d+(?:년|월)", qualifier.group(1)))
+                or (named_org and named_org != SCOPE_ORG.get())):
+            return txt.replace("{수치}", "[값]"), True
     n_orgs = len(orgs)
     if n_orgs and _ORG_COUNT.search(txt):
         txt = _ORG_COUNT.sub(f"{n_orgs}개", txt, count=1)

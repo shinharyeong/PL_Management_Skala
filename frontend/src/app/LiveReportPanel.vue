@@ -7,7 +7,7 @@ import { useHelperScreenContext } from './helper-context.js'
 import { saveFile } from './live-api.js'
 import { seoulPeriod } from './domain.js'
 import { applyReportProposals, reportDefinition, reportRequest } from './report-api.js'
-import { reportPngOf } from './report-export.js'
+import { reportPngOf, snapshotReportCanvases } from './report-export.js'
 import StructureReview from '../components/StructureReview.vue'
 import ReportStart from '../components/ReportStart.vue'
 import PnlReference from './PnlReference.vue'
@@ -481,13 +481,14 @@ async function exportPng() {
  * Args: 없음. Returns: 없음. Raises: 브라우저 인쇄 오류.
  * Side Effects: 인쇄 대화상자 표시와 인쇄 전용 스타일 활성화.
  */
-function printReport() {
+async function printReport() {
   const source=document.querySelector('.report-preview')
   if(!source)throw new Error('생성된 보고서가 없어 인쇄 불가(보고서 생성 필요)')
   const output=source.cloneNode(true);output.classList.add('report-print-root')
   output.removeAttribute('id')
-  const canvases=source.querySelectorAll('canvas')
-  output.querySelectorAll('canvas').forEach((canvas,index)=>{const image=new Image();image.src=canvases[index].toDataURL();image.style.width='100%';canvas.replaceWith(image)})
+  await snapshotReportCanvases(source, output)
+  if (document.fonts?.ready) await document.fonts.ready
+  if (controller.signal.aborted) return
   document.body.append(output);document.body.classList.add('report-printing')
   const cleanup=()=>{output.remove();document.body.classList.remove('report-printing')}
   window.addEventListener('afterprint',cleanup,{once:true})
@@ -589,7 +590,8 @@ useHelperScreenContext('reports', helperContext)
  :global(body.report-printing){height:auto!important;overflow:visible!important}
  :global(.report-print-root){display:block!important;position:static!important;max-height:none!important;height:auto!important;width:100%!important;overflow:visible!important;margin:0!important;padding:0!important;border:0!important}
  :global(.report-print-root *){max-height:none!important;overflow:visible!important;visibility:visible!important}
- :global(.report-print-root .rs-block){break-inside:avoid}
+ :global(.report-print-root .rs-rb){break-inside:avoid}
+ :global(.report-print-root tr){break-inside:avoid}
  :global(.report-print-root button),:global(.report-print-root .rs-resize){display:none!important}
 }
 </style>
