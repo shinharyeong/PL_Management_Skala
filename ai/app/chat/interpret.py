@@ -20,6 +20,10 @@ KO_WRITE = re.compile(r"(지워|지우|삭제|없애|초기화|비워|바꿔|수
 KO_WRITE_OBJ = re.compile(r"(데이터|테이블|전부|모두|모든|기록|행|레코드|소명|gap|fact|마스터|내용)", re.I)
 COMPARE_WORD = re.compile(r"(비교|대비|차이|증감)")
 COMPARE_BASE = re.compile(r"(지난\s*달|전\s*월|이전|직전|작년|전년|지난해)")
+# '사업부별'·'각 조직'·'모든 팀'처럼 조직 전체를 나눠 보라는 표현: 조직 하나를 되묻지 않는다
+_UNIT = "|".join(GENERIC_UNIT_WORDS)
+# '전체 사업부'는 보통 전사 합계를 뜻하므로 넣지 않는다
+GROUP_ALL = re.compile(rf"(?:{_UNIT})\s*별|(?:각|모든)\s*(?:{_UNIT})")
 
 
 @dataclass
@@ -35,6 +39,8 @@ class Interp:
     scenario: str = "ACTUAL"
     metric: str | None = None
     scope_all: bool = False                                 # 조직이 없어 전사 합산으로 답함
+    by_org: bool = False                                    # '사업부별'처럼 모든 조직을 나눠 보라는 질문
+    vs_plan: bool = False                                   # '계획 차이'·'계획 대비': 같은 월 실적과 계획 비교
     unknown: str | None = None
     blocked: str | None = None
     clarify: dict | None = None
@@ -42,7 +48,16 @@ class Interp:
 
     def values(self) -> dict:
         return {"orgs": self.orgs, "org_names": self.org_names, "months": self.months, "year": self.year, "version": self.version, "scenario": self.scenario, "metric": self.metric,
-                "scope": "전사 합산(조직 필터 없음)" if self.scope_all else "지정한 조직", "flags": self.flags}
+                "scope": self.scope_text(), "flags": self.flags,
+                **({"compare": "같은 월의 실적(ACTUAL)과 계획(PLAN)을 각각 집계해 나란히 놓고 차이를 구함(어떤 계획인지 되묻지 않음)"} if self.vs_plan else {})}
+
+    def scope_text(self) -> str:
+        """AI 에 알려 줄 조직 범위. 조직별 전체 질문은 조직을 되묻지 말고 모든 조직을 행으로 나누게 한다."""
+        if self.orgs:
+            return "지정한 조직"
+        if self.by_org:
+            return "조직별 전체(조직 필터 없이 모든 조직을 org_name 으로 나눠 보여 줌, 조직을 되묻지 않음)"
+        return "전사 합산(조직 필터 없음)"
 
 
 def _orgs(con: db.Conn) -> list[tuple[str, str]]:
@@ -135,7 +150,8 @@ def interpret(con: db.Conn, question: str, *, version: str | None = None) -> Int
             return it
     unit_words = sorted(set(GENERIC_UNIT_WORDS) | set(_name_prefixes(orgs)), key=len, reverse=True)
     sm = re.search(r"(?:" + "|".join(SELF_PRONOUNS) + r")\s*(?:" + "|".join(re.escape(w) for w in unit_words) + ")", q)
-    if not it.orgs and sm:                                                  # (a) 누구인지 알 수 없는 지칭
+    it.by_org = bool(GROUP_ALL.search(q))
+    if not it.orgs and sm and not it.by_org:                                # (a) 누구인지 알 수 없는 지칭
         it.clarify = {"question": "어느 조직을 말씀하시나요? 이름으로 고르거나 직접 입력하세요.", "options": list(dict.fromkeys(n for _, n in orgs)), "slot": "org", "replace": sm.group(0)}
         return it
     # 지표(메트릭)
@@ -216,8 +232,11 @@ def interpret(con: db.Conn, question: str, *, version: str | None = None) -> Int
                 return it
     if "추정" in q and "실적" not in q:
         it.scenario = "ESTIMATE"
-    elif "계획" in q and "실적" not in q:
+    # '계획 대비 차이'는 실적과 계획을 비교한다. '지난달 대비 계획 변화'처럼 기준 기간이 있으면 계획끼리 비교한다
+    plan_only = "계획" in q and "실적" not in q and bool(COMPARE_BASE.search(q))
+    if "추정" not in q and "계획" in q and "실적" not in q and (not COMPARE_WORD.search(q) or plan_only):
         it.scenario = "PLAN"
+    it.vs_plan = "계획" in q and bool(COMPARE_WORD.search(q)) and not plan_only
     it.scope_all = not it.orgs
     return it
 

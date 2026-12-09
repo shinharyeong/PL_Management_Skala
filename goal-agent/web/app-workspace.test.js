@@ -11,6 +11,7 @@ import * as monthlyPnl from './monthly-pnl.js';
 import * as pnlAnswerData from './pnl-answer-data.js';
 import * as explanationAnswerData from './explanation-answer-data.js';
 import * as pnlAnswerView from './pnl-answer-view.js';
+import * as pnlResultView from './pnl-result-view.js';
 import * as dashboardView from './dashboard-view.js';
 import * as followup from './followup-view.js';
 import * as monthlyReport from './monthly-report-view.js';
@@ -27,9 +28,12 @@ import * as requestCenterView from './request-center-view.js';
 import * as workspaceArchive from './workspace-archive.js';
 import * as workspaceArchiveView from './workspace-archive-view.js';
 import * as chatExampleView from './chat-examples.js';
+import { installWorkspaceMotion, revealCurrentWorkspaceMonth } from './workspace-motion.js';
+import { ONTOLOGY_FIELD } from './pnl-home-view.js';
 
 const appSource = readFileSync(new URL('./app.js', import.meta.url), 'utf8');
 const initialHtml = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+const designSource = readFileSync(new URL('./workspace-design.js', import.meta.url), 'utf8');
 
 /**
  * 앱에서 사용하는 클래스 목록의 최소 메모리 대역을 만든다.
@@ -93,7 +97,11 @@ class MemoryElement {
   /** 목적: 선택 옵션 추가. Args: option. Returns: 없음. Raises: 없음. Side Effects: 옵션 목록 변경. */
   add(option) { this.options.push(option); }
   /** 목적: 모달 닫기. Args: 없음. Returns: 없음. Raises: 없음. Side Effects: open 변경. */
-  close() { this.open = false; }
+  close() {
+    if (!this.open) return;
+    this.open = false;
+    this.document.emit('close', this);
+  }
   /** 목적: 모달 열기. Args: 없음. Returns: 없음. Raises: 없음. Side Effects: open 변경. */
   showModal() { this.open = true; }
   /** 목적: 포커스 기록. Args: 없음. Returns: 없음. Raises: 없음. Side Effects: activeElement 변경. */
@@ -167,12 +175,13 @@ class MemoryDocument {
 
 /**
  * 실제 app.js를 실제 표시·상태 모듈과 함께 평가하고 HTTP·DOM만 대체한다.
- * Args: storage(선택적인 앱 인스턴스 간 공유 메모리 저장소). Returns: 앱 메모리·등록 이벤트·API 응답 대역.
+ * Args: storage(선택적인 앱 인스턴스 간 공유 메모리 저장소), design(선택 화면 스타일). Returns: 앱 메모리·등록 이벤트·API 응답 대역.
  * Raises: 미등록 API 호출 또는 실제 앱 초기화 오류.
  * Side Effects: vm 메모리만 생성한다. 파일·네트워크·브라우저·실제 타이머는 사용하지 않는다.
  */
-function harness({ storage = memoryStorage() } = {}) {
+function harness({ storage = memoryStorage(), design = 'classic' } = {}) {
   const document = new MemoryDocument(initialHtml), calls = [], replies = new Map(), timers = new Map();
+  document.body.dataset.workspaceDesign = design;
   let timerId = 0;
   /** 목적: 합성 API 호출 기록과 준비 응답 반환. Args: path, options. Returns: 응답 Promise. Raises: 미등록 호출. Side Effects: 메모리 기록. */
   async function request(path, options = {}) {
@@ -185,9 +194,9 @@ function harness({ storage = memoryStorage() } = {}) {
   }
   /** 목적: 선택 옵션 대역 생성. Args: label, value. Returns: 옵션 객체. Raises: 없음. Side Effects: 메모리 생성. */
   function Option(label, value = '') { this.textContent = label; this.value = value; }
-  const context = vm.createContext({ ...presentation, ...numbers, ...review, ...templates, ...monthlyPnl, ...pnlAnswerData, ...explanationAnswerData, ...pnlAnswerView,
+  const context = vm.createContext({ ...presentation, ...numbers, ...review, ...templates, ...monthlyPnl, ...pnlAnswerData, ...explanationAnswerData, ...pnlAnswerView, ...pnlResultView,
     ...dashboardView, ...followup, ...monthlyReport, ...workforceView, ...workforceState, ...workforceMoney, ...workforceProfit, ...workforceChat, ...workforceAnswerView, ...workforceScenario, ...workforceExecutiveReport, ...workflowView, ...requestCenterView, ...workspaceArchive, ...workspaceArchiveView, ...chatExampleView,
-    esc: presentation.escapeHtml, document, request, Option, structuredClone, AbortController, URLSearchParams,
+    esc: presentation.escapeHtml, document, request, Option, structuredClone, AbortController, URLSearchParams, ONTOLOGY_FIELD,
     window: { confirm: () => true }, navigator: {}, localStorage: storage,
     /** 목적: 독립 모듈로 검증하는 집중 보기 수명 대역. Args: 없음. Returns: 닫기 인터페이스. Raises: 없음. Side Effects: 없음. */
     installPanelFocus() { return {
@@ -223,6 +232,36 @@ function memoryStorage() {
     removeItem(key) { values.delete(key); }
   };
 }
+
+/**
+ * 공용 업무 서버, 권한 거절, 로컬 계정 목록과 이미 연결한 계정의 안내를 검사한다.
+ * Args: 없음. Returns: Promise<void>. Raises: AssertionError 로그인 동선 불일치.
+ * Side Effects: 메모리 모달과 합성 계정 조회만 사용한다.
+ */
+test('업무 계정 연결은 공용 서버에서 일반 로그인, 로컬에서 개발 계정 선택을 표시한다', async function accountConnectionFollowsServerMode() {
+  const cases = [
+    { businessUrl: 'https://business.example.test', platformLogin: true, calls: 0 },
+    { businessUrl: 'http://backend:8080', status: 403, platformLogin: true, calls: 1 },
+    { businessUrl: 'http://backend:8080', platformLogin: false, calls: 1 },
+    { businessUrl: 'http://backend:8080', actor: { id: '1', name: '기획자' }, platformLogin: false, calls: 0 }
+  ];
+  for (const expected of cases) {
+    const h = harness();
+    h.app.state.config = { businessUrl: expected.businessUrl, devLogin: true };
+    h.app.state.actor = expected.actor || null;
+    const denied = Object.assign(new Error('접근 거절'), { status: expected.status });
+    h.reply('/api/auth/accounts', expected.status ? denied : [{ name: '기획팀', email: 'planner@example.test' }]);
+    await h.document.emit('click', h.document.getElementById('accountBtn'));
+    await nextTurn();
+    const link = h.document.getElementById('authPlatformLogin');
+    assert.equal(link.hidden, !expected.platformLogin);
+    assert.equal(link.attributes.href, '/#/login');
+    assert.equal(h.document.getElementById('accessKeyInput'), null);
+    assert.equal(h.calls.filter(call => call.path === '/api/auth/accounts').length, expected.calls);
+    assert.equal(h.document.getElementById('reloadAccounts').hidden, expected.platformLogin || Boolean(expected.actor));
+    assert.equal(h.document.getElementById('accountList').children.length, Number(expected.calls && !expected.status));
+  }
+});
 
 /**
  * 전사 차트와 조직·차이·수락 소명이 같은 기준에 연결된 홈 자료를 만든다.
@@ -306,29 +345,29 @@ function prepareContextAnswer(h, runId) {
 }
 
 /**
- * 사용자 예시의 손익 수치와 검증된 조직 사실을 현재 실행 응답에 연결한다.
+ * 손익 비교를 검증하기 위한 합성 수치와 조직을 현재 실행 응답에 연결한다.
  * Args: runId(합성 실행 식별자).
- * Returns: 전사 조회 근거를 인용하면서 네트워크 조직의 세 금액을 설명하는 완료 응답.
+ * Returns: 전사 조회 근거를 인용하면서 합성 인프라 조직의 세 금액을 설명하는 완료 응답.
  * Raises: 없음. Side Effects: 메모리만 사용하며 업무 자료나 조회 결과를 저장하지 않는다.
  */
 function financialAnswerRun(runId = 'run-financial-answer') {
   const response = completedRun(runId), basis = response.analysis.basis;
-  const other = { organization: { id: '12', name: '경영지원부문' }, rank: 1,
-    planWon: '-75060346000', actualWon: '-76446163000', gapWon: '-1385817000',
+  const other = { organization: { id: '12', name: '합성 지원 조직' }, rank: 1,
+    planWon: '-70000000000', actualWon: '-71300000000', gapWon: '-1300000000',
     comparisonKey: '35:12:2026-10:ACTUAL_VS_PLAN', explanationStatus: 'NONE_IN_THRESHOLD_SCOPE',
     acceptedCount: 0, reviewingCount: 0, explanations: [], reviewing: [] };
-  const selected = { ...other, organization: { id: '1', name: '네트워크인프라부문' }, rank: 8,
-    planWon: '-314021680000', actualWon: '-313426492000', gapWon: '595188000',
+  const selected = { ...other, organization: { id: '1', name: '합성 인프라 조직' }, rank: 8,
+    planWon: '-300000120000', actualWon: '-299412345000', gapWon: '587775000',
     comparisonKey: '35:1:2026-10:ACTUAL_VS_PLAN' };
   const evidence = { id: 'monthly-financial-answer', tool: 'monthly_pnl', capturedAt: '2026-12-04T03:00:00Z',
     data: { basis, period: 'MONTH', unit: 'KRW', comparison: 'ACTUAL_VS_PLAN',
       selectedOrganizationId: null, rankingStatus: 'COMPLETE', organizations: [other, selected],
       worstUnderperformance: { organizationId: '12', gapWon: other.gapWon, rank: 1 },
-      total: { op: '155901959000', vsPlanAmount: '1619932000' },
+      total: { op: '150023456000', vsPlanAmount: '1701230000' },
       planSource: { status: 'AVAILABLE', label: '승인 계획', year: 2026, fromMonth: 10, toMonth: 10,
         system: '경영팀을 부탁해', path: '/api/v1/home/divisions', amountDerivation: 'ACTUAL_MINUS_BACKEND_DIFFERENCE' },
       explanationScope: { status: 'AVAILABLE', scope: 'THRESHOLD_EXCEEDED_ACCEPTED', planSubmissionVerified: false } } };
-  response.answer = '네트워크인프라부문의 영업이익 실적은 -3134.26492억 원, 계획은 -3140.2168억 원이며 계획 대비 차이는 5.95188억 원입니다. 조직 실적은 계획보다 양호하지만 영업이익 자체는 음수입니다. 같은 기준월 전사 영업이익 실적은 1559.01959억 원입니다.';
+  response.answer = '합성 인프라 조직의 영업이익 실적은 -2994.12345억 원, 계획은 -3000.0012억 원이며 계획 대비 차이는 5.87775억 원입니다. 조직 실적은 계획보다 양호하지만 영업이익 자체는 음수입니다. 같은 기준월 전사 영업이익 실적은 1500.23456억 원입니다.';
   response.citations = [evidence.id];
   response.trace = [{ tool: 'monthly_pnl', status: 'SUCCESS', observationId: evidence.id }];
   response.analysis = { ...response.analysis, workspaceSelection: undefined, answer: response.answer,
@@ -400,7 +439,8 @@ function acceptedCaseReport(h) {
 function mountAcceptedCaseAnswer(h) {
   const report = acceptedCaseReport(h);
   h.app.state.analysis = report.analysis;
-  h.document.getElementById('extraMessages').innerHTML = pnlAnswerView.pnlAnswerMarkup(monthlyPnl.monthlyPnlReport(report.analysis));
+  h.app.restoreConversation(report.analysis);
+  h.document.emit('click', h.document.querySelector('[data-pnl-result-open]'));
   assert.ok(h.document.querySelector('[data-pnl-answer-case="read"]'));
   return report;
 }
@@ -442,7 +482,10 @@ test('explanations 단독 답변도 실제 관찰 원문을 카드로 보여 주
   const h = harness(); preparePnlHome(h);
   const response = explanationOnlyRun(h), original = JSON.stringify(response);
   queueFinancialAnswer(h, response); await h.app.pollRun();
-  const html = agentMessageBodies(h).at(-1);
+  assert.match(agentMessageBodies(h).at(-1), /보고서 열기/);
+  assert.doesNotMatch(agentMessageBodies(h).at(-1), /계약 조건을 변경한 수락 원문입니다/);
+  assert.equal(h.document.getElementById('pnlResultDialog').open, true);
+  const html = h.document.getElementById('pnlResultContent').innerHTML;
   assert.match(html, /pnl-explanation-answer/);
   assert.match(html, /합성 용역비/);
   assert.match(html, /계약 조건을 변경한 수락 원문입니다/);
@@ -469,7 +512,9 @@ test('소명 단독 답변 복원은 같은 인용 원문 카드를 유지하고
     data: { items: [{ ...structuredClone(analysis.evidence[0].data.items[0]), explanationId: '99', answer: '인용하지 않은 별도 소명' }], reviewing: [] } });
   const input = h.document.getElementById('intentInput'); input.value = '복원 전에 작성한 질문';
   h.app.restoreConversation(analysis);
-  const html = h.document.getElementById('initialAnswer').innerHTML;
+  assert.equal(h.document.getElementById('pnlResultDialog').open, false);
+  h.document.emit('click', h.document.querySelector('[data-pnl-result-open]'));
+  const html = h.document.getElementById('pnlResultContent').innerHTML;
   assert.match(html, /pnl-explanation-answer/);
   assert.match(html, /둘째 문단의 증빙 &lt;확인&gt;이 필요합니다/);
   assert.doesNotMatch(html, /인용하지 않은 별도 소명/);
@@ -544,21 +589,20 @@ test('대시보드 소명 조회 불가여도 최신 수락 답변의 후속 검
 });
 
 /**
- * 버튼 렌더 후 실제 인용·수락 상태·조직이 달라지면 캐시에 같은 ID가 있어도 요청하지 않는다.
+ * 클릭한 보고서에 해당 소명과 조직이 없거나 기준이 바뀌면 조회하지 않는다.
  * Args: 없음. Returns: Promise<void>. Raises: AssertionError 근거 없는 원문 요청.
  * Side Effects: 합성 근거·메모리 오류만 갱신한다.
  */
 test('원문 버튼의 속성만으로는 미인용 수락 전 다른 조직의 소명을 조회할 수 없다', async function freshCaseNeedsCurrentEvidence() {
-  for (const change of ['uncited', 'reviewing', 'organization', 'basis', 'comparison']) {
+  for (const change of ['uncited', 'reviewing', 'organization', 'basis']) {
     const h = harness(); preparePnlHome(h);
     const response = explanationOnlyRun(h); queueFinancialAnswer(h, response); await h.app.pollRun();
-    const card = h.app.state.analysis.evidence[0].data.items[0];
-    if (change === 'uncited') h.app.state.analysis.answerEvidenceIds = ['other-evidence'];
-    if (change === 'reviewing') card.status = 'REVIEWING';
-    if (change === 'organization') card.organization.id = '8';
+    const button = h.document.querySelector('[data-pnl-answer-case="followup"]');
+    if (change === 'uncited') button.dataset.pnlAnswerExplanation = '99';
+    if (change === 'reviewing') button.dataset.pnlAnswerExplanation = '98';
+    if (change === 'organization') button.dataset.pnlAnswerOrganization = '8';
     if (change === 'basis') h.app.state.analysis.basis.id = '34';
-    if (change === 'comparison') card.comparison = 'FORECAST_VS_PLAN';
-    await clickPnlHome(h, 'data-pnl-answer-case', 'followup');
+    h.document.emit('click', button); await nextTurn();
     assert.equal(h.calls.length, 1);
     assert.equal(h.app.dashboard.context, null);
     assert.equal(h.app.state.run, null);
@@ -628,7 +672,10 @@ function wholeMonthlyCaseRun(h) {
 test('전사 월간 답변에서 강조 조직 밖의 수락 원문도 실제 같은 조직 GET으로 열린다', async function wholeMonthlyAnswerCase() {
   const h = harness(); preparePnlHome(h);
   const response = wholeMonthlyCaseRun(h); queueFinancialAnswer(h, response); await h.app.pollRun();
-  const html = agentMessageBodies(h).at(-1);
+  const html = h.document.getElementById('pnlResultContent').innerHTML;
+  assert.match(html, /최대 미달 조직/);
+  assert.match(html, /조직별 영업이익 비교/);
+  assert.match(html, /계획 대비 차이 순서 · 2개 조직/);
   assert.match(html, /data-pnl-answer-explanation="91"/);
   assert.match(html, /data-pnl-answer-explanation="94"/);
   const original = { ...acceptedCaseResponse('지원조직의 재확인 원문'), organizationId: '8', explanationId: '94' };
@@ -642,19 +689,36 @@ test('전사 월간 답변에서 강조 조직 밖의 수락 원문도 실제 �
 });
 
 /**
- * 원조회가 조직 한정으로 달라진 뒤 오래된 다른 조직 버튼을 재사용하지 못하는지 검사한다.
- * Args: 없음. Returns: Promise<void>. Raises: AssertionError 조회 범위 밖 원문 요청.
- * Side Effects: 합성 근거 범위와 메모리 오류만 변경한다.
+ * 같은 기준의 다음 답변 이후에도 이전 보고서의 소명 버튼이 당시 근거를 사용하는지 검사한다.
+ * Args: 없음. Returns: Promise<void>. Raises: AssertionError 보고서 또는 원문 연결 오류.
+ * Side Effects: 메모리 대화·모달·읽기 API만 변경한다.
  */
-test('월간 원조회가 조직 한정이면 이전 다른 조직 원문 버튼은 거부한다', async function monthlyCaseQueryScope() {
+test('나중 답변 뒤에도 이전 보고서와 같은 조직의 수락 원문을 다시 연다', async function earlierReportCase() {
   const h = harness(); preparePnlHome(h);
   const response = wholeMonthlyCaseRun(h); queueFinancialAnswer(h, response); await h.app.pollRun();
+  const dialog = h.document.getElementById('pnlResultDialog');
+  const reopen = h.document.querySelector('[data-pnl-result-open]');
+  assert.equal(dialog.open, true);
+  dialog.close();
+  assert.equal(h.document.activeElement, reopen);
+  const later = explanationOnlyRun(h, 'run-next-explanation');
+  queueFinancialAnswer(h, later); await h.app.pollRun();
+  assert.doesNotMatch(h.document.getElementById('pnlResultContent').innerHTML, /data-pnl-answer-explanation="94"/);
+  dialog.close();
+  h.document.emit('click', reopen);
+  assert.equal(dialog.open, true);
+  assert.equal(h.document.getElementById('pnlResultContent').scrollTop, 0);
   const button = h.document.querySelectorAll('[data-pnl-answer-case="read"]').find(item => item.dataset.pnlAnswerExplanation === '94');
   assert.ok(button);
-  h.app.state.analysis.evidence[0].data.selectedOrganizationId = '7';
+  const original = { ...acceptedCaseResponse('이전 보고서의 같은 조직 원문'), organizationId: '8', explanationId: '94' };
+  h.reply('/api/dashboard/explanations/94?year=2026&masterId=35&organizationId=8', original);
   h.document.emit('click', button); await nextTurn();
-  assert.equal(h.calls.length, 1);
-  assert.equal(h.app.dashboard.context, null);
+  assert.equal(dialog.open, false);
+  assert.equal(h.calls.length, 3);
+  assert.equal(h.app.dashboard.context.caseOriginal, original.reason);
+  h.app.restoreConversation(null);
+  h.document.emit('click', reopen);
+  assert.equal(dialog.open, false);
 });
 
 /**
@@ -953,7 +1017,7 @@ test('보관한 손익 판단은 읽기 전용으로 열리고 현재 분석·�
   h.app.openArchivedRecord('archived-review');
   const html = h.document.getElementById('historyBody').innerHTML;
   assert.match(html, /archive-snapshot/);
-  assert.match(html, /네트워크인프라부문/);
+  assert.match(html, /합성 인프라 조직/);
   const button = h.document.querySelectorAll('[data-pnl-answer-action]').find(node => node.closest('.archive-snapshot'));
   assert.ok(button, '보관 결과의 기준 고정 판단 버튼');
   h.document.emit('click', button); await nextTurn();
@@ -1010,14 +1074,17 @@ test('손익 답변은 실제 조직 사실의 개선액·영업손실·계획�
   const h = harness(); preparePnlHome(h);
   const response = financialAnswerRun(); queueFinancialAnswer(h, response);
   await h.app.pollRun();
-  const [html] = agentMessageBodies(h);
-  assert.ok(html, '완료된 Agent 답변');
+  const [receipt] = agentMessageBodies(h);
+  assert.match(receipt, /보고서 열기/);
+  assert.doesNotMatch(receipt, /pnl-answer-table/);
+  assert.equal(h.document.getElementById('pnlResultDialog').open, true);
+  const html = h.document.getElementById('pnlResultContent').innerHTML;
   assert.match(html, /pnl-answer-card/);
-  assert.match(html, /네트워크인프라부문/);
+  assert.match(html, /합성 인프라 조직/);
   assert.match(html, /계획 상회/); assert.match(html, /영업손실/);
-  assert.match(html, /\+5\.95188/); assert.match(html, /-3,134\.26492/); assert.match(html, /-3,140\.2168/);
+  assert.match(html, /\+5\.87775/); assert.match(html, /-2,994\.12345/); assert.match(html, /-3,000\.0012/);
   assert.match(html, /pnl-answer-table/); assert.match(html, /pnl-answer-company/);
-  assert.match(html, /1,559\.01959/); assert.match(html, /\+16\.19932/);
+  assert.match(html, /1,500\.23456/); assert.match(html, /\+17\.0123/);
   assert.match(html, /계획본 연결 미확인/);
   assert.match(html, /<details[^>]*><summary>해석<\/summary>/);
   assert.ok(html.includes(response.answer));
@@ -1035,9 +1102,10 @@ test('손익 기록 복원도 저장된 근거로 같은 카드와 접힌 해석
   const response = financialAnswerRun();
   h.app.dashboard.context = { organizationId: '12', label: '다른 선택 조직' };
   h.app.restoreConversation(response.analysis);
-  const html = h.document.getElementById('initialAnswer').innerHTML;
-  assert.equal(html, pnlAnswerView.pnlAnswerMarkup(pnlAnswerData.pnlAnswerReport(response.analysis), response.answer));
-  assert.match(html, /네트워크인프라부문/); assert.match(html, /\+5\.95188/);
+  h.document.emit('click', h.document.querySelector('[data-pnl-result-open]'));
+  const html = h.document.getElementById('pnlResultContent').innerHTML;
+  assert.match(html, /<summary>해석<\/summary>/);
+  assert.match(html, /합성 인프라 조직/); assert.match(html, /\+5\.87775/);
   assert.equal(h.document.getElementById('restoredAnswer').hidden, false);
   assert.equal(h.calls.length, 0);
 });
@@ -1318,9 +1386,10 @@ test('관계도로 복귀하면 차트와 상세를 접고 직접 쓴 대화는 
   assert.equal(h.document.body.classList.contains('pnl-graph-overview'), true);
   assert.doesNotMatch(h.document.getElementById('dashboardView').innerHTML, /data-pnl-detail|data-timeline-mode/);
   assert.equal(h.document.getElementById('intentInput').value, '직접 작성한 질문');
-  await clickPnlHome(h, 'data-pnl-chat-toggle', '');
-  assert.equal(h.app.workspace.surface, 'chat'); assert.equal(h.app.workspace.homeExpanded, false);
-  await clickPnlHome(h, 'data-pnl-chat-toggle', '');
+  await clickPnlHome(h, 'data-pnl-relation', 'company');
+  await clickPnlHome(h, 'data-workspace-surface', 'chat');
+  assert.equal(h.app.workspace.surface, 'chat'); assert.equal(h.app.workspace.homeExpanded, true);
+  await clickPnlHome(h, 'data-workspace-surface', 'dashboard');
   assert.equal(h.app.workspace.surface, 'dashboard');
   assert.equal(h.calls.length, 0);
 });
@@ -1414,6 +1483,7 @@ test('홈은 관계도만 열고 전사 선택 뒤 월별 차트를 펼친다', 
   assert.equal(h.app.workspace.view, 'company');
   assert.equal(h.app.workspace.homeRelation, 'company');
   assert.doesNotMatch(first, /data-timeline-mode="company"/);
+  assert.equal(h.document.getElementById('pnlLandingTitle'), null);
   assert.equal(h.app.workspace.homeExpanded, false);
   assert.equal(h.document.body.classList.contains('pnl-graph-overview'), true);
   await clickPnlHome(h, 'data-pnl-relation', 'company');
@@ -1428,7 +1498,7 @@ test('홈은 관계도만 열고 전사 선택 뒤 월별 차트를 펼친다', 
   assert.equal(h.app.workspace.homeRelation, 'organizations');
   assert.equal(h.app.dashboard.context.home, true);
   assert.equal(h.app.dashboard.context.relation, 'organizations');
-  assert.equal(h.document.activeElement?.dataset.pnlRelation, 'organizations');
+  assert.equal(h.document.activeElement?.id, 'pnlRelationDetail');
   assert.equal(h.document.getElementById('intentInput').value, '');
   assert.equal(h.calls.length, 0);
 });
@@ -1439,7 +1509,12 @@ test('관계에서 고른 조직은 차이·소명·질문 문맥에 이어지�
   await clickPnlHome(h, 'data-pnl-organization', '7');
   assert.equal(h.app.workspace.homeOrganizationId, '7');
   assert.equal(h.app.dashboard.context.organizationId, '7');
+  assert.equal(h.document.activeElement?.id, 'pnlRelationDetail');
+  const selectedRow = h.document.querySelectorAll('[data-pnl-organization="7"]').find(node => node.closest('.pnl-home-table'));
+  assert.ok(selectedRow);
+  h.document.emit('click', selectedRow); await nextTurn();
   assert.equal(h.document.activeElement?.dataset.pnlOrganization, '7');
+  assert.equal(h.document.activeElement?.closest('.pnl-relation-detail')?.id, 'pnlRelationDetail');
   assert.equal(h.document.getElementById('intentInput').value, '');
   await clickPnlHome(h, 'data-pnl-relation', 'gap');
   assert.equal(h.app.workspace.homeOrganizationId, '7');
@@ -1460,6 +1535,24 @@ test('관계에서 고른 조직은 차이·소명·질문 문맥에 이어지�
   assert.equal(h.app.workspace.homeRelation, 'company'); assert.equal(h.app.workspace.homeOrganizationId, '');
   assert.equal(h.app.dashboard.context, null); assert.equal(input.value, '내가 작성 중인 구체적인 확인 질문');
   assert.equal(h.calls.length, 2);
+});
+
+/**
+ * 기준본을 고르기 전에는 사업 숫자를 불러오지 않고 선택 안내를 표시한다.
+ * Args: 없음. Returns: Promise<void>. Raises: AssertionError 안내·조회 경계 위반.
+ * Side Effects: 메모리 화면에서만 질문을 제출한다.
+ */
+test('확정본 미선택 질문은 선택 안내를 표시하고 조회하지 않는다', async function chooseFinancialBasisBeforeChat() {
+  const h = harness();
+  h.app.state.actor = { id: '1', role: 'PLANNER' };
+  const input = h.document.getElementById('intentInput');
+  input.value = '이번 달 영업이익 보여줘';
+  h.document.emit('submit', h.document.getElementById('intentForm'));
+  await nextTurn();
+  assert.match(h.document.getElementById('connectionMessage').textContent, /확정 기준본을 선택/);
+  assert.equal(input.value, '이번 달 영업이익 보여줘');
+  assert.equal(h.app.state.run, null);
+  assert.deepEqual(h.calls, []);
 });
 
 test('오른쪽 채팅 제출은 홈에서 선택한 조직을 보내고 선택 상세를 유지한다', async () => {
@@ -1531,10 +1624,25 @@ test('조직 노드 선택 후 대화의 분석·관련 소명 칩은 빈 입력
   assert.ok(h.calls.every(call => /^\/api\/(?:analyses\/[^/]+\/chat|runs\/[^/]+)$/.test(call.path)));
 });
 
-test('처음에는 대화와 바로 질문이 보이고 업무 예시는 명시적으로 열어야 한다', async () => {
-  const h = harness(); preparePnlHome(h);
+test('홈에서 보고서를 연 다음 질문과 업무 예시를 이용할 수 있다', async () => {
+  const h = harness({ design: 'new' }), { basis } = preparePnlHome(h);
+  assert.equal(h.app.workspace.surface, 'dashboard');
+  assert.match(initialHtml, /<body\b[^>]*data-workspace-surface="dashboard"/);
+  assert.doesNotMatch(initialHtml, /data-pnl-chat-toggle|workspaceDesignToggle/);
+  assert.match(h.document.getElementById('workspaceAtmosphere').innerHTML, /class="pnl-ontology-field"/);
+  const introduction = h.document.getElementById('pnlLandingTitle')?.closest('section');
+  const reportEntry = h.document.querySelectorAll('[data-pnl-relation="company"]')
+    .find(node => introduction && node.closest('section') === introduction);
+  assert.ok(reportEntry);
+  assert.ok(h.document.querySelector('[href="#pnlOntology"]'));
+  assert.ok(h.document.getElementById('pnlOntology'));
+  h.document.emit('click', reportEntry); await nextTurn();
+  assert.equal(h.document.activeElement?.id, 'pnlRelationDetail');
+  assert.equal(h.document.getElementById('pnlLandingTitle'), null);
+  assert.equal(h.document.getElementById('basisSelect').value, basis.id);
+  const toggle = await clickPnlHome(h, 'data-workspace-surface', 'chat');
   assert.equal(h.app.workspace.surface, 'chat');
-  assert.match(initialHtml, /<body\b[^>]*data-workspace-surface="chat"/);
+  assert.equal(toggle.attributes['aria-pressed'], 'true');
   assert.equal(h.document.getElementById('chatExamples').hidden, true);
   assert.equal(h.document.getElementById('workGrid').dataset.chatExamplesOpen, 'false');
   assert.equal(h.document.getElementById('chatLog').attributes['aria-live'], 'polite');
@@ -1550,7 +1658,164 @@ test('처음에는 대화와 바로 질문이 보이고 업무 예시는 명시�
   h.app.restoreConversation(null); h.app.setBusy(false);
   assert.equal(h.document.getElementById('chatExamples').hidden, true);
   assert.equal(h.document.getElementById('chatEmpty').hidden, false);
+  await clickPnlHome(h, 'data-pnl-overview', '');
+  assert.equal(h.document.activeElement?.id, 'pnlLandingTitle');
   assert.equal(h.calls.length, 0);
+});
+
+/** 목적: 관계도 기본값과 선택 가능한 랜딩 시안을 검증한다. Args: 없음. Returns: 없음. Raises: AssertionError. Side Effects: 메모리 문서 속성만 바꾼다. */
+test('손익 관계도를 기본으로 열고 주소에 new를 지정하면 랜딩 시안을 표시한다', function workspaceDesignByAddress() {
+  assert.match(initialHtml, /<body\b[^>]*data-workspace-design="classic"/);
+  for (const [search, expected] of [['', 'classic'], ['?design=classic', 'classic'], ['?design=unknown', 'classic'], ['?design=new', 'new']]) {
+    const document = new MemoryDocument(initialHtml);
+    vm.runInNewContext(designSource, { document, window: { location: { search } }, URLSearchParams });
+    assert.equal(document.body.dataset.workspaceDesign, expected);
+  }
+});
+
+/** 목적: 기본 관계도에서 같은 폼으로 바로 질문하고 대화 기록을 유지하는지 검증한다. Args: 없음. Returns: Promise<void>. Raises: AssertionError. Side Effects: 메모리 DOM과 응답 큐만 갱신한다. */
+test('기본 관계도에서 보고서를 펼치기 전에 전사 손익을 질문할 수 있다', async function submitQuestionFromPnlOverview() {
+  const h = harness(), { basis } = preparePnlHome(h);
+  const form = h.document.getElementById('intentForm'), input = h.document.getElementById('intentInput');
+  assert.equal(h.document.querySelectorAll('#intentInput').length, 1);
+  assert.equal(h.app.workspace.surface, 'dashboard');
+  assert.equal(h.app.workspace.homeExpanded, false);
+  assert.equal(input.disabled, false);
+  prepareContextAnswer(h, 'run-overview-question');
+  input.value = '이번 기준월 전사 영업이익 알려줘';
+  h.document.emit('submit', form); await nextTurn();
+  assert.equal(h.calls.find(call => call.path.endsWith('/chat')).body.message, '이번 기준월 전사 영업이익 알려줘');
+  assert.equal(h.app.workspace.surface, 'chat');
+  assert.equal(h.app.workspace.homeExpanded, false);
+  await clickPnlHome(h, 'data-workspace-surface', 'dashboard');
+  assert.equal(h.document.getElementById('intentForm'), form);
+  assert.equal(h.document.getElementById('basisSelect').value, basis.id);
+  assert.equal(h.document.getElementById('extraMessages').childElementCount, 2);
+});
+
+/** 목적: 첫 클릭이 같은 월·조직의 인력 시뮬레이터를 여는지 검증한다. Args: 없음. Returns: Promise<void>. Raises: AssertionError. Side Effects: 메모리 UI와 합성 읽기 요청을 갱신한다. */
+test('인력 노드의 첫 클릭이 선택 조직의 인력 시뮬레이터를 열고 계산은 실행하지 않는다', async function openWorkforceReportFromOverview() {
+  const h = harness(); preparePnlHome(h);
+  await clickPnlHome(h, 'data-pnl-organization', '7');
+  h.reply('/api/workforce/baselines?year=2026', mockBaselineCatalog());
+  await clickPnlHome(h, 'data-pnl-relation', 'workforce');
+  assert.equal(h.app.workspace.view, 'workforce');
+  assert.equal(h.app.workspace.draft.profitTarget, '7');
+  assert.equal(h.app.workspace.draft.year, 2026);
+  assert.equal(h.app.workspace.surface, 'dashboard');
+  assert.match(h.document.getElementById('dashboardView').innerHTML, /class="workforce-workspace"/);
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.calls[0].method, 'GET');
+});
+
+/**
+ * 화면 지오메트리를 건드리지 않고 클릭 효과의 대상과 프레임을 기록한다.
+ * Args: 없음. Returns: 클릭·모션·프레임을 기록하는 메모리 대역.
+ * Raises: 없음. Side Effects: 테스트 소유 메모리의 배열과 맵만 갱신한다.
+ */
+function workspaceMotionFixture() {
+  const calls = [], frames = new Map(), handlers = new Map(), dialogs = [];
+  let frameId = 0;
+  const bounds = { left: 12, right: 308, top: 90, bottom: 290, width: 296, height: 200 };
+  /** 목적: 실제 효과를 받는 가상 노드를 만든다. Args: name. Returns: 노드. Raises: 없음. Side Effects: 재생 요청을 기록한다. */
+  function node(name) {
+    return {
+      isConnected: true,
+      /** 목적: 표시 영역을 반환한다. Args: 없음. Returns: 영역 목록. Raises: 없음. Side Effects: 없음. */
+      getClientRects() { return [bounds]; },
+      /** 목적: 배치 위치를 반환한다. Args: 없음. Returns: 위치. Raises: 없음. Side Effects: 없음. */
+      getBoundingClientRect() { return bounds; },
+      /** 목적: 재생한 효과를 기록한다. Args: keyframes, options. Returns: 취소 함수. Raises: 없음. Side Effects: 재생과 취소를 기록한다. */
+      animate(keyframes, options) {
+        calls.push({ name, keyframes, options });
+        return { cancel: () => calls.push({ cancelled: name }) };
+      }
+    };
+  }
+  const control = { ...node('control'), matches: () => false, closest: () => ({}) };
+  const dashboard = { firstElementChild: node('first'), querySelector: () => null };
+  const chat = node('chat'), media = { matches: false };
+  const root = {
+    body: { dataset: { workspaceDesign: 'new', workspaceSurface: 'dashboard' } },
+    getElementById: id => id === 'dashboardView' ? dashboard : chat,
+    querySelectorAll: () => dialogs,
+    addEventListener: (type, handler) => handlers.set(type, handler),
+    removeEventListener: type => handlers.delete(type)
+  };
+  const window = {
+    innerWidth: 320, matchMedia: () => media,
+    requestAnimationFrame: callback => { frames.set(++frameId, callback); return frameId; },
+    cancelAnimationFrame: id => frames.delete(id)
+  };
+  return { calls, root, window, media, node, dialogs, control, dashboard,
+    emit: () => handlers.get('click')?.({ target: { closest: () => control } }),
+    flush: () => { const pending = [...frames.values()]; frames.clear(); pending.forEach(run => run()); }
+  };
+}
+
+/** 목적: 기존 버튼과 새 상세에 올바른 효과가 적용되는지 확인한다. Args: 없음. Returns: 없음. Raises: AssertionError. Side Effects: 메모리 효과만 기록한다. */
+test('클릭한 버튼은 커졌다가 제자리로 돌아오고 교체된 상세는 선택 위치에서 들어온다', function workspaceMotionTargets() {
+  const h = workspaceMotionFixture();
+  const dispose = installWorkspaceMotion(h);
+  h.emit();
+  assert.equal(h.calls.length, 0);
+  h.flush();
+  assert.equal(h.calls[0].name, 'control');
+  assert.ok(Number(h.calls[0].keyframes[1].scale) > 1);
+  assert.equal(h.calls[0].keyframes.at(-1).scale, '1');
+  h.emit();
+  h.control.isConnected = false;
+  h.dashboard.firstElementChild = h.node('detail');
+  h.flush();
+  assert.equal(h.calls.at(-1).name, 'detail');
+  assert.ok(Number(h.calls.at(-1).keyframes[0].scale) < 1);
+  assert.equal(h.calls.at(-1).keyframes.at(-1).translate, '0 0');
+  h.emit();
+  h.dialogs.push(h.node('report'));
+  h.flush();
+  assert.equal(h.calls.at(-1).name, 'report');
+  dispose();
+  assert.deepEqual(h.calls.at(-1), { cancelled: 'report' });
+});
+
+/** 목적: 주요 보고서 내용이 겹치지 않게 짧은 시차로 나오는지 확인한다. Args: 없음. Returns: 없음. Raises: AssertionError. Side Effects: 메모리 효과만 기록한다. */
+test('보고서가 열릴 때 최대 세 개의 독립 섹션을 차례로 표시한다', function workspaceReportLayers() {
+  const h = workspaceMotionFixture();
+  installWorkspaceMotion(h);
+  h.emit();
+  const sections = ['summary', 'chart', 'notes', 'table'].map(name => ({ ...h.node(name), contains: () => false }));
+  h.dialogs.push({ ...h.node('report'), querySelectorAll: () => sections });
+  h.flush();
+  assert.deepEqual(h.calls.map(call => [call.name, call.options.delay ?? 0]), [
+    ['report', 0], ['summary', 25], ['chart', 59], ['notes', 93]
+  ]);
+});
+
+/** 목적: 현재 디자인과 모션 감소 설정을 존중하는지 확인한다. Args: 없음. Returns: 없음. Raises: AssertionError. Side Effects: 메모리 효과만 기록한다. */
+test('기존 디자인과 모션 감소에서는 클릭 확대를 실행하지 않는다', function workspaceMotionPreferences() {
+  const h = workspaceMotionFixture();
+  installWorkspaceMotion(h);
+  h.root.body.dataset.workspaceDesign = 'classic';
+  h.emit();
+  h.flush();
+  h.root.body.dataset.workspaceDesign = 'new';
+  h.emit();
+  h.media.matches = true;
+  h.flush();
+  assert.equal(h.calls.length, 0);
+});
+
+/** 목적: 가려진 기준월을 가로 영역 안에서만 밝히는지 확인한다. Args: 없음. Returns: 없음. Raises: AssertionError. Side Effects: 메모리 가로 위치만 갱신한다. */
+test('좁은 월별 영역은 세로 위치를 유지하며 선택월을 가로로 보여준다', function workspaceMonthReveal() {
+  const current = { getBoundingClientRect: () => ({ left: 710, right: 790 }) };
+  const panel = {
+    clientWidth: 300, scrollWidth: 1120, scrollLeft: 0, scrollTop: 42,
+    getBoundingClientRect: () => ({ left: 10, right: 310 }),
+    querySelector: () => current
+  };
+  revealCurrentWorkspaceMonth({ querySelectorAll: () => [panel] });
+  assert.equal(panel.scrollLeft, 590);
+  assert.equal(panel.scrollTop, 42);
 });
 
 test('바로 질문 버튼은 예시 목록 없이 실행하고 완료 답변을 대화에 유지한다', async () => {
@@ -1988,9 +2253,8 @@ test('선택 조직에서 인력 가정으로 이동하면 기존 운영안은 �
   h.app.workspace.draft.constraints = { requiredAnnualManMonths: '48000', maxAdditionalCostWon: '100000' };
   const scenarios = structuredClone(h.app.workspace.draft.scenarios);
   await clickPnlHome(h, 'data-pnl-relation', 'organizations'); await clickPnlHome(h, 'data-pnl-organization', '7');
-  await clickPnlHome(h, 'data-pnl-relation', 'workforce');
   h.reply('/api/workforce/baselines?year=2026', mockBaselineCatalog());
-  await clickPnlHome(h, 'data-pnl-open', 'workforce');
+  await clickPnlHome(h, 'data-pnl-relation', 'workforce');
   assert.equal(h.app.workspace.view, 'workforce');
   assert.equal(h.app.workspace.surface, 'dashboard');
   assert.equal(h.app.workspace.draft.profitTarget, '7'); assert.equal(h.app.workspace.draft.year, 2026);
@@ -2068,9 +2332,10 @@ test('이전 인력 초안의 연도가 달라도 선택 홈 조직의 목업을
   assert.deepEqual(h.calls.filter(call => call.path.startsWith('/api/workforce/baselines')).map(call => call.path), ['/api/workforce/baselines?year=2026']);
 });
 
-test('대시보드와 대화 보기는 처리 중에도 입력·선택·결과 DOM을 보존한 채 전환한다', async () => {
+test('대시보드로 시작하며 대화와 대시보드 전환은 처리 중에도 입력·선택·결과 DOM을 보존한다', async () => {
   const h = harness(); preparePnlHome(h);
-  assert.equal(h.app.workspace.surface, 'chat');
+  assert.equal(h.app.workspace.surface, 'dashboard');
+  assert.match(h.document.getElementById('dashboardView').innerHTML, /data-pnl-expanded="false"/);
   await clickPnlHome(h, 'data-pnl-relation', 'organizations'); await clickPnlHome(h, 'data-pnl-organization', '7');
   const input = h.document.getElementById('intentInput'); input.value = '이 조직의 다음 달 조건을 작성 중';
   const message = h.document.createElement('p'); message.textContent = '이미 확인한 대화';
@@ -2144,7 +2409,7 @@ test('대화에서 업무 화면을 열어도 완료 답변은 대화 표면과 
   assert.equal(h.calls.length, 1); assert.equal(h.calls[0].path, '/api/runs/run-responsive-view');
 });
 
-test('기준본 변경은 대화 보기를 유지하고 세션 초기화도 대화로 돌아가 이전 선택을 비운다', async () => {
+test('기준본 변경은 대화 보기를 유지하고 세션 초기화는 관계도로 돌아가 이전 선택을 비운다', async () => {
   const h = harness(), data = preparePnlHome(h);
   await clickPnlHome(h, 'data-workspace-surface', 'chat');
   h.reply('/api/dashboard?year=2026&masterId=34', data.previousSnapshot);
@@ -2153,8 +2418,8 @@ test('기준본 변경은 대화 보기를 유지하고 세션 초기화도 대�
   h.document.emit('change', select); await nextTurn();
   assert.equal(h.app.workspace.surface, 'chat'); assert.equal(h.document.body.dataset.workspaceSurface, 'chat');
   assert.equal(h.app.dashboard.snapshot.basis.id, '34');
-  await clickPnlHome(h, 'data-workspace-surface', 'dashboard'); h.app.clearAnalysisSession();
-  assert.equal(h.app.workspace.surface, 'chat'); assert.equal(h.document.body.dataset.workspaceSurface, 'chat');
+  h.app.clearAnalysisSession();
+  assert.equal(h.app.workspace.surface, 'dashboard'); assert.equal(h.document.body.dataset.workspaceSurface, 'dashboard');
   assert.equal(h.document.getElementById('chatExamples').hidden, true);
   assert.equal(h.document.getElementById('chatEmpty').hidden, false);
   assert.equal(h.app.state.actor, null); assert.equal(h.app.dashboard.context, null);
@@ -2493,6 +2758,11 @@ test('인력 채팅은 같은 답변에서 조건·계산 중·완료 결과를 
   assert.equal(workforceReceiptBodies(h).length, count);
   assert.equal(workforceReceiptBodies(h).at(-1), receipt);
   assert.match(receipt.innerHTML, /data-workforce-answer-state="ready"/);
+  assert.match(receipt.innerHTML, /data-workforce-chat="overview"[^>]*>비교 결과 보기/);
+  assert.match(receipt.innerHTML, /<details class="wfa-calculation-details">/);
+  assert.equal(h.document.body.dataset.workspaceSurface, 'dashboard');
+  assert.equal(h.app.workspace.focus, 'overview');
+  assert.equal(h.document.getElementById('workforceResults').scrollOptions?.block, 'start');
   assert.match(receipt.innerHTML, /data-workforce-answer-amount="4500000000"/);
   assert.match(receipt.innerHTML, /4,500<small>M\/M/);
   assert.match(receipt.innerHTML, /직접 입력 기준/);
@@ -2947,9 +3217,12 @@ test('경영진 보고는 완료 결과를 고정해 열고 작성 의견과 당
   assert.equal(h.app.workspace.error, '');
   assert.ok(h.app.workspace.result);
   h.app.workspace.referenceScenarioId = 'scenario-2';
+  h.app.workspace.selectedMonth = 8;
   const original = JSON.stringify(h.app.workspace.result), draft = JSON.stringify(h.app.workspace.draft), calls = h.calls.length;
   await clickWorkforceBoard(h, 'data-workforce-open-report', '');
   assert.equal(h.app.state.report.kind, 'WORKFORCE_REPORT');
+  assert.equal(h.app.state.report.selectedMonth, 8);
+  assert.equal(h.app.state.report.referenceScenarioId, 'scenario-2');
   assert.equal(h.document.getElementById('reportDialog').open, true);
   assert.equal(h.document.getElementById('reportDialogTitle').textContent, '인력 운영 검토 보고서');
   assert.equal(h.document.querySelector('.report-controls').hidden, true);
@@ -2958,6 +3231,8 @@ test('경영진 보고는 완료 결과를 고정해 열고 작성 의견과 당
     .filter(node => node.closest('.workforce-executive-export')).every(node => node.disabled));
   const markup = h.document.getElementById('reportContent').innerHTML;
   assert.match(markup, /검토 우선안/);
+  assert.match(markup, /8월 상세/);
+  assert.match(markup, /8월 인건비 증감 원인/);
   assert.match(markup, /선택안의 확정 손익 연결/);
   assert.match(markup, /직무별 필요 역량/);
   assert.notEqual(h.app.state.report.result, h.app.workspace.result);
@@ -3264,7 +3539,12 @@ test('손익 연결 계산은 같은 확정본·전사 식별자만 추가하고
   assert.equal(h.calls.length, 2);
 });
 
-test('선택 조직으로 인력 화면을 열고 그 조직 손익만 계산에 연결한다', async () => {
+/**
+ * 인력 가정을 연 조직과 월별 실적의 조회 조직이 일치할 때만 가정 차트를 표시한다.
+ * Args: 없음. Returns: Promise<void>. Raises: AssertionError 조직 선택·차트 불일치.
+ * Side Effects: 메모리 앱의 보기와 가짜 계산 응답만 변경한다.
+ */
+test('인력 가정은 연 조직의 월별 실적만 선택하고 다른 조직·전체 조직에서는 숨긴다', async function workforceProfitOrganizationScope() {
   const h = harness(); await finishWorkspaceRun(h, '7');
   assert.equal(h.app.workspace.draft.profitTarget, '7');
   fillAssumptions(h); changeProfitTarget(h, '7');
@@ -3272,11 +3552,115 @@ test('선택 조직으로 인력 화면을 열고 그 조직 손익만 계산에
   await h.app.calculateWorkforce();
   assert.deepEqual(h.calls.at(-1).body.comparison, { masterId: '35', organizationId: '7' });
   assert.equal(h.app.workspace.result.profitComparison.scope.name, '합성사업부');
+  const fixture = pnlHomeFixture();
+  Object.assign(h.app.timeline, { status: 'ready', snapshot: fixture.timeline, basis: fixture.basis, organizationId: '8' });
   const show = h.document.querySelector('[data-workforce-show-profit]');
   h.document.emit('click', show);
   assert.equal(h.app.workspace.view, 'organizations');
+  assert.equal(h.app.timeline.organizationId, '7');
+  assert.match(h.document.getElementById('dashboardView').innerHTML, /<option value="7" selected>/);
   assert.match(h.document.getElementById('dashboardView').innerHTML, /workforce-profit is-embedded/);
   assert.match(h.document.getElementById('dashboardView').innerHTML, /합성사업부/);
+  const callCount = h.calls.length;
+  for (const organizationId of ['8', '', '7']) {
+    const select = h.document.getElementById('timelineOrganization');
+    select.value = organizationId;
+    h.document.emit('change', select);
+    assert.equal(h.app.timeline.organizationId, organizationId);
+    const markup = h.document.getElementById('dashboardView').innerHTML;
+    assert.equal(markup.includes('workforce-profit is-embedded'), organizationId === '7');
+  }
+  assert.equal(h.calls.length, callCount);
+});
+
+/**
+ * 조회 월을 바꿔도 편집 중인 배치가 보존되고 대상 월에만 적용되는지 검사한다.
+ * Args: 없음. Returns: Promise<void>. Raises: AssertionError 계산 요청 또는 표시 범위 불일치.
+ * Side Effects: 메모리 화면·계산 응답 대역만 사용한다.
+ */
+test('업무 배치 양식은 조회 월이 바뀌어도 입력을 유지하고 원래 배치 월로 계산한다', async function workforceAllocationForm() {
+  const h = harness(); await finishWorkspaceRun(h); fillAssumptions(h);
+  const draft = h.app.workspace.draft, scenario = draft.scenarios[0];
+  scenario.allocations = [{ name: '결산', month: 1, count: 4 }];
+  const result = linkedSimulationResult();
+  const assignments = [{ name: '결산', count: 4 }, { name: '시스템 전환', count: 5 }];
+  result.scenarios[0].allocation = { annualAvailableManMonths: 3600, annualAssignedManMonths: 9,
+    annualUnassignedManMonths: 3591, annualOverallocatedManMonths: 0, months: Array.from({ length: 12 }, (_, index) => ({
+      month: index + 1, headcount: 300, assignedManMonths: index ? 0 : 9, unassignedManMonths: index ? 300 : 291,
+      overallocatedManMonths: 0, assignments: index ? [] : assignments
+    })) };
+  h.app.workspace.result = result; h.app.renderDashboard(true);
+  await clickWorkforceBoard(h, 'data-workforce-chat', 'allocation');
+  assert.equal(h.document.getElementById('workforceAllocationForm').closest('details'), null);
+  const before = h.calls.length;
+  h.document.getElementById('workforceAllocationMonth').value = '1';
+  h.document.getElementById('workforceAllocationName').value = '시스템 전환';
+  h.document.getElementById('workforceAllocationCount').value = '5';
+  h.document.emit('input', h.document.getElementById('workforceAllocationCount'));
+  h.document.emit('click', h.document.querySelector('[data-workforce-month="2"]'));
+  assert.equal(h.app.workspace.selectedMonth, 2);
+  assert.equal(h.calls.length, before);
+  assert.equal(h.document.getElementById('workforceAllocationName').value, '시스템 전환');
+  assert.equal(h.document.getElementById('workforceAllocationCount').value, '5');
+  assert.match(h.document.getElementById('dashboardView').innerHTML, /<option value="1" selected>1월<\/option>/);
+  h.document.getElementById('workforceAllocationMonth').value = '1';
+  h.reply('/api/workforce/simulate', result);
+  h.document.emit('submit', h.document.getElementById('workforceAllocationForm'));
+  await nextTurn();
+  const post = h.calls.at(-1);
+  assert.equal(post.path, '/api/workforce/simulate');
+  assert.deepEqual(post.body.scenarios[0].allocations, assignments.map(item => ({ ...item, month: 1 })));
+  assert.deepEqual(post.body.scenarios[0].events, workforceState.workforcePayload(draft).scenarios[0].events);
+  assert.equal(h.app.workspace.focus, 'allocation');
+  assert.equal(h.app.workspace.selectedMonth, 1);
+  const html = h.document.getElementById('dashboardView').innerHTML;
+  assert.match(html, /4명 × 1개월 = 4 M\/M/);
+  assert.match(html, /5명 × 1개월 = 5 M\/M/);
+  assert.match(html, /가용 300명 − 배치 9명 = <strong>291명 미배치/);
+  assert.match(html, /1월 전체 인건비/);
+  assert.match(html, /title="1,500,000,000원"/);
+  assert.equal(h.document.getElementById('workforceAllocationForm').closest('details'), null);
+  assert.equal(h.document.getElementById('workforceAllocationName').value, '');
+  const after = h.calls.length;
+  const pending = h.document.getElementById('workforceAllocationCount');
+  pending.value = '7'; h.document.emit('input', pending);
+  h.document.emit('click', h.document.getElementById('workforceAllocationCancel'));
+  assert.equal(pending.value, '');
+  assert.equal(h.calls.length, after);
+  assert.equal(h.app.workspace.draft.scenarios[0].allocations[1].count, 5);
+});
+
+/**
+ * 미적용 업무 배치를 보존하고 입력을 취소한 뒤 확정본 전환을 허용한다.
+ * Args: 없음. Returns: Promise<void>. Raises: AssertionError 값 또는 조회 조건이 사라질 때.
+ * Side Effects: 메모리 폼과 합성 기준 조회만 갱신한다.
+ */
+test('확정본 전환은 미적용 업무 배치를 보호하고 입력 취소 후에는 진행된다', async function protectPendingAllocationOnBasisChange() {
+  const h = harness(); await finishWorkspaceRun(h); fillAssumptions(h);
+  const result = linkedSimulationResult();
+  h.app.workspace.result = result; h.app.renderDashboard(true);
+  await clickWorkforceBoard(h, 'data-workforce-chat', 'allocation');
+  const select = h.document.getElementById('basisSelect');
+  const name = h.document.getElementById('workforceAllocationName');
+  const count = h.document.getElementById('workforceAllocationCount');
+  const previousId = select.value;
+  const previousCalls = h.calls.length;
+  const nextBasis = { id: '34', year: 2026, month: 9, label: '9월 확정본' };
+  h.app.state.bases.push(nextBasis);
+  name.value = '결산 지원'; count.value = '4'; h.document.emit('input', count);
+  select.value = nextBasis.id; h.document.emit('change', select);
+  assert.equal(select.value, previousId);
+  assert.equal(h.app.workspace.result, result);
+  assert.equal(name.value, '결산 지원');
+  assert.equal(count.value, '4');
+  assert.equal(h.calls.length, previousCalls);
+  assert.match(h.document.getElementById('toast').textContent, /업무 배치를 적용하거나 입력 취소/);
+  h.document.emit('click', h.document.getElementById('workforceAllocationCancel'));
+  select.value = nextBasis.id; h.document.emit('change', select);
+  await nextTurn();
+  assert.equal(select.value, nextBasis.id);
+  assert.equal(h.app.workspace.result, null);
+  assert.ok(h.calls.slice(previousCalls).some(call => call.path.includes('masterId=34')));
 });
 
 test('연도·조직 불일치는 조회 전에 막고 다른 기준으로 온 결과도 표시하지 않는다', async () => {
@@ -3307,6 +3691,23 @@ test('전사 영업이익에서 가정을 비교하고 닫으면 원래 월별 �
   assert.equal(h.app.workspace.result, null);
   assert.equal(h.app.workspace.draft.baselineHeadcount, '300');
   assert.match(h.document.getElementById('dashboardView').innerHTML, /data-workspace-mode="company"/);
+});
+
+/** 목적: 전사 노드가 일단 연 인력 가정에서 벗어나 원래 보고서를 여는지 검증한다. Args: 없음. Returns: Promise<void>. Raises: AssertionError. Side Effects: 메모리의 화면 선택과 합성 응답만 변경한다. */
+test('전사 노드로 돌아오면 기존 인력 가정을 보존하고 손익 보고서를 연다', async function workspaceCompanyReportAfterProjection() {
+  const h = harness();
+  await finishWorkspaceRun(h);
+  fillAssumptions(h); changeProfitTarget(h, 'company');
+  h.reply('/api/workforce/simulate', linkedSimulationResult());
+  await h.app.calculateWorkforce();
+  h.document.emit('click', h.document.querySelector('[data-workforce-show-profit]'));
+  assert.match(h.document.getElementById('dashboardView').innerHTML, /workforce-profit is-embedded/);
+  const projection = h.app.workspace.result;
+  await clickPnlHome(h, 'data-pnl-overview', '');
+  await clickPnlHome(h, 'data-pnl-relation', 'company');
+  assert.match(h.document.getElementById('dashboardView').innerHTML, /data-pnl-detail="company"/);
+  assert.doesNotMatch(h.document.getElementById('dashboardView').innerHTML, /workforce-profit is-embedded/);
+  assert.equal(h.app.workspace.result, projection);
 });
 
 test('확정본을 바꾸면 기존 연결 결과와 진행 중인 이전 기준 응답을 폐기한다', async () => {
@@ -3594,6 +3995,32 @@ test('목업의 기준 단가를 명시적으로 바꾸면 기준 인원은 보�
   assert.equal(post.body.baselineHeadcount, 300);
   assert.equal(post.body.annualCostPerPersonWon, '70000000');
   assert.equal(catalog.items[0].annualCostPerPersonWon, '60000000');
+});
+
+/**
+ * 목업 조회 실패 뒤 완전한 직접 입력을 추가 조회 없이 서버 계산으로 연결하는지 검사한다.
+ * Args: 없음. Returns: Promise<void>. Raises: AssertionError 잘못된 조회 또는 계산 요청.
+ * Side Effects: 메모리 모델 실행과 합성 계산 응답만 변경한다.
+ */
+test('채팅에서 인원과 단가를 함께 입력하면 실패한 목업을 다시 요청하지 않고 계산한다', async function completeWorkforceBaselineSkipsMock() {
+  const h = harness();
+  const baselinePath = '/api/workforce/baselines?year=2026';
+  h.reply(baselinePath, new Error('목업 조회 실패'));
+  await finishWorkspaceRun(h, null, 'mock'); await nextTurn();
+  assert.equal(h.app.workspace.baselineContext.status, 'error');
+  enter(h, 'month', '4', 0); enter(h, 'month', '7', 1);
+  const priorLookups = h.calls.filter(call => call.path === baselinePath).length;
+  h.reply('/api/workforce/simulate', linkedSimulationResult());
+  await finishPreviewChat(h, 'run-manual-while-mock-unavailable', { settings: { baselineHeadcount: 30, annualCostPerPersonWon: '60000000' } },
+    '기준 인원 30명, 인당 연간 인건비 6천만 원으로 계산해줘');
+  const post = h.calls.at(-1);
+  assert.equal(post.path, '/api/workforce/simulate');
+  assert.equal(h.app.workspace.draft.baselineMode, 'manual');
+  assert.equal(post.body.baselineHeadcount, 30);
+  assert.equal(post.body.annualCostPerPersonWon, '60000000');
+  assert.equal(Object.hasOwn(post.body, 'baselineRef'), false);
+  assert.equal(h.calls.filter(call => call.path === baselinePath).length, priorLookups);
+  assert.ok(h.app.workspace.result);
 });
 
 test('인건비 인상률 대화는 기존 채용 조건을 유지한 서버 계산 요청으로 이어진다', async () => {
@@ -4101,9 +4528,22 @@ test('다른 운영 기준으로 돌아온 결과는 표시하지 않고 범위�
   assert.equal(h.calls.length, calls);
 });
 
-test('숫자 없는 인력 화면 요청은 한 운영안으로 시작하고 카드 선택만으로 첫 보고서를 계산한다', async () => {
+test('숫자 없는 인력 화면은 두 시작 방법을 제공하고 직접 입력으로 첫 보고서를 계산한다', async () => {
   const h = harness(); h.reply('/api/workforce/baselines?year=2026', mockBaselineCatalog());
   await finishWorkspaceRun(h, null, 'mock', []); await nextTurn();
+  const start = h.document.getElementById('workforceEntry');
+  assert.ok(start);
+  assert.equal(h.document.getElementById('workforceInputs').hidden, true);
+  const beforeEntry = h.calls.length;
+  await clickWorkforceBoard(h, 'data-workforce-entry', 'examples');
+  assert.equal(h.document.body.dataset.workspaceSurface, 'chat');
+  assert.equal(h.document.getElementById('workforceQuestionSequence').open, true);
+  await clickWorkforceBoard(h, 'data-workforce-entry', 'manual');
+  assert.equal(h.document.body.dataset.workspaceSurface, 'dashboard');
+  assert.equal(h.document.getElementById('workforceInputs').hidden, false);
+  assert.equal(h.document.getElementById('workforceInputs').open, true);
+  assert.equal(h.document.activeElement, h.document.getElementById('workforceBasis'));
+  assert.equal(h.calls.length, beforeEntry);
   assert.equal(h.app.workspace.draft.scenarios.length, 1);
   const first = h.app.workspace.draft.scenarios[0];
   assert.equal(first.events[0].count, '');
@@ -4123,6 +4563,49 @@ test('숫자 없는 인력 화면 요청은 한 운영안으로 시작하고 카
   assert.deepEqual(h.calls.at(-1).body.baselineRef, { datasetId: 'workforce-demo-2026-v1', organizationId: null });
   assert.ok(h.app.workspace.result);
   assert.equal(h.app.workspace.error, '');
+});
+
+/**
+ * 예시를 별도 가정으로 실행하고 이전 운영안·공유 초안·판정 화면을 복구하는지 검사한다.
+ * Args: 없음. Returns: Promise<void>. Raises: AssertionError 예시 요청 또는 이전 상태 불일치.
+ * Side Effects: 메모리 초안과 합성 결과만 바꾼다.
+ */
+test('예시 계산은 이전 급여 인상과 운영 조건을 가져오지 않고 내 조건으로 돌아갈 수 있다', async function workforceExampleKeepsOriginalScenario() {
+  const h = harness(); await finishWorkspaceRun(h); fillAssumptions(h);
+  const { workspace } = h.app;
+  workspace.draft.scenarios[0].payAdjustment = { month: '1', ratePercent: '10' };
+  workspace.draft.constraints = { requiredAnnualManMonths: '500', maxAdditionalCostWon: '300' };
+  workspace.result = decisionSimulationResult();
+  workspace.selectedMonth = 8;
+  workspace.focus = workspace.chatFocus = 'drivers';
+  h.app.renderDashboard(true);
+  const original = { draft: workspace.draft, result: workspace.result, month: workspace.selectedMonth };
+  const archiveCount = workspaceArchive.readWorkspaceRecords('business|1', h.storage).length;
+  const before = h.calls.length;
+  await clickWorkforceBoard(h, 'data-workforce-entry', 'examples');
+  assert.equal(workspace.draft, original.draft);
+  const exampleResult = receiptSimulationResult();
+  exampleResult.inputs = { year: 2026, baselineHeadcount: 30, annualCostPerPersonWon: '60000000',
+    scenarios: [{ id: 'scenario-1', name: '현행 유지안', events: [] }] };
+  exampleResult.scenarios = [{ ...exampleResult.scenarios[0], name: '현행 유지안', annualCostWon: '1800000000',
+    annualManMonths: 360, deltaManMonths: 0, deltaCostWon: '0', operatingProfitImpactWon: '0' }];
+  delete exampleResult.profitComparison;
+  h.reply('/api/workforce/simulate', exampleResult);
+  await clickWorkforceBoard(h, 'data-workforce-example-step', '1');
+  assert.deepEqual(h.calls.slice(before).map(call => call.path), ['/api/workforce/simulate']);
+  assert.deepEqual(h.calls.at(-1).body, { year: 2026, baselineHeadcount: 30, annualCostPerPersonWon: '60000000',
+    scenarios: [{ id: 'scenario-1', name: '현행 유지안', events: [] }] });
+  assert.equal(workspace.result, exampleResult);
+  assert.equal(h.document.body.dataset.workspaceSurface, 'dashboard');
+  assert.match(h.document.getElementById('dashboardView').innerHTML, /내 조건으로 돌아가기/);
+  assert.equal(workspaceArchive.readWorkspaceRecords('business|1', h.storage).length, archiveCount);
+  await clickWorkforceBoard(h, 'data-workforce-entry', 'manual');
+  assert.equal(workspace.draft, original.draft);
+  assert.equal(workspace.result, original.result);
+  assert.equal(workspace.selectedMonth, original.month);
+  assert.equal(workspace.focus, 'drivers');
+  assert.equal(h.document.getElementById('workforceQuestionSequence'), null);
+  assert.equal(h.calls.length, before + 1);
 });
 
 test('시나리오 카드와 값 칩은 초안으로만 선택하고 적용할 때 같은 보고서를 계산한다', async () => {

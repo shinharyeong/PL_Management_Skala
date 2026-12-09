@@ -7,6 +7,8 @@ from .workforce_comparison import workforce_scenario_comparison
 
 MAX_HEADCOUNT = 1_000_000
 MAX_ANNUAL_MAN_MONTHS = MAX_HEADCOUNT * 12
+MAX_ALLOCATIONS = 120
+MAX_ALLOCATION_NAME_LENGTH = 60
 MAX_PERSON_COST = Decimal("1000000000000")
 HIRE_TYPES = {"GENERAL", "NEW_GRAD", "EXPERIENCED", "CONTRACT"}
 
@@ -161,11 +163,62 @@ def _scenario_decision(annual_man_months: int, delta_cost: Decimal, constraints:
     return {"status": status, "capacity": capacity, "budget": budget}
 
 
+def _allocation_entries(value: Any, *, allow_zero: bool = False) -> list[dict]:
+    """업무별 월 배치 목록을 검증하고 동일 월·업무의 중복 입력을 차단한다.
+
+    Args: value 이름·월·인원 객체의 목록, allow_zero 대화 변경에서 삭제를 뜻하는 영을 허용할지 여부.
+    Returns: 이름의 양끝 공백을 제거한 독립 목록. 원래 입력 순서를 유지한다.
+    Raises: ValueError 항목 형식·중복·인원이나 월 범위·목록 크기 오류.
+    Side Effects: 없음. 업무 배치를 저장하거나 원본 목록을 변경하지 않는다.
+    """
+    if not isinstance(value, list) or len(value) > MAX_ALLOCATIONS:
+        raise ValueError(f"시나리오별 업무 배치는 {MAX_ALLOCATIONS}개 이내의 목록으로 입력해 주세요.")
+    entries, seen = [], set()
+    for row in value:
+        if not isinstance(row, dict) or set(row) != {"name", "month", "count"}:
+            raise ValueError("업무 배치에는 업무명·투입 월·인원만 입력해 주세요.")
+        name = _label(row["name"], "배치 업무명", MAX_ALLOCATION_NAME_LENGTH)
+        month = _integer(row["month"], "배치 월", 1, 12)
+        count = _integer(row["count"], "업무 투입 인원", 0 if allow_zero else 1, MAX_HEADCOUNT)
+        key = (month, name)
+        if key in seen:
+            raise ValueError("같은 월의 같은 업무는 한 번만 배치해 주세요.")
+        seen.add(key)
+        entries.append({"name": name, "month": month, "count": count})
+    return entries
+
+
+def _scenario_allocation(entries: list[dict], workforce_months: list[dict]) -> dict:
+    """채용·퇴직을 반영한 월 인원을 업무 배치 합계와 대조한다.
+
+    Args: entries 정규화된 업무별 배치, workforce_months 시나리오의 열두 달 인력 계산 결과.
+    Returns: 월별 가용 인원·배치안·미배치·부족과 연간 합계. 부족과 미배치를 다른 월로 상쇄하지 않는다.
+    Raises: 없음. 두 입력 모두 계산기가 검증한 값이다.
+    Side Effects: 없음. 배치만으로 유급 인원·비용·가정 영업이익을 변경하지 않는다.
+    """
+    by_month: dict[int, list[dict]] = {}
+    for entry in entries:
+        by_month.setdefault(entry["month"], []).append({"name": entry["name"], "count": entry["count"]})
+    months = []
+    for workforce in workforce_months:
+        month, headcount = workforce["month"], workforce["headcount"]
+        assignments = by_month.get(month, [])
+        assigned = sum(item["count"] for item in assignments)
+        months.append({"month": month, "headcount": headcount, "assignments": assignments,
+                       "assignedManMonths": assigned, "unassignedManMonths": max(headcount - assigned, 0),
+                       "overallocatedManMonths": max(assigned - headcount, 0)})
+    return {"months": months, "annualAvailableManMonths": sum(row["headcount"] for row in months),
+            "annualAssignedManMonths": sum(row["assignedManMonths"] for row in months),
+            "annualUnassignedManMonths": sum(row["unassignedManMonths"] for row in months),
+            "annualOverallocatedManMonths": sum(row["overallocatedManMonths"] for row in months)}
+
+
 def _normalized_inputs(payload: dict) -> dict:
     """직접 입력 계약과 시나리오·입퇴사 가정을 확인한 새 객체를 만든다.
 
     Args: payload 연도·기준 인원·연간 일인 비용·시나리오와 선택적 연간 판단 조건.
     Returns: 사용자 객체와 공유하지 않는 정규화 입력 사전. 빈 입퇴사 목록은 현행 유지 가정이다.
+        월별 업무 배치가 지정되면 해당 시나리오의 배치 계약도 검증한다.
     Raises: ValueError 필수·미허용 필드, 잘못된 숫자, 중복 ID, 배열 크기 또는 퇴직 연간 단가 변경.
     Side Effects: 없음. 입력 자료를 변경하거나 업무 시스템에 저장하지 않는다.
     """
@@ -180,9 +233,9 @@ def _normalized_inputs(payload: dict) -> dict:
         raise ValueError("시나리오는 한 개부터 네 개까지 입력해 주세요.")
     scenarios, seen = [], set()
     for raw in raw_scenarios:
-        if not isinstance(raw, dict) or set(raw) - {"id", "name", "events", "payAdjustment"} \
+        if not isinstance(raw, dict) or set(raw) - {"id", "name", "events", "payAdjustment", "allocations"} \
                 or not {"id", "name", "events"}.issubset(raw):
-            raise ValueError("각 시나리오에는 식별자·이름·입퇴사 가정과 선택적 전체 인건비 증감만 입력해 주세요.")
+            raise ValueError("각 시나리오에는 식별자·이름·입퇴사 가정과 선택적 인건비 증감·업무 배치만 입력해 주세요.")
         identifier = _label(raw["id"], "시나리오 식별자", 64)
         name = _label(raw["name"], "시나리오 이름", 80)
         if identifier in seen:
@@ -214,6 +267,8 @@ def _normalized_inputs(payload: dict) -> dict:
                 event["hireType"] = raw_event["hireType"]
             events.append(event)
         scenario = {"id": identifier, "name": name, "events": events}
+        if "allocations" in raw:
+            scenario["allocations"] = _allocation_entries(raw["allocations"])
         if "payAdjustment" in raw:
             adjustment = raw["payAdjustment"]
             if not isinstance(adjustment, dict) or set(adjustment) != {"month", "ratePercent"}:
@@ -235,7 +290,7 @@ def _scenario_result(scenario: dict, headcount: int, person_cost: Decimal, basel
 
     Args: scenario 정규화 시나리오, headcount 기준 기존 인원, person_cost 기준 연간 일인당 비용,
         baseline_month 원 단위로 반올림한 기준 월간 총인건비, constraints 검증한 연간 필요량·한도.
-    Returns: 월별 인원·비용·누적 적용 조건·원인 분해와 월합계 기반 연간 결과·조건 판단.
+    Returns: 월별 인원·비용·누적 적용 조건·원인 분해와 월합계 기반 연간 결과·조건 판단. 업무 배치가 있으면 별도 배치 결과.
     Raises: ValueError 기존 인원보다 많은 누적 퇴직 또는 월별 결과 인원 한도 초과.
     Side Effects: 없음. 다른 시나리오·입력 가정·ERP 수치를 변경하지 않는다.
     """
@@ -280,7 +335,7 @@ def _scenario_result(scenario: dict, headcount: int, person_cost: Decimal, basel
     annual = sum((Decimal(item["costWon"]) for item in months), Decimal(0))
     delta = annual - baseline_month * 12
     annual_man_months = sum(item["manMonths"] for item in months)
-    return {"id": scenario["id"], "name": scenario["name"], "months": months,
+    result = {"id": scenario["id"], "name": scenario["name"], "months": months,
             "annualManMonths": annual_man_months,
             "deltaManMonths": sum(item["deltaManMonths"] for item in months),
             "endingHeadcount": months[-1]["headcount"], "annualCostWon": _decimal_text(annual),
@@ -288,14 +343,17 @@ def _scenario_result(scenario: dict, headcount: int, person_cost: Decimal, basel
             "costBreakdown": {key: _decimal_text(sum((Decimal(item["costBreakdown"][key]) for item in months), Decimal(0)))
                               for key in months[0]["costBreakdown"]},
             "decision": _scenario_decision(annual_man_months, delta, constraints)}
+    if "allocations" in scenario:
+        result["allocation"] = _scenario_allocation(scenario["allocations"], months)
+    return result
 
 
 def simulate_workforce(payload: dict) -> dict:
     """ERP와 분리된 직접 입력 인력 가정의 월별 비용 및 비용 변화 효과를 계산한다.
 
     Args: payload 연도, 기준 인원·연간 일인 비용, 하나부터 네 개의 시나리오와 선택적 연간 필요량·한도.
-        입퇴사 목록이 비면 현행 유지한다.
-    Returns: 정규화 입력·계산 가정·기준 인건비·시나리오별 월간·연간 결과와 원인·조건 판단. 금액은 원 문자열.
+        입퇴사 목록이 비면 현행 유지한다. 시나리오의 업무 배치는 지정한 한 달에 적용한다.
+    Returns: 정규화 입력·계산 가정·기준 인건비·시나리오별 월간·연간 결과와 원인·조건 판단·선택적 배치 결과. 금액은 원 문자열.
     Raises: ValueError 입력 형식·한도, 과도한 퇴직 또는 결과 인원 한도 초과.
     Side Effects: 없음. 파일·모델·API·ERP·인사 상태에 접근하거나 데이터를 저장하지 않는다.
     """
@@ -326,6 +384,8 @@ def simulate_workforce(payload: dict) -> dict:
                 "영업이익 영향은 매출과 다른 비용을 고정했을 때 인건비 증감의 반대 부호입니다. ERP 실적이나 확정 전망에 합산하지 않은 가정 효과입니다.",
                 "비용 원인은 기준→채용→퇴직→전체 인건비 증감→일회성 비용 순서로 월 총액의 반올림 차이를 분리하며 연간 원인 금액은 월별 금액의 합계입니다.",
                 "필요량은 선택 범위의 연간 총 M/M이며 추가 인건비 한도는 기준 대비 연간 순증감 비용에 적용합니다. 미설정 조건은 추정하지 않으며 판단은 사용자 가정의 비교로 확정 계획이나 채용 승인이 아닙니다.",
+                *(["업무 배치는 한 달 전일 투입으로 가정합니다. 월별 배치 인원은 가용 인원과 대조하며 미배치 시간과 부족 인원은 월 사이에 상쇄하지 않습니다. 배치 여부와 별개로 유급 인원 전체의 인건비를 계산합니다."]
+                  if any("allocations" in scenario for scenario in inputs["scenarios"]) else []),
                 *(["전체 인건비 증감은 지정 월부터 기존 인력과 신규 채용을 합친 월 비용에 적용합니다. 기존 기준안은 바꾸지 않으며 증감 적용 후 월 총액을 반올림합니다."]
                   if any("payAdjustment" in scenario for scenario in inputs["scenarios"]) else []),
             ]}

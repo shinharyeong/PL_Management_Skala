@@ -12,24 +12,25 @@ function emptyDispose() {}
  * Args: root(문서), window(미디어 조건·프레임 API를 제공하는 창). 생략 시 현재 환경을 사용한다.
  * Returns: 이벤트·예약 프레임·장면 CSS 변수를 해제하는 dispose 함수.
  * Raises: 없음. 필요한 DOM·프레임 API가 없으면 빈 정리 함수를 반환한다.
- * Side Effects: 문서 이벤트·미디어 리스너, body 모션 속성, 제어 버튼과 장면 CSS 변수만 갱신한다.
+ * Side Effects: 문서 이벤트·미디어 리스너, body 모션 속성, 장면 CSS 변수만 갱신한다.
  * 원격 호출·저장소·숫자·초안·업무 상태에는 접근하지 않으며 import 자체에는 부작용이 없다.
  */
 export function installPnlSceneMotion({ root = globalThis.document, window = globalThis.window } = {}) {
-  if (!root?.body || typeof root.addEventListener !== 'function' || typeof root.querySelectorAll !== 'function'
+  if (!root?.body || typeof root.addEventListener !== 'function'
     || typeof window?.matchMedia !== 'function' || typeof window.requestAnimationFrame !== 'function'
     || typeof window.cancelAnimationFrame !== 'function') return emptyDispose;
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
-  let disposed = false, manuallyPaused = false, frame = null, scene = null, point = null;
+  const atmosphere = root.getElementById?.('workspaceAtmosphere');
+  let disposed = false, frame = null, scene = null, point = null;
 
   /**
-   * 현재 환경과 사용자 선택에서 장식 모션을 실행할 수 있는지 확인한다.
+   * 현재 환경에서 장식 모션을 실행할 수 있는지 확인한다.
    * Args: 없음. Returns: 실행 가능 여부. Raises: 없음. Side Effects: 없음.
    */
   function canRun() {
-    return !disposed && !manuallyPaused && !reducedMotion.matches && finePointer.matches && !root.hidden;
+    return !disposed && !reducedMotion.matches && finePointer.matches && !root.hidden;
   }
 
   /**
@@ -40,24 +41,19 @@ export function installPnlSceneMotion({ root = globalThis.document, window = glo
   function resetScene() {
     if (frame !== null) window.cancelAnimationFrame(frame);
     frame = null; point = null;
-    if (scene) for (const property of MOTION_PROPERTIES) scene.style.removeProperty(property);
+    for (const surface of [scene, atmosphere]) {
+      if (surface) for (const property of MOTION_PROPERTIES) surface.style.removeProperty(property);
+    }
     scene = null;
   }
 
   /**
-   * 접근성 상태와 정지 선택을 body와 모든 모션 제어 버튼에 반영한다.
+   * 입력 장치와 모션 선호를 문서의 모션 상태에 반영한다.
    * Args: 없음. Returns: 없음. Raises: 없음.
-   * Side Effects: 모션 속성·버튼 문구·disabled·aria-pressed 갱신. 업무 UI는 재생성하지 않는다.
+   * Side Effects: body의 data-scene-motion 속성만 갱신한다.
    */
-  function syncControls() {
-    const running = canRun();
-    root.body.dataset.sceneMotion = running ? 'running' : 'paused';
-    for (const button of root.querySelectorAll('[data-scene-motion-toggle]')) {
-      if (button.tagName !== 'BUTTON') continue;
-      button.disabled = disposed || reducedMotion.matches || !finePointer.matches;
-      button.setAttribute('aria-pressed', String(!running));
-      button.textContent = reducedMotion.matches ? '모션 줄임' : !finePointer.matches ? '모션 꺼짐' : running ? '모션 끄기' : '모션 켜기';
-    }
+  function syncMotionState() {
+    root.body.dataset.sceneMotion = canRun() ? 'running' : 'paused';
   }
 
   /**
@@ -73,7 +69,7 @@ export function installPnlSceneMotion({ root = globalThis.document, window = glo
   /**
    * 최신 포인터 한 건을 제한된 회전·빛 위치로 변환해 한 프레임에 반영한다.
    * Args: 없음. Returns: 없음. Raises: 없음.
-   * Side Effects: 연결된 현재 장면의 CSS 변수만 변경한다. 프레임당 한 번만 레이아웃 범위를 읽는다.
+   * Side Effects: 연결된 현재 장면과 새 디자인 배경의 CSS 변수만 변경한다. 프레임당 한 번만 레이아웃 범위를 읽는다.
    */
   function paintFrame() {
     frame = null;
@@ -84,10 +80,13 @@ export function installPnlSceneMotion({ root = globalThis.document, window = glo
     }
     const x = Math.max(0, Math.min(1, (point.x - bounds.left) / bounds.width));
     const y = Math.max(0, Math.min(1, (point.y - bounds.top) / bounds.height));
-    scene.style.setProperty('--scene-x', `${((.5 - y) * 8).toFixed(2)}deg`);
-    scene.style.setProperty('--scene-y', `${((x - .5) * 8).toFixed(2)}deg`);
-    scene.style.setProperty('--scene-glow-x', `${(20 + x * 60).toFixed(2)}%`);
-    scene.style.setProperty('--scene-glow-y', `${(20 + y * 60).toFixed(2)}%`);
+    const targets = atmosphere && root.body.dataset.workspaceDesign === 'new' ? [scene, atmosphere] : [scene];
+    for (const target of targets) {
+      target.style.setProperty('--scene-x', `${((.5 - y) * 8).toFixed(2)}deg`);
+      target.style.setProperty('--scene-y', `${((x - .5) * 8).toFixed(2)}deg`);
+      target.style.setProperty('--scene-glow-x', `${(20 + x * 60).toFixed(2)}%`);
+      target.style.setProperty('--scene-glow-y', `${(20 + y * 60).toFixed(2)}%`);
+    }
     point = null;
   }
 
@@ -116,23 +115,11 @@ export function installPnlSceneMotion({ root = globalThis.document, window = glo
   }
 
   /**
-   * 모션 버튼의 명시적 선택만 메모리에 반영한다.
-   * Args: event(click 이벤트). Returns: 없음. Raises: 없음.
-   * Side Effects: 정지 선택·장면 CSS·접근성 상태 갱신. 전파·기본 클릭 동작은 차단하지 않는다.
-   */
-  function onToggle(event) {
-    const button = event.target?.closest?.('[data-scene-motion-toggle]');
-    if (!button || button.disabled || disposed || reducedMotion.matches || !finePointer.matches) return;
-    manuallyPaused = !manuallyPaused;
-    resetScene(); syncControls();
-  }
-
-  /**
    * 모션 선호·포인터 종류·탭 노출 변경 시 장식을 멈추고 허용 상태를 다시 표시한다.
    * Args: 없음. Returns: 없음. Raises: 없음.
-   * Side Effects: 프레임·CSS 초기화와 제어 표시 갱신. 사용자의 수동 정지 선택은 보존한다.
+   * Side Effects: 프레임·CSS 초기화와 모션 속성 갱신.
    */
-  function onEnvironmentChange() { resetScene(); syncControls(); }
+  function onEnvironmentChange() { resetScene(); syncMotionState(); }
 
   /**
    * 미디어 변화 구독을 설치하거나 해제한다.
@@ -151,11 +138,10 @@ export function installPnlSceneMotion({ root = globalThis.document, window = glo
 
   root.addEventListener('pointermove', onPointerMove, { passive: true });
   root.addEventListener('pointerout', onPointerOut, { passive: true });
-  root.addEventListener('click', onToggle);
   root.addEventListener('visibilitychange', onEnvironmentChange);
   changeMediaSubscription(reducedMotion, true);
   changeMediaSubscription(finePointer, true);
-  syncControls();
+  syncMotionState();
 
   /**
    * 설치한 이벤트와 예약 모션을 반복 호출에도 안전하게 해제한다.
@@ -167,10 +153,9 @@ export function installPnlSceneMotion({ root = globalThis.document, window = glo
     disposed = true;
     root.removeEventListener('pointermove', onPointerMove);
     root.removeEventListener('pointerout', onPointerOut);
-    root.removeEventListener('click', onToggle);
     root.removeEventListener('visibilitychange', onEnvironmentChange);
     changeMediaSubscription(reducedMotion, false);
     changeMediaSubscription(finePointer, false);
-    resetScene(); syncControls();
+    resetScene(); syncMotionState();
   };
 }

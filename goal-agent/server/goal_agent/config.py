@@ -10,14 +10,13 @@ from dotenv import dotenv_values
 class Config:
     """외부 업무 API와 모델 설정. 비밀은 repr에서 제외한다."""
     business_url: str = "https://p1-2.skala-ai.com"
-    model: str = "gpt-5.6-sol"
+    model: str = "gpt-6.2-astra"
     api_key: str = field(default="", repr=False)
     reasoning: str = "low"
     origin: str = "http://127.0.0.1:18700"
     cookie_path: str = "/"
     dev_login: bool = True
     max_model_calls: int = 12
-    max_tool_calls: int = 24
     max_seconds: float = 210
     session_seconds: int = 7200
 
@@ -45,6 +44,7 @@ def load_config() -> Config:
     cookie_path = values.get("GOAL_COOKIE_PATH", Config.cookie_path)
     if not cookie_path.startswith("/") or any(ch in cookie_path for ch in ";, \t\r\n"):
         raise ValueError("GOAL_COOKIE_PATH는 /로 시작하는 경로여야 합니다.")
-    return Config(business_url=base, origin=origin, cookie_path=cookie_path, model=values.get("OPENAI_MODEL", Config.model),
+    model = (values.get("OPENAI_MODEL") or "").strip() or Config.model
+    return Config(business_url=base, origin=origin, cookie_path=cookie_path, model=model,
                   api_key=values.get("OPENAI_API_KEY", ""), reasoning=values.get("OPENAI_REASONING_EFFORT", "low"),
                   dev_login=values.get("GOAL_DEV_LOGIN", "true").lower() == "true")

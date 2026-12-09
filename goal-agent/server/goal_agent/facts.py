@@ -1,5 +1,5 @@
 """관찰의 금액·비율을 서버가 식별하고 모델의 숫자 대신 렌더링한다."""
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_DOWN, Context, Decimal, InvalidOperation
 import re
 from typing import Any
 from .workforce_chat import workforce_preview_facts
@@ -20,6 +20,8 @@ INSIGHT_MONEY = {"amountWon": "소명 항목 차액", "impactWon": "기준 항�
     "estimate": "항목 추정", "diff": "항목 계획 차이", "cumulative": "항목 누적 계획 차이"}
 MONTHLY_OP_MONEY = {"actualWon": "기준월 영업이익 실적", "planWon": "기준월 영업이익 계획",
                     "gapWon": "기준월 영업이익 계획 대비 차이"}
+TIMELINE_MONEY = {"actualWon": "영업이익 실적", "planWon": "영업이익 승인 계획", "gapWon": "영업이익 계획 대비 차이",
+                  "revenueWon": "매출 실적", "costWon": "영업비용 실적"}
 PERIODS = {"month": "대상 월", "baseMonth": "최초 기준 월", "targetMonth": "예정 월", "periodFrom": "시작 월",
            "periodTo": "마지막 월", "firstMonth": "최초 월", "lastMonth": "마지막 월"}
 
@@ -41,7 +43,7 @@ def fact_catalog(observation: dict) -> list[dict]:
         result.append({"id": f"fact-{observation['id']}-0", "evidenceId": observation["id"], "path": "/items",
             "subject": subject, "label": "이번 응답의 항목 수", "value": str(count), "unit": "COUNT", "display": f"{count}건"})
     basis = observation["data"].get("basis") if isinstance(observation["data"], dict) else None
-    if (observation["tool"].startswith("historical_") or observation["tool"] == "monthly_pnl") and isinstance(basis, dict) and type(basis.get("year")) is int and type(basis.get("month")) is int:
+    if (observation["tool"].startswith("historical_") or observation["tool"] in {"monthly_pnl", "monthly_timeline"}) and isinstance(basis, dict) and type(basis.get("year")) is int and type(basis.get("month")) is int:
         subject = f"{basis['year']}년 {basis['month']}월 · {subject}"
         result.append({"id": f"fact-{observation['id']}-0", "evidenceId": observation["id"], "path": "/basis",
             "subject": subject, "label": "비교 기준 월", "value": f"{basis['year']:04d}-{basis['month']:02d}",
@@ -64,6 +66,14 @@ def collect_facts(value: Any, path: str, subject: str, observation: dict, result
         return
     if not isinstance(value, dict):
         return
+    if observation["tool"] == "monthly_timeline" and re.fullmatch(r"/months/\d+", path) and value.get("status") == "AVAILABLE":
+        basis = value.get("basis")
+        if isinstance(basis, dict) and type(basis.get("year")) is int and type(basis.get("month")) is int:
+            period = f"{basis['year']}년 {basis['month']}월"
+            subject = f"{period} · 전사"
+            result.append({"id": f"fact-{observation['id']}-{len(result)}", "evidenceId": observation["id"], "path": f"{path}/basis",
+                "subject": subject, "label": "확정 실적 월", "value": f"{basis['year']:04d}-{basis['month']:02d}",
+                "unit": "PERIOD", "display": period})
     if observation["tool"] == "report_template_preview" and value.get("missing") is True:
         return
     org = value.get("organization")
@@ -102,6 +112,8 @@ def collect_facts(value: Any, path: str, subject: str, observation: dict, result
         special_money = "워터폴 금액" if observation["tool"] == "waterfall" and key == "amount" else "전사 영업이익 계획 차이" if observation["tool"] == "profit_drivers" and key == "total" and path == "" else None
         if observation["tool"] == "monthly_pnl" and (path == "/worstUnderperformance" or re.fullmatch(r"/organizations/\d+", path)):
             special_money = MONTHLY_OP_MONEY.get(key)
+        if observation["tool"] == "monthly_timeline" and re.fullmatch(r"/months/\d+/company", path):
+            special_money = TIMELINE_MONEY.get(key)
         margin = observation["tool"] in {"company_pnl", "historical_pnl", "monthly_pnl"} and path.endswith("/opMargin") and key in MARGIN
         unit = "PERCENT_POINT" if margin and key.endswith("Point") else "PERCENT" if margin else "WON" if key in MONEY or (insight and key in INSIGHT_MONEY) or report_money or special_money else "PERCENT" if key in PERCENT else "EOK" if key in EOK and observation["tool"] == "calculate_scenarios" else None
         if unit is None or raw is None or isinstance(raw, bool):
@@ -112,16 +124,36 @@ def collect_facts(value: Any, path: str, subject: str, observation: dict, result
                 continue
         except InvalidOperation:
             continue
-        display_value = numeric / Decimal(100000000) if unit == "WON" else numeric
-        display = format(display_value, "f")
-        if "." in display:
-            display = display.rstrip("0").rstrip(".")
+        if unit in ("WON", "EOK"):
+            display, money_unit = money_display(numeric if unit == "WON" else numeric.scaleb(8, Context(prec=len(numeric.as_tuple().digits) + 9)))
+        else:
+            display, money_unit = format(numeric, "f"), None
+            if "." in display:
+                display = display.rstrip("0").rstrip(".")
         label = ("보고서 셀의 원 금액" if report_money else None) or special_money or (MARGIN[key] if margin else None) or (INSIGHT_MONEY.get(key) if insight else None) or MONEY.get(key) or PERCENT.get(key) or EOK[key]
         if key == "actual" and observation["tool"] in {"historical_pnl", "monthly_pnl"}:
             label = "월 실적" if observation["data"].get("period") == "MONTH" else "연간 전망"
         result.append({"id": f"fact-{observation['id']}-{len(result)}", "evidenceId": observation["id"], "path": location,
             "subject": subject, "label": label, "value": str(raw), "unit": unit,
-            "display": display + ("%p" if unit == "PERCENT_POINT" else "%" if unit == "PERCENT" else "억 원")})
+            "display": display + ("%p" if unit == "PERCENT_POINT" else "%" if unit == "PERCENT" else money_unit)})
+
+
+def money_display(won: Decimal) -> tuple[str, str]:
+    """답변 문장용 금액 표시. 원 금액(value)은 바꾸지 않고 표시만 화면 규칙(NFR-DISP-001)을 따른다.
+
+    Args: won 원 단위 십진 금액. Returns: (쉼표가 붙은 숫자 문자열, 단위 "억 원" 또는 "원").
+    Raises: 없음. Side Effects: 없음.
+    0.01억 원 이상은 전사 손익 화면처럼 억 원 소수 셋째 자리부터 버리고(0 쪽으로) 끝자리 0은 생략한다.
+    그보다 작으면 0으로 보이지 않게 원 단위 정확한 값으로 쓴다.
+    """
+    # 기본 28자리 정밀도를 넘는 큰 금액도 반올림·예외 없이 다루도록 자릿수에 맞춘 정밀도를 쓴다.
+    context = Context(prec=max(28, len(won.as_tuple().digits) + abs(won.as_tuple().exponent) + 12))
+    eok = context.divide(won, Decimal(100000000))
+    if abs(eok) < Decimal("0.01"):
+        text = format(won, ",f")
+        return (text.rstrip("0").rstrip(".") if "." in text else text), "원"
+    text = format(eok.quantize(Decimal("0.01"), rounding=ROUND_DOWN, context=context), ",f")
+    return text.rstrip("0").rstrip("."), "억 원"
 
 
 def render_answer(answer: str, evidence: list[dict], selected_ids: list[str], *, compact: bool = False) -> tuple[str, list[dict]]:

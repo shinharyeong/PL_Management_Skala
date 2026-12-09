@@ -111,14 +111,13 @@ def test_single_item_can_complete_on_the_larger_output_limit(monkeypatch):
 
 @pytest.mark.parametrize("data", [
     None, [], {}, {"items": {}}, {"items": [None]}, {"items": [{"id": True, "claimType": "NONE"}, {"id": "2", "claimType": "NONE"}]},
-    {"items": [{"id": "1", "claimType": "NONE"}]},
     {"items": [{"id": "1", "claimType": "NONE"}, {"id": "1", "claimType": "NONE"}]},
     {"items": [{"id": "1", "claimType": "NONE"}, {"id": "99", "claimType": "NONE"}]},
     {"items": [{"id": "1", "claimType": "NONE"}, {"id": "2", "claimType": "NONE"}, {"id": "99", "claimType": "NONE"}]},
     {"items": [{"id": "1"}, {"id": "2", "claimType": "NONE"}]},
     {"items": [{"id": "1", "claimType": "UNKNOWN"}, {"id": "2", "claimType": "NONE"}]},
 ])
-def test_missing_duplicate_extra_or_malformed_results_fail_without_retry(monkeypatch, data):
+def test_duplicate_extra_or_malformed_results_fail_without_retry(monkeypatch, data):
     """입력 ID와 정확히 대응하지 않는 결과를 기본 NONE 주장으로 저장하지 않는다.
 
     Args: monkeypatch 대역 설정, data 잘못된 응답. Returns: 없음. Raises: AssertionError: 잘못된 결과 채택.
@@ -129,6 +128,46 @@ def test_missing_duplicate_extra_or_malformed_results_fail_without_retry(monkeyp
     with pytest.raises(insight.TrackExtractionError):
         insight._extract_track_items(SimpleNamespace(), items(2))
     assert call.call_count == 1
+
+
+def test_missing_ids_are_asked_again_once_and_merged_in_input_order(monkeypatch):
+    """모델이 일부 ID만 빠뜨리면 빠진 항목만 한 번 다시 묻고 전체 결과를 입력 순서로 돌려준다.
+
+    Args: monkeypatch 대역 설정. Returns: 없음. Raises: AssertionError: 재질문 범위·순서 위반.
+    Side Effects: 메모리 호출 기록만 사용한다.
+    """
+    asked = []
+
+    def ask(settings, system, payload, *, max_tokens):
+        """첫 호출은 마지막 ID를 빠뜨리고 이후에는 요청한 ID를 모두 답한다.
+
+        Args: settings/system/payload/max_tokens 모델 계약. Returns: 응답 대역.
+        Raises: 없음. Side Effects: 메모리 호출 기록.
+        """
+        ids = [row["id"] for row in json.loads(payload)]
+        asked.append(ids)
+        response = reply_for(payload)
+        if len(asked) == 1:
+            response.data["items"] = response.data["items"][:-1]
+        return response
+
+    monkeypatch.setattr(llm, "ask_json", ask)
+    result = insight._extract_track_items(SimpleNamespace(), items(3))
+    assert list(result) == ["1", "2", "3"]
+    assert asked == [["1", "2", "3"], ["3"]]
+
+
+def test_ids_missing_again_after_retry_fail_without_default_result(monkeypatch):
+    """다시 물어도 빠진 ID는 기본 결과로 채우지 않고 실패하며 재질문은 한 번뿐이다.
+
+    Args: monkeypatch 대역 설정. Returns: 없음. Raises: AssertionError: 무한 재시도·기본값 채택.
+    Side Effects: 메모리 호출 대역만 사용한다.
+    """
+    call = Mock(return_value=llm.JsonReply({"items": [{"id": "1", "claimType": "NONE"}]}, 10, 20))
+    monkeypatch.setattr(llm, "ask_json", call)
+    with pytest.raises(insight.TrackExtractionError):
+        insight._extract_track_items(SimpleNamespace(), items(2))
+    assert call.call_count == 2
 
 
 def test_non_length_model_errors_are_not_retried(monkeypatch):

@@ -45,6 +45,62 @@ def patch(**changes: object) -> dict:
 class WorkforceChatValidationTests(unittest.TestCase):
     """모델 입력에 필요한 초안만 전달하고 설정 변경의 범위를 검증한다."""
 
+    def test_allocation_patch_preserves_hiring_cost_and_other_months(self) -> None:
+        """같은 월 업무의 배치·해제만 전달하고 입퇴사와 인건비를 바꾸지 않는지 확인한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 업무 변경 범위·스키마·근거 오류.
+        Side Effects: 메모리 초안·도구 변경만 검증한다.
+        """
+        context = workforce_context()
+        january = {"name": "결산", "month": 1, "count": 5}
+        february = {"name": "결산", "month": 2, "count": 6}
+        context["draft"]["scenarios"][0]["allocations"] = [january, february]
+        clean = validate_workforce_context(context)
+        changes = [{"name": " 결산 ", "month": 1, "count": 0}, {"name": "ERP 개선", "month": 1, "count": 4}]
+        selection, _ = prepare_workforce_preview(patch(focus="allocation", selectedMonth=1,
+            scenarioUpdates=[{"id": "scenario-a", "allocationUpdates": changes}]), clean, "run")
+        result = selection["workforcePatch"]
+        self.assertEqual(result["settings"], {})
+        self.assertEqual(result["focus"], "allocation")
+        self.assertFalse(result["replaceScenarios"])
+        self.assertEqual(result["scenarioUpdates"], [{"id": "scenario-a",
+            "allocationUpdates": [{**changes[0], "name": "결산"}, changes[1]]}])
+        self.assertEqual(clean, context)
+        self.assertEqual(context["draft"]["scenarios"][0]["allocations"], [january, february])
+        facts = fact_catalog({"id": "allocation", "tool": "update_workforce_preview", "label": "조건 변경",
+                              "data": {"selection": selection}})
+        self.assertTrue(any(fact["label"] == "업무 배치 인원 가정" and fact["display"] == "4명" for fact in facts))
+        self.assertTrue(any(fact["label"] == "업무 배치 인원 가정" and fact["display"] == "0명" for fact in facts))
+        tool = next(tool for tool in TOOLS if tool["name"] == "update_workforce_preview")
+        properties = tool["parameters"]["properties"]
+        self.assertIn("allocation", properties["focus"]["enum"])
+        self.assertEqual(properties["scenarioUpdates"]["items"]["properties"]["allocationUpdates"]["items"]["required"],
+                         ["name", "month", "count"])
+        selected_patch, _ = prepare_workforce_preview({"allocationUpdates": changes}, clean, "run-selected")
+        self.assertEqual(selected_patch["workforcePatch"], {**result, "autoCalculate": True})
+
+    def test_allocation_patch_checks_keys_and_merged_limit(self) -> None:
+        """월·업무 중복, 인건비 필드, 기존 목록과 합친 최대 개수를 검증한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 잘못된 배치 변경 수락.
+        Side Effects: 메모리 입력과 변경만 검증한다.
+        """
+        context = workforce_context()
+        context["draft"]["scenarios"][0]["allocations"] = [
+            {"name": f"업무 {index}", "month": 1, "count": 1} for index in range(120)]
+        clean = validate_workforce_context(context)
+        change = {"name": "신규 업무", "month": 1, "count": 1}
+        for updates in ([change], [change, {**change, "name": " 신규 업무 "}],
+                        [{**change, "annualCostPerPersonWon": "123"}], [{**change, "month": None}],
+                        [{**change, "count": True}]):
+            with self.subTest(updates=updates), self.assertRaises(ValueError):
+                prepare_workforce_preview(patch(scenarioUpdates=[
+                    {"id": "scenario-a", "allocationUpdates": updates}]), clean, "run")
+        allowed = [{"name": "업무 0", "month": 1, "count": 0}, change]
+        result, _ = prepare_workforce_preview(patch(scenarioUpdates=[
+            {"id": "scenario-a", "allocationUpdates": allowed}]), clean, "run")
+        self.assertEqual(result["workforcePatch"]["scenarioUpdates"][0]["allocationUpdates"], allowed)
+
     def test_event_type_and_one_time_cost_survive_context_and_tool_facts(self) -> None:
         """연속 대화에 명시 단위의 비용을 보존하고 도구 변경은 원 금액으로 검증한다.
 
@@ -329,6 +385,23 @@ class WorkforceProvider:
 
 class WorkforceGraphTests(unittest.IsolatedAsyncioTestCase):
     """UI 초안이 이어지는 실제 LangGraph 실행과 모드별 도구 범위를 확인한다."""
+
+    async def test_golden_workforce_missing_event_month_has_explicit_input_status(self) -> None:
+        """모델이 누락 안내를 생략해도 서버가 적용 월 입력 필요를 표시한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 적용 월·완료 상태 오표기.
+        Side Effects: 합성 모델과 현재 초안 메모리만 사용한다.
+        """
+        analysis, run, business = fixture()
+        run["workforceContext"] = workforce_context()
+        cases = [{"id": "scenario-a", "events": [{"type": "HIRE", "count": 10, "month": None}]},
+                 {"id": "scenario-b", "events": [{"type": "HIRE", "count": 20, "month": None}]}]
+        await Agent(Config(), business, analysis, run, WorkforceProvider(patch(scenarioUpdates=cases))).execute("채용 10명과 20명을 비교해줘.")
+        self.assertEqual(run["status"], "PARTIAL")
+        self.assertIn("입퇴사 반영 월을 입력해 주세요.", run["answer"])
+        self.assertEqual(analysis["missingInformation"], ["입퇴사 반영 월을 입력해 주세요."])
+        self.assertEqual(analysis["workspaceSelection"]["workforcePatch"]["scenarioUpdates"], cases)
+        business.query.assert_not_awaited()
 
     async def test_continuous_turns_use_fresh_revision_and_preserve_selected_scenario(self) -> None:
         """채용 인원·인건비 증감·월·보기 변경이 각 최신 초안과 같은 시나리오에 연결된다.

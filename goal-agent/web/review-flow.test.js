@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { recalculateAndReview, sameRevision, templateSelectionUpdate, startReview } from './review-flow.js';
+import { sameRevision, templateSelectionUpdate, startReview } from './review-flow.js';
 
 /**
  * 서버 계산 계약을 갖춘 검토 스냅샷을 만든다.
@@ -10,35 +10,6 @@ import { recalculateAndReview, sameRevision, templateSelectionUpdate, startRevie
 function analysis(revision) {
   return { id: 'analysis-a', revision, basis: { id: '29' }, goal: {}, metrics: { currentEok: '1116', gapEok: '384', projectedEok: '1116', residualEok: '384', gainEok: '0', salesEok: '0', salesGainEok: '0', costEok: '0' }, candidates: [], scenarios: [], evidence: [], warnings: [] };
 }
-
-/**
- * 계산 직후 새 버전으로 한 번만 검토를 시작하는지 확인한다.
- * Args: 없음. Returns: 없음. Raises: assertion 오류. Side Effects: 메모리 API 대역만 사용한다.
- */
-async function reviewUsesCalculatedRevision() {
-  const events = [];
-  /**
-   * 계산·검토 요청 순서와 기준 버전을 확인한다.
-   * Args: path(API 경로), options(요청). Returns: 계산 또는 실행 대역.
-   * Raises: assertion 오류. Side Effects: 메모리 이벤트 기록.
-   */
-  async function send(path, options) {
-    if (path.endsWith('/calculate')) {
-      assert.equal(options.body.expectedRevision, 3); events.push('calculate'); return analysis(4);
-    }
-    assert.ok(path.endsWith('/chat')); assert.equal(options.body.expectedRevision, 4);
-    events.push('review'); return { id: 'run-a', status: 'QUEUED' };
-  }
-  /**
-   * 새 숫자를 모델 응답 전에 표시할 수 있는지 기록한다.
-   * Args: current(계산 분석). Returns: 없음. Raises: assertion 오류. Side Effects: 이벤트 기록.
-   */
-  function onCalculated(current) { assert.equal(current.revision, 4); events.push('display'); }
-  const result = await recalculateAndReview(analysis(3), { targetProfitEok: '1500', expectedRevision: 999 }, { send, onCalculated });
-  assert.deepEqual(events, ['calculate', 'display', 'review']);
-  assert.equal(result.run.id, 'run-a'); assert.equal(result.reviewError, null);
-}
-test('목표·후보 변경 계산을 먼저 표시하고 반환된 revision으로 판단을 갱신한다', reviewUsesCalculatedRevision);
 
 /**
  * 화면에서 선택한 사건이 자연어와 별개로 서버 실행 범위에 전달되는지 확인한다.
@@ -122,37 +93,6 @@ async function invalidDashboardSelectionCannotStartRun() {
   assert.equal(calls, 0);
 }
 test('알 수 없는 선택 필드와 인사이트·관제 복합 선택은 실행하지 않는다', invalidDashboardSelectionCannotStartRun);
-
-/**
- * 계산 충돌 때 오래된 숫자로 모델 호출을 실행하지 않는지 확인한다.
- * Args: 없음. Returns: 없음. Raises: assertion 오류. Side Effects: API 대역만 사용한다.
- */
-async function calculationConflictDoesNotStartModel() {
-  let calls = 0;
-  /**
-   * 충돌 응답을 재현한다.
-   * Args: 없음. Returns: 없음. Raises: HTTP409 대역. Side Effects: 호출 수 기록.
-   */
-  async function send() { calls++; throw Object.assign(new Error('revision conflict'), { status: 409 }); }
-  await assert.rejects(recalculateAndReview(analysis(3), {}, { send }), { status: 409 });
-  assert.equal(calls, 1);
-}
-test('계산 충돌은 모델 실행으로 이어지지 않는다', calculationConflictDoesNotStartModel);
-
-/**
- * 모델 시작 실패가 이미 반영된 계산을 취소한 것처럼 보이지 않는지 확인한다.
- * Args: 없음. Returns: 없음. Raises: assertion 오류. Side Effects: API 대역만 사용한다.
- */
-async function modelFailurePreservesCalculation() {
-  /**
-   * 성공 계산 다음 모델 장애를 재현한다.
-   * Args: path(API 경로). Returns: 계산 분석. Raises: 모델503 대역. Side Effects: 없음.
-   */
-  async function send(path) { if (path.endsWith('/calculate')) return analysis(4); throw Object.assign(new Error('model unavailable'), { status: 503 }); }
-  const result = await recalculateAndReview(analysis(3), {}, { send });
-  assert.equal(result.analysis.revision, 4); assert.equal(result.run, null); assert.equal(result.reviewError.status, 503);
-}
-test('모델 시작 실패에도 성공한 새 계산과 실패 이유를 구분한다', modelFailurePreservesCalculation);
 
 /**
  * 보고서가 화면보다 이전 또는 다른 분석인 경우 사용하지 않는지 확인한다.

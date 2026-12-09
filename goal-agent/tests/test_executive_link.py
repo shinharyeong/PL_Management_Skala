@@ -77,6 +77,15 @@ class DeploymentConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.load(GOAL_COOKIE_PATH="pl-agent; Domain=evil")
 
+    def test_blank_model_uses_astra_and_explicit_model_takes_precedence(self) -> None:
+        """빈 설정의 Astra 기본값과 명시한 모델 선택을 검사한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError.
+        Side Effects: 테스트에서 환경변수만 잠시 바꾼다.
+        """
+        self.assertEqual(self.load(OPENAI_MODEL="  ").model, "gpt-6.2-astra")
+        self.assertEqual(self.load(OPENAI_MODEL=" gpt-6-luna ").model, "gpt-6-luna")
+
 
 if __name__ == "__main__":
     unittest.main()

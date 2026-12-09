@@ -102,6 +102,9 @@ def isolated(tmp_path, monkeypatch, pg_url):
     monkeypatch.setenv("OUTPUT_DIR", str(tmp_path / "output"))
     monkeypatch.setenv("AI_CACHE_DIR", str(tmp_path / "cache"))
     monkeypatch.setenv("OPENAI_API_KEY", FAKE_KEY)
+    # 공통 SDK 대역은 Chat Completions 계약을 명시적으로 검증한다.
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-4o-mini")
+    monkeypatch.delenv("AI_VLM_MODEL", raising=False)
     schema = "t_" + uuid.uuid4().hex[:10]
     monkeypatch.setenv("AI_DB_SCHEMA", schema)
     if pg_url:

@@ -53,14 +53,14 @@ def test_ask_json_sends_the_same_sdk_request_and_returns_tokens(monkeypatch):
 
 
 def test_chat_model_is_a_langchain_model_for_graphs(monkeypatch):
-    """일반 모델의 LangChain 인터페이스와 기본 설정 적용을 검사한다.
+    """일반 모델의 LangChain 인터페이스와 생성 온도 설정을 검사한다.
 
     Args: monkeypatch 테스트 대역. Returns: 없음. Raises: AssertionError.
     Side Effects: SDK 클라이언트를 대체하고 로컬 .env를 읽지 않는다.
     """
     c = _Client({"x": 2})
     monkeypatch.setattr(openai_client, "make_client", lambda s: c)
-    s = Settings()
+    s = Settings(openai_model="gpt-4o-mini")
     m = llm.chat_model(s, max_tokens=10)
     assert isinstance(m, BaseChatModel)
     out = m.invoke([SystemMessage(content="a"), HumanMessage(content="b")])
@@ -74,16 +74,17 @@ def test_errors_and_bad_json_are_raised_unchanged(monkeypatch):
     Args: monkeypatch 테스트 대역. Returns: 없음. Raises: AssertionError.
     Side Effects: SDK 오류와 응답을 합성 대역으로 제공한다.
     """
+    settings = Settings(openai_model="gpt-4o-mini")
     monkeypatch.setattr(openai_client, "make_client", lambda s: _Client({}, fail=TimeoutError("느림")))
     with pytest.raises(TimeoutError):
-        llm.ask_json(Settings(), "s", "u", max_tokens=5)
+        llm.ask_json(settings, "s", "u", max_tokens=5)
     bad = _Client({})
     bad.answer = None
     bad.create = lambda **kw: SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="JSON 아님"))], usage=None)
     bad.chat = SimpleNamespace(completions=SimpleNamespace(create=bad.create))
     monkeypatch.setattr(openai_client, "make_client", lambda s: bad)
     with pytest.raises(json.JSONDecodeError):
-        llm.ask_json(Settings(), "s", "u", max_tokens=5)
+        llm.ask_json(settings, "s", "u", max_tokens=5)
 
 
 def test_reasoning_models_use_max_completion_tokens_and_no_temperature(monkeypatch):

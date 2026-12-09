@@ -20,6 +20,55 @@ def payload(events: list[dict], headcount: int = 10, cost: str = "12000000") -> 
 class WorkforceTests(unittest.TestCase):
     """ERP·외부 모델 없이 사용자 입력만으로 비용 가정 결과를 검증한다."""
 
+    def test_monthly_allocations_expose_unassigned_and_shortfall_without_changing_payroll(self) -> None:
+        """업무에 투입한 인원을 더하고 월초 인력 변화와 비교하되 인건비는 보존한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 배치·가용량·비용 혼합.
+        Side Effects: 메모리 계산만 수행한다.
+        """
+        original = payload([{"type": "HIRE", "count": 2, "month": 2},
+                            {"type": "EXIT", "count": 1, "month": 4}], headcount=30)
+        before = simulate_workforce(original)["scenarios"][0]
+        original["scenarios"][0]["allocations"] = [
+            {"name": " 업무 A ", "month": 1, "count": 4},
+            {"name": "업무 B", "month": 1, "count": 5},
+            {"name": "업무 A", "month": 2, "count": 33},
+        ]
+        result = simulate_workforce(original)["scenarios"][0]
+        allocation = result.pop("allocation")
+        self.assertEqual(allocation["months"][0], {
+            "month": 1, "headcount": 30, "assignedManMonths": 9,
+            "unassignedManMonths": 21, "overallocatedManMonths": 0,
+            "assignments": [{"name": "업무 A", "count": 4}, {"name": "업무 B", "count": 5}],
+        })
+        self.assertEqual(allocation["months"][1], {
+            "month": 2, "headcount": 32, "assignedManMonths": 33,
+            "unassignedManMonths": 0, "overallocatedManMonths": 1,
+            "assignments": [{"name": "업무 A", "count": 33}],
+        })
+        self.assertEqual(tuple(allocation[key] for key in (
+            "annualAvailableManMonths", "annualAssignedManMonths",
+            "annualUnassignedManMonths", "annualOverallocatedManMonths")), (373, 42, 332, 1))
+        self.assertEqual(before, result)
+        self.assertEqual(original["scenarios"][0]["allocations"][0]["name"], " 업무 A ")
+
+    def test_rejects_invalid_monthly_allocations(self) -> None:
+        """월·인원·이름 제약과 시나리오별 중복 배치 방지를 확인한다.
+
+        Args: 없음. Returns: 없음. Raises: AssertionError 잘못된 배치 수용.
+        Side Effects: 메모리 검증만 수행한다.
+        """
+        valid = {"name": "업무 A", "month": 1, "count": 4}
+        rejected = [None, [valid, {**valid, "name": " 업무 A "}], [{**valid, "count": 0}],
+                    [{**valid, "count": 2.5}], [{**valid, "count": True}], [{**valid, "month": 13}],
+                    [{**valid, "name": ""}], [{**valid, "other": "값"}], [valid] * 121]
+        for allocations in rejected:
+            with self.subTest(allocations=allocations):
+                original = payload([])
+                original["scenarios"][0]["allocations"] = allocations
+                with self.assertRaises(ValueError):
+                    simulate_workforce(original)
+
     def test_pay_adjustment_covers_existing_and_new_staff_from_its_month(self) -> None:
         """전체 인건비 증감이 반영 월의 기존 인력과 채용 인력에 함께 적용된다.
 
