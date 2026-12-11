@@ -718,8 +718,8 @@
         "graded_runs": 6
       },
       "latency_ms": {
-        "p50": 30,
-        "p95": 97,
+        "p50": 21,
+        "p95": 415,
         "reported_runs": 6
       },
       "provisional_labels": 6
@@ -3752,12 +3752,12 @@
       "label_status": "proposed",
       "execution": {
         "kind": "CONTRACT",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "code_revision": "d246924d62c49d0197aa0192c5bedae0807023ac",
         "working_tree_modified": true,
         "fixture_version": "synthetic-v2",
         "model": "gpt-6.2-sol",
         "model_calls": 0,
-        "latency_ms": 30
+        "latency_ms": 415
       }
     },
     {
@@ -3770,12 +3770,12 @@
       "label_status": "proposed",
       "execution": {
         "kind": "CONTRACT",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "code_revision": "d246924d62c49d0197aa0192c5bedae0807023ac",
         "working_tree_modified": true,
         "fixture_version": "synthetic-v2",
         "model": "gpt-6.2-sol",
         "model_calls": 0,
-        "latency_ms": 31
+        "latency_ms": 7
       }
     },
     {
@@ -3994,5 +3994,12 @@
         "latency_ms": 1799
       }
     }
-  ]
+  ],
+  "catalog_cases": 160,
+  "selection": {
+    "agent": null,
+    "split": null,
+    "layer": null,
+    "only_observed": false
+  }
 }

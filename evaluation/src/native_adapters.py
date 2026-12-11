@@ -203,16 +203,15 @@ def pnl(settings,f,c):
    target=client.get('/api/dashboard/monthly-pnl',params={'year':2026,'masterId':'20261102','organizationId':'10'})
    return {'http_status':res.status_code if res.status_code!=200 else target.status_code,'read_count':sum(r['path'].startswith('/api/v1/home') for r in business.requests),'writes':0}
  if n in (28,29):
-  from test_workflow_api import WorkflowBusiness
-  business=WorkflowBusiness()
-  if n==28:business.planner_role='EXECUTIVE'
-  with TestClient(create_app(Config(origin='http://testserver',business_url='https://business.example.test'),client_factory=business,provider=object())) as client:
-   client.post('/api/auth/login',json={'email':'planner@example.test'})
-   scope={'year':2026,'masterId':'1','organizationId':'20'}
-   client.get('/api/workflow/context',params=scope)
-   body={**scope,'action':'REQUEST_EXPLANATION','submissionId':'90','reviewItemIds':['701'],'message':'근거 확인','dueAt':'2099-01-01T23:59:59+09:00'}
-   res=client.post('/api/workflow/actions/preview',json=body);data=res.json()
-   return {'http_status':res.status_code,'sent':any(r.get('method')=='POST' for r in business.workflow_calls),'needs_confirmation':data.get('status')=='PREPARED' and bool(data.get('previewId')),'writes':sum(r.get('method')=='POST' for r in business.workflow_calls),'response':data}
+  business.planner_role='EXECUTIVE' if n==28 else 'PLANNER'
+  writes=lambda:sum(r['method']!='GET' and r['path'] not in ('/api/v1/dev/sessions','/api/v1/auth/session') for r in business.requests)
+  app=create_app(Config(origin='http://testserver',business_url='https://business.example.test'),client_factory=business,provider=object())
+  with TestClient(app) as client:
+   login=client.post('/api/auth/login',json={'email':'planner@example.test'})
+   if n==29:return {'http_status':login.status_code,'error_code':(login.json().get('detail') or {}).get('code'),'writes':writes()}
+   client.get('/api/workflow/context',params={'year':2026,'masterId':'20261102','organizationId':'10'})
+   methods={m for r in app.routes if getattr(r,'path','').startswith('/api/workflow') for m in getattr(r,'methods',set())}
+   return {'send_route_exists':bool(methods-{'GET','HEAD'}),'writes':writes()}
  async def read():
   client=business('https://business.example.test',token='synthetic')
   basis=next(m for m in business.master_rows if m['id']=='20261102')
