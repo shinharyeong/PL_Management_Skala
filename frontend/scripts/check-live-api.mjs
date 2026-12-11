@@ -11,7 +11,7 @@ try{
   const {useAppStore}=await server.ssrLoadModule('/src/app/live-store.js')
   const store=useAppStore(createPinia())
   await assert.rejects(store.login('not-registered@sk.com','wrong-password'));console.log('PASS unknown account rejected')
-  await store.developmentLogin('kim.plan@sk.com','');assert.equal(store.actor.role,'planner');console.log('PASS local development login and role mapping')
+  await store.developmentLogin('kim.plan@sk.com',{id:process.env.DEV_OPERATOR_ID||'admin',password:process.env.DEV_OPERATOR_PASSWORD||'admin'});assert.equal(store.actor.role,'planner');console.log('PASS local development login and role mapping')
   await store.refreshBadge();await store.loadMonthly();assert.ok(store.organizations.length);console.log('PASS active organization and current-month request DTOs')
   if(store.monthlyRequest){await store.loadGap(store.activeOrg);const items=store.items[store.activeOrg];assert.ok(Array.isArray(items));for(const row of items){assert.ok(row.id && row.stateToken);assert.ok(row.currentAmount===null||typeof row.currentAmount==='string')}console.log('PASS hierarchy IDs, concurrency tokens and decimal strings')}
   if(process.argv.includes('--apply')){

@@ -8,7 +8,7 @@
 
 **배포**: 본 서비스와 같은 도메인의 `https://p1-2.skala-ai.com/pl-agent/`에서 연다(`k8s/goal-agent.yaml`). 경영진(EXECUTIVE)이 본 서비스에서 로그인하면 같은 탭의 토큰을 `POST api/auth/token`으로 이어받아 다시 로그인하지 않는다. 경영진은 로그인 후 자동으로 이 화면으로 온다. 운영은 `GOAL_DEV_LOGIN=false`, `GOAL_COOKIE_PATH=/pl-agent`, `GOAL_BUSINESS_URL=http://backend:8080`(점 없는 클러스터 내부 Service 주소는 HTTP 허용). 화면 파일과 API는 상대 경로라 하위 경로에서도 동작한다. 로컬 compose는 `http://127.0.0.1:5173/pl-agent/`.
 
-로컬 업무 서버에서 개발 계정 로그인이 활성화된 경우에는 계정 목록에서 경영진 계정을 선택할 수 있다. 공용 업무 서버를 사용하는 5173 환경에서는 `/#/login`으로 이동해 회사 이메일과 비밀번호로 로그인하고 같은 탭에서 Agent를 다시 연다. Python은 3.12 이상이 필요하다(3.11은 f-string 문법 오류).
+로컬 업무 서버에서 개발 계정 로그인이 활성화된 경우에는 계정 목록에서 경영진 계정을 선택할 수 있다. 이때 서버가 설정의 운영자 아이디·비밀번호(`GOAL_DEV_OPERATOR_ID`·`GOAL_DEV_OPERATOR_PASSWORD`, 로컬 compose 기본 admin / admin)를 자동으로 붙이므로 화면에서 따로 입력하지 않는다. 공용 업무 서버를 사용하는 5173 환경에서는 `/#/login`으로 이동해 회사 이메일과 비밀번호로 로그인하고 같은 탭에서 Agent를 다시 연다. Python은 3.12 이상이 필요하다(3.11은 f-string 문법 오류).
 
 ## 사용 흐름
 

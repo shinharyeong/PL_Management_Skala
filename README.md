@@ -84,7 +84,7 @@ bash scripts/start.sh stop     # 종료. DB 볼륨과 .env는 남김
 | `park.media@sk.com` 등 | 조직 담당자(미디어사업부 등 10개 조직) |
 | `ceo@sk.com` | 경영진(로그인하면 P&L Agent로 이동) |
 
-**AI 기능을 쓰려면 평가자가 OpenAI API 키를 직접 넣어야 합니다.** 첫 실행 때 키를 묻는 질문에 입력하거나, 루트 `.env`의 `OPENAI_API_KEY=`에 넣고 `bash scripts/start.sh`를 다시 실행합니다. 키가 없으면 AI 보고서·도움말·P&L Agent 답변만 꺼지고 제출·검증·승인 같은 업무 흐름은 그대로 동작합니다.
+**AI 기능을 쓰려면 평가자가 OpenAI API 키를 직접 넣어야 합니다.** 첫 실행 때 키를 묻는 질문에 입력하거나, 루트 `.env`의 `OPENAI_API_KEY=`에 넣고 `bash scripts/start.sh`를 다시 실행합니다. 키가 없어도 서버는 정상으로 뜨고 제출·검증·승인 같은 업무 흐름은 그대로 동작하지만, 소명 추적(결과 0건)·자연어 조회·AI 보고서 생성·도움말·P&L Agent 답변은 동작하지 않습니다.
 
 ### `/dev`로 테스트하기
 
@@ -97,7 +97,7 @@ bash scripts/start.sh stop     # 종료. DB 볼륨과 .env는 남김
 | `kang.ent@sk.com` (엔터프라이즈사업부, 재제출 요청) | 반려 사유 확인 → 재제출(v.02) |
 | `seo.mkt@sk.com` (마케팅부문, 소명 진행중) | Gap 소명 작성·회신 |
 | `han.ai@sk.com` (AI사업부, 미제출) | 기한 알림, 처음부터 제출 |
-| `ceo@sk.com` (경영진) | P&L Agent 질의 |
+| `ceo@sk.com` (경영진) | P&L Agent 질의. 로컬 P&L Agent의 계정 선택 로그인은 서버가 운영자 자격을 자동으로 붙여 admin / admin 입력 없이 들어갑니다 |
 
 `/dev` 화면에서는 우클릭으로 화면 문구도 바로 고칠 수 있습니다. 화면 오른쪽 도움말에 질문하면 해당 화면으로 안내합니다.
 
