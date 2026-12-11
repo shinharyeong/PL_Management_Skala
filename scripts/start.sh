@@ -2,9 +2,10 @@
 # 목적: 저장소를 받은 직후 한 번에 로컬 셀장고를 띄운다.
 #   1) 계정·비밀번호를 물어 .env를 만든다(엔터는 기본값)  2) Docker로 전체 서비스를 빌드·실행한다
 #   3) DB가 비어 있으면 시연 데이터를 넣는다(이미 있으면 유지/다시 적재를 묻는다)  4) 접속 주소와 계정을 알려 준다
-# 사용: bash scripts/start.sh
+# 사용: bash scripts/start.sh        시작(처음이면 설정·적재까지)
+#       bash scripts/start.sh stop   종료(컨테이너만 내리고 DB 볼륨·.env는 남긴다)
 # 필요: Docker Desktop(Compose v2), python3. 비밀번호는 화면에 다시 출력하지 않는다.
-# 나머지 도구(종료·배포·데이터 스크립트)는 scripts/tools/에 있다.
+# 나머지 도구(배포·데이터 스크립트)는 scripts/tools/에 있다.
 set -euo pipefail
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -17,6 +18,16 @@ fail() { printf '\n✖ %s\n' "$*" >&2; exit 1; }
 # 0. 필요한 프로그램
 command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1 || fail "Docker Desktop(Compose v2)이 필요합니다."
 docker info >/dev/null 2>&1 || fail "Docker가 실행 중이 아닙니다. Docker Desktop을 켠 뒤 다시 실행하세요."
+
+case "${1:-}" in
+    "") ;;
+    stop)
+        [[ -f .env ]] || fail ".env가 없어 Compose 구성을 읽을 수 없습니다."
+        docker compose down
+        say "종료했습니다. DB는 남아 있으니 다시 시작하면 그대로 이어집니다."
+        exit 0 ;;
+    *) fail "사용법: bash scripts/start.sh [stop]" ;;
+esac
 command -v python3 >/dev/null 2>&1 || fail "python3가 필요합니다(시연 데이터 적재에 씁니다)."
 
 # 입력 도우미: 질문, 기본값, 숨김 여부, 허용 패턴, 패턴 설명
@@ -72,7 +83,9 @@ fi
 
 # 2. 서비스 빌드·실행
 say "Docker로 서비스를 빌드하고 실행합니다(처음에는 몇 분 걸립니다)."
-bash "$TOOLS/dev-up.sh" </dev/null
+docker compose config --quiet </dev/null
+docker compose up --build --detach --wait --wait-timeout 240 </dev/null
+docker compose ps </dev/null
 
 # 3. DB 적재
 set -a; . ./.env; set +a
@@ -105,5 +118,5 @@ cat <<EOF
     경영기획팀  kim.plan@sk.com
     조직 담당자 park.media@sk.com (미디어사업부) 등
     경영진      ceo@sk.com
-  종료: bash scripts/tools/dev-down.sh   (DB는 남습니다)
+  종료: bash scripts/start.sh stop   (DB는 남습니다)
 EOF

@@ -16,7 +16,7 @@ if [[ "${1:-}" != "--yes" ]]; then
 fi
 
 backend="$(docker compose ps -q backend)"
-[[ -n "$backend" ]] || { echo "로컬 compose가 실행 중이 아닙니다. bash scripts/tools/dev-up.sh 먼저 실행하세요." >&2; exit 1; }
+[[ -n "$backend" ]] || { echo "로컬 compose가 실행 중이 아닙니다. bash scripts/start.sh 먼저 실행하세요." >&2; exit 1; }
 docker exec "$backend" sh -c 'rm -rf /data/storage/*'
 # 볼륨 이름은 compose 설정에 따라 바뀌므로(예: postgres18_data) 실행 중인 postgres가 쓰는 볼륨을 직접 찾는다.
 pg_volume="$(docker inspect "$(docker compose ps -q postgres)" --format '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{end}}{{end}}')"
@@ -32,5 +32,4 @@ cd "$HERE"
 python3 -B seed.py setup y2024 || python3 -B seed.py y2024
 python3 -B seed.py y2025 y2026 nov y2027
 python3 -B extra.py
-python3 -B readall.py
 echo "완료: http://localhost:5173/dev 에서 계정을 골라 들어가세요. 2027 연간 기한 경과 알림은 약 5분 안에 생깁니다."

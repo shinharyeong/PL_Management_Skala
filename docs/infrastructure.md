@@ -98,7 +98,7 @@ PL_Management_Skala/
 │   ├── once/                   # 개인 kubectl로 한 번만 적용: PVC backend-data(예전 파일·되돌리기용, backend는 안 씀), NetworkPolicy(Actions Role 권한 밖)
 │   └── jobs/seed-demo.yaml     # 체험 계정 시드 Job(deploy.yml을 seed=true로 수동 실행할 때)
 ├── docs/
-└── scripts/                    # deploy.sh(빌드 없이 태그로 적용)·seed-demo.sh·upload-template.sh, 로컬 개발·검증 스크립트
+└── scripts/                    # start.sh(로컬 한 번에 실행), tools/deploy.sh(빌드 없이 태그로 적용·seed-demo)·시연 데이터 도구
 ```
 
 목표 구성(2차)에서는 `parser/`를 parser-worker 이미지로 분리하고, RabbitMQ StatefulSet과 큐 메시지 스키마를 더합니다.
@@ -136,7 +136,7 @@ PL_Management_Skala/
 | Actions 로그 | 공개 저장소라 누구나 본다. 워크플로에서 Pod 로그·Secret·비밀번호를 출력하지 않는다 |
 | Actions Role 권한 | Deployment·StatefulSet·Service·ConfigMap·Ingress·HPA·Job·CronJob 생성·수정. Secret·PVC·NetworkPolicy와 삭제는 안 되므로 그런 것은 `k8s/`의 kustomization 밖(`k8s/once/`)에 두고 개인 kubectl로 적용한다 |
 | 개인 kubectl | 포털 가이드 「kubectl 접속」 명령으로 `~/.kube/p1-2.yaml`을 만든다. 토큰은 매일 06:00 재발급(26시간 유효), 캠퍼스 네트워크에서만. p1-2 안의 Secret·PVC 생성·삭제, logs·exec·port-forward가 된다. AWS 자격 증명은 없어 ECR push는 Actions로만 한다 |
-| 처음 한 번(개인 kubectl) | `kubectl create secret generic app-secrets --from-literal=REPORT_AI_TOKEN="$(openssl rand -hex 32)"`(`OPENAI_API_KEY`는 선택. 로그인 초기 비밀번호 `APP_AUTH_INITIAL_PASSWORD`(8자 이상)도 여기에 넣는다) → `kubectl create secret generic grafana-admin --from-literal=admin-user=admin --from-literal=admin-password="$(openssl rand -base64 24 \| tr -d '/+=')"` → `kubectl apply -f k8s/once/` → 배포 → `scripts/tools/upload-template.sh <양식.xlsb>`. 빈 DB일 때만 `scripts/tools/seed-demo.sh` |
+| 처음 한 번(개인 kubectl) | `kubectl create secret generic app-secrets --from-literal=REPORT_AI_TOKEN="$(openssl rand -hex 32)"`(`OPENAI_API_KEY`는 선택. 로그인 초기 비밀번호 `APP_AUTH_INITIAL_PASSWORD`(8자 이상)도 여기에 넣는다) → `kubectl create secret generic grafana-admin --from-literal=admin-user=admin --from-literal=admin-password="$(openssl rand -base64 24 \| tr -d '/+=')"` → `kubectl apply -f k8s/once/` → 배포 → 제출 양식을 S3 버킷의 `templates/submission-template.xlsb`에 올린다. 빈 DB일 때만 `scripts/tools/deploy.sh seed-demo` |
 | 개발 도구(/dev) | 운영자가 DB의 활성 계정을 골라 이메일 인증 없이 로그인하고 공통 문구를 고치는 기능. 켜 두되(`APP_DEV_TOOLS_ENABLED: "true"`, `APP_DEV_TOOLS_REQUIRE_ACCESS_KEY: "true"`) **운영자 아이디·비밀번호**를 입력해야 계정 목록과 로그인이 열린다. 값은 Secret `app-secrets`의 `APP_DEV_TOOLS_OPERATOR_ID`·`APP_DEV_TOOLS_OPERATOR_PASSWORD`에만 두고 저장소에는 적지 않는다(`kubectl -n p1-2 patch secret app-secrets --type merge -p '{"stringData":{"APP_DEV_TOOLS_OPERATOR_ID":"<아이디>","APP_DEV_TOOLS_OPERATOR_PASSWORD":"<비밀번호>"}}'` 후 `kubectl -n p1-2 rollout restart deploy/backend`). 둘 중 하나라도 없으면 `/dev`로는 아무도 들어올 수 없다. 5번 연속 틀리면 5분 동안 막는다. 헤더로 보내므로 아이디·비밀번호는 영문·숫자·기호(ASCII)만 쓴다. 실제 사용자가 쓰는 운영으로 바뀌면 `APP_DEV_TOOLS_ENABLED`를 `"false"`로 끈다 |
 | 수동 배포 | runner가 없거나 매니페스트만 바꿨을 때, 되돌릴 때: `scripts/tools/deploy.sh [커밋 해시 12자리]`. ECR에 있는 `<서비스>-<해시>` 이미지로 `kubectl apply -k`만 한다(빌드 없음) |
 | NetworkPolicy | `k8s/once/networkpolicy.yaml`(ai는 backend에서만). 2026-11-25 확인 결과 플랫폼이 NetworkPolicy를 강제하지 않아(frontend → ai 접속이 열려 있음) 지금은 효과가 없다. 대신 ai 계약 API는 `REPORT_AI_TOKEN`으로 막는다 |

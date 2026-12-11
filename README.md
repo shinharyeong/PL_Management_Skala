@@ -247,7 +247,7 @@ Docker Desktop과 python3만 있으면 됩니다. 저장소를 받은 뒤 아래
 
 ```bash
 bash scripts/start.sh                   # http://127.0.0.1:5173 (P&L Agent: /pl-agent/)
-bash scripts/tools/dev-down.sh          # 종료. DB 볼륨은 보존
+bash scripts/start.sh stop              # 종료. DB 볼륨은 보존
 ```
 
 다시 실행하면 기존 `.env`와 DB를 그대로 쓰고, DB를 지우고 다시 넣을지 묻습니다. 다른 도구(배포·데이터 스크립트)는 [`scripts/tools/`](scripts/tools/)에 있습니다.

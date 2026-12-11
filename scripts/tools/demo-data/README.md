@@ -7,7 +7,7 @@
 ## 실행
 
 ```bash
-bash scripts/tools/dev-up.sh          # 로컬 compose가 꺼져 있으면 먼저
+bash scripts/start.sh                # 로컬 compose가 꺼져 있으면 먼저
 bash scripts/tools/demo-data/run.sh   # 확인을 묻고 진행, 약 2분
 ```
 
@@ -34,11 +34,10 @@ bash scripts/tools/demo-data/run.sh   # 확인을 묻고 진행, 약 2분
 | --- | --- |
 | `run.sh` | DB 비우기 → 조직·계정 SQL → 적재 → 11월 작업 상태 → 알림 정리 |
 | `model.py` | 조직·항목·규모·계절성·계획값, 조직 SQL(`python3 model.py`로 출력) |
-| `workbook.py`, `xlsx_xml.py` | 제출 엑셀(xlsx) 생성. 표준 라이브러리만 쓴다 |
+| `workbook.py` | 제출 엑셀(xlsx) 생성. 표준 라이브러리만 쓴다 |
 | `events.py` | 사건 표(조직·항목·달·금액·유형·소명 문장)와 추정 반영분. 보고서 분류 범주도 여기서 정한다 |
 | `seed.py` | 단계별 적재(`setup y2024 y2025 y2026 nov y2027`). 이미 된 단계는 건너뛴다. 2026년 11월 차이(`ACTUAL`), 추정 수정(`REVISE`), 재제출(`RESUBMIT`) 표와 평소 소명 문장이 여기 있다 |
-| `extra.py` | 11월 Gap 상태(승인·재요청·회신·제외·선택), 재제출 요청, 보고서 소명 분류 |
-| `readall.py` | 10월까지의 알림 읽음 처리 |
+| `extra.py` | 11월 Gap 상태(승인·재요청·회신·제외·선택), 재제출 요청, 보고서 소명 분류, 10월까지의 알림 읽음 처리 |
 
 시나리오를 바꾸려면 `events.py`의 `build()`, `seed.py`의 `ACTUAL`·`REVISE`·`RESUBMIT`, `NOV_MODE`, `model.py`의 `W`(조직별 비중)를 고친 뒤 `run.sh`를 다시 실행한다.
 

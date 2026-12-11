@@ -5,6 +5,9 @@
 #
 # 사용: scripts/tools/deploy.sh                 origin/main 커밋 해시 12자리 태그로 적용(그 이미지가 ECR에 있어야 한다)
 #       scripts/tools/deploy.sh 1af26bbcdbad    지정한 커밋 해시 태그로 적용
+#       scripts/tools/deploy.sh seed-demo       빈 운영 DB에 체험 계정·조직(db/local/R__local_seed.sql) 넣기.
+#                                                백엔드가 한 번 떠 Flyway가 테이블을 만든 뒤 실행. 여러 번 실행해도 중복 없음.
+#                                                DB 비밀번호는 명령줄에 쓰지 않고 Secret rds-credentials를 작업 파드 환경변수로 받는다.
 # 사전 준비: 포털 가이드 「kubectl 접속」으로 만든 ~/.kube/p1-2.yaml (export KUBECONFIG=~/.kube/p1-2.yaml)
 set -euo pipefail
 
@@ -15,6 +18,17 @@ fail() { echo "$*" >&2; exit 1; }
 
 context="$(kubectl config current-context 2>/dev/null || true)"
 [ "$context" = "p1-2" ] || fail "kubectl context가 p1-2가 아닙니다(현재: ${context:-없음}). export KUBECONFIG=~/.kube/p1-2.yaml 후 다시 실행하세요."
+
+if [ "${1:-}" = "seed-demo" ]; then
+  overrides='{"spec":{"containers":[{"name":"seed-demo","image":"postgres:18-alpine","stdin":true,"stdinOnce":true,
+    "command":["psql","-v","ON_ERROR_STOP=1","-d","p1_2"],
+    "env":[{"name":"PGSSLMODE","value":"require"}],
+    "envFrom":[{"secretRef":{"name":"rds-credentials"}}]}]}}'
+  kubectl run seed-demo --rm -i --restart=Never --image=postgres:18-alpine --overrides="$overrides" \
+    < "$ROOT/backend/src/main/resources/db/local/R__local_seed.sql"
+  echo "체험 계정: kim.plan@sk.com(경영기획팀), choi.infra@sk.com·park.media@sk.com(조직 담당자)"
+  exit 0
+fi
 
 if [ $# -ge 1 ]; then
   SHA="$1"
