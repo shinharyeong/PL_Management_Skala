@@ -14,11 +14,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.skala.backend.domain.user.value.UserRole;
 import io.skala.backend.global.security.AuthenticatedUser;
 import io.skala.backend.support.PostgresIntegrationTest;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.io.ByteArrayOutputStream;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -34,14 +36,14 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /**
  * UP-03 업로드 → 실제 파서 프로세스 실행 → UP-04 상태 조회 → UP-06 재시도 → 파일 다운로드.
- * 파서 입력으로 저장소의 PRD 엑셀(진짜 xlsx이지만 제출 양식은 아님)을 써서 '수정 필요' 경로를 확인한다.
+ * 파서 입력으로 제출 양식이 아닌 일반 xlsx를 만들어 '수정 필요' 경로를 확인한다.
  */
 @AutoConfigureMockMvc
 @EnabledIfEnvironmentVariable(named = "TEST_DB_URL", matches = ".+")
 @TestPropertySource(properties = "app.parser.sweeper.enabled=false")
 class SubmissionUploadIntegrationTest extends PostgresIntegrationTest {
 
-    private static final byte[] PRD_XLSX = read(Path.of("..", "docs", "경영팀을부탁해_PRD_ver1.xlsx"));
+    private static final byte[] PLAIN_XLSX = plainWorkbook();
 
     @Autowired
     MockMvc mvc;
@@ -85,11 +87,11 @@ class SubmissionUploadIntegrationTest extends PostgresIntegrationTest {
 
     @Test
     void 파일_이름_조직_형식_규칙을_어기면_저장하지_않는다() throws Exception {
-        upload("D100_2026-11.xls", PRD_XLSX).andExpect(status().isUnprocessableEntity())
+        upload("D100_2026-11.xls", PLAIN_XLSX).andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("INVALID_FILENAME"));
-        upload(code + "_2026-10.xlsx", PRD_XLSX).andExpect(status().isUnprocessableEntity())
+        upload(code + "_2026-10.xlsx", PLAIN_XLSX).andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("INVALID_FILENAME"));
-        upload("ZZ999_2026-11.xlsx", PRD_XLSX).andExpect(status().isUnprocessableEntity())
+        upload("ZZ999_2026-11.xlsx", PLAIN_XLSX).andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("ORGANIZATION_MISMATCH"));
         upload(code + "_2026-11.xlsx", "not a zip".getBytes()).andExpect(status().isUnsupportedMediaType());
         assertThat(jdbc.queryForObject("select count(*) from submission where request_id = ?", Integer.class, requestId))
@@ -100,7 +102,7 @@ class SubmissionUploadIntegrationTest extends PostgresIntegrationTest {
     void 업로드하면_파서가_돌고_수정_필요로_끝나며_같은_키_재전송은_첫_응답을_돌려준다() throws Exception {
         String key = "it-" + UUID.randomUUID();
         String body = mvc.perform(multipart("/api/v1/submission-requests/{id}/submissions", requestId)
-                        .file(file(code + "_2026-11.xlsx", PRD_XLSX)).header("Idempotency-Key", key).with(manager))
+                        .file(file(code + "_2026-11.xlsx", PLAIN_XLSX)).header("Idempotency-Key", key).with(manager))
                 .andExpect(status().isAccepted())
                 .andExpect(header().exists("Location"))
                 .andExpect(jsonPath("$.status").value("DRAFT"))
@@ -111,7 +113,7 @@ class SubmissionUploadIntegrationTest extends PostgresIntegrationTest {
         String id = objectMapper.readTree(body).get("id").asText();
 
         mvc.perform(multipart("/api/v1/submission-requests/{id}/submissions", requestId)
-                        .file(file(code + "_2026-11.xlsx", PRD_XLSX)).header("Idempotency-Key", key).with(manager))
+                        .file(file(code + "_2026-11.xlsx", PLAIN_XLSX)).header("Idempotency-Key", key).with(manager))
                 .andExpect(status().isAccepted())
                 .andExpect(header().string("Idempotency-Replayed", "true"))
                 .andExpect(jsonPath("$.id").value(id));
@@ -154,12 +156,12 @@ class SubmissionUploadIntegrationTest extends PostgresIntegrationTest {
         byte[] downloaded = mvc.perform(get("/api/v1/submissions/{id}/file", id).with(manager))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsByteArray();
-        assertThat(downloaded).isEqualTo(PRD_XLSX);
+        assertThat(downloaded).isEqualTo(PLAIN_XLSX);
     }
 
     @Test
     void 파싱에_실패한_작업은_같은_파일로_다시_시도한다() throws Exception {
-        String body = upload(code + "_2026-11.xlsx", PRD_XLSX).andExpect(status().isAccepted())
+        String body = upload(code + "_2026-11.xlsx", PLAIN_XLSX).andExpect(status().isAccepted())
                 .andReturn().getResponse().getContentAsString();
         String id = objectMapper.readTree(body).get("id").asText();
         waitForParsing(id);
@@ -188,7 +190,7 @@ class SubmissionUploadIntegrationTest extends PostgresIntegrationTest {
     void 요청을_보내지_않은_조직은_업로드할_수_없다() throws Exception {
         jdbc.update("update request_target set selected = false where request_id = ? and organization_id = ?",
                 requestId, orgId);
-        upload(code + "_2026-11.xlsx", PRD_XLSX).andExpect(status().isConflict())
+        upload(code + "_2026-11.xlsx", PLAIN_XLSX).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("REQUEST_TARGET_EXCLUDED"));
     }
 
@@ -218,9 +220,18 @@ class SubmissionUploadIntegrationTest extends PostgresIntegrationTest {
         return authentication(new UsernamePasswordAuthenticationToken(user, null, List.of()));
     }
 
-    private static byte[] read(Path path) {
-        try {
-            return Files.readAllBytes(path);
+    private static byte[] plainWorkbook() {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("요구사항");
+            String[][] rows = {{"ID", "요구사항", "우선순위"}, {"FR-001", "월간 손익 제출", "상"}, {"FR-002", "Gap 소명", "중"}};
+            for (int r = 0; r < rows.length; r++) {
+                Row row = sheet.createRow(r);
+                for (int c = 0; c < rows[r].length; c++) {
+                    row.createCell(c).setCellValue(rows[r][c]);
+                }
+            }
+            workbook.write(out);
+            return out.toByteArray();
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }

@@ -32,7 +32,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * RPT-01·02 PDF 틀 추출 작업(FR-RPT-001). 백엔드는 PDF 보관·작업 상태·결과 보관만 하고, 추출은 report-ai가 한다(명세 12절).
  * <ol>
- *   <li>RPT-01: PDF 저장 → pdf_job(RUNNING) → report-ai에 전달(1차: HTTP). 전달이 실패하면 작업을 FAILED로 두고 503</li>
+ *   <li>RPT-01: PDF 저장 → pdf_job(RUNNING) → report-ai에 전달(HTTP). 전달이 실패하면 작업을 FAILED로 두고 503</li>
  *   <li>report-ai가 끝나면 POST /internal/pdf-jobs/{id}/result로 보고 → 결과 JSON 보관, SUCCEEDED·FAILED</li>
  *   <li>RPT-02: 상태·틀 초안·페이지 이미지 주소를 돌려준다(폴링)</li>
  * </ol>

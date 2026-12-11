@@ -3,10 +3,12 @@ spring:
   flyway:
     locations: classpath:db/migration,classpath:db/local
 app:
-  # /dev 계정 선택 로그인·공통 문구 편집. 로컬은 접근 키 없이 쓴다(배포는 기본 꺼짐, 켤 때 접근 키 필수).
+  # /dev 계정 선택 로그인·공통 문구 편집. 로컬 운영자 아이디·비밀번호 기본값은 admin / admin.
   dev-tools:
     enabled: true
-    require-access-key: false
+    require-access-key: true
+    operator-id: ${APP_DEV_TOOLS_OPERATOR_ID:admin}
+    operator-password: ${APP_DEV_TOOLS_OPERATOR_PASSWORD:admin}
   auth:
     # 로컬 전용 기본값(배포는 Secret app-secrets의 APP_AUTH_INITIAL_PASSWORD만 쓴다). 이미 비밀번호가 있는 계정은 바꾸지 않는다.
     initial-password: ${APP_AUTH_INITIAL_PASSWORD:local-pass-1234}

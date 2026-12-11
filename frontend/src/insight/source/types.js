@@ -3,7 +3,7 @@
  * 화면은 이 모양의 값만 받아 그대로 표시한다. 합계·영향 금액·개월 수·비교 결과는 백엔드가 계산해 내려준다.
  * 금액은 원 단위 문자열(부호 포함, 예: "-600000000")로 받고 화면은 서식(억·만원)만 바꾼다.
  *
- * TODO(백엔드 확인): 이 문서의 모든 경로와 필드는 제안이다. 인사이트 API는 아직 api-spec에 없다.
+ * 백엔드 경로는 docs/api/api-spec.md 11-2절을 따른다.
  *
  * @typedef {'DEFERRAL'|'TEMPORARY'} ReasonType
  *   03-2 신호의 칩. 보고서에서 사람이 분류한 사유 유형(이연 효과 / 일시적 효과)을 그대로 받는다. AI가 정하지 않는다.
@@ -22,7 +22,7 @@
  * @typedef {{kind: string, label: string}} SheetChip
  *   표의 AI 표시 칩. kind 는 모양을 구분하는 값(예: "REPEAT" 사유 반복, "PROMISE" 약속 확인 필요).
  *   어느 행에 어떤 칩이 붙는지는 서버가 정한다. 화면은 만들지 않는다.
- *   TODO(백엔드 확인): kind 의 전체 목록. 모르는 kind 는 기본 모양으로 그린다.
+ *   모르는 kind 는 기본 모양으로 그린다.
  *
  * @typedef {{
  *   title: string,
@@ -42,7 +42,7 @@
  * }} MonthlyMark
  *   한 항목에 붙는 AI 표시 묶음. 표의 칩·카드, 소명 요청 질문 초안(questionDraft, 비어 있으면 초안 없음),
  *   Gap 상세 아래 안내 줄(gapNote: "지난 소명 확인" 문장과 "이 조직이 포함된 전사 신호 n건")을 한 번에 받는다.
- *   TODO(백엔드 확인): itemKey 는 실제 검토 항목 ID 를 기대한다. 현재 apiSource 는 reviewItemId 를 문자열로 넣는다.
+ *   itemKey 는 검토 항목 ID(reviewItemId)를 문자열로 넣는다.
  *
  * ---- 03-2 전사 소명 인사이트 ----
  *

@@ -242,10 +242,10 @@ class BusinessClient:
     """업무 상태 변경 기능 없이 공개 조회와 기존 로그인을 연결한다."""
 
     def __init__(self, base_url: str, token: str | None = None,
-                 access_key: str | None = None, transport: httpx.AsyncBaseTransport | None = None) -> None:
+                 operator: tuple[str, str] | None = None, transport: httpx.AsyncBaseTransport | None = None) -> None:
         """운영 접속 주소와 요청별 인증을 고정한다.
 
-        Args: base_url 업무 서버 출처, token 기존 사용자 토큰, access_key 개발 접근 키, transport 검증 대역.
+        Args: base_url 업무 서버 출처, token 기존 사용자 토큰, operator 개발 도구 운영자 아이디·비밀번호, transport 검증 대역.
         Returns: 없음.
         Raises: BusinessError 자격증명·경로가 포함된 주소 또는 잘못된 형식.
         Side Effects: 없음; 네트워크·DB·파일에 접근하지 않는다.
@@ -259,15 +259,15 @@ class BusinessClient:
             raise BusinessError("INVALID_UPSTREAM", "업무 서버 포트 설정을 확인해 주세요.", 500) from None
         self.base_url = base_url.rstrip("/")
         self.token = token
-        self.access_key = access_key
+        self.operator = operator
         self.transport = transport
 
     async def _request(self, method: str, path: str, *, params: dict[str, Any] | None = None,
-                       body: dict[str, Any] | None = None, access_key: str | None = None,
+                       body: dict[str, Any] | None = None, operator: tuple[str, str] | None = None,
                        binary: bool = False) -> Any:
         """허용한 업무 경로만 크기·시간 제한 안에서 호출한다.
 
-        Args: method 허용 메서드, path 고정 경로, params 검증된 조건, body 로그인·검증된 보고서 본문, access_key 개발 키, binary XLSX 바이트 여부.
+        Args: method 허용 메서드, path 고정 경로, params 검증된 조건, body 로그인·검증된 보고서 본문, operator 개발 도구 운영자 자격, binary XLSX 바이트 여부.
         Returns: 해석한 JSON, XLSX 바이트 또는 빈 응답의 None.
         Raises: BusinessError 경로·통신·크기·HTTP·JSON 오류; 응답 원문은 포함하지 않는다.
         Side Effects: 공개 업무 조회·메모리 보고서 생성. 로그인·로그아웃 외 업무 저장은 없다.
@@ -284,8 +284,8 @@ class BusinessClient:
         headers = {"Accept": "application/json"}
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
-        if access_key:
-            headers["X-Dev-Access-Key"] = access_key
+        if operator:
+            headers["X-Dev-Operator-Id"], headers["X-Dev-Operator-Password"] = operator
         if encoded:
             headers["Content-Type"] = "application/json"
         try:
@@ -330,15 +330,15 @@ class BusinessClient:
         Raises: BusinessError 접근 거부·응답 오류.
         Side Effects: 기존 개발 계정 GET만 수행.
         """
-        result = await self._request("GET", "/dev/accounts", access_key=self.access_key)
+        result = await self._request("GET", "/dev/accounts", operator=self.operator)
         if not isinstance(result, list) or any(not isinstance(item, dict) for item in result):
             raise BusinessError("UPSTREAM_CONTRACT", "개발 계정 목록을 확인하지 못했습니다.")
         return result
 
-    async def login(self, email: str, access_key: str | None = None) -> dict[str, Any]:
+    async def login(self, email: str) -> dict[str, Any]:
         """선택한 기존 계정으로 업무 서버의 세션을 발급받는다.
 
-        Args: email 선택 계정 이메일, access_key 선택 개발 접근 키.
+        Args: email 선택 계정 이메일.
         Returns: token·expiresAt·me 원본 로그인 응답.
         Raises: BusinessError 이메일 형식·인증·응답 오류.
         Side Effects: 기존 서버 메모리 로그인 세션 생성; 메일 발송과 업무 저장 없음.
@@ -346,7 +346,7 @@ class BusinessClient:
         if not isinstance(email, str) or len(email) > 254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
             raise BusinessError("INVALID_ARGUMENT", "계정 이메일을 확인해 주세요.", 400)
         result = _object(await self._request("POST", "/dev/sessions", body={"email": email},
-                                             access_key=self.access_key if access_key is None else access_key))
+                                             operator=self.operator))
         if not isinstance(result.get("token"), str) or not result["token"] or not isinstance(result.get("me"), dict):
             raise BusinessError("UPSTREAM_CONTRACT", "업무 서버의 로그인 응답을 확인하지 못했습니다.")
         return result

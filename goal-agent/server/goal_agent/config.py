@@ -16,6 +16,7 @@ class Config:
     origin: str = "http://127.0.0.1:18700"
     cookie_path: str = "/"
     dev_login: bool = True
+    dev_operator: tuple[str, str] | None = field(default=None, repr=False)
     max_model_calls: int = 12
     max_seconds: float = 210
     model_timeout_seconds: float = 65
@@ -47,8 +48,11 @@ def load_config() -> Config:
     if not cookie_path.startswith("/") or any(ch in cookie_path for ch in ";, \t\r\n"):
         raise ValueError("GOAL_COOKIE_PATH는 /로 시작하는 경로여야 합니다.")
     model = (values.get("OPENAI_MODEL") or "").strip() or Config.model
+    operator_id, operator_password = values.get("GOAL_DEV_OPERATOR_ID", "").strip(), values.get("GOAL_DEV_OPERATOR_PASSWORD", "")
+    operator = (operator_id, operator_password) if operator_id and operator_password else None
     return Config(business_url=base, origin=origin, cookie_path=cookie_path, model=model,
                   api_key=values.get("OPENAI_API_KEY", ""), reasoning=values.get("OPENAI_REASONING_EFFORT", "low"),
                   dev_login=values.get("GOAL_DEV_LOGIN", "true").lower() == "true",
+                  dev_operator=operator,
                   model_timeout_seconds=float(values.get("GOAL_MODEL_TIMEOUT_SECONDS", "65")),
                   daily_call_limit=int(values.get("GOAL_DAILY_CALL_LIMIT", "30")))

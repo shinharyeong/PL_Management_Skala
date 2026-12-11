@@ -24,6 +24,12 @@ docker compose stop backend postgres >/dev/null
 docker compose rm -f postgres >/dev/null
 docker volume rm "$pg_volume" >/dev/null
 docker compose up -d --wait --wait-timeout 300 >/dev/null
+# /dev 로그인에 쓰는 운영자 아이디·비밀번호는 실행 중인 backend 설정을 그대로 쓴다.
+export DEV_OPERATOR_ID="$(docker compose exec -T backend printenv APP_DEV_TOOLS_OPERATOR_ID)"
+export DEV_OPERATOR_PASSWORD="$(docker compose exec -T backend printenv APP_DEV_TOOLS_OPERATOR_PASSWORD)"
+# 업무 API와 화면 주소는 compose가 실제로 연 포트에서 읽는다.
+export DEMO_API_BASE="http://$(docker compose port backend 8080)/api/v1"
+web="$(docker compose port frontend 8080)"
 python3 -B "$HERE/model.py" | docker compose exec -T postgres sh -c 'exec psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 
 cd "$HERE"
@@ -31,4 +37,4 @@ cd "$HERE"
 python3 -B seed.py setup y2024 || python3 -B seed.py y2024
 python3 -B seed.py y2025 y2026 nov y2027
 python3 -B extra.py
-echo "완료: http://localhost:5173/dev 에서 계정을 골라 들어가세요. 2027 연간 기한 경과 알림은 약 5분 안에 생깁니다."
+echo "완료: http://${web}/dev 에서 운영자 아이디·비밀번호(기본 admin / admin)를 넣고 계정을 골라 들어가세요. 2027 연간 기한 경과 알림은 약 5분 안에 생깁니다."

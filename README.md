@@ -18,7 +18,6 @@
 
 [![서비스](https://img.shields.io/badge/서비스-p1--2.skala--ai.com-0E8448?style=for-the-badge)](https://p1-2.skala-ai.com)
 [![API 명세](https://img.shields.io/badge/API-명세-2563EB?style=for-the-badge)](docs/api/api-spec.md)
-[![PRD](https://img.shields.io/badge/요구사항-PRD-4B5563?style=for-the-badge)](docs/경영팀을부탁해_PRD_ver1.xlsx)
 [![인프라](https://img.shields.io/badge/인프라-EKS-FF9900?style=for-the-badge&logo=amazonaws&logoColor=white)](docs/infrastructure.md)
 
 <sub>서비스 주소는 SKALA 캠퍼스 네트워크에서만 열립니다.</sub>
@@ -62,6 +61,70 @@
 
 </details>
 
+## 실행 방법
+
+**준비물:** Docker Desktop(Compose v2)과 python3. 저장소를 받은 뒤 루트에서 한 줄이면 됩니다.
+
+```bash
+bash scripts/start.sh          # 설정(.env) → 빌드·실행 → 시연 데이터 적재 → 접속 주소 안내
+bash scripts/start.sh stop     # 종료. DB 볼륨과 .env는 남김
+```
+
+처음 실행하면 DB 계정·로그인 초기 비밀번호·OpenAI API 키(선택)를 묻습니다. 엔터만 누르면 기본값을 씁니다. 다시 실행하면 기존 `.env`와 DB를 그대로 쓰고, DB를 지우고 다시 넣을지 묻습니다.
+
+| 주소 | 용도 |
+|:--|:--|
+| <http://127.0.0.1:5173> | 셀장고 웹(이메일 + 로그인 초기 비밀번호, 기본 `local-pass-1234`) |
+| <http://127.0.0.1:5173/dev> | 시연 계정 고르기. 운영자 아이디 **`admin`** / 비밀번호 **`admin`** 입력 후 계정 선택 |
+| <http://127.0.0.1:5173/pl-agent/> | P&L Agent(경영진 계정) |
+
+| 시연 계정 | 역할 |
+|:--|:--|
+| `kim.plan@sk.com` | 경영기획팀 |
+| `park.media@sk.com` 등 | 조직 담당자(미디어사업부 등 10개 조직) |
+| `ceo@sk.com` | 경영진(로그인하면 P&L Agent로 이동) |
+
+**AI 기능을 쓰려면 평가자가 OpenAI API 키를 직접 넣어야 합니다.** 첫 실행 때 키를 묻는 질문에 입력하거나, 루트 `.env`의 `OPENAI_API_KEY=`에 넣고 `bash scripts/start.sh`를 다시 실행합니다. 키가 없어도 서버는 정상으로 뜨고 제출·검증·승인 같은 업무 흐름은 그대로 동작하지만, 소명 추적(결과 0건)·자연어 조회·AI 보고서 생성·도움말·P&L Agent 답변은 동작하지 않습니다.
+
+### `/dev`로 테스트하기
+
+<http://127.0.0.1:5173/dev>에서 운영자 아이디 `admin` / 비밀번호 `admin`을 넣으면 계정 목록이 열리고, 계정을 누르면 사용자 비밀번호 없이 그 계정으로 로그인됩니다. 역할별 권한은 실제와 같습니다. 시연 데이터의 2026년 11월 상태 그대로 아래 흐름을 바로 확인할 수 있습니다.
+
+| 계정 | 확인할 수 있는 것 |
+|:--|:--|
+| `kim.plan@sk.com` (경영기획팀) | 제출 요청 보내기, 검토 대기 제출 수락·승인·재제출 요청, Gap 소명 검토, 전사 손익·AI 보고서 |
+| `yoon.plat@sk.com` (플랫폼사업부, 작성 중) | 엑셀 업로드 → 자동 검증 결과 → 수정 후 제출 |
+| `kang.ent@sk.com` (엔터프라이즈사업부, 재제출 요청) | 반려 사유 확인 → 재제출(v.02) |
+| `seo.mkt@sk.com` (마케팅부문, 소명 진행중) | Gap 소명 작성·회신 |
+| `han.ai@sk.com` (AI사업부, 미제출) | 기한 알림, 처음부터 제출 |
+| `ceo@sk.com` (경영진) | P&L Agent 질의. 로컬 P&L Agent의 계정 선택 로그인은 서버가 운영자 자격을 자동으로 붙여 admin / admin 입력 없이 들어갑니다 |
+
+`/dev` 화면에서는 우클릭으로 화면 문구도 바로 고칠 수 있습니다. 화면 오른쪽 도움말에 질문하면 해당 화면으로 안내합니다.
+
+### 배치 실행 방법(시연 데이터)
+
+시연 데이터는 별도 데이터 파일 없이 Python 배치 프로그램이 합성해 실제 업무 API 흐름(업로드 → 검증 → 소명 → 제출 → 수락·승인)으로 적재합니다. `bash scripts/start.sh`가 처음 실행할 때 자동으로 돌리며, 따로 다시 돌릴 때는 아래 한 줄을 씁니다.
+
+```bash
+bash scripts/tools/demo-data/run.sh   # 로컬 DB를 비우고 다시 적재(확인을 묻고 진행, 약 2분)
+```
+
+10개 조직, 2024년 1월~2026년 11월 월별 제출과 2027 연간 계획이 들어갑니다. 구성과 시나리오 수정 방법은 [scripts/tools/demo-data/README.md](scripts/tools/demo-data/README.md)에 있습니다.
+
+<details>
+<summary><strong>그 밖의 스크립트</strong></summary>
+
+저장소 루트에서 실행합니다. 자세한 옵션은 [scripts/README.md](scripts/README.md)를 봅니다.
+
+| 스크립트 | 용도 |
+|:--|:--|
+| `bash scripts/tools/deploy.sh [커밋 해시 \| seed-demo]` | 개인 kubectl로 EKS에 직접 적용·이전 이미지로 되돌리기, 빈 운영 DB에 체험 계정 시드 |
+| `python3 scripts/tools/sync-rds-local.py [--apply]` | 운영 RDS 스냅샷을 빈 로컬 DB로 복원·대사(기본은 읽기 점검) |
+
+서비스별 개발 실행·테스트는 각 폴더 README([frontend](frontend/README.md) · [backend](backend/README.md) · [parser](parser/README.md) · [ai](ai/README.md) · [goal-agent](goal-agent/README.md))에 있습니다.
+
+</details>
+
 ## 어떻게 동작하나요?
 
 <p align="center"><img src="docs/readme/how-it-works.png" width="1000" alt="동작 흐름: 요청 발송, 엑셀 제출, 셀 단위 검증, Gap 계산, 기준 초과 시 소명 요청과 회신·검토, 제출본 승인, 취합본 발행, 전사 손익과 AI"></p>
@@ -82,7 +145,7 @@
 | **보고서 생성 Agent** | 숫자를 가린 PDF에서 제목·표·차트·문장 구조를 읽어 틀로 만들고, 확정 데이터로 채운 뒤 소명을 분류해 XLSX로 내보냅니다 | 숫자는 보고서용 DB 뷰와 검사된 SQL이 계산. 구조가 불확실한 블록은 `needs_review`로 남김 |
 | **소명 추적 에이전트** | 월간 취합본이 발행되면 자동 실행. 소명 속 약속("다음 달 반영", "일시적")을 찾아 이후 확정 실적의 계획 차이로 추적합니다 | 금액·개월 수는 백엔드가 계산, AI는 문장 비교·설명만. 담당자가 추적 제외·완료를 결정 |
 | **도움말 Agent** | 화면 오른쪽 도움말에서 질문을 해석해 실제 API로 손익·미제출 조직·소명 위치를 찾고 해당 화면으로 연결합니다 | 질문 해석만 AI, 조회는 기존 API와 사용자 권한 그대로 |
-| **P&L Agent** | 경영진·기획팀이 월별 영업이익 대시보드를 보며 대화로 조직 비교·소명을 묻고, 인력 증감 시나리오의 인건비·영업이익 영향을 계산합니다 | 계산은 Decimal 코드가 담당. 인력 기준은 "목업"으로 표시. 경영진은 조회 전용 |
+| **P&L Agent** | 경영진이 월별 영업이익 대시보드를 보며 대화로 조직 비교·소명을 묻고, 인력 증감 시나리오의 인건비·영업이익 영향을 계산합니다 | 계산은 Decimal 코드가 담당. 인력 기준은 "목업"으로 표시. 경영진은 조회 전용 |
 
 ## 사용자가 마주하는 화면
 
@@ -134,12 +197,12 @@
 | [`backend/`](backend/) | 업무 API: 인증·요청·제출·Gap·소명·승인·취합본·홈·보고서·인사이트 | Spring Boot 3.4, Java 21, Flyway |
 | [`parser/`](parser/) | 경영기획 엑셀(.xlsx·.xlsb) 파싱·검증. backend가 자식 프로세스로 실행 | Python 3.11+ 표준 라이브러리 |
 | [`ai/`](ai/) | 보고서·자연어 조회·소명 추적·도움말 AI 서버(backend만 호출) | FastAPI, LangGraph, OpenAI |
-| [`goal-agent/`](goal-agent/) | P&L Agent(경영진·기획팀용 손익 관제와 대화) | FastAPI, LangGraph, Python 3.12 |
+| [`goal-agent/`](goal-agent/) | P&L Agent(경영진용 손익 관제와 대화) | FastAPI, LangGraph, Python 3.12 |
 | [`shared/`](shared/) | AI·P&L Agent의 공통 LLM 호출, 한도·사용량·오류 처리 | Python 패키지 |
 | [`evaluation/`](evaluation/README.md) | Agent 160개 평가 사례·합성 자료·실행 코드·결과. `run.py`로 실행·재채점 | Python, Node.js, Java |
 | [`k8s/`](k8s/) | EKS 배포 매니페스트(kustomize), 모니터링 | Kubernetes, Prometheus, Grafana |
-| [`scripts/`](scripts/) | `start.sh` 하나로 로컬 실행·시연 데이터 적재, `tools/`에 배포·데이터 도구 | Bash, Python |
-| [`docs/`](docs/) | PRD, API 명세·OpenAPI, ERD, 인프라 문서 | Markdown, OpenAPI, DBML |
+| [`scripts/`](scripts/README.md) | `start.sh` 하나로 로컬 실행·시연 데이터 적재, `tools/`에 배포·데이터 도구 | Bash, Python |
+| [`docs/`](docs/) | API 명세·OpenAPI, ERD, 인프라 문서 | Markdown, OpenAPI, DBML |
 | [`.github/`](.github/) | CI·배포 워크플로와 이슈·PR 템플릿 | GitHub Actions |
 
 ## 기술 스택
@@ -221,30 +284,6 @@ flowchart LR
 
 </details>
 
-<details>
-<summary><strong>로컬 실행</strong></summary>
-
-## 로컬 실행
-
-Docker Desktop과 python3만 있으면 됩니다. 저장소를 받은 뒤 아래 한 줄이면 계정·비밀번호 설정(엔터는 기본값) → 빌드·실행 → 시연 데이터 적재까지 끝나고 접속 주소를 알려 줍니다.
-
-```bash
-bash scripts/start.sh                   # http://127.0.0.1:5173 (P&L Agent: /pl-agent/)
-bash scripts/start.sh stop              # 종료. DB 볼륨은 보존
-```
-
-다시 실행하면 기존 `.env`와 DB를 그대로 쓰고, DB를 지우고 다시 넣을지 묻습니다. 다른 도구(배포·데이터 스크립트)는 [`scripts/tools/`](scripts/tools/)에 있습니다.
-
-| 시연 계정 | 역할 |
-|:--|:--|
-| `kim.plan@sk.com` | 경영기획팀 |
-| `choi.infra@sk.com` | 조직 담당자 |
-| `ceo@sk.com` | 경영진(로그인하면 P&L Agent로 이동) |
-
-로컬 비밀번호는 `start.sh`에서 정한 로그인 초기 비밀번호(기본 `local-pass-1234`)입니다. `/dev`로 접속하면 비밀번호 없이 시연 계정을 골라 로그인할 수 있습니다.
-
-</details>
-
 ## Agent 성능평가
 
 **전체 정확도 98.1% — 160개 시나리오 중 157개 통과**
@@ -286,7 +325,7 @@ bash scripts/start.sh stop              # 종료. DB 볼륨은 보존
 
 ## 문서
 
-- [문서 목록](docs/README.md) — PRD·인프라·ERD·API 명세
+- [문서 목록](docs/README.md) — 인프라·ERD·API 명세
 - [AI 평가 결과·실행 코드](evaluation/README.md) — 4개 에이전트의 평가 결과와 재실행 코드
 - [협업 규칙](CONTRIBUTING.md) — 브랜치 전략, 커밋·이슈·PR 규칙. 입력 데이터, 실행 결과, `.env` 등 비밀 정보는 커밋하지 않습니다.
 
