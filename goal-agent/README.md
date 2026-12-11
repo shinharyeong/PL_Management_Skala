@@ -154,4 +154,4 @@ PYTHONPATH=server .venv/bin/python -B -m unittest discover -s tests -v
 node --test web/*.test.js
 ```
 
-검증은 API JSON 호출과 표시 함수의 메모리 대조를 우선한다. 대표 질문과 통과 기준은 [P&L Agent 골든셋](tests/README-golden.md)에 있다.
+검증은 API JSON 호출과 표시 함수의 메모리 대조를 우선한다. 대표 질문과 통과 기준은 [P&L Agent 골든셋](../docs/test-results/pnl-agent-golden-set.md)에 있다.

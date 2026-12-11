@@ -92,6 +92,8 @@ PYTHONPATH=parser/src python3 -B -m excel_parser.benchmark.source_audit \
 
 ## 결과와 검증 한계
 
+원본 전수 대조 결과(금액 셀 4,657,338개 전부 일치 등)와 평가 계약은 [파서 정확도 검증](../docs/test-results/parser-accuracy.md)에 있습니다.
+
 원본 셀·표준 레코드·워크북 구조·진단은 gzip JSONL, 실행 요약과 검증은 JSON으로 저장합니다.
 
 `raw_extraction_complete`는 원본 추출·독립 대조와 원본 보존 상태입니다. `validation_passed`는 출처 연결과 적용 가능한 마스터 비교도 포함합니다. `mapped`·`confirmed`만으로 모든 업무 의미·환산값의 정답 검증이 끝났다고 해석하지 않습니다. 수식 캐시는 마지막 저장값이며 재계산하거나 최신성을 보증하지 않습니다.

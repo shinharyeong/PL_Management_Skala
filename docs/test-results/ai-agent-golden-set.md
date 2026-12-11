@@ -38,7 +38,7 @@ P&L 기본 실행 65회에는 실제 모델을 호출한 60회와 서버가 경�
 
 ### 재실행 경로
 
-- **P&L**은 [전용 골든셋](../../../goal-agent/tests/README-golden.md)의 `goal-agent/tests/golden_live.py`와 합성 API·Node 자동 회귀를 사용한다.
+- **P&L**은 [전용 골든셋](pnl-agent-golden-set.md)의 `goal-agent/tests/golden_live.py`와 합성 API·Node 자동 회귀를 사용한다.
 - **AI 보고서**는 `ai/tools/eval_golden.py`의 PDF 블록 점수, `ai/tests/test_pdf_structure.py`의 합성 구조 회귀, `ReportFilledExportTest`의 XLSX 계약을 각각 대조한다. 실행 전 PDF 입력이 합성 표본인지 확인한다.
 - **소명 추적**은 `ai/tests/test_insight_*.py`의 추출·비교·추적 회귀와 `InsightTrackDecisionIntegrationTest`의 업무 권한·감사 이력을 대조한다.
 - **플랫폼 헬퍼**는 `ai/tests/test_helper_api.py`의 의도·조건 회귀, `frontend/src/app/helper-widget.test.js`의 조회·동시 응답·화면 계약, 서버의 `HelperServiceTest`를 대조한다.

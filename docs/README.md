@@ -9,6 +9,12 @@
 - [이전 ERD 그림(SVG)](erd/physical-erd.svg) — 위 DBML의 최신 변경은 반영하지 않은 이전 그림
 - [API 명세](api/api-spec.md) — 화면별 API 개요·공통 규칙·FR 대응. 상세(요청·응답·오류)는 [OpenAPI](api/openapi.yaml)
 
+## 테스트 결과
+
+- [AI Agent 골든셋](test-results/ai-agent-golden-set.md) — P&L·보고서·소명 추적·도움말 Agent 사례·평가 기준·관측 점수(87.0%, 47/54)
+- [P&L Agent 골든셋](test-results/pnl-agent-golden-set.md) — 대표 질문과 합격 조건
+- [파서 정확도 검증](test-results/parser-accuracy.md) — 원본 전수 대조 결과와 평가 계약
+
 서비스별 실행·구조는 각 폴더 README([frontend](../frontend/README.md) · [backend](../backend/README.md) · [parser](../parser/README.md) · [ai](../ai/README.md) · [goal-agent](../goal-agent/README.md) · [k8s](../k8s/README.md))를 봅니다.
 
 입력 Excel, 원본 셀 값, 실행 결과·로그·캐시·비밀 설정은 저장소에 넣지 않습니다.
