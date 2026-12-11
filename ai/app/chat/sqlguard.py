@@ -13,6 +13,9 @@ import time
 from dataclasses import dataclass, field
 
 import psycopg
+import sqlglot
+from sqlglot import exp
+from sqlglot.optimizer.scope import traverse_scope
 
 from . import schema
 
@@ -40,6 +43,61 @@ class SqlRejected(ValueError):
 def _strip_literals(sql: str) -> str:
     """문자열 리터럴 안을 비워서(자리표시) 키워드·세미콜론 검사가 리터럴에 속지 않게 한다."""
     return re.sub(r"'(?:[^']|'')*'", "''", sql)
+
+
+def _validate_version_scopes(sql: str) -> None:
+    """각 SELECT의 원천 테이블마다 WHERE/내부 JOIN에서 버전 제한을 보장한다.
+
+    AND는 조건을 합치고 OR는 양쪽 모두에 있는 제한만 인정한다. 하위 조회·CTE·UNION은
+    각 scope에서 독립 검증하며 다른 분기나 외부 조회의 조건을 빌려 통과시키지 않는다.
+    기존의 자기 달 master 식은 검증된 정규 형태만 내부 자리표시자로 바꿔 분석한다.
+    """
+    normalized = OWN_MASTER.sub(lambda m: f"{m.group(1) + '.' if m.group(1) else ''}version = :own_master", sql)
+    try:
+        trees = sqlglot.parse(normalized, read="postgres")
+        if len(trees) != 1 or not isinstance(trees[0], exp.Query):
+            raise ValueError("single query required")
+        scopes = list(traverse_scope(trees[0]))
+    except (sqlglot.errors.SqlglotError, ValueError) as error:
+        raise SqlRejected("INVALID_SQL", "SQL 구조를 확인할 수 없습니다. SELECT 조회를 다시 작성해 주세요.") from error
+    for scope in scopes:
+        try:
+            sources = {alias.lower(): source for alias, (_, source) in scope.selected_sources.items()}
+        except sqlglot.errors.OptimizeError as error:
+            raise SqlRejected("INVALID_SQL", "중복된 테이블 별칭을 수정해 주세요.") from error
+        guarded = {alias for alias, source in sources.items() if isinstance(source, exp.Table) and source.name.lower() in GUARDED}
+        for source in sources.values():
+            if isinstance(source, exp.Table) and (source.db or source.catalog or source.name.lower() not in schema.ALLOWED_TABLES):
+                raise SqlRejected("TABLE_NOT_ALLOWED", "허용된 보고서 테이블만 조회할 수 있습니다.")
+        if not guarded:
+            continue
+
+        def guaranteed(node):
+            if isinstance(node, (exp.Where, exp.Paren)):
+                return guaranteed(node.this)
+            if isinstance(node, exp.And):
+                return guaranteed(node.left) | guaranteed(node.right)
+            if isinstance(node, exp.Or):
+                return guaranteed(node.left) & guaranteed(node.right)
+            if isinstance(node, exp.EQ):
+                for column, value in ((node.left, node.right), (node.right, node.left)):
+                    if (isinstance(column, exp.Column) and column.name.lower() == "version"
+                            and isinstance(value, exp.Placeholder) and value.name in ("version", "version_prev", "own_master")):
+                        alias = column.table.lower()
+                        if alias in guarded:
+                            return {alias}
+                        if not alias and len(sources) == 1:
+                            return set(guarded)
+            return set()
+
+        limited = guaranteed(scope.expression.args.get("where"))
+        # 외부 JOIN의 ON은 보존되는 쪽 행을 거르지 않으므로 버전 제한으로 인정하지 않는다.
+        joins = scope.expression.args.get("joins") or []
+        if not any(join.args.get("side") for join in joins):
+            for join in joins:
+                limited |= guaranteed(join.args.get("on"))
+        if guarded - limited:
+            raise SqlRejected("NO_VERSION_FILTER", "각 조회 분기의 원천 테이블마다 버전 조건이 필요합니다. OR의 모든 경로에도 같은 제한을 적용해 주세요.")
 
 
 def validate(sql: str | None) -> str:
@@ -81,6 +139,7 @@ def validate(sql: str | None) -> str:
         checked = _strip_literals(OWN_MASTER.sub("version = :version", s))
         if re.search(r"\bversion\s*(=|!=|<>|like|in)\s*'", checked, re.I) or re.search(r"\bversion\s+(?:not\s+)?in\b", checked, re.I):
             raise SqlRejected("VERSION_LITERAL", "version 은 문자열로 직접 비교하지 말고 :version(또는 :version_prev)만 쓰세요.")
+    _validate_version_scopes(s)
     return s
 
 

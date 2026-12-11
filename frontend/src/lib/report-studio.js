@@ -200,7 +200,8 @@ export function orgSpecIssue(block) {
   const now = scopeOf(block)
   const name = block.title || block.id || '이 블록'
   if (spec.mode === 'company' && now.length && !(['list', 'explist', 'chart'].includes(block.kind) || scopeNeeded(block))) return `'${name}'은 전사 범위입니다. 조직 선택을 모두 해제해 주세요.`
-  if (spec.mode === 'single' && now.length > 1) return `'${name}'은 조직을 1개만 선택할 수 있습니다. ${now.length}개 중 1개만 남겨 주세요.`
+  if (spec.mode === 'single' && now.length !== 1) return now.length ? `'${name}'은 조직을 1개만 선택할 수 있습니다. ${now.length}개 중 1개만 남겨 주세요.` : `'${name}'은 조직을 1개 선택해 주세요.`
+  if (Number.isInteger(spec.min_count) && now.length < spec.min_count) return `'${name}'은 조직을 최소 ${spec.min_count}개 선택해 주세요.`
   if (Number.isInteger(spec.max_count) && now.length > spec.max_count) return `'${name}'은 최대 ${spec.max_count}개까지 선택할 수 있습니다. ${now.length - spec.max_count}개를 빼 주세요.`
   return null
 }
