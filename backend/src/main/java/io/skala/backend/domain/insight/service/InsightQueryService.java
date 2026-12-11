@@ -30,7 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 전사 소명 인사이트 조회(경영기획팀만). 신호·근거·추이는 분석 작업이 저장한 값을 그대로 읽는다 — 이 서비스는 숫자를 계산하지 않는다.
- * 신호가 없으면 빈 목록을 돌려준다. 설계: docs/development/insight-pipeline.md
+ * 신호가 없으면 빈 목록을 돌려준다.
  */
 @Service
 @RequiredArgsConstructor

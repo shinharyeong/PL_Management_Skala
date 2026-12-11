@@ -4,7 +4,7 @@ import { REASON_BY_NAME } from '../format.js'
  * 화면이 쓰는 데이터는 모두 여기서 고른 source 를 거친다(계약은 types.js 의 InsightSource).
  * 실제 API(backend /api/v1/insight)만 쓴다.
  */
-const BASE = '/api/v1/insight'   // backend InsightController (docs/development/insight-pipeline.md 6.1)
+const BASE = '/api/v1/insight'   // backend InsightController
 
 /** 앱의 인증 요청(store.api)으로 부른다. 스토어는 부를 때 불러와 단위 테스트에서 앱 스토어를 미리 읽지 않는다. */
 async function get(path) {

@@ -5,7 +5,6 @@
 2) 이전 추적 건과 새 주장마다 같은 조직·항목의 소명을 임베딩 코사인으로 Top-K 후보로 좁히고, 원문을 읽는 compare 로 같은 건인지 확인한다.
 3) 수치는 코드가 버전 고정 조회(master_source → financial_value)로 읽어 월별 차이·누계·상태를 계산한다. LLM 이 SQL 을 만들지 않는다.
 4) 설명은 검증된 인용·수치로만 쓰고, 검증에 실패하면 코드 문장으로 대신한다.
-설계: docs/development/insight-pipeline.md 9절
 """
 from __future__ import annotations
 

@@ -1,7 +1,6 @@
 """프로젝트 경로를 검증하고 입력 파일 목록을 조회한다.
 
 설정 파일과 경로 정보만 읽으며 원본 내용이나 디렉토리를 변경하지 않는다.
-함수별 사용 관계는 docs/development/function-reference.md에서 관리한다.
 """
 
 import tomllib

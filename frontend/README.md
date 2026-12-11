@@ -3,12 +3,10 @@
 Vue 3 · Vite · Vue Router · Pinia · PrimeVue 기반의 실제 API 연결 화면입니다. `/`와 `/prototype.html` 모두 동일한 연결본을 엽니다. 폴더 이름은 `src/app`이지만 실제 화면은 `App.vue`와 `Live*` 컴포넌트·`live-store.js`입니다. 예시 데이터로 돌던 옛 데모 파일과 `check:prototype`은 2026-12-01에 삭제했습니다.
 
 두 HTML 진입점 모두 `src/app/main.js`를 직접 엽니다. 실행되지 않던 과거 앱(`src/App.vue`·`src/main.js`·`src/router/`·`src/views/`와
-그 앱에서만 쓰던 `src/components/`·`src/lib/` 파일)은 삭제했습니다. 필요하면 git 이력에서 복원하고, 연결 전에는
-[현재 API 계약과 함수 명세](../docs/development/frontend-issue-contract.md)를 확인하세요.
+그 앱에서만 쓰던 `src/components/`·`src/lib/` 파일)은 삭제했습니다. 필요하면 git 이력에서 복원합니다.
 
 UI 의존성은 PrimeVue `4.5.5`, Aura를 제공하는 `@primeuix/themes` `2.0.3`, PrimeIcons
 `7.0.0`, Chart.js `4.6.2`로 고정했습니다. 네 패키지의 라이선스는 MIT입니다.
-테마·입력 이벤트·표·차트의 유지보수 기준은 [PrimeVue 전환 문서](../docs/development/frontend-primevue.md)를 따릅니다.
 
 ## 실행
 
@@ -38,13 +36,12 @@ npm run dev -- --host 127.0.0.1
 - 업무 금액 계산은 decimal 문자열/BigInt로 처리하며 차이율·금액 조건의 경계는 `>=`입니다. 차트 좌표만 근삿값을 쓰고 표·툴팁은 서버 금액 문자열을 보존합니다. 홈 올해 값은 누계가 아닌 실적+추정의 연간 전망입니다.
 - 평면 목록은 DataTable, 월간 대·중·소 분류는 TreeTable, 확인은 Dialog, 처리 안내는 Toast로 제공합니다. 좁은 화면에서는 툴바가 줄바꿈되고 넓은 표는 개별 가로 스크롤됩니다.
 - 아카이브에서 버전을 누르면 그 버전의 제출 원본(`.xlsx`/`.xlsb`)을 시트 그대로 보여 줍니다(`SubmissionWorkbookViewer.vue`). 이전 승인본 대비 바뀐 **답안지 칸**(검토 목록 `answerCell`)은 빨간색으로, 마우스를 올리면 변경 전·후 값·소명 사유·근거 원천 칸을 보여 주고, 세부 시트의 원천 칸은 근거로 점선 표시합니다. 칸 숫자는 엑셀 표시 형식(쉼표·△ 음수·'-' 0)대로, 숨긴 행·열·열 너비·병합도 원본을 따르며, 말풍선 금액은 그 시트 단위(양식 기준 답안지 억원·세부 천원)로 보여 줍니다. 답안지·매출 세부·OpEx 세부는 `[계획] [실적·추정]`으로 나눠 기간 머리글부터 보여 주고(답안지 계층 열은 '항목' 한 열로 합침), 열면 첫 바뀐 칸으로 이동합니다. 칸 색·글꼴은 SheetJS 무료판이 읽지 않아 표시하지 않습니다. 조직별 버전·월별/연간 취합본(서버 master) 행은 접힌 채로 보이고, 눌러야 그 아래에 엑셀이 펼쳐지며 다시 누르면 접힙니다(취합본은 바뀐 칸 표시 없이 같은 보기, 연간은 계획만 있어 구분 버튼 없음). 화면 문구는 'master' 대신 '취합본'을 씁니다. 빨간 칸은 Gap 검토에서 '승인됨'까지 간 항목(최신 소명 수락, verdict ACCEPTED)만이며 검토 필요·회신 대기 항목은 칠하지 않습니다. 조직별 버전 이력에는 승인 완료(APPROVED)된 제출본만 보이고, 검토 대기·반려·재제출 요청 버전은 아카이브에 나오지 않습니다. 엑셀은 SheetJS(`xlsx` 0.20.3, 공식 배포처 cdn.sheetjs.com)로 읽고 이 화면을 열 때만 불러옵니다.
-- `.xlsx`/`.xlsb` 업로드와 요청별 파일명 안내를 제공합니다. 문구 편집은 [COPY-EDITING.md](COPY-EDITING.md)를 참고하세요.
+- `.xlsx`/`.xlsb` 업로드와 요청별 파일명 안내를 제공합니다.
 - 보고서 메뉴는 `LiveReportPanel.vue`와 실제 보고서 API를 사용합니다. PDF/직접 작성/저장 틀 선택 → 구성 확인 → 기간·지표 → 승인 소명 분류 → 데이터 채우기·AI 편집 확인·버전 저장·내보내기를 연결했습니다. 병합 표는 ColumnGroup과 셀 속성, 차트는 Chart.js로 표시합니다.
 
 백엔드/프론트의 같은 계약을 함께 반영해야 합니다. PDF 분석·AI 조회에는 백엔드와 AI 서비스가
 필요합니다. XLSX는 서버 내보내기, PNG는 결과 텍스트를 그린 이미지, PDF는 브라우저 인쇄
-저장입니다. 원본 PDF의 임의 레이아웃 재현과 미연결 업무 API는
-[API 연결·남은 범위](../docs/development/api-integration.md)에서 구분합니다.
+저장입니다.
 
 PDF 파일 한도는 30MiB입니다. 배포 프록시의 `nginx.conf`는 multipart 부가 데이터를 포함한
 요청 한도를 31MiB로 두어 백엔드의 `max-request-size: 31MB`와 맞춥니다. 파일 한도를 바꾸면
@@ -59,13 +56,12 @@ npm test
 
 2026-11-24 PrimeVue 전환 검증에서 프론트 테스트 58개와 Vite 빌드가 통과했습니다.
 브라우저 확인은 진행 중이며, 실제 백엔드가 실행되지 않은 상태이므로 로그인부터
-업로드·승인·AI·다운로드까지의 서버 연동 완료를 뜻하지 않습니다. 검사 범위와 한계는
-[전환 검증 기록](../docs/development/frontend-primevue.md#검증과-남은-확인)을 참고하세요.
+업로드·승인·AI·다운로드까지의 서버 연동 완료를 뜻하지 않습니다.
 
-사용자 파일·DB 백업·비밀번호·토큰·실행 결과는 저장소에 포함하지 않습니다. `scripts/load-business-unit-dataset.py` 등은 별도 로컬 더미 DB 검증용이며 서비스 실행에 필요하지 않습니다. 로컬 테스트 계정은 [로컬 환경 문서](../docs/development/local-environment.md)를 참고하세요.
+사용자 파일·DB 백업·비밀번호·토큰·실행 결과는 저장소에 포함하지 않습니다. `scripts/load-business-unit-dataset.py` 등은 별도 로컬 더미 DB 검증용이며 서비스 실행에 필요하지 않습니다.
 
 ## 월간 검토 화면 통합
 
 기존 서비스 화면 디자인을 유지하면서 최신 보고서·업로드 API 계약을 사용합니다. 계산기는 전체/검토중/소명 중/제외됨/승인됨 필터와 사용자 입력 Gap 조건을 제공합니다. 대 분류 접기, 항목 셀 전체 선택, 오른쪽 경계를 고정한 열 너비 조절을 지원합니다. 버전별 소명 이력과 담당자 메모를 나란히 표시합니다.
 
-새로고침 로그인 유지는 [SESSION-PERSISTENCE.md](./SESSION-PERSISTENCE.md), 로컬 문구 편집은 [COPY-EDITING.md](./COPY-EDITING.md)를 참고하세요. 월간 추가 발송은 `POST /api/v1/submission-requests/{requestId}/targets` 백엔드가 필요하며 현재 develop 백엔드에는 없습니다.
+월간 추가 발송은 `POST /api/v1/submission-requests/{requestId}/targets` 백엔드가 필요하며 현재 develop 백엔드에는 없습니다.

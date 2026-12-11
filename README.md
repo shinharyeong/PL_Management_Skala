@@ -91,7 +91,7 @@
 | | 엑셀 업로드·검증 결과 확인 | `#/org-upload` | `POST /api/v1/submission-requests/{id}/submissions`, `GET /api/v1/submissions/{id}/diagnostics` |
 | | 소명 작성·첨부·최종 제출 | `#/org-explanation` | `PUT /api/v1/review-items/{id}/answer`, `POST /api/v1/submissions/{id}/submit` |
 | | 제출 이력 | `#/org-history` | `GET /api/v1/submissions` |
-| **경영진** | 손익·조직 비교·수락 소명 조회 | `/pl-agent/` | 조회 전용 API만 허용. 승인·발송·수정은 403 ([설계](docs/development/executive-pl-agent.md)) |
+| **경영진** | 손익·조직 비교·수락 소명 조회 | `/pl-agent/` | 조회 전용 API만 허용. 승인·발송·수정은 403 |
 
 </details>
 
@@ -157,7 +157,7 @@
 | [`goal-agent/`](goal-agent/) | P&L Agent(경영진·기획팀용 손익 관제와 대화) | FastAPI, LangGraph, Python 3.12 |
 | [`k8s/`](k8s/) | EKS 배포 매니페스트(kustomize), 모니터링 | Kubernetes, Prometheus, Grafana |
 | [`scripts/`](scripts/) | 로컬 실행·smoke·시연 데이터 적재·검증 | Bash, Python |
-| [`docs/`](docs/) | PRD, API 명세, ERD, 인프라, 개발 문서 | |
+| [`docs/`](docs/) | 서비스 공통 문서: PRD, API 명세, ERD, 인프라, 로컬 환경. 서비스별 문서는 각 폴더의 `docs/` | |
 
 ## 기술 스택
 
@@ -215,7 +215,7 @@ flowchart LR
 ```
 
 - AWS 인증은 GitHub OIDC이고 캠퍼스 네트워크에서만 허용돼서, 배포는 캠퍼스 PC의 self-hosted runner에서 돕니다. 배포 시 runner PC가 켜져 있어야 합니다.
-- 공용 반영 확인 절차: [배포 확인](docs/development/production-release.md) · 수동 배포·되돌리기·처음 한 번 만드는 리소스: [인프라 구성](docs/infrastructure.md)
+- 수동 배포·되돌리기·처음 한 번 만드는 리소스: [인프라 구성](docs/infrastructure.md)
 - 모니터링: <https://p1-2.skala-ai.com/grafana/> (로그인 필요)
 
 </details>
@@ -243,7 +243,7 @@ flowchart LR
 
 ## 로컬 실행
 
-Docker Desktop과 저장소 루트의 로컬 `.env`를 준비한 뒤 실행합니다. 필수 변수·포트·DB 볼륨은 [로컬 실행 환경](docs/development/local-environment.md)을 따릅니다.
+Docker Desktop과 저장소 루트의 로컬 `.env`를 준비한 뒤 실행합니다. 필수 변수는 [`.env.example`](.env.example)을 따릅니다.
 
 ```bash
 bash scripts/dev-up.sh            # http://127.0.0.1:5173 (P&L Agent: /pl-agent/)
@@ -263,9 +263,7 @@ bash scripts/dev-down.sh          # DB 볼륨은 보존
 
 ## 문서
 
-- [문서 목록](docs/README.md) — PRD·인프라·ERD·API 명세·개발 문서
-- [경영진 역할과 P&L Agent](docs/development/executive-pl-agent.md) · [소명 인사이트 파이프라인](docs/development/insight-pipeline.md) · [플랫폼 도움말](docs/development/platform-helper.md)
-- [AI Agent 통합 골든셋과 평가 기준](docs/development/ai-agent-golden-set.md)
+- [문서 목록](docs/README.md) — PRD·인프라·ERD·API 명세
 - [협업 규칙](CONTRIBUTING.md) — 브랜치 전략, 커밋·이슈·PR 규칙. 입력 데이터, 실행 결과, `.env` 등 비밀 정보는 커밋하지 않습니다.
 
 ## 용어 사전

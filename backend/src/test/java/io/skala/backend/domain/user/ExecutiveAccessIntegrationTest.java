@@ -23,7 +23,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 /**
  * 경영진(EXECUTIVE): P&L Agent가 쓰는 조회 API만 열리고, 기획 전용·쓰기 API는 계속 403인지 검증한다.
- * 조직 담당자 권한이 넓어지지 않았는지도 함께 본다. 설계: docs/development/executive-pl-agent.md 3.3
+ * 조직 담당자 권한이 넓어지지 않았는지도 함께 본다.
  */
 @AutoConfigureMockMvc
 @EnabledIfEnvironmentVariable(named = "TEST_DB_URL", matches = ".+")
