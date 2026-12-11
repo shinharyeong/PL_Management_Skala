@@ -356,6 +356,11 @@ def verification_view(claim: dict, rows: list[dict], status: str, balance: dict,
     reached = [r for r in rows if r["state"] == "CONFIRMED" and (not check_month or r["month"] <= check_month)]
     month = reached[-1]["month"] if reached else None
     target_row = by.get(target) if target else None
+    check_row = by.get(check_month)
+    if check_month and (not check_row or check_row["state"] != "CONFIRMED"):
+        waiting = check_row["state"] == "UNCONFIRMED" if check_row else status == "WAITING"
+        state = "WAITING" if waiting else "NEED_BASIS"
+        return {**out, "state": state, "month": check_month, "valueWon": None}
     if balance.get("remainingGapWon") is not None:
         return {**out, "state": "VALUE", "month": month, "valueWon": balance["remainingGapWon"]}
     if target_row and target_row["state"] == "UNCONFIRMED":
@@ -528,6 +533,7 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
         out = []
         for s, r in zip(scored, res):
             out.append({"explanationId": s["e"]["id"], "similarity": s["sim"], "result": r.get("result"), "verified": r.get("verified"),
+                        "modelResult": r.get("modelResult"), "validationChanged": r.get("validationChanged"),
                         "quote": r.get("quoteB") or None, "quoteA": r.get("quoteA") or None,
                         "commonCause": r.get("commonCause") or "", "reason": r.get("reason") or "",
                         "missingInfo": r.get("missingInfo") or "", "issues": r.get("issues") or [],

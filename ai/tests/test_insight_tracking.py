@@ -79,6 +79,11 @@ def test_대상_월_미확정이면_확인_대기():
     t = out["tracks"][0]
     assert t["trackKey"] == "claim:11" and t["status"] == "WAITING"
     assert t["months"][1]["state"] == "UNCONFIRMED" and t["months"][1]["estimate"] == str(108 * E)   # 추정은 참고로만
+    assert t["verification"]["state"] == "WAITING"
+    assert t["verification"]["valueWon"] is None
+    assert t["verification"]["month"] == "2026-10"
+    # 이전 확정월의 참고 잔여는 balance에서 보존하며 대상월 검증값으로 표시하지 않는다.
+    assert t["balance"]["remainingGapWon"] == str(10 * E)
 
 
 def test_다음_마감에서_같은_건을_이어_확인하고_후속_회신을_연결한다():

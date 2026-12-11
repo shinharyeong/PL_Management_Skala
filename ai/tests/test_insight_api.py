@@ -50,9 +50,18 @@ def test_compare_downgrades_unverified_same_to_unsure(monkeypatch):
                                                                  "reason": "같은 원인인지는 판단할 수 없습니다."}))
     r = client.post("/v1/insight/compare", json={"pairs": [{"a": A, "b": B}]}).json()["results"][0]
     assert r["result"] == "unsure" and r["verified"] is False and r["aId"] == "1" and r["bId"] == "2"
+    assert r["modelResult"] == "same" and r["validationChanged"] is True
     monkeypatch.setattr(llm, "ask_json", lambda *a, **k: _reply({"result": "same", "commonCause": "OTT 결합 프로모션", "quoteA": "OTT 결합 프로모션", "quoteB": "OTT 결합상품", "reason": "둘 다 같은 프로모션"}))
     ok = client.post("/v1/insight/compare", json={"pairs": [{"a": A, "b": B}]}).json()["results"][0]
     assert ok["result"] == "same" and ok["verified"] is True
+    assert ok["modelResult"] == "same" and ok["validationChanged"] is False
+
+
+def test_model_uncertainty_is_not_reported_as_a_validation_downgrade(monkeypatch):
+    monkeypatch.setattr(llm, "ask_json", lambda *a, **k: _reply({"result": "unsure", "reason": "매출 반영 여부가 원문에 없음", "missingInfo": "회계 반영 근거"}))
+    out = client.post("/v1/insight/compare", json={"pairs": [{"a": A, "b": B}]}).json()["results"][0]
+    assert out["modelResult"] == out["result"] == "unsure"
+    assert out["verified"] is True and out["validationChanged"] is False
 
 
 def test_explain_uses_ai_text_only_when_it_cites_known_evidence_without_speculation(monkeypatch):

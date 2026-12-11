@@ -25,7 +25,7 @@ GPT-5·o 계열은 기존 `max_completion_tokens`·`AI_REASONING_EFFORT`를 전�
 
 설정 우선순위는 `ai/.env` → 셸 환경변수 → 기본값입니다. 실제 비밀값은 저장소나 로그에 남기지 않습니다.
 
-`.env.example`과 배포 매니페스트는 `OPENAI_MODEL=gpt-6.2-astra`,
+`.env.example`과 배포 매니페스트는 `OPENAI_MODEL=gpt-6.2-sol`,
 `OPENAI_REASONING_EFFORT=low`를 사용합니다. 보고서 이미지 판독도 같은 모델을 사용합니다.
 GPT-6의 출력 상한과 사용량에는 추론 토큰이 포함됩니다. 제공자가 출력 한도로
 미완료 처리한 결과는 `ModelOutputLimitError`로 거부합니다.
@@ -36,7 +36,7 @@ Astra 호출의 기본 추론 수준은 `low`입니다. 소명 문장 유사도 
 
 | 설정 | 기본값 | 의미 |
 |---|---|---|
-| `OPENAI_MODEL` | `gpt-6.2-astra` | 공통 생성 모델 |
+| `OPENAI_MODEL` | `gpt-6.2-sol` | 공통 생성 모델 |
 | `AI_VLM_MODEL` | `OPENAI_MODEL`과 동일 | 보고서 이미지 판독 모델 |
 | `OPENAI_REASONING_EFFORT` | `low` | GPT-6 Responses 추론 수준 |
 | `AI_REASONING_EFFORT` | `none` | GPT-5·o 계열 Chat Completions의 기존 추론 수준 |
@@ -52,7 +52,7 @@ Astra 호출의 기본 추론 수준은 `low`입니다. 소명 문장 유사도 
 
 ## 검증
 
-AI Agent 골든셋 점수와 보고서 PDF 구조 읽기 정확도는 [테스트 결과](../docs/test-results.md)에 있습니다. 골든셋 데이터는 `tests/golden/`입니다.
+AI Agent 평가 결과와 실행 코드는 [평가 폴더](../evaluation/agents/README.md)에 있습니다. 서비스 단위 테스트의 입력 자료는 `tests/golden/`입니다.
 
 외부 패키지·실제 DB·모델 호출 없이 회귀 검증하려면 저장소 루트에서 `python3 -B ai/tests/test_stateless_runtime.py`를 실행합니다. 전체 pytest는 외부 패키지와 PostgreSQL이 필요하며 기존 fixture가 임시 서버·파일을 만들 수 있으므로 생성이 승인된 환경에서만 실행합니다.
 

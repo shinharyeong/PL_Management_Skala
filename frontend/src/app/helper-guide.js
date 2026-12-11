@@ -23,6 +23,9 @@ export const DESTINATIONS = [
   { id: 'home-drivers', page: 'home', place: '손익 변동 원인', aliases: ['변동원인'], target: { text: '손익 변동 원인', tags: 'h2' } },
   { id: 'monthly-progress', page: 'monthly', place: '조직별 진행 현황', aliases: ['월간진행현황', '월간조직별'], target: { text: '조직별 진행 현황', tags: 'h2' } },
   { id: 'monthly-request', page: 'monthly-request', place: '월간 시트 요청 작성', aliases: ['월간시트요청', '월간요청', '시트요청'], how: { steps: ['월간 시트 요청 작성 화면에서 요청 대상 조직과 회신 기한을 정해 요청을 보내요.'], also: [] }, target: null },
+  { id: 'submission-approval', page: 'monthly', place: '제출본 승인', aliases: ['제출본승인', '제출승인'], how: { steps: ['월간 시트 관리에서 조직을 펼쳐 제출본을 확인합니다.', '선택한 검토·소명을 완료한 뒤 제출본 승인을 누릅니다.'], also: ['monthly-progress'], guideOnly: true }, target: null },
+  { id: 'org-upload', page: 'monthly', place: '조직 담당자 파일 업로드', aliases: ['엑셀파일업로드', '엑셀업로드', '파일업로드'], how: { steps: ['조직 담당자의 요청함에서 제출 요청을 엽니다.', '파일을 선택하고 검증을 시작한 뒤 필요한 소명을 작성해 제출합니다.'], also: ['monthly-progress'], guideOnly: true }, note: '조직 담당자용 절차입니다. 경영기획팀은 조직별 진행 현황에서 제출 여부를 확인합니다.', target: null },
+  { id: 'org-explanation', page: 'monthly', place: '조직 담당자 소명 회신', aliases: ['보완소명회신', '보완소명에회신', '조직담당자소명회신', '재소명회신'], how: { steps: ['조직 담당자의 요청함에서 소명 요청을 엽니다.', '요청 항목의 소명을 작성한 뒤 소명 회신을 보냅니다.'], also: ['monthly-progress'], guideOnly: true }, note: '조직 담당자용 절차입니다. 경영기획팀은 조직별 진행 현황에서 회신을 확인합니다.', target: null },
   { id: 'annual-progress', page: 'annual', place: '조직별 진행 현황', aliases: ['연간계획제출현황', '연간제출현황', '연간진행현황', '연간조직별'], target: { text: '조직별 진행 현황', tags: 'h2' } },
   { id: 'annual-request', page: 'annual-request', place: '연간 계획 요청 작성', aliases: ['연간계획요청', '연간요청'], how: { steps: ['연간 계획 요청 작성 화면에서 계획 연도, 요청 대상, 회신 기한, 메시지를 정해 보내요.'], also: [] }, target: null },
   { id: 'archive-search', page: 'organizations', place: '소명 위치 찾기', aliases: ['소명찾기', '소명찾는법', '소명검색', '소명위치찾기'], how: { steps: ['아카이브 화면에서 이 헬퍼에 ‘사업부 · 연월 · 항목 소명 어디 있어?’처럼 물어보세요.', '연도를 빼면 연도를 고르게 하고, 결과의 ‘소명 위치로 이동’을 누르면 승인본의 소명 행이 강조돼요.', '찾은 뒤 ‘그럼 5월은?’처럼 바뀐 조건만 말하면 같은 조건으로 다시 찾아요.'], also: [] }, target: { text: '조직 선택', tags: 'h2' } },
@@ -88,6 +91,35 @@ export function matchPage(text) {
     }
   }
   return best
+}
+
+/** 경영기획팀용 헬퍼의 위치·절차 안내를 한 곳에서 결정한다.
+ * 없는 기능은 연결하지 않으며 조직 담당자 절차는 설명만 제공한다.
+ * Args: question 원 질문, interpreted 선택 모델 해석, annual 연간 업무 여부.
+ * Returns: unavailable 안내 또는 등록된 destination/page, 없으면 null. 업무 변경 없음.
+ */
+export function resolveHelperNavigation(question, interpreted = {}, { annual = false } = {}) {
+  const text = String(question || ''), hint = `${interpreted.page || ''} ${(interpreted.keywords || []).join(' ')}`
+  if (/최근\s*본\s*셀/.test(`${text} ${hint}`)) {
+    return { kind: 'unavailable', text: '최근 본 셀은 현재 화면에서 제공되지 않습니다.' }
+  }
+  let dest = matchDestination(text) || matchDestination(hint)
+  if (!dest && /제출(?:본)?(?:을|은|의)?\s*승인/.test(text)) dest = DESTINATIONS.find(item => item.id === 'submission-approval')
+  if (!dest && /(보완\s*소명|재소명).*회신/.test(text) && (asksHow(text) || /어디|위치/.test(text))) dest = DESTINATIONS.find(item => item.id === 'org-explanation')
+  if (!dest && /(엑셀|파일).*(올리|올려|업로드)/.test(text) && asksHow(text)) {
+    dest = DESTINATIONS.find(item => item.id === 'org-upload')
+  }
+  const annualApproval = /월간/.test(`${text} ${hint}`) ? false : /연간/.test(`${text} ${hint}`) || annual
+  if (dest?.id === 'submission-approval' && annualApproval) {
+    dest = { ...dest, page: 'annual', how: { ...dest.how,
+      steps: ['연간 계획 관리에서 조직을 펼쳐 제출본을 확인합니다.', '제출본 승인을 누릅니다.'], also: ['annual-progress'] } }
+  }
+  if (dest?.how?.guideOnly && dest.id.startsWith('org-') && annualApproval) {
+    dest = { ...dest, page: 'annual', how: { ...dest.how, also: ['annual-progress'] } }
+  }
+  if (dest) return { kind: 'destination', dest }
+  const page = matchPage(text) || matchPage(interpreted.page || '')
+  return page ? { kind: 'page', page } : null
 }
 
 const ORG_SUFFIX = /(사업부|부문|부서|팀)$/
@@ -202,7 +234,7 @@ export function needsInterpretation(text, organizations = []) {
 
 /** 사용법·절차를 묻는 말인지('~하려면', '어떻게', '방법'). */
 export function asksHow(text) {
-  return /(하려면|하는\s*법|하는\s*방법|방법|어떻게|절차|해야|하나요|할\s*수)/.test(String(text ?? ''))
+  return /(하려면|하는\s*법|하는\s*방법|방법|어떻게|절차|순서|해야|하나요|할\s*수)/.test(String(text ?? ''))
 }
 
 /** 질문이 수치나 반영 여부를 묻는지 분류한다.

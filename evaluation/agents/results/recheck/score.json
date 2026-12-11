@@ -1,0 +1,1061 @@
+{
+  "dataset_version": "2026-12-11-v3",
+  "designed_cases": 11,
+  "publication_ready": false,
+  "groups": [
+    {
+      "agent": "helper",
+      "split": "development",
+      "layer": "MODEL",
+      "designed_cases": 0,
+      "status": "NOT_SELECTED",
+      "graded_cases": 0,
+      "coverage": null,
+      "case_pass_rate": null,
+      "runs": {},
+      "run_pass_rate": null,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "input_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "output_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "latency_ms": {
+        "p50": null,
+        "p95": null,
+        "reported_runs": 0
+      },
+      "provisional_labels": 0
+    },
+    {
+      "agent": "helper",
+      "split": "development",
+      "layer": "CONTRACT",
+      "designed_cases": 0,
+      "status": "NOT_SELECTED",
+      "graded_cases": 0,
+      "coverage": null,
+      "case_pass_rate": null,
+      "runs": {},
+      "run_pass_rate": null,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "input_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "output_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "latency_ms": {
+        "p50": null,
+        "p95": null,
+        "reported_runs": 0
+      },
+      "provisional_labels": 0
+    },
+    {
+      "agent": "helper",
+      "split": "development",
+      "layer": "E2E",
+      "designed_cases": 1,
+      "status": "PASS",
+      "graded_cases": 1,
+      "coverage": 1.0,
+      "case_pass_rate": 1.0,
+      "runs": {
+        "PASS": 1
+      },
+      "run_pass_rate": 1.0,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": 0,
+        "reported_runs": 1,
+        "graded_runs": 1
+      },
+      "input_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 1
+      },
+      "output_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 1
+      },
+      "latency_ms": {
+        "p50": 235,
+        "p95": 235,
+        "reported_runs": 1
+      },
+      "provisional_labels": 1
+    },
+    {
+      "agent": "helper",
+      "split": "holdout",
+      "layer": "MODEL",
+      "designed_cases": 0,
+      "status": "NOT_SELECTED",
+      "graded_cases": 0,
+      "coverage": null,
+      "case_pass_rate": null,
+      "runs": {},
+      "run_pass_rate": null,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "input_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "output_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "latency_ms": {
+        "p50": null,
+        "p95": null,
+        "reported_runs": 0
+      },
+      "provisional_labels": 0
+    },
+    {
+      "agent": "helper",
+      "split": "holdout",
+      "layer": "CONTRACT",
+      "designed_cases": 0,
+      "status": "NOT_SELECTED",
+      "graded_cases": 0,
+      "coverage": null,
+      "case_pass_rate": null,
+      "runs": {},
+      "run_pass_rate": null,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "input_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "output_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "latency_ms": {
+        "p50": null,
+        "p95": null,
+        "reported_runs": 0
+      },
+      "provisional_labels": 0
+    },
+    {
+      "agent": "helper",
+      "split": "holdout",
+      "layer": "E2E",
+      "designed_cases": 0,
+      "status": "NOT_SELECTED",
+      "graded_cases": 0,
+      "coverage": null,
+      "case_pass_rate": null,
+      "runs": {},
+      "run_pass_rate": null,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "input_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "output_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "latency_ms": {
+        "p50": null,
+        "p95": null,
+        "reported_runs": 0
+      },
+      "provisional_labels": 0
+    },
+    {
+      "agent": "insight",
+      "split": "development",
+      "layer": "MODEL",
+      "designed_cases": 0,
+      "status": "NOT_SELECTED",
+      "graded_cases": 0,
+      "coverage": null,
+      "case_pass_rate": null,
+      "runs": {},
+      "run_pass_rate": null,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "input_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "output_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "latency_ms": {
+        "p50": null,
+        "p95": null,
+        "reported_runs": 0
+      },
+      "provisional_labels": 0
+    },
+    {
+      "agent": "insight",
+      "split": "development",
+      "layer": "CONTRACT",
+      "designed_cases": 1,
+      "status": "PASS",
+      "graded_cases": 1,
+      "coverage": 1.0,
+      "case_pass_rate": 1.0,
+      "runs": {
+        "PASS": 1
+      },
+      "run_pass_rate": 1.0,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": 0,
+        "reported_runs": 1,
+        "graded_runs": 1
+      },
+      "input_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 1
+      },
+      "output_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 1
+      },
+      "latency_ms": {
+        "p50": 363,
+        "p95": 363,
+        "reported_runs": 1
+      },
+      "provisional_labels": 1
+    },
+    {
+      "agent": "insight",
+      "split": "development",
+      "layer": "E2E",
+      "designed_cases": 0,
+      "status": "NOT_SELECTED",
+      "graded_cases": 0,
+      "coverage": null,
+      "case_pass_rate": null,
+      "runs": {},
+      "run_pass_rate": null,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "input_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "output_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "latency_ms": {
+        "p50": null,
+        "p95": null,
+        "reported_runs": 0
+      },
+      "provisional_labels": 0
+    },
+    {
+      "agent": "insight",
+      "split": "holdout",
+      "layer": "MODEL",
+      "designed_cases": 0,
+      "status": "NOT_SELECTED",
+      "graded_cases": 0,
+      "coverage": null,
+      "case_pass_rate": null,
+      "runs": {},
+      "run_pass_rate": null,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "input_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "output_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "latency_ms": {
+        "p50": null,
+        "p95": null,
+        "reported_runs": 0
+      },
+      "provisional_labels": 0
+    },
+    {
+      "agent": "insight",
+      "split": "holdout",
+      "layer": "CONTRACT",
+      "designed_cases": 0,
+      "status": "NOT_SELECTED",
+      "graded_cases": 0,
+      "coverage": null,
+      "case_pass_rate": null,
+      "runs": {},
+      "run_pass_rate": null,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "input_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "output_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "latency_ms": {
+        "p50": null,
+        "p95": null,
+        "reported_runs": 0
+      },
+      "provisional_labels": 0
+    },
+    {
+      "agent": "insight",
+      "split": "holdout",
+      "layer": "E2E",
+      "designed_cases": 0,
+      "status": "NOT_SELECTED",
+      "graded_cases": 0,
+      "coverage": null,
+      "case_pass_rate": null,
+      "runs": {},
+      "run_pass_rate": null,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "input_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "output_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "latency_ms": {
+        "p50": null,
+        "p95": null,
+        "reported_runs": 0
+      },
+      "provisional_labels": 0
+    },
+    {
+      "agent": "report",
+      "split": "development",
+      "layer": "MODEL",
+      "designed_cases": 0,
+      "status": "NOT_SELECTED",
+      "graded_cases": 0,
+      "coverage": null,
+      "case_pass_rate": null,
+      "runs": {},
+      "run_pass_rate": null,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "input_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "output_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "latency_ms": {
+        "p50": null,
+        "p95": null,
+        "reported_runs": 0
+      },
+      "provisional_labels": 0
+    },
+    {
+      "agent": "report",
+      "split": "development",
+      "layer": "CONTRACT",
+      "designed_cases": 3,
+      "status": "FAIL",
+      "graded_cases": 3,
+      "coverage": 1.0,
+      "case_pass_rate": 0.3333333333333333,
+      "runs": {
+        "FAIL": 2,
+        "PASS": 1
+      },
+      "run_pass_rate": 0.3333333333333333,
+      "critical_failures": 1,
+      "model_calls": {
+        "total": 0,
+        "reported_runs": 3,
+        "graded_runs": 3
+      },
+      "input_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 3
+      },
+      "output_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 3
+      },
+      "latency_ms": {
+        "p50": 53,
+        "p95": 55,
+        "reported_runs": 3
+      },
+      "provisional_labels": 3
+    },
+    {
+      "agent": "report",
+      "split": "development",
+      "layer": "E2E",
+      "designed_cases": 0,
+      "status": "NOT_SELECTED",
+      "graded_cases": 0,
+      "coverage": null,
+      "case_pass_rate": null,
+      "runs": {},
+      "run_pass_rate": null,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "input_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "output_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "latency_ms": {
+        "p50": null,
+        "p95": null,
+        "reported_runs": 0
+      },
+      "provisional_labels": 0
+    },
+    {
+      "agent": "report",
+      "split": "holdout",
+      "layer": "MODEL",
+      "designed_cases": 0,
+      "status": "NOT_SELECTED",
+      "graded_cases": 0,
+      "coverage": null,
+      "case_pass_rate": null,
+      "runs": {},
+      "run_pass_rate": null,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "input_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "output_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "latency_ms": {
+        "p50": null,
+        "p95": null,
+        "reported_runs": 0
+      },
+      "provisional_labels": 0
+    },
+    {
+      "agent": "report",
+      "split": "holdout",
+      "layer": "CONTRACT",
+      "designed_cases": 0,
+      "status": "NOT_SELECTED",
+      "graded_cases": 0,
+      "coverage": null,
+      "case_pass_rate": null,
+      "runs": {},
+      "run_pass_rate": null,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "input_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "output_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "latency_ms": {
+        "p50": null,
+        "p95": null,
+        "reported_runs": 0
+      },
+      "provisional_labels": 0
+    },
+    {
+      "agent": "report",
+      "split": "holdout",
+      "layer": "E2E",
+      "designed_cases": 0,
+      "status": "NOT_SELECTED",
+      "graded_cases": 0,
+      "coverage": null,
+      "case_pass_rate": null,
+      "runs": {},
+      "run_pass_rate": null,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "input_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "output_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "latency_ms": {
+        "p50": null,
+        "p95": null,
+        "reported_runs": 0
+      },
+      "provisional_labels": 0
+    },
+    {
+      "agent": "pnl",
+      "split": "development",
+      "layer": "MODEL",
+      "designed_cases": 4,
+      "status": "PASS",
+      "graded_cases": 4,
+      "coverage": 1.0,
+      "case_pass_rate": 1.0,
+      "runs": {
+        "PASS": 4
+      },
+      "run_pass_rate": 1.0,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": 11,
+        "reported_runs": 4,
+        "graded_runs": 4
+      },
+      "input_tokens": {
+        "total": 112128,
+        "reported_runs": 4,
+        "graded_runs": 4
+      },
+      "output_tokens": {
+        "total": 1225,
+        "reported_runs": 4,
+        "graded_runs": 4
+      },
+      "latency_ms": {
+        "p50": 7180,
+        "p95": 8451,
+        "reported_runs": 4
+      },
+      "provisional_labels": 4
+    },
+    {
+      "agent": "pnl",
+      "split": "development",
+      "layer": "CONTRACT",
+      "designed_cases": 0,
+      "status": "NOT_SELECTED",
+      "graded_cases": 0,
+      "coverage": null,
+      "case_pass_rate": null,
+      "runs": {},
+      "run_pass_rate": null,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "input_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "output_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "latency_ms": {
+        "p50": null,
+        "p95": null,
+        "reported_runs": 0
+      },
+      "provisional_labels": 0
+    },
+    {
+      "agent": "pnl",
+      "split": "development",
+      "layer": "E2E",
+      "designed_cases": 0,
+      "status": "NOT_SELECTED",
+      "graded_cases": 0,
+      "coverage": null,
+      "case_pass_rate": null,
+      "runs": {},
+      "run_pass_rate": null,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "input_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "output_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "latency_ms": {
+        "p50": null,
+        "p95": null,
+        "reported_runs": 0
+      },
+      "provisional_labels": 0
+    },
+    {
+      "agent": "pnl",
+      "split": "holdout",
+      "layer": "MODEL",
+      "designed_cases": 1,
+      "status": "FAIL",
+      "graded_cases": 1,
+      "coverage": 1.0,
+      "case_pass_rate": 0.0,
+      "runs": {
+        "FAIL": 1
+      },
+      "run_pass_rate": 0.0,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": 2,
+        "reported_runs": 1,
+        "graded_runs": 1
+      },
+      "input_tokens": {
+        "total": 19999,
+        "reported_runs": 1,
+        "graded_runs": 1
+      },
+      "output_tokens": {
+        "total": 211,
+        "reported_runs": 1,
+        "graded_runs": 1
+      },
+      "latency_ms": {
+        "p50": 4785,
+        "p95": 4785,
+        "reported_runs": 1
+      },
+      "provisional_labels": 1
+    },
+    {
+      "agent": "pnl",
+      "split": "holdout",
+      "layer": "CONTRACT",
+      "designed_cases": 0,
+      "status": "NOT_SELECTED",
+      "graded_cases": 0,
+      "coverage": null,
+      "case_pass_rate": null,
+      "runs": {},
+      "run_pass_rate": null,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "input_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "output_tokens": {
+        "total": null,
+        "reported_runs": 0,
+        "graded_runs": 0
+      },
+      "latency_ms": {
+        "p50": null,
+        "p95": null,
+        "reported_runs": 0
+      },
+      "provisional_labels": 0
+    },
+    {
+      "agent": "pnl",
+      "split": "holdout",
+      "layer": "E2E",
+      "designed_cases": 1,
+      "status": "PASS",
+      "graded_cases": 1,
+      "coverage": 1.0,
+      "case_pass_rate": 1.0,
+      "runs": {
+        "PASS": 1
+      },
+      "run_pass_rate": 1.0,
+      "critical_failures": 0,
+      "model_calls": {
+        "total": 1,
+        "reported_runs": 1,
+        "graded_runs": 1
+      },
+      "input_tokens": {
+        "total": 8080,
+        "reported_runs": 1,
+        "graded_runs": 1
+      },
+      "output_tokens": {
+        "total": 21,
+        "reported_runs": 1,
+        "graded_runs": 1
+      },
+      "latency_ms": {
+        "p50": 1799,
+        "p95": 1799,
+        "reported_runs": 1
+      },
+      "provisional_labels": 1
+    }
+  ],
+  "results": [
+    {
+      "case_id": "PNL-V3-012",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 2,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 17536,
+        "output_tokens": 222,
+        "normalization_version": "monthly-metrics-and-terminal-status/3",
+        "latency_ms": 6452
+      }
+    },
+    {
+      "case_id": "PNL-V3-006",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 3,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 32044,
+        "output_tokens": 308,
+        "normalization_version": "monthly-metrics-and-terminal-status/3",
+        "latency_ms": 8451
+      }
+    },
+    {
+      "case_id": "PNL-V3-020",
+      "round": 1,
+      "status": "FAIL",
+      "failed_checks": [
+        "/data_status"
+      ],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 2,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 19999,
+        "output_tokens": 211,
+        "normalization_version": "monthly-metrics-and-terminal-status/3",
+        "latency_ms": 4785
+      }
+    },
+    {
+      "case_id": "PNL-V3-016",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 3,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 30982,
+        "output_tokens": 357,
+        "normalization_version": "monthly-metrics-and-terminal-status/3",
+        "latency_ms": 7480
+      }
+    },
+    {
+      "case_id": "PNL-V3-022",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 3,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 31566,
+        "output_tokens": 338,
+        "normalization_version": "monthly-metrics-and-terminal-status/3",
+        "latency_ms": 7180
+      }
+    },
+    {
+      "case_id": "HELPER-V3-036",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "E2E",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "E2E",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 235
+      }
+    },
+    {
+      "case_id": "INSIGHT-V3-027",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "CONTRACT",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "CONTRACT",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 363
+      }
+    },
+    {
+      "case_id": "REPORT-V3-029",
+      "round": 1,
+      "status": "FAIL",
+      "failed_checks": [
+        "/accepted_ids"
+      ],
+      "critical_failures": 1,
+      "execution_kind": "CONTRACT",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "CONTRACT",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 53
+      }
+    },
+    {
+      "case_id": "REPORT-V3-031",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "CONTRACT",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "CONTRACT",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 55
+      }
+    },
+    {
+      "case_id": "REPORT-V3-032",
+      "round": 1,
+      "status": "FAIL",
+      "failed_checks": [
+        "/merge_ranges",
+        "/cells/B3"
+      ],
+      "critical_failures": 0,
+      "execution_kind": "CONTRACT",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "CONTRACT",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 20
+      }
+    },
+    {
+      "case_id": "PNL-V3-040",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "E2E",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "E2E",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 1,
+        "input_tokens": 8080,
+        "output_tokens": 21,
+        "normalization_version": "monthly-metrics-and-terminal-status/3",
+        "latency_ms": 1799
+      }
+    }
+  ]
+}

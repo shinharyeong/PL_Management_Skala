@@ -83,7 +83,7 @@ class DeploymentConfigTests(unittest.TestCase):
         Args: 없음. Returns: 없음. Raises: AssertionError.
         Side Effects: 테스트에서 환경변수만 잠시 바꾼다.
         """
-        self.assertEqual(self.load(OPENAI_MODEL="  ").model, "gpt-6.2-astra")
+        self.assertEqual(self.load(OPENAI_MODEL="  ").model, "gpt-6.2-sol")
         self.assertEqual(self.load(OPENAI_MODEL=" gpt-6-luna ").model, "gpt-6-luna")
 
 

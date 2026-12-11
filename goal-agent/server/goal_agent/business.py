@@ -272,7 +272,7 @@ class BusinessClient:
         Raises: BusinessError 경로·통신·크기·HTTP·JSON 오류; 응답 원문은 포함하지 않는다.
         Side Effects: 공개 업무 조회·메모리 보고서 생성. 로그인·로그아웃 외 업무 저장은 없다.
         """
-        allowed = {"/dev/accounts", "/me", "/masters", "/home/status", "/home/pnl", "/home/divisions",
+        allowed = {"/dev/accounts", "/me", "/masters", "/home/status", "/home/pnl", "/home/divisions", "/home/division-pnl",
                    "/home/op-drivers", "/home/waterfall", "/organizations", "/report/explanations",
                    "/report/templates", "/report/periods", "/insight/summary", "/insight/signals", "/insight/runs"}
         readable = path in allowed or re.fullmatch(r"/(?:report/templates|insight/signals|insight/runs|review-items)/[1-9][0-9]{0,18}", path)

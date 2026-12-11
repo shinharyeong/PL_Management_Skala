@@ -154,7 +154,7 @@ PYTHONPATH=server .venv/bin/python -B -m unittest discover -s tests -v
 node --test web/*.test.js
 ```
 
-검증은 API JSON 호출과 표시 함수의 메모리 대조를 우선한다. 골든셋 결과는 [테스트 결과](../docs/test-results.md)에 있다.
+검증은 API JSON 호출과 표시 함수의 메모리 대조를 우선한다. 골든셋 결과와 실행 코드는 [평가 폴더](../evaluation/agents/README.md)에 있다.
 
 ## 공통 LLM 호출
 

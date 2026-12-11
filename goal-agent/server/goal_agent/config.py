@@ -10,7 +10,7 @@ from dotenv import dotenv_values
 class Config:
     """외부 업무 API와 모델 설정. 비밀은 repr에서 제외한다."""
     business_url: str = "https://p1-2.skala-ai.com"
-    model: str = "gpt-6.2-astra"
+    model: str = "gpt-6.2-sol"
     api_key: str = field(default="", repr=False)
     reasoning: str = "low"
     origin: str = "http://127.0.0.1:18700"

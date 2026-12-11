@@ -33,8 +33,9 @@ class HomeDivisionPnlTest {
                 3L, Map.of(1L, new BigDecimal("1000"), 2L, new BigDecimal("700")),
                 5L, Map.of(1L, new BigDecimal("9999"), 2L, new BigDecimal("1"))));
         Values plan = new Values(Map.of(3L, Map.of(1L, new BigDecimal("900"))));
+        Values previous = new Values(Map.of(3L, Map.of(1L, new BigDecimal("950"), 2L, new BigDecimal("670"))));
         return new Snapshot("CONFIRMED", Period.MONTH, 2026, 10, List.of(new Org(3L, "F10", "MNO"), new Org(5L, "F13", "B2B")),
-                ITEMS, List.of(30L, 50L), actual, plan, Values.empty());
+                ITEMS, List.of(30L, 50L), actual, plan, previous);
     }
 
     /** 목적: 고른 사업부의 실적·계획만 합하고, 계획에 없는 비용은 0이 아니라 null로 두는지 확인한다.
@@ -45,9 +46,9 @@ class HomeDivisionPnlTest {
         assertThat(result.dataStatus()).isEqualTo("CONFIRMED");
         assertThat(result.included()).isTrue();
         assertThat(result.values()).containsExactly(
-                new HomeDivisionPnlResponse.Value("REVENUE", "1000", "900"),
-                new HomeDivisionPnlResponse.Value("COST", "700", null),
-                new HomeDivisionPnlResponse.Value("OP", "300", "900"));
+                new HomeDivisionPnlResponse.Value("REVENUE", "1000", "900", "950"),
+                new HomeDivisionPnlResponse.Value("COST", "700", null, "670"),
+                new HomeDivisionPnlResponse.Value("OP", "300", "900", "280"));
     }
 
     /** 목적: 그 달 출처에 없는 조직은 금액을 만들지 않는지 확인한다.
@@ -56,7 +57,20 @@ class HomeDivisionPnlTest {
         when(loader.load("MONTH", 2026, 10, null)).thenReturn(snapshot());
         HomeDivisionPnlResponse result = service.divisionPnl(planner, 2026, 10, null, 99L);
         assertThat(result.included()).isFalse();
-        assertThat(result.values()).allMatch(v -> v.actual() == null && v.plan() == null);
+        assertThat(result.values()).allMatch(v -> v.actual() == null && v.plan() == null && v.previousEstimate() == null);
+    }
+
+    @Test void executivesCanReadSameMonthlySource() {
+        when(loader.load("MONTH", 2026, 10, 20L)).thenReturn(snapshot());
+        AuthenticatedUser executive = new AuthenticatedUser(7L, UserRole.EXECUTIVE, null);
+        assertThat(service.divisionPnl(executive, 2026, 10, 20L, 3L).values().get(2).previousEstimate()).isEqualTo("280");
+    }
+
+    @Test void missingPreviousEstimateStaysNull() {
+        Snapshot s = snapshot();
+        when(loader.load("MONTH", 2026, 10, 20L)).thenReturn(new Snapshot(s.dataStatus(), s.period(), s.year(), s.month(),
+                s.orgs(), s.items(), s.sourceSubmissionIds(), s.actual(), s.plan(), Values.empty()));
+        assertThat(service.divisionPnl(planner, 2026, 10, 20L, 3L).values()).allMatch(v -> v.previousEstimate() == null);
     }
 
     /** 목적: 경영기획팀이 아니면 조회할 수 없는지 확인한다.

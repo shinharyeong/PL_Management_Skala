@@ -7,7 +7,7 @@ import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { useAppStore } from './live-store.js'
 import { helperScreenContext } from './helper-context.js'
-import { helperIntent, helperReadBase, helperScopeLabel } from './helper-assistance.js'
+import { helperIntent, helperReadBase, helperScopeLabel, unresolvedHelperOrganization } from './helper-assistance.js'
 
 const widgetUrl = new URL('./HelperWidget.vue', import.meta.url)
 const descriptor = parse(readFileSync(widgetUrl, 'utf8')).descriptor
@@ -18,6 +18,15 @@ const compiled = compileScript(descriptor, { id: 'helper-widget-regression', inl
   .replace(/from (['"])([^'"]+)\1/g, (_, quote, specifier) => `from ${quote}${specifier.startsWith('.') ? new URL(specifier, widgetUrl).href : import.meta.resolve(specifier)}${quote}`)
 const HelperWidget = (await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)).default
 const organizations = [{ id: '1', name: '네트워크인프라부문' }, { id: '2', name: '플랫폼부문' }]
+
+test('조직 확인은 등록 이름·일반 범위와 미등록 이름·번호를 구분한다', () => {
+  for (const question of ['네트워크인프라부문 매출', '전사 매출', '그럼 다른 사업부 매출은?', '이 조직의 매출']) {
+    assert.equal(unresolvedHelperOrganization(question, organizations), false, question)
+  }
+  for (const question of ['없는사업부 매출', '사업부99의 매출', '미등록부서 소명']) {
+    assert.equal(unresolvedHelperOrganization(question, organizations), true, question)
+  }
+})
 
 /** 브라우저 대신 렌더링 결과와 입력 리스너를 보관하는 노드를 만든다.
  * Args: type 태그 또는 노드 종류, text 초기 문자열. Returns: 메모리 노드.
@@ -225,6 +234,79 @@ async function mountHelper(t, initial = {}) {
 
   return { ask, click, screen, texts, lastRead, calls, control, store }
 }
+
+test('RCA: 최근 본 셀 질문은 없는 위치로 이동하지 않고 현재 미제공임을 안내한다', async t => {
+  const helper = await mountHelper(t)
+  await helper.ask('최근 본 셀은 어디 있어?')
+  assert.match(helper.texts('hp-bubble').at(-1), /현재 화면에서 제공되지 않습니다/)
+  assert.equal(helper.calls.length, 0)
+})
+
+test('RCA: 업로드와 보완 회신은 역할 안내와 경영기획팀 현황 버튼만 제공한다', async t => {
+  const helper = await mountHelper(t)
+  for (const question of ['엑셀 파일을 어떻게 올려?', '보완 소명에 어떻게 회신해?']) {
+    await helper.ask(question)
+    const reply = helper.texts('hp-bubble').at(-1)
+    assert.match(reply, /조직 담당자/)
+    assert.match(reply, /조직별 진행 현황 위치로 이동/)
+    assert.doesNotMatch(reply, /파일 업로드 위치로 이동|소명 회신 위치로 이동/)
+  }
+  assert.equal(helper.calls.length, 0)
+})
+
+test('RCA: 제출본 승인 순서는 안내만 제공하고 승인 API를 호출하지 않는다', async t => {
+  const helper = await mountHelper(t)
+  await helper.ask('제출본을 승인하는 순서 알려줘')
+  assert.match(helper.texts('hp-bubble').at(-1), /검토·소명을 완료/)
+  assert.match(helper.texts('hp-bubble').at(-1), /조직별 진행 현황 위치로 이동/)
+  assert.equal(helper.calls.length, 0)
+})
+
+test('RCA: 직전 검색 후 완전한 12월 질문은 새 검색 조건을 그대로 사용한다', async t => {
+  const helper = await mountHelper(t)
+  await helper.ask('네트워크인프라부문 2026년 11월 외주비 소명 찾아줘')
+  await helper.ask('네트워크인프라부문 2026년 12월 외주비 소명 찾아줘')
+  const request = helper.calls.filter(call => call.path === '/api/v1/archive/explanations').at(-1)
+  assert.equal(request.organizationId, '1')
+  assert.equal(request.year, '2026')
+  assert.equal(request.month, '12')
+  assert.match(request.q, /외주비/)
+  assert.ok(!helper.calls.some(call => call.path === '/api/v1/helper/interpret'))
+})
+
+test('RCA: 모르는 조직의 수치 조회는 전사·직전 조직으로 대체하지 않고 선택을 기다린다', async t => {
+  const helper = await mountHelper(t)
+  await helper.ask('10월 매출 알려줘')
+  const count = helper.calls.length
+  await helper.ask('없는사업부의 11월 매출 보여줘')
+  assert.equal(helper.calls.length, count)
+  assert.match(helper.texts('hp-bubble').at(-1), /조직명을 찾지 못/)
+  assert.match(helper.texts('hp-bubble').at(-1), /네트워크인프라부문/)
+  await helper.click('네트워크인프라부문')
+  assert.equal(helper.lastRead().organizationId, '1')
+  assert.equal(helper.lastRead().month, '11')
+  assert.equal(helper.texts('helper-result-title').at(-1), '네트워크인프라부문 매출')
+})
+
+test('RCA: 모르는 조직의 소명 검색도 전사 검색 없이 선택한 조직만 조회한다', async t => {
+  const helper = await mountHelper(t)
+  await helper.ask('없는사업부의 11월 외주비 소명 찾아줘')
+  assert.equal(helper.calls.length, 0)
+  await helper.click('플랫폼부문')
+  assert.equal(helper.lastRead().organizationId, '2')
+  assert.equal(helper.lastRead().month, '11')
+  assert.equal(helper.lastRead().q, '외주비')
+})
+
+test('RCA: 조직을 고른 뒤 여러 기간을 고를 때 조직 선택을 다시 묻지 않는다', async t => {
+  const helper = await mountHelper(t)
+  await helper.ask('없는사업부의 2026년 1월부터 3월까지 매출 알려줘')
+  await helper.click('플랫폼부문')
+  assert.equal(helper.calls.length, 0)
+  await helper.click('3월')
+  assert.equal(helper.lastRead().organizationId, '2')
+  assert.equal(helper.lastRead().month, '3')
+})
 
 test('화면 11월에서 10월 조회 후 지표를 이어 물으면 동일 월·확정본을 유지한다', async t => {
   const helper = await mountHelper(t)

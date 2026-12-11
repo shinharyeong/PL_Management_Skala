@@ -53,3 +53,10 @@ dependencies {
 tasks.withType<Test> {
 	useJUnitPlatform()
 }
+
+// 별도 평가 실행에서만 합성 관측 수집 코드를 포함한다.
+if (project.hasProperty("agentEvaluation")) {
+	sourceSets.named("test") {
+		java.srcDir("../evaluation/agents/src/backend")
+	}
+}

@@ -2,10 +2,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from './live-store.js'
-import { applyChanges, archiveQuery, asksHow, conditionText, contextFor, DESTINATIONS, followUpFrom, hitPath, hitRound, hitTarget, isLeadingFollowUp, matchDestination, matchPage, needsInterpretation, parseExplanationQuery, looksLikeExplanationSearch, statusKind } from './helper-guide.js'
+import { applyChanges, archiveQuery, asksHow, conditionText, contextFor, DESTINATIONS, followUpFrom, hitPath, hitRound, hitTarget, isLeadingFollowUp, matchDestination, matchPage, needsInterpretation, parseExplanationQuery, looksLikeExplanationSearch, resolveHelperNavigation, statusKind } from './helper-guide.js'
 import { requestHelperTarget } from './helper-target.js'
 import { helperScreenContext } from './helper-context.js'
-import { helperActions, helperFrequentQuestions, helperScope, helperScopeKey, helperScopeLabel, helperIntent, helperReadBase, helperQuestionScope, helperExplanationScope, helperErrorMessage } from './helper-assistance.js'
+import { helperActions, helperFrequentQuestions, helperScope, helperScopeKey, helperScopeLabel, helperIntent, helperReadBase, helperQuestionScope, helperExplanationScope, helperErrorMessage, unresolvedHelperOrganization } from './helper-assistance.js'
 import { readHelperPnl, readHelperProgress } from './helper-data.js'
 import './helper.css'
 import './helper-theme.css'
@@ -156,12 +156,13 @@ async function go(dest) {
 
 const destById = id => DESTINATIONS.find(dest => dest.id === id)
 function destinationReply(dest) {
+  if (dest.how?.guideOnly) return procedureReply(dest)
   const pageTitle = contextFor(dest.page).title
   push({ kind: 'place', path: pageTitle === dest.place || !dest.place ? pageTitle : `${pageTitle} › ${dest.place}`, label: `${dest.place} 위치로 이동`, dest, note: dest.note || '' })
 }
 /** 등록된 절차 설명(짧은 문장들)과 바로가기. 바로가기는 화면 이동·펼치기·포커스까지만 한다. */
 function procedureReply(dest) {
-  const buttons = [dest, ...(dest.how.also || []).map(destById).filter(Boolean)].map(item => ({ label: `${item.place} 위치로 이동`, dest: item }))
+  const buttons = [...(dest.how.guideOnly ? [] : [dest]), ...(dest.how.also || []).map(destById).filter(Boolean)].map(item => ({ label: `${item.place} 위치로 이동`, dest: item }))
   push({ kind: 'procedure', title: contextFor(dest.page).title === dest.place ? dest.place : `${contextFor(dest.page).title} › ${dest.place}`, steps: dest.how.steps, buttons, note: dest.note || '' })
 }
 /** 수치 질문은 기존 API로 읽고 반영 판정은 근거 화면에 연결한다.
@@ -182,13 +183,17 @@ async function statusReply(kind, text = '영업이익 알려줘') {
 /** 질문 조건을 고정해 기존 조회 API의 결과를 업무 카드로 추가한다.
  * Args: kind pnl/progress, text 원문, base 직전 또는 현재 화면 기준.
  * Returns: Promise<void>. Raises: API 오류. Side Effects: GET 호출·대화와 직전 조회 갱신. */
-async function readData(kind, text, base = null, period = null) {
+async function readData(kind, text, base = null, period = null, chosenOrganization = null) {
   const orgs = await organizations()
   base = base || helperReadBase(text, scope.value, lastRead.value?.scope, orgs)
+  if (!chosenOrganization && unresolvedHelperOrganization(text, orgs)) {
+    return push({ kind: 'readchoice', text: '조직명을 찾지 못했습니다. 확인할 조직을 선택해 주세요.', orgs, queryKind: kind, question: text, queryScope: base })
+  }
   // 조회 API는 한 번에 한 기간만 읽는다. 질문에 기간이 둘 이상이면 한쪽만 답하지 않고 기간을 고르게 한다.
   const asked = period ? [] : parseExplanationQuery(text, orgs).periods
-  if (asked.length > 1) return push({ kind: 'periodchoice', text: '한 번에 한 기간만 조회할 수 있어요. 먼저 볼 기간을 골라 주세요.', periods: asked, queryKind: kind, question: text, queryScope: base })
+  if (asked.length > 1) return push({ kind: 'periodchoice', text: '한 번에 한 기간만 조회할 수 있어요. 먼저 볼 기간을 골라 주세요.', periods: asked, queryKind: kind, question: text, queryScope: base, chosenOrganization })
   const selected = helperQuestionScope(text, base, orgs, period)
+  if (chosenOrganization) Object.assign(selected, { organizationId: chosenOrganization.id, organizationName: chosenOrganization.name })
   if (!turnCurrent()) return
   if (base.loading) return push({ kind: 'text', text: '화면의 기준 자료를 불러온 뒤 다시 선택해 주세요.' })
   if (!selected.year || (!(kind === 'progress' && selected.requestType === 'ANNUAL_PLAN') && !selected.month)) {
@@ -263,8 +268,13 @@ const contextOf = conditions => ({ organization: conditions.orgs?.length === 1 ?
 /** 같은 검색 조건의 승인본 소명을 찾고 부족한 조건을 선택하게 한다.
  * Args: parsed 검색 조건, ask 질문, options.suggested 검색어 보완 여부.
  * Returns: Promise<void>. Raises: 조회 오류. Side Effects: 읽기 API·검색 기억·대화 갱신. */
-async function findExplanation(parsed, ask, { suggested = false } = {}) {
+async function findExplanation(parsed, ask, { suggested = false, organizationChosen = false } = {}) {
   if (!turnCurrent()) return
+  const availableOrganizations = await organizations()
+  if (!organizationChosen && unresolvedHelperOrganization(ask, availableOrganizations)) {
+    const keywords = parsed.keywords.filter(word => !unresolvedHelperOrganization(word, availableOrganizations))
+    return push({ kind: 'orgchoice', text: '조직명을 찾지 못했습니다. 확인할 조직을 선택해 주세요.', orgs: availableOrganizations, parsed: { ...parsed, orgs: [], keywords }, ask })
+  }
   lastRead.value = null
   if (!parsed.orgs.length && !parsed.keywords.length && !(parsed.year && parsed.month)) {
     const all = await organizations()
@@ -345,6 +355,9 @@ async function answer(raw) {
   const text = raw.trim()
   if (!text || busy.value) return
   return runRequest(async () => {
+    const navigation = resolveHelperNavigation(text, {}, { annual: scope.value.requestType === 'ANNUAL_PLAN' })
+    if (navigation?.kind === 'unavailable') return push({ kind: 'text', text: navigation.text })
+    if (navigation?.dest?.how?.guideOnly && (asksHow(text) || /어디|위치/.test(text))) return procedureReply(navigation.dest)
     const initialIntent = helperIntent(text, lastRead.value?.kind)
     if (initialIntent === 'basis') return push({ kind: 'basis', text: helperScopeLabel(scope.value) || '이 화면에는 선택된 조회 기간이 없습니다.', title: context.value.title })
     if (initialIntent === 'reflection') return statusReply('reflection', text)
@@ -409,6 +422,10 @@ async function interpretWithAi(text, orgs) {
   const resolveOrgs = name => orgs.filter(org => name && parseExplanationQuery(name, [org]).orgs.length)
   if (result.intent === 'find_explanation') {
     const current = helperExplanationScope(text, scope.value, orgs)
+    if (result.organization && !resolveOrgs(result.organization).length) {
+      const keywords = current.keywords.filter(word => !unresolvedHelperOrganization(word, orgs))
+      return push({ kind: 'orgchoice', text: '조직명을 찾지 못했습니다. 확인할 조직을 선택해 주세요.', orgs, parsed: { ...current, orgs: [], keywords }, ask: text })
+    }
     return findExplanation({ orgs: result.organization ? resolveOrgs(result.organization) : current.orgs,
       year: result.year || current.year, month: result.month || current.month, keywords: result.keywords || [] }, text)
   }
@@ -425,9 +442,10 @@ async function interpretWithAi(text, orgs) {
   }
   const hint = `${result.page || ''} ${(result.keywords || []).join(' ')}`
   if (result.intent === 'procedure' || result.intent === 'navigate') {
-    const dest = matchDestination(hint), page = matchPage(result.page || '')
-    if (dest) return result.intent === 'procedure' && dest.how ? procedureReply(dest) : destinationReply(dest)
-    if (page) return push({ kind: 'place', path: page.title, label: `${page.title}으로 이동`, dest: { page: page.page, id: 'page' } })
+    const navigation = resolveHelperNavigation(text, result, { annual: scope.value.requestType === 'ANNUAL_PLAN' })
+    if (navigation?.kind === 'unavailable') return push({ kind: 'text', text: navigation.text })
+    if (navigation?.dest) return result.intent === 'procedure' && navigation.dest.how ? procedureReply(navigation.dest) : destinationReply(navigation.dest)
+    if (navigation?.page) return push({ kind: 'place', path: navigation.page.title, label: `${navigation.page.title}으로 이동`, dest: { page: navigation.page.page, id: 'page' } })
   }
   if (result.intent === 'status_question') return statusReply(statusKind(`${text} ${hint}`) || (/(소명|추적|반영)/.test(hint) ? 'reflection' : 'numbers'), text)
   await push({ kind: 'help', text: '확인할 내용이나 하려는 작업을 골라 주세요.', actions: shortcuts.value })
@@ -436,7 +454,7 @@ async function interpretWithAi(text, orgs) {
 /** 선택한 조직으로 소명 검색을 이어간다.
  * Args: choice 대기 질문, org 조직. Returns: Promise<void>. Raises: 없음. Side Effects: 읽기 조회·대화 갱신. */
 async function chooseOrg(choice, org) {
-  return runRequest(() => findExplanation({ ...choice.parsed, orgs: [org] }, choice.ask), org.name, choice.ask)
+  return runRequest(() => findExplanation({ ...choice.parsed, orgs: [org] }, choice.ask, { organizationChosen: true }), org.name, choice.ask)
 }
 /** 선택한 연도로 소명 검색을 이어간다.
  * Args: choice 대기 질문, year 연도. Returns: Promise<void>. Raises: 없음. Side Effects: 읽기 조회·대화 갱신. */
@@ -470,13 +488,13 @@ async function relatedExplanations(item) {
  * Args: item 대기 조회, org 선택 조직. Returns: Promise<void>. Raises: 없음.
  * Side Effects: 읽기 API·대화 갱신. */
 async function chooseReadOrganization(item, org) {
-  return runRequest(() => readData(item.queryKind, item.question, { ...item.queryScope, organizationId: org.id, organizationName: org.name }), org.name, item.question)
+  return runRequest(() => readData(item.queryKind, item.question, { ...item.queryScope, organizationId: org.id, organizationName: org.name }, null, org), org.name, item.question)
 }
 /** 여러 기간이 언급된 조회를 사용자가 고른 한 기간으로 확정한다.
  * Args: item 대기 조회, period 선택 기간 {year, month, label}. Returns: Promise<void>. Raises: 없음.
  * Side Effects: 읽기 API·대화 갱신. */
 async function chooseReadPeriod(item, period) {
-  return runRequest(() => readData(item.queryKind, item.question, item.queryScope, period), period.label, item.question)
+  return runRequest(() => readData(item.queryKind, item.question, item.queryScope, period, item.chosenOrganization), period.label, item.question)
 }
 /** 입력을 전송한다. 처리 중에는 작성한 문장을 보존한다.
  * Args: 없음. Returns: 없음. Raises: 없음. Side Effects: 입력창·대화 갱신. */
