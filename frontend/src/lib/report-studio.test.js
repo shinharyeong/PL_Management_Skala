@@ -244,3 +244,11 @@ test('블록이 실제로 읽는 달: 기준 월 따라가기·이동·고정', 
   assert.deepEqual(blockYearMonth({ period: { rule: 'fixed', year: 2025, month: 12 } }, base), { year: 2025, month: 12 })
   assert.deepEqual(blockYearMonth({ period: { rule: 'base_offset', offset: -10 } }, base), { year: 2025, month: 12 })
 })
+
+test('단일 조직 카드의 빈 선택은 전사 조회로 통과하지 않는다',()=>{
+ const card={kind:'numbercard',title:'미디어사업부 매출',data_spec:{org:{mode:'single',min_count:1,max_count:1}},scope_orgs:[]}
+ assert.match(orgSpecIssue(card),/1개 선택/)
+ assert.equal(orgSpecIssue({...card,scope_orgs:['F12']}),null)
+ assert.match(orgSpecIssue({kind:'chart',data_spec:{org:{mode:'select_n',min_count:2}},scope:['F12']}),/최소 2개/)
+ assert.equal(orgSpecIssue({kind:'numbercard',data_spec:{org:{mode:'company'}},scope_orgs:[]}),null)
+})

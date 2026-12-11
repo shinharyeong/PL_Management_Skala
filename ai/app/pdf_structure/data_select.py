@@ -41,7 +41,7 @@ def apply_org_spec(block: dict) -> dict:
     """block.data_spec.org가 있으면 요청의 scope_org/scope_orgs가 그 조건을 지키는지 검사한다.
 
     - company: 조직을 하나라도 선택해 보냈으면 위반(전사와 개별 조직 선택은 동시에 성립 불가).
-    - single: 조직을 2개 이상 보냈으면 위반(임의로 첫 번째만 골라 성공 처리하지 않는다).
+    - single: 조직을 정확히 1개 선택하지 않으면 위반(임의로 첫 번째만 골라 성공 처리하지 않는다).
     - max_count: select_n/fixed_set이 선언한 상한(원본 PDF 행 수가 아니라 AI/사용자가 확정한 업무 제약)을
       넘겨 보냈으면 위반.
     위반이 없으면 block을 그대로 돌려준다. data_spec이 없으면 검사하지 않는다(이전 저장 틀과 호환).
@@ -58,8 +58,11 @@ def apply_org_spec(block: dict) -> dict:
     legacy_org = block.get("scope_org") if block.get("kind") != "numbercard" else None
     if mode == "company" and (legacy_org or scope_orgs) and block.get("kind") not in ("list", "explist", "chart"):
         raise OrgSpecViolation(f"'{name}'은 전사 범위입니다. 조직 선택을 해제한 뒤 다시 시도해 주세요.")
-    if mode == "single" and len(scope_orgs) > 1:
+    if mode == "single" and len(scope_orgs) != 1:
         raise OrgSpecViolation(f"'{name}'은 조직을 정확히 1개만 선택할 수 있습니다. 현재 {len(scope_orgs)}개가 선택됐습니다.")
+    min_count = spec.get("min_count")
+    if isinstance(min_count, int) and len(scope_orgs) < min_count:
+        raise OrgSpecViolation(f"'{name}'은 조직을 최소 {min_count}개 선택해 주세요. 현재 {len(scope_orgs)}개가 선택됐습니다.")
     if max_count and len(scope_orgs) > max_count:
         raise OrgSpecViolation(f"'{name}'은 조직을 최대 {max_count}개까지 선택할 수 있습니다. 현재 {len(scope_orgs)}개가 선택됐습니다.")
     return block
@@ -556,6 +559,10 @@ def fill_report(base: dict, blocks: list[dict], orig: tuple[int, int] | None = N
             legacy_org = b.get("scope_org") if kind != "numbercard" else None
             SCOPE_ORG.set(legacy_org if isinstance(legacy_org, str) and legacy_org in codes else None)
             raw_scope = _block_orgs(b)
+            if any(code not in codes for code in raw_scope):
+                out["blocks"].append({"id": b["id"], "kind": kind, "missing": True, "error": "org_spec",
+                                      "why": ["선택한 조직의 조회 자료를 확인할 수 없습니다. 조직을 다시 선택해 주세요."]})
+                continue
             scope = [c for c in raw_scope if c in codes]
             SCOPE_ORGS.set(scope)
             b["_scope_requested"] = len(raw_scope)

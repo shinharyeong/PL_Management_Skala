@@ -3,6 +3,7 @@ package io.skala.backend.domain.review;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -36,6 +37,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.context.TestPropertySource;
@@ -243,6 +245,18 @@ class GapReviewIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.progress.required").value(1))
                 .andExpect(jsonPath("$.progress.answered").value(1));
+
+        // 제출 후 회신 첨부는 다시 submit하지 않아도 영구 보존돼야 한다.
+        String replyToken = json(mvc.perform(get("/api/v1/review-items/{id}", itemId).with(manager))).get("stateToken").asText();
+        byte[] proof = "%PDF-1.4 reply proof".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        JsonNode replyAttachment = json(mvc.perform(multipart("/api/v1/review-items/{id}/attachments", itemId)
+                .file(new MockMultipartFile("file", "reply-proof.pdf", "application/pdf", proof))
+                .param("expectedStateToken", replyToken).header("Idempotency-Key", key()).with(manager))
+                .andExpect(status().isCreated()));
+        assertThat(jdbc.queryForObject("select object_key from review_attachment where id = ?", String.class,
+                Long.parseLong(replyAttachment.get("id").asText()))).startsWith("uploads/");
+        assertThat(mvc.perform(get(replyAttachment.get("url").asText()).with(manager))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray()).isEqualTo(proof);
 
         // 첫 제출본을 승인 버전(ver11.01)으로 두고, 값을 바꾼 새 초안을 올린다
         jdbc.update("update submission set status = 'APPROVED', approved_seq = 1, reviewed_by = ?, reviewed_at = now() where id = ?",

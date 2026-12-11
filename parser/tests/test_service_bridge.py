@@ -148,6 +148,17 @@ def _shared_package(string_item: str, reference: int = 0) -> bytes:
 
 
 class ServiceBridgeTests(unittest.TestCase):
+    def test_submission_input_limit_matches_twenty_mib_upload_contract(self):
+        # 파싱 가능한 OOXML 부속 파일로 입력 크기만 16~20MiB 경계를 지난다.
+        content = _package({"qa/pad-a.bin": bytes(9 * 1024 * 1024),
+                            "qa/pad-b.bin": bytes(8 * 1024 * 1024)})
+        code, result, _ = _invoke(content)
+        self.assertEqual((code, result["status"]), (0, "SUCCEEDED"))
+        oversized = _package({"qa/pad-a.bin": bytes(11 * 1024 * 1024),
+                              "qa/pad-b.bin": bytes(10 * 1024 * 1024)})
+        _, result, _ = _invoke(oversized)
+        self.assertEqual(result["errorCode"], "FILE_TOO_LARGE")
+
     """메모리 실제 파서와 실패·자원 제한 프로토콜을 검증한다."""
 
     def test_drawing_anchor_columns_are_not_worksheet_columns(self) -> None:

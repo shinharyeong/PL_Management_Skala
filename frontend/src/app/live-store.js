@@ -1,6 +1,7 @@
 import {submissionGapLabel} from './submission-gap-criteria.js'
 import {confirmBusinessAction,settleBusinessConfirmation} from './business-confirm.js'
 import { defineStore } from 'pinia'
+import { watch } from 'vue'
 import { createMonthlySession, seoulPeriod } from './domain.js'
 import { pickMonthlyRequest } from './monthly-period.js'
 import { versionLabel } from './presentation.js'
@@ -16,6 +17,7 @@ import {calculatorRows} from './calculator-values.js'
 
 // 요청 세대와 API 클라이언트는 로그인·스토어별로 격리한다. 늦게 도착한 응답은 최신 화면을 덮지 않는다.
 const runtimes = new WeakMap()
+const sessionBindings = new WeakSet()
 /** /dev 운영자 확인 헤더. 운영자 아이디·비밀번호는 화면 메모리에만 두고 요청마다 보낸다. 로컬은 빈 값이어도 서버가 확인하지 않는다. */
 export function operatorHeaders(operator) {
   return {'X-Dev-Operator-Id':operator?.id||'','X-Dev-Operator-Password':operator?.password||''}
@@ -59,7 +61,16 @@ export const useAppStore = defineStore('connected-frontend', {
       }finally{if(isCurrent())this.busy=false}
     },
     async pages(path){const rows=[];let cursor;do{const p=await this.api(path+(path.includes('?')?'&':'?')+'limit=100'+(cursor?'&cursor='+encodeURIComponent(cursor):''));rows.push(...(p.items||[]));cursor=p.nextCursor}while(cursor);return rows},
-    syncSession(session){const m=session.actor;this.token=session.token;this.actor={id:m.id,name:m.name,email:m.email,role:m.role==='PLANNER'?'planner':m.role==='EXECUTIVE'?'executive':'org',orgId:m.organization?.id,orgCode:m.organization?.code,department:m.organization?.name||'경영기획팀'}},
+    syncSession(session){
+      if(!sessionBindings.has(this)){
+        sessionBindings.add(this)
+        watch(()=>session.token,(next,previous)=>{
+          if(!next&&previous&&this.token===previous){
+            settleBusinessConfirmation(false);runtimes.delete(this);this.$reset()
+          }
+        },{flush:'sync'})
+      }
+      const m=session.actor;this.token=session.token;this.actor={id:m.id,name:m.name,email:m.email,role:m.role==='PLANNER'?'planner':m.role==='EXECUTIVE'?'executive':'org',orgId:m.organization?.id,orgCode:m.organization?.code,department:m.organization?.name||'경영기획팀'}},
     async restoreLogin(){const session=useSession();if(!await session.restore())return false;this.syncSession(session);return true},
     developmentAccounts(operator){return this.api('/api/v1/dev/accounts',{headers:operatorHeaders(operator)})},
     async developmentLogin(email,operator){const result=await this.api('/api/v1/dev/sessions',{method:'POST',body:{email},headers:operatorHeaders(operator)});const session=useSession();const saved=session.accept(result);this.syncSession(session);if(!saved)this.notify('이 브라우저에서는 새로고침 후 다시 계정을 선택해야 합니다.','error')},

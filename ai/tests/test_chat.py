@@ -126,7 +126,8 @@ def test_row_limit_and_timeout():
     r = sqlguard.execute(con, "SELECT org_code FROM fact WHERE version = :version", p, row_limit=2)
     assert r.row_count == 2 and r.truncated is True
     heavy = ("SELECT COUNT(*) FROM fact a, fact b, fact c, fact d, fact e, fact f, fact g, fact h, fact i, fact j, fact k, fact l, fact m "
-             "WHERE a.version = :version AND a.amount_won + b.amount_won + c.amount_won + d.amount_won > 0")
+             "WHERE " + " AND ".join(f"{alias}.version = :version" for alias in "abcdefghijklm") +
+             " AND a.amount_won + b.amount_won + c.amount_won + d.amount_won > 0")
     with pytest.raises(sqlguard.SqlRejected) as e:
         sqlguard.execute(con, heavy, p, timeout_s=0.05)
     assert e.value.code == "TIMEOUT"
