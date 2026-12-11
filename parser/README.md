@@ -145,3 +145,5 @@ PYTHONPATH=parser/src python3 -B -m excel_parser.benchmark.excel_evaluation --ru
 금액·월별 건수·조직 수·Excel 구조가 맞아야 참입니다. JSON 값을 채점 입력으로
 보충하지 않습니다. v3 대비 보고는 `benchmark.publication_report`로 저장 평가를
 비교하며 기본 경로 계약은 `<생성 폴더>/evaluation/validation.json`입니다.
+
+제출 브리지의 압축 입력 한도는 프론트·백엔드 제출 계약과 같은 20MiB다. ZIP 해제 합계·엔트리별 크기·XML 깊이 등 다른 자원 한도는 별도로 적용한다.

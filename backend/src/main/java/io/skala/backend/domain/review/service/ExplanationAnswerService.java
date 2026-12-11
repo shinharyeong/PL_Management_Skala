@@ -99,6 +99,10 @@ public class ExplanationAnswerService {
         StoredObject stored = fileStorage.save(FilePurpose.EXPLANATION_ATTACHMENT, filename,
                 contentType == null || contentType.isBlank() ? "application/octet-stream" : contentType,
                 new ByteArrayInputStream(content));
+        // 최초 제출 뒤의 회신 첨부에는 submit 승격 기회가 없으므로 즉시 영구 보존한다.
+        if (target.item().getSubmission().getStatus() == SubmissionStatus.PENDING) {
+            stored = fileStorage.promote(stored);
+        }
         ReviewAttachment attachment = reviewAttachmentRepository.save(ReviewAttachment.create(target.explanation(),
                 filename, stored, appUserRepository.getReferenceById(user.id()), OffsetDateTime.now(clock)));
         target.explanation().touchAttachments();

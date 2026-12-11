@@ -12,6 +12,7 @@ import {versionLabel,dateTime as tableDateTime} from './presentation.js'
 import copy from './copy-text.js'
 import {revealOrganization} from './reveal-organization.js'
 import {annualTargetStatus} from './review-status.js'
+import {annualDestinationYear,annualDestinationMatches} from './annual-destination.js'
 import LiveNotifications from './LiveNotifications.vue'
 import SubmissionWorkbookViewer from '../components/SubmissionWorkbookViewer.vue'
 import PButton from 'primevue/button'
@@ -84,6 +85,8 @@ onBeforeUnmount(()=>{disposed=true;masterGeneration++;generation++;archiveGenera
  * Side Effects: 서버 조회와 화면 목록 초기화. 이전 조회 응답은 세대 번호로 차단한다.
  */
 async function load(){
+ const destinationYear=annualDestinationYear(props.page,store.notificationTarget,year.value)
+ if(destinationYear!==year.value){generation++;replyGeneration++;year.value=destinationYear;return}
  const g=++generation;replyGeneration++
  expanded.value='';reply.value=null;formError.value=''
  if(props.page.startsWith('annual')&&!validYear(year.value))return
@@ -94,6 +97,7 @@ async function load(){
    if(g!==generation)return
    recipients.value=store.organizations.map(o=>o.id)
    const target=store.notificationTarget
+   if(props.page==='annual'&&target&&!annualDestinationMatches(target,store.annualRequest?.request)){store.error='해당 연간 계획 요청을 확인할 수 없습니다.';return}
    if(props.page==='annual'&&target?.organizationId){const row=store.annualRows.find(t=>t.organization.id===target.organizationId);if(row){if(expanded.value===row.organization.id)await openRow(row);await revealOrganization('annual-org-'+row.organization.id,()=>g===generation&&props.page==='annual',expanded.value===row.organization.id?undefined:()=>openRow(row))}store.notificationTarget=null}
    // 홈 To Do에서 연도만 넘긴 경우(#135): 연도는 화면에 반영했으니 비워 다음 진입에 남지 않게 한다
    else if(props.page==='annual'&&target&&!target.organizationId)store.notificationTarget=null
