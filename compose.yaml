@@ -37,6 +37,9 @@ services:
       REPORT_AI_URL: http://ai:8000
       REPORT_AI_TOKEN: ${REPORT_AI_TOKEN:-}
       APP_AUTH_INITIAL_PASSWORD: ${APP_AUTH_INITIAL_PASSWORD:-local-pass-1234}
+      # /dev 계정 선택 화면의 운영자 아이디·비밀번호(기본 admin / admin)
+      APP_DEV_TOOLS_OPERATOR_ID: ${DEV_OPERATOR_ID:-admin}
+      APP_DEV_TOOLS_OPERATOR_PASSWORD: ${DEV_OPERATOR_PASSWORD:-admin}
       APP_STORAGE_LOCAL_ROOT: /data/storage
       SUBMISSION_TEMPLATE_LOCATION: file:/data/templates/submission-template.xlsb
       APP_SUBMISSION_TEMPLATE_FILENAME: 제출양식.xlsb
@@ -96,6 +99,8 @@ services:
       GOAL_ORIGIN: http://127.0.0.1:5173
       GOAL_COOKIE_PATH: /pl-agent
       GOAL_DEV_LOGIN: "true"          # 로컬은 개발 계정 선택도 허용
+      GOAL_DEV_OPERATOR_ID: ${DEV_OPERATOR_ID:-admin}
+      GOAL_DEV_OPERATOR_PASSWORD: ${DEV_OPERATOR_PASSWORD:-admin}
       GOAL_ENV_FILE: /nonexistent
       GOAL_MODEL_TIMEOUT_SECONDS: ${GOAL_MODEL_TIMEOUT_SECONDS:-65}
       GOAL_DAILY_CALL_LIMIT: ${GOAL_DAILY_CALL_LIMIT:-30}

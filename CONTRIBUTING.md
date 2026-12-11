@@ -8,13 +8,24 @@
 
 ```
 root/
-├── frontend/      # 프론트엔드
-├── backend/       # Spring Boot 백엔드
-├── ai/            # FastAPI·LangChain 등 AI 기능
-├── parser/        # Excel 파싱
-├── docs/          # 문서
-├── .github/       # 이슈·PR 템플릿, 워크플로
-├── .gitignore     # 공통 설정
+├── frontend/      # Vue 웹 앱
+├── backend/       # Spring Boot 업무 API
+├── parser/        # Excel 파싱·검증
+├── ai/            # 보고서·소명 추적·도움말 AI 서버
+├── goal-agent/    # P&L Agent 서버·웹
+├── shared/        # 공통 LLM 호출 라이브러리
+├── evaluation/    # Agent 평가 코드·합성 자료·결과
+│   ├── run.py     # 평가 실행·재채점 진입점
+│   ├── data/      # 160개 사례와 합성 입력
+│   ├── src/       # 평가 코드
+│   ├── tests/     # 평가 도구 검사
+│   └── results/   # 관측·점수·집계 정보
+├── k8s/           # 배포·모니터링 매니페스트
+├── scripts/       # 로컬 실행·배포·데이터 도구
+├── docs/          # API·ERD·인프라 문서
+├── .github/       # CI·배포 워크플로, 이슈·PR 템플릿
+├── compose.yaml   # 로컬 서비스 구성
+├── .gitignore     # 추적 제외 규칙
 └── README.md
 ```
 

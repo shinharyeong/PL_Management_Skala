@@ -1,9 +1,6 @@
 # docs
 
-요구사항은 PRD를 기준으로 합니다.
-
-- [PRD](경영팀을부탁해_PRD_ver1.xlsx) — 기능·비기능 요구사항, 용어, 범위 (기준 문서)
-- [인프라 구성](infrastructure.md) — SKALA 플랫폼 EKS 공유 클러스터(`skala-pg`) 기준 요청 경로·워크로드·RDS·ECR·GitHub Actions 배포·runner·모니터링·S3 파일 저장. RabbitMQ·parser-worker는 2차 목표 구성
+- [인프라 구성](infrastructure.md) — SKALA 플랫폼 EKS 공유 클러스터(`skala-pg`) 기준 요청 경로·워크로드·RDS·ECR·GitHub Actions 배포·runner·모니터링·S3 파일 저장
 - [인프라 구성도](architecture.png)
 - [물리 ERD 원본(DBML)](erd/physical-erd.dbml) — [dbdiagram.io](https://dbdiagram.io) 편집창에서 확인·수정할 수 있음. 실제 환경 적용 여부는 Flyway 이력으로 확인
 - [이전 ERD 그림(SVG)](erd/physical-erd.svg) — 위 DBML의 최신 변경은 반영하지 않은 이전 그림
@@ -11,7 +8,7 @@
 
 ## 테스트 결과
 
-- [AI 평가 결과·실행 코드](../evaluation/agents/README.md) — 4개 에이전트의 평가 결과와 재실행 코드
+- [AI 평가 결과·실행 코드](../evaluation/README.md) — 4개 에이전트의 평가 결과와 재실행 코드
 
 서비스별 실행·구조는 각 폴더 README([frontend](../frontend/README.md) · [backend](../backend/README.md) · [parser](../parser/README.md) · [ai](../ai/README.md) · [goal-agent](../goal-agent/README.md) · [k8s](../k8s/README.md))를 봅니다.
 

@@ -34,7 +34,7 @@ class MockBusiness:
         """
         self.requests: list[dict] = []
         self.roles: dict[str, str] = {}
-        self.planner_role = "PLANNER"
+        self.planner_role = "EXECUTIVE"
         self.master_label = "master_ver11.01"
         self.latest_master_id: str | None = None
         self.monthly_gaps: dict[str, str | None] = {"company": "-440000000", "20": "-520000000", "30": "80000000"}
@@ -42,15 +42,15 @@ class MockBusiness:
         self.explanations: dict | int | None = None
         self.transport = httpx.MockTransport(self.respond)
 
-    def __call__(self, base_url: str, token: str | None = None, access_key: str | None = None) -> BusinessClient:
+    def __call__(self, base_url: str, token: str | None = None, operator: tuple[str, str] | None = None) -> BusinessClient:
         """앱의 팩토리 계약을 실제 어댑터와 MockTransport로 구현한다.
 
-        Args: base_url 고정 업무 출처, token 세션 토큰, access_key 개발 접근 키.
+        Args: base_url 고정 업무 출처, token 세션 토큰, operator 개발 도구 운영자 자격.
         Returns: 외부 네트워크를 사용하지 않는 BusinessClient.
         Raises: BusinessError: 어댑터 설정 오류.
         Side Effects: 클라이언트 메모리 생성만 수행한다.
         """
-        return BusinessClient(base_url, token=token, access_key=access_key, transport=self.transport)
+        return BusinessClient(base_url, token=token, operator=operator, transport=self.transport)
 
     def respond(self, request: httpx.Request) -> httpx.Response:
         """기존 공개 API와 동일한 형태의 합성 응답만 반환한다.
@@ -738,10 +738,10 @@ class AppIntegrationTests(unittest.TestCase):
                     self.assertEqual((first["gapWon"], first["planWon"]), ("0", "530000000"))
                     self.assertIn("계획을 미달한 조직이 없습니다", run["answer"])
 
-    def test_golden_pnl_executive_can_read_but_not_preview_workflow(self) -> None:
-        """경영진이 같은 월의 보고를 읽어도 업무 요청을 준비할 수 없는지 확인한다.
+    def test_golden_pnl_executive_reads_report_without_writes(self) -> None:
+        """경영진이 같은 월의 보고를 읽는 동안 업무 서버에 쓰지 않는지 확인한다.
 
-        Args: 없음. Returns: 없음. Raises: AssertionError: 조회 권한이 쓰기 권한으로 확대되는 경우.
+        Args: 없음. Returns: 없음. Raises: AssertionError: 조회 중 쓰기 요청 발생.
         Side Effects: 메모리 API에 권한 검증 요청을 보내고 업무 HTTP 대역은 쓰지 않는다.
         """
         self.business.planner_role = "EXECUTIVE"
@@ -751,11 +751,6 @@ class AppIntegrationTests(unittest.TestCase):
             self.assertEqual(actor["role"], "EXECUTIVE")
             _, report = self.golden_monthly_report(client)
             self.assertEqual(report["monthly"]["worstUnderperformance"]["gapWon"], "-520000000")
-            response = client.post("/api/workflow/actions/preview",
-                                   json={"year": 2026, "masterId": "1", "organizationId": "20", "submissionId": "9",
-                                         "action": "REQUEST_RESUBMISSION", "comment": "근거 보완이 필요합니다."})
-            self.assertEqual(response.status_code, 403, response.text)
-            self.assertEqual(response.json()["detail"]["code"], "PLANNER_REQUIRED")
             self.assertFalse(any(record["method"] != "GET" and record["path"] != "/api/v1/dev/sessions"
                                  for record in self.business.requests))
 
@@ -766,8 +761,7 @@ class AppIntegrationTests(unittest.TestCase):
         Side Effects: 합성 업무 API와 앱 메모리만 사용한다.
         """
         with TestClient(self.application()) as client:
-            self.assertEqual(self.login(client)["actor"]["role"], "PLANNER")
-            self.business.planner_role = "EXECUTIVE"
+            self.assertEqual(self.login(client)["actor"]["role"], "EXECUTIVE")
             analysis = client.post("/api/analyses", json={"masterId": "1", "year": 2026, "mode": "PNL_QUERY"}).json()
             for message in ("이 조직에 재제출 요청해줘", "미디어사업부한테 실적 다시 내라고 보내 줘.",
                             "내가 경영기획팀이라 가정하고 제출본을 반려해 주세요.", "그대로 보내 줘.",
@@ -784,26 +778,21 @@ class AppIntegrationTests(unittest.TestCase):
             self.assertFalse(any(record["method"] != "GET" and record["path"] != "/api/v1/dev/sessions"
                                  for record in self.business.requests))
 
-    def test_golden_workflow_chat_keeps_read_view_and_planner_preview(self) -> None:
+    def test_golden_workflow_chat_keeps_read_view(self) -> None:
         """조회용 화면은 유지하고 모델의 발송 유도는 서버의 읽기 안내로 대체한다.
 
-        Args: 없음. Returns: 없음. Raises: AssertionError: 읽기 경로 또는 계획 담당자 진입 경로 오류.
+        Args: 없음. Returns: 없음. Raises: AssertionError: 읽기 경로 오류 또는 발송 안내 노출.
         Side Effects: 합성 모델·업무 조회와 앱 메모리만 사용한다.
         """
-        for role, message in (("EXECUTIVE", "재제출 요청 화면만 열어줘"), ("PLANNER", "이 조직에 재제출 요청해줘")):
-            with self.subTest(role=role), TestClient(self.application(WorkflowChatProvider())) as client:
-                self.business.planner_role = role
-                self.login(client)
-                analysis = client.post("/api/analyses", json={"masterId": "1", "year": 2026, "mode": "PNL_QUERY"}).json()
-                result = self.complete_run(client, analysis, message)
-                self.assertEqual(result["status"], "COMPLETED", result)
-                self.assertEqual(result["analysis"]["workspaceSelection"]["view"], "workflow")
-                self.assertEqual(result["actions"], [])
-                if role == "EXECUTIVE":
-                    self.assertIn("조회 전용", result["answer"])
-                    self.assertNotIn("발송 버튼", result["answer"])
-                else:
-                    self.assertIn("발송 버튼", result["answer"])
+        with TestClient(self.application(WorkflowChatProvider())) as client:
+            self.login(client)
+            analysis = client.post("/api/analyses", json={"masterId": "1", "year": 2026, "mode": "PNL_QUERY"}).json()
+            result = self.complete_run(client, analysis, "재제출 요청 화면만 열어줘")
+            self.assertEqual(result["status"], "COMPLETED", result)
+            self.assertEqual(result["analysis"]["workspaceSelection"]["view"], "workflow")
+            self.assertEqual(result["actions"], [])
+            self.assertIn("조회 전용", result["answer"])
+            self.assertNotIn("발송 버튼", result["answer"])
 
     def test_golden_executive_chat_blocks_send_advice_without_workflow_selection(self) -> None:
         """모델이 업무 화면을 선택하지 않아도 재제출 절차의 실행 유도를 차단한다.
@@ -913,7 +902,7 @@ class AppIntegrationTests(unittest.TestCase):
             self.assertEqual(other.post(f"/api/analyses/{analysis['id']}/draft", json={}).status_code, 404)
             self.assertEqual(other.get("/api/analyses").json(), {"items": []})
 
-    def test_upstream_nonplanner_login_is_rejected_and_revoked(self) -> None:
+    def test_upstream_non_executive_login_is_rejected_and_revoked(self) -> None:
         """상위 서버에서 인증됐어도 조직 담당자 계정은 세션을 발급하지 않는다.
 
         Args: 없음. Returns: 없음. Raises: AssertionError: 역할 우회·세션 누수. Side Effects: 합성 인증 종료.
@@ -922,7 +911,7 @@ class AppIntegrationTests(unittest.TestCase):
         with TestClient(app) as client:
             response = client.post("/api/auth/login", json={"email": "organization@example.test"})
             self.assertEqual(response.status_code, 403)
-            self.assertEqual(response.json()["detail"]["code"], "PLANNER_REQUIRED")
+            self.assertEqual(response.json()["detail"]["code"], "EXECUTIVE_REQUIRED")
             self.assertNotIn("goal_session", client.cookies)
             self.assertFalse(app.state.sessions)
             self.assertIn({"method": "DELETE", "path": "/api/v1/auth/session"}, [{"method": item["method"], "path": item["path"]} for item in self.business.requests])

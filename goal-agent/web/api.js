@@ -51,7 +51,7 @@ export async function request(path, options = {}) {
     if (!response.ok) {
       const detail = data?.detail;
       const message = typeof detail === 'string' ? detail : detail?.message;
-      const error = new Error(message || (response.status === 401 ? '업무 계정을 다시 연결해 주세요.' : response.status === 403 ? '경영기획팀·경영진 계정으로만 사용할 수 있습니다.' : `요청을 완료하지 못했습니다. (HTTP ${response.status})`));
+      const error = new Error(message || (response.status === 401 ? '업무 계정을 다시 연결해 주세요.' : response.status === 403 ? '경영진 계정으로만 사용할 수 있습니다.' : `요청을 완료하지 못했습니다. (HTTP ${response.status})`));
       error.status = response.status;
       error.code = typeof detail?.code === 'string' ? detail.code : 'API_ERROR';
       throw error;

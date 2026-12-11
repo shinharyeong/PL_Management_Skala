@@ -35,7 +35,8 @@ class BusinessClientTests(unittest.IsolatedAsyncioTestCase):
         self.report_status = 200
         self.report_items = [{"explanationId": "4", "organization": {"id": "1", "name": "조직1"}, "item": "제휴상품",
                               "gapAmount": "100", "answer": "다음 달 정산"}]
-        self.client = BusinessClient("https://business.example", "private-token", transport=httpx.MockTransport(self.respond))
+        self.client = BusinessClient("https://business.example", "private-token", operator=("admin", "operator-pass"),
+                                     transport=httpx.MockTransport(self.respond))
 
     def respond(self, request: httpx.Request) -> httpx.Response:
         """허용 경로의 최소 실제 계약을 반환한다.
@@ -76,14 +77,16 @@ class BusinessClientTests(unittest.IsolatedAsyncioTestCase):
         Side Effects: 대역 요청만.
         """
         accounts = await self.client.accounts()
-        login = await self.client.login(accounts[0]["email"], "private-access-key")
+        login = await self.client.login(accounts[0]["email"])
         me = await self.client.me()
         await self.client.logout()
         self.assertEqual(login["me"]["role"], "PLANNER")
         self.assertEqual(me["user"]["id"], "1")
         self.assertEqual([(r.method, r.url.path) for r in self.calls], [("GET", "/api/v1/dev/accounts"), ("POST", "/api/v1/dev/sessions"), ("GET", "/api/v1/me"), ("DELETE", "/api/v1/auth/session")])
         self.assertEqual(json.loads(self.calls[1].content), {"email": "planner@example.test"})
-        self.assertEqual(self.calls[1].headers["X-Dev-Access-Key"], "private-access-key")
+        for call in self.calls[:2]:
+            self.assertEqual((call.headers["X-Dev-Operator-Id"], call.headers["X-Dev-Operator-Password"]), ("admin", "operator-pass"))
+        self.assertNotIn("X-Dev-Operator-Id", self.calls[2].headers)
 
     async def test_future_month_not_automatically_selected(self) -> None:
         """합성 미래 확정본이 있어도 현재 업무 월까지만 자동 선택한다.

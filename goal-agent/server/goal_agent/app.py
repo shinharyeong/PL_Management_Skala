@@ -30,8 +30,8 @@ from .workforce import simulate_workforce
 from .workforce_baseline import attach_workforce_baseline, load_workforce_baselines, resolve_workforce_baseline
 from .workforce_profit import attach_workforce_profit, validate_workforce_comparison
 from .workforce_chat import validate_workforce_context
-from .workflow import WorkflowClient, prepare_action, public_context, verify_prepared, verify_action_response, workflow_write_requested
-from .request_center import request_overview, request_public, prepare_request, verify_request, verify_request_response
+from .workflow import WorkflowClient, public_context, workflow_write_requested
+from .request_center import request_overview, request_public
 from llm_runtime.usage import configure_logging
 
 
@@ -42,7 +42,6 @@ class Payload(BaseModel):
 
 class Login(Payload):
     email: str = Field(min_length=3, max_length=254)
-    accessKey: str | None = Field(default=None, max_length=512)
 
 
 class TokenLogin(Payload):
@@ -50,8 +49,8 @@ class TokenLogin(Payload):
     token: str = Field(min_length=1, max_length=4096, pattern=r"^[A-Za-z0-9_.-]+$")
 
 
-# 경영기획팀과 경영진(조회 전용)이 쓴다. 업무 서버가 경영진에게 조회 API만 열어 준다.
-ALLOWED_ROLES = {"PLANNER", "EXECUTIVE"}
+# P&L Agent는 경영진 전용(조회만)이다. 경영기획팀 업무는 본 서비스 화면에서 처리한다.
+ALLOWED_ROLES = {"EXECUTIVE"}
 
 
 class CreateAnalysis(Payload):
@@ -114,37 +113,6 @@ class TemplateRequest(Payload):
     expectedRevision: int = Field(ge=1)
     templateId: str = Field(pattern=r"^[1-9][0-9]{0,18}$")
     version: int | None = Field(default=None, ge=1)
-
-
-class WorkflowPreview(Payload):
-    """선택 기준과 사용자가 검토할 후속 조치 입력."""
-    year: int = Field(ge=2000, le=2100)
-    masterId: str = Field(pattern=r"^[1-9][0-9]{0,15}$")
-    organizationId: str = Field(pattern=r"^[1-9][0-9]{0,18}$")
-    action: Literal["REQUEST_EXPLANATION", "REQUEST_RESUBMISSION", "SELECT_REVIEW_ITEMS", "APPROVE_REVIEW_ITEMS",
-                    "EXCLUDE_REVIEW_ITEMS", "ACCEPT_EXPLANATION", "REQUEST_EXPLANATION_AGAIN", "APPROVE_SUBMISSION", "REJECT_SUBMISSION"]
-    requestId: str | None = Field(default=None, pattern=r"^[1-9][0-9]{0,18}$")
-    submissionId: str = Field(pattern=r"^[1-9][0-9]{0,18}$")
-    reviewItemIds: list[str] = Field(default_factory=list, max_length=500)
-    message: str | None = Field(default=None, max_length=5000)
-    dueAt: str | None = Field(default=None, max_length=64)
-    comment: str | None = Field(default=None, max_length=4000)
-
-
-class WorkflowExecute(Payload):
-    """서버가 보관한 미리보기의 명시적 최종 확인."""
-    confirm: Literal[True]
-
-
-class SubmissionRequestPreview(Payload):
-    """제출 요청의 사용자 입력. 실행 경로와 대상 추가 여부는 서버가 결정한다."""
-    year: int = Field(ge=2000, le=2100)
-    masterId: str = Field(pattern=r"^[1-9][0-9]{0,15}$")
-    type: Literal["MONTHLY_ACTUAL", "ANNUAL_PLAN"]
-    month: int | None = Field(default=None, ge=1, le=12, strict=True)
-    organizationIds: list[str] = Field(min_length=1, max_length=500)
-    dueAt: str = Field(max_length=64)
-    message: str | None = Field(default=None, max_length=5000)
 
 
 def problem(status: int, code: str, message: str) -> HTTPException:
@@ -280,15 +248,15 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
         """
         return JSONResponse({"detail": {"code": "INVALID_INPUT", "message": str(error)[:500]}}, status_code=422)
 
-    def client(session: dict | None = None, key: str | None = None):
+    def client(session: dict | None = None):
         """사용자 인증을 서버 내부에서만 업무 API에 연결한다.
 
-        Args: session 선택 세션, key 개발 접근 키.
+        Args: session 선택 세션. 개발 계정 조회·로그인에는 설정의 운영자 자격을 붙인다.
         Returns: BusinessClient.
         Raises: 어댑터 설정 오류.
         Side Effects: 네트워크 호출 없음.
         """
-        return client_factory(cfg.business_url, token=session["token"] if session else None, access_key=key)
+        return client_factory(cfg.business_url, token=session["token"] if session else None, operator=cfg.dev_operator)
 
     async def discard_session(sid: str) -> dict | None:
         """세션과 그 세션이 시작한 진행 작업을 함께 폐기한다.
@@ -329,7 +297,7 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
         if sessions.get(sid) is not session or not session_is_live(session):
             if sessions.get(sid) is session:
                 await discard_session(sid)
-            raise problem(401, "LOGIN_REQUIRED", "경영기획팀 계정으로 다시 로그인해 주세요.")
+            raise problem(401, "LOGIN_REQUIRED", "경영진 계정으로 다시 로그인해 주세요.")
 
     async def require_session(request: Request) -> dict:
         """쿠키 소유권·만료와 실제 업무 서버의 기획팀 권한을 검사한다.
@@ -343,7 +311,7 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
         session = sessions.get(sid)
         if not session or session["expires"] <= time.monotonic():
             await discard_session(sid)
-            raise problem(401, "LOGIN_REQUIRED", "경영기획팀 계정으로 다시 로그인해 주세요.")
+            raise problem(401, "LOGIN_REQUIRED", "경영진 계정으로 다시 로그인해 주세요.")
         if time.monotonic() - session["checked"] > 30:
             try:
                 me = await client(session).me()
@@ -351,14 +319,14 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
                 if error.status in {401, 403}:
                     await discard_session(sid)
                     if error.status == 401:
-                        raise problem(401, "LOGIN_REQUIRED", "경영기획팀 계정으로 다시 로그인해 주세요.") from None
-                    raise problem(403, "PLANNER_REQUIRED", "경영기획팀 권한을 다시 확인해 주세요.") from None
+                        raise problem(401, "LOGIN_REQUIRED", "경영진 계정으로 다시 로그인해 주세요.") from None
+                    raise problem(403, "EXECUTIVE_REQUIRED", "경영진 권한을 다시 확인해 주세요.") from None
                 raise
             await check_session_after_wait(request, session)
             upstream_user = me.get("user")
             if me.get("role") not in ALLOWED_ROLES or not isinstance(upstream_user, dict) or str(upstream_user.get("id")) != session["actor"]["id"]:
                 await discard_session(sid)
-                raise problem(403, "PLANNER_REQUIRED", "경영기획팀 권한이 필요합니다.")
+                raise problem(403, "EXECUTIVE_REQUIRED", "경영진 권한이 필요합니다.")
             session["actor"]["role"] = me["role"]
             session["checked"] = time.monotonic()
         return session
@@ -417,14 +385,14 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
     async def accounts(request: Request):
         """기존 서버가 허용한 개발 계정만 보여 준다.
 
-        Args: request 선택 X-Dev-Access-Key 헤더.
+        Args: request 현재 요청.
         Returns: 원 서버 개발 계정 목록.
         Raises: HTTPException 또는 BusinessError: 개발 로그인 비활성·인증 실패.
         Side Effects: 원 서버 읽기 요청. 계정을 생성하지 않는다.
         """
         if not cfg.dev_login:
             raise problem(403, "DEV_LOGIN_DISABLED", "이 서버에서는 개발 계정 로그인이 꺼져 있습니다.")
-        return await client(key=request.headers.get("x-dev-access-key")).accounts()
+        return await client().accounts()
 
     def open_session(token: str, me: dict, response: Response) -> dict:
         """업무 서버가 확인한 사용자로 독립 앱 세션을 만들고 HttpOnly 쿠키를 붙인다.
@@ -435,7 +403,7 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
         Side Effects: 세션 메모리 추가, 쿠키 설정(경로 cfg.cookie_path).
         """
         if me.get("role") not in ALLOWED_ROLES:
-            raise problem(403, "PLANNER_REQUIRED", "이 앱은 경영기획팀·경영진 계정으로 사용합니다.")
+            raise problem(403, "EXECUTIVE_REQUIRED", "P&L Agent는 경영진 계정으로 사용합니다.")
         user = me.get("user")
         if not isinstance(user, dict) or isinstance(user.get("id"), bool) or not str(user.get("id", "")).isdigit() or not isinstance(user.get("name"), str) or not user["name"].strip():
             raise problem(502, "UPSTREAM_CONTRACT", "업무 서버의 사용자 정보를 확인하지 못했습니다.")
@@ -504,7 +472,7 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
         issued_token = None
         accepted = False
         try:
-            result = await client().login(payload.email, payload.accessKey)
+            result = await client().login(payload.email)
             issued_token = result.get("token")
             me = result.get("me")
             if not isinstance(issued_token, str) or not issued_token or not isinstance(me, dict):
@@ -637,7 +605,7 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
         upstream_user = me.get("user")
         if me.get("role") not in ALLOWED_ROLES or not isinstance(upstream_user, dict) or str(upstream_user.get("id")) != session["actor"]["id"]:
             await discard_session(request.cookies.get("goal_session", ""))
-            raise problem(403, "PLANNER_REQUIRED", "후속 조치의 사용자 권한을 확인해 주세요.")
+            raise problem(403, "EXECUTIVE_REQUIRED", "경영진 권한을 다시 확인해 주세요.")
         session["actor"]["role"] = me["role"]
         session["checked"] = time.monotonic()
         return session["actor"]
@@ -668,123 +636,6 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
             raise problem(409, "WORKFLOW_SCOPE_CHANGED", "선택 기준 또는 조직이 바뀌었습니다. 최신 내역을 확인해 주세요.")
         return public_context(context)
 
-    @app.post("/api/workflow/actions/preview")
-    async def workflow_preview(payload: WorkflowPreview, request: Request) -> dict:
-        """사용자 입력을 실제 최신 제출본과 대조해 검토용 명령을 세션에 보관한다.
-
-        Args: payload 대상·항목·메시지·기한·사유, request 인증 요청.
-        Returns: 실제 처리 범위와 원문을 담은 미리보기.
-        Raises: HTTPException 또는 BusinessError 권한·기준·항목·입력 오류.
-        Side Effects: 업무 GET과 세션 메모리 보관만. 요청·선정·승인·소명 판단은 실행하지 않는다.
-        """
-        session = await require_session(request)
-        business = client(session)
-        actor = await workflow_actor(request, session, business)
-        if actor["role"] != "PLANNER":
-            raise problem(403, "PLANNER_REQUIRED", "후속 조치는 경영기획팀 계정으로 실행해 주세요.")
-        scope = (payload.year, payload.masterId, payload.organizationId)
-        if session.get("workflowScope") != scope or session.get("workflowBasis") != scope[:2] or session.get("workflowRequestId") != payload.requestId:
-            raise problem(409, "WORKFLOW_SCOPE_CHANGED", "선택 기준과 조직의 최신 내역을 먼저 열어 주세요.")
-        basis = await dashboard_basis(request, business, session, payload.year, payload.masterId, select=False)
-        context = await WorkflowClient(business).context(basis, payload.organizationId, actor["role"], request_id=payload.requestId)
-        await check_session_after_wait(request, session)
-        if session.get("workflowScope") != scope or session.get("workflowBasis") != scope[:2] or session.get("workflowRequestId") != payload.requestId:
-            raise problem(409, "WORKFLOW_SCOPE_CHANGED", "선택 기준 또는 조직이 바뀌었습니다. 다시 확인해 주세요.")
-        prepared = prepare_action(context, payload.model_dump(), actor["id"])
-        records = session.setdefault("workflowActions", {})
-        if len(records) >= 50:
-            expired = [key for key, value in records.items() if value["prepared"].expires_at < datetime.now(timezone.utc)]
-            for key in expired:
-                if records[key]["status"] != "EXECUTING":
-                    records.pop(key)
-        if len(records) >= 50:
-            raise problem(429, "PREVIEW_LIMIT", "열린 미리보기가 많습니다. 잠시 후 다시 확인해 주세요.")
-        records[prepared.identifier] = {"prepared": prepared, "status": "PREPARED"}
-        return json.loads(prepared.public_json)
-
-    def workflow_record(session: dict, preview_id: str) -> dict:
-        """현재 세션이 소유한 미리보기만 찾는다.
-
-        Args: session 인증 세션, preview_id 불투명 미리보기 식별자.
-        Returns: 내부 처리 상태.
-        Raises: HTTPException 다른 세션 또는 없는 미리보기.
-        Side Effects: 없음.
-        """
-        record = session.get("workflowActions", {}).get(preview_id)
-        if record is None:
-            raise problem(404, "PREVIEW_NOT_FOUND", "현재 세션의 미리보기를 찾지 못했습니다.")
-        return record
-
-    @app.get("/api/workflow/actions/{preview_id}")
-    async def workflow_status(preview_id: str, request: Request) -> dict:
-        """재전송 없이 세션 미리보기의 처리 상태를 확인한다.
-
-        Args: preview_id 미리보기 ID, request 인증 요청.
-        Returns: 검토 원문·현재 상태·완료 결과.
-        Raises: HTTPException 또는 BusinessError 인증·소유권 오류.
-        Side Effects: 메모리와 인증 상태 읽기만 수행한다.
-        """
-        session = await require_session(request)
-        record = workflow_record(session, preview_id)
-        return {**json.loads(record["prepared"].public_json), "status": record["status"],
-                **({"result": record["result"]} if "result" in record else {})}
-
-    @app.post("/api/workflow/actions/{preview_id}/execute")
-    async def workflow_execute(preview_id: str, payload: WorkflowExecute, request: Request) -> dict:
-        """최종 확인한 명령을 최신 권한·기준·상태 재검증 후 한 번만 실행한다.
-
-        Args: preview_id 세션 미리보기, payload 명시적 확인, request 인증 요청.
-        Returns: 원 서버가 성공을 확인한 완료 결과. 중복 호출은 보관 결과를 반환한다.
-        Raises: HTTPException 또는 BusinessError 권한·만료·변경·중복 실행·결과 불확실.
-        Side Effects: 확인한 항목 선정·승인, 소명 요청·판단 또는 제출본 승인·재제출을 원 서버에 기록한다. 자동 재시도·모델 실행 없음.
-        """
-        session = await require_session(request)
-        record = workflow_record(session, preview_id)
-        if record["status"] == "COMPLETED":
-            return record["result"]
-        if record["status"] != "PREPARED":
-            code = "ACTION_OUTCOME_UNKNOWN" if record["status"] == "UNKNOWN" else "ACTION_NOT_READY"
-            raise problem(409, code, "처리 상태를 다시 조회해 주세요. 같은 요청을 자동 재전송하지 않습니다.")
-        prepared = record["prepared"]
-        if session.get("workflowScope") != prepared.scope or session.get("workflowBasis") != prepared.scope[:2] or session.get("workflowRequestId") != prepared.request_id:
-            record["status"] = "INVALIDATED"
-            raise problem(409, "WORKFLOW_SCOPE_CHANGED", "선택 기준 또는 조직이 바뀌었습니다. 새 미리보기를 확인해 주세요.")
-        record["status"] = "EXECUTING"
-        sent = False
-        try:
-            business = client(session)
-            actor = await workflow_actor(request, session, business)
-            if actor["role"] != "PLANNER":
-                raise problem(403, "PLANNER_REQUIRED", "후속 조치는 경영기획팀 계정으로 실행해 주세요.")
-            choices = await business.bases(prepared.scope[0])
-            basis = next((row for row in choices["items"] if row["id"] == prepared.scope[1]), None)
-            if basis is None:
-                raise problem(409, "WORKFLOW_SCOPE_CHANGED", "선택 확정본을 다시 확인해 주세요.")
-            workflow = WorkflowClient(business)
-            context = await workflow.context(basis, prepared.scope[2], actor["role"], request_id=prepared.request_id)
-            await check_session_after_wait(request, session)
-            verify_prepared(prepared, context, actor["id"])
-            if session.get("workflowScope") != prepared.scope or session.get("workflowBasis") != prepared.scope[:2] or session.get("workflowRequestId") != prepared.request_id:
-                raise problem(409, "WORKFLOW_SCOPE_CHANGED", "선택 기준 또는 조직이 바뀌었습니다. 다시 확인해 주세요.")
-            sent = True
-            upstream = await workflow.request("POST", prepared.path, body=json.loads(prepared.command_json), idempotency_key=prepared.idempotency_key)
-            verify_action_response(prepared, upstream)
-            public = json.loads(prepared.public_json)
-            result = {"previewId": preview_id, "status": "COMPLETED", "action": public["action"],
-                      "message": {"REQUEST_EXPLANATION": "소명을 요청했습니다.", "REQUEST_RESUBMISSION": "재제출을 요청했습니다.",
-                                  "REJECT_SUBMISSION": "재제출을 요청했습니다.", "SELECT_REVIEW_ITEMS": "소명 대상을 선정했습니다.",
-                                  "APPROVE_REVIEW_ITEMS": "검토 항목을 승인했습니다.", "EXCLUDE_REVIEW_ITEMS": "소명 없이 승인했습니다.",
-                                  "ACCEPT_EXPLANATION": "소명을 수락했습니다.", "REQUEST_EXPLANATION_AGAIN": "소명을 다시 요청했습니다.",
-                                  "APPROVE_SUBMISSION": "제출본을 승인했습니다."}[public["action"]]}
-            record.update(status="COMPLETED", result=result)
-            return result
-        except BaseException as error:
-            known_rejection = isinstance(error, BusinessError) and 400 <= error.status < 500
-            record["status"] = "UNKNOWN" if sent and not known_rejection else "INVALIDATED"
-            if record["status"] == "UNKNOWN" and isinstance(error, Exception):
-                raise problem(502, "ACTION_OUTCOME_UNKNOWN", "업무 서버의 처리 결과를 확인하지 못했습니다. 최신 상태를 조회해 주세요.") from None
-            raise
-
     @app.get("/api/workflow/requests")
     async def submission_requests(request: Request, year: int = Query(ge=2000, le=2100),
                                   masterId: str = Query(pattern=r"^[1-9][0-9]{0,15}$"),
@@ -807,120 +658,6 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
         if session.get("requestCenterBasis") != scope or session.get("workflowBasis") != scope:
             raise problem(409, "WORKFLOW_SCOPE_CHANGED", "손익 기준이 바뀌었습니다. 요청 목록을 다시 확인해 주세요.")
         return request_public(overview)
-
-    async def request_preview_context(request: Request, session: dict, business: BusinessClient,
-                                      actor: dict, year: int, master_id: str, kind: str, month: int | None) -> dict:
-        """동일 기간 요청을 찾아 대상 추가 검증에 필요한 상세까지 조회한다.
-
-        Args: request 인증 요청, session 세션, business 연결, actor 사용자, year/master_id 기준, kind/month 업무 기간.
-        Returns: 대상 추가 상세가 포함된 최신 목록.
-        Raises: HTTPException 또는 BusinessError 권한·기준·조회 오류.
-        Side Effects: GET만.
-        """
-        if actor["role"] != "PLANNER":
-            raise problem(403, "PLANNER_REQUIRED", "제출 요청은 경영기획팀 계정에서 작성해 주세요.")
-        scope = (year, master_id)
-        if session.get("requestCenterBasis") != scope or session.get("workflowBasis") != scope:
-            raise problem(409, "WORKFLOW_SCOPE_CHANGED", "현재 기준의 요청 목록을 먼저 열어 주세요.")
-        basis = await dashboard_basis(request, business, session, year, master_id, select=False)
-        workflow_client = WorkflowClient(business)
-        overview = await request_overview(workflow_client, basis, actor["role"])
-        existing = next((row for row in overview["requests"] if row["type"] == kind and row["month"] == month), None)
-        if existing:
-            overview = await request_overview(workflow_client, basis, actor["role"], existing["id"])
-        await check_session_after_wait(request, session)
-        if session.get("requestCenterBasis") != scope or session.get("workflowBasis") != scope:
-            raise problem(409, "WORKFLOW_SCOPE_CHANGED", "손익 기준이 바뀌었습니다. 다시 확인해 주세요.")
-        return overview
-
-    @app.post("/api/workflow/requests/preview")
-    async def preview_submission_request(payload: SubmissionRequestPreview, request: Request) -> dict:
-        """발송 대상·기간·원문을 확정해 검토용 미리보기만 보관한다.
-
-        Args: payload 사용자 입력, request 인증 요청.
-        Returns: 10분 유효 미리보기.
-        Raises: HTTPException 또는 BusinessError 입력·대상·상태 오류.
-        Side Effects: 원 서버 GET 및 세션 메모리만. 요청 발송 없음.
-        """
-        session = await require_session(request)
-        business = client(session)
-        actor = await workflow_actor(request, session, business)
-        context = await request_preview_context(request, session, business, actor, payload.year,
-                                                payload.masterId, payload.type, payload.month)
-        prepared = prepare_request(context, payload.model_dump(), actor["id"])
-        records = session.setdefault("submissionRequestActions", {})
-        for key in [key for key, row in records.items() if row["status"] != "EXECUTING" and row["prepared"].expires_at < datetime.now(timezone.utc)]:
-            records.pop(key)
-        if len(records) >= 50:
-            raise problem(429, "PREVIEW_LIMIT", "열린 미리보기가 많습니다. 잠시 후 다시 확인해 주세요.")
-        records[prepared.identifier] = {"prepared": prepared, "status": "PREPARED"}
-        return json.loads(prepared.public_json)
-
-    def submission_request_record(session: dict, identifier: str) -> dict:
-        """현재 세션 소유의 발송 미리보기만 찾는다.
-
-        Args: session 인증 세션, identifier 미리보기 ID.
-        Returns: 보관된 실행 상태.
-        Raises: HTTPException 미리보기 없음.
-        Side Effects: 없음.
-        """
-        record = session.get("submissionRequestActions", {}).get(identifier)
-        if record is None:
-            raise problem(404, "PREVIEW_NOT_FOUND", "현재 세션의 발송 미리보기를 찾지 못했습니다.")
-        return record
-
-    @app.get("/api/workflow/requests/actions/{preview_id}")
-    async def submission_request_status(preview_id: str, request: Request) -> dict:
-        """중복 발송 없이 요청 처리 결과만 읽는다.
-
-        Args: preview_id 미리보기 ID, request 인증 요청.
-        Returns: 검토 원문·처리 상태·확인된 결과.
-        Raises: HTTPException 또는 BusinessError 인증·소유권 오류.
-        Side Effects: 세션 읽기만.
-        """
-        session = await require_session(request)
-        record = submission_request_record(session, preview_id)
-        return {**json.loads(record["prepared"].public_json), "status": record["status"],
-                **({"result": record["result"]} if "result" in record else {})}
-
-    @app.post("/api/workflow/requests/actions/{preview_id}/execute")
-    async def execute_submission_request(preview_id: str, payload: WorkflowExecute, request: Request) -> dict:
-        """명시적으로 확인한 요청을 최신 상태와 대조한 뒤 한 번만 발송한다.
-
-        Args: preview_id 검토한 미리보기, payload confirm=true, request 인증 요청.
-        Returns: 확인된 요청 ID와 완료 상태.
-        Raises: HTTPException 또는 BusinessError 만료·권한·변경·불확실 결과.
-        Side Effects: 신규 요청 생성 또는 대상 추가. 재전송 없이 불확실 상태를 보관한다.
-        """
-        session = await require_session(request)
-        record = submission_request_record(session, preview_id)
-        if record["status"] == "COMPLETED":
-            return record["result"]
-        if record["status"] != "PREPARED":
-            raise problem(409, "ACTION_NOT_READY", "처리 상태를 먼저 확인해 주세요. 같은 요청은 다시 발송하지 않습니다.")
-        prepared = record["prepared"]
-        record["status"], sent = "EXECUTING", False
-        try:
-            public = json.loads(prepared.public_json)
-            business = client(session)
-            actor = await workflow_actor(request, session, business)
-            context = await request_preview_context(request, session, business, actor, prepared.scope[0],
-                                                    prepared.scope[1], public["type"], public["month"])
-            verify_request(prepared, context, actor["id"])
-            sent = True
-            upstream = await WorkflowClient(business).request("POST", prepared.path,
-                body=json.loads(prepared.command_json), idempotency_key=prepared.idempotency_key)
-            request_id = verify_request_response(prepared, upstream)
-            result = {"previewId": preview_id, "requestId": request_id, "status": "COMPLETED",
-                      "operation": public["operation"], "message": "제출 요청을 발송했습니다." if public["operation"] == "CREATE_REQUEST" else "추가 조직에 제출을 요청했습니다."}
-            record.update(status="COMPLETED", result=result)
-            return result
-        except BaseException as error:
-            known_rejection = isinstance(error, BusinessError) and 400 <= error.status < 500
-            record["status"] = "UNKNOWN" if sent and not known_rejection else "INVALIDATED"
-            if record["status"] == "UNKNOWN" and isinstance(error, Exception):
-                raise problem(502, "ACTION_OUTCOME_UNKNOWN", "발송 결과를 확인하지 못했습니다. 요청 목록에서 처리 상태를 확인해 주세요.") from None
-            raise
 
     @app.get("/api/dashboard")
     async def dashboard(

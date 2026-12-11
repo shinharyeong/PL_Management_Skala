@@ -24,20 +24,20 @@ class AuthBusiness:
         """
         self.me_status = 200
         self.me_network_error = False
-        self.role = "PLANNER"
+        self.role = "EXECUTIVE"
         self.user_id = "1"
         self.snapshot_status = 200
         self.transport = httpx.MockTransport(self.respond)
 
-    def __call__(self, base_url: str, token: str | None = None, access_key: str | None = None) -> BusinessClient:
+    def __call__(self, base_url: str, token: str | None = None, operator: tuple[str, str] | None = None) -> BusinessClient:
         """실제 업무 어댑터를 네트워크 없는 대역에 연결한다.
 
-        Args: base_url 업무 출처, token 서버 토큰, access_key 개발 접근 키.
+        Args: base_url 업무 출처, token 서버 토큰, operator 개발 도구 운영자 자격.
         Returns: 실제 BusinessClient.
         Raises: BusinessError: 어댑터 설정 오류.
         Side Effects: 클라이언트 메모리 생성만 수행한다.
         """
-        return BusinessClient(base_url, token=token, access_key=access_key, transport=self.transport)
+        return BusinessClient(base_url, token=token, operator=operator, transport=self.transport)
 
     def respond(self, request: httpx.Request) -> httpx.Response:
         """인증과 기준 전망의 합성 API 응답을 제공한다.

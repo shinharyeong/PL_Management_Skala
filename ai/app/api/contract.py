@@ -4,7 +4,7 @@ POST /v1/nl-query   text2SQL(RPT-11). 흐름은 LangGraph(app/chat/graph.py)
 POST /v1/data       블록 데이터 채우기(RPT-10). AI 문장 없음, 숫자는 보고서용 뷰에서 코드가 계산
 POST /v1/edit       대화 편집 변경안(RPT-15). 숫자는 바꾸지 않음
 POST /v1/sql-check  지표 사전 등록 전 SQL 검사(RPT-09). 실행하지 않음
-POST /v1/pdf-jobs   PDF 틀 추출 요청(RPT-01, 1차 전송). 202 를 먼저 돌려주고 끝나면 backend 에 결과를 보고한다
+POST /v1/pdf-jobs   PDF 틀 추출 요청(RPT-01). 202 를 먼저 돌려주고 끝나면 backend 에 결과를 보고한다
 REPORT_AI_TOKEN 이 있으면 X-Internal-Token 헤더가 같아야 한다. 운영(AI_REQUIRE_INTERNAL_TOKEN=true)은 토큰이 설정되지 않았으면 모두 거부한다.
 """
 import hmac

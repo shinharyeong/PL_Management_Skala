@@ -99,10 +99,10 @@ class TimelineApiTests(unittest.TestCase):
             self.assertEqual(client.get("/api/analyses").json(), {"items": []})
             self.assertTrue(all(item["method"] == "GET" for item in self.business.requests if item["path"] != "/api/v1/dev/sessions"))
 
-    def test_planner_role_is_required_on_login_and_revalidation(self) -> None:
-        """조직 계정 및 재검증에서 기획 권한을 잃은 계정의 관제 접근을 막는다.
+    def test_executive_role_is_required_on_login_and_revalidation(self) -> None:
+        """조직 계정 및 재검증에서 경영진 권한을 잃은 계정의 관제 접근을 막는다.
 
-        Args: 없음. Returns: 없음. Raises: AssertionError 기획 권한 우회·세션 잔류.
+        Args: 없음. Returns: 없음. Raises: AssertionError 경영진 권한 우회·세션 잔류.
         Side Effects: 합성 계정·세션 메모리만 변경한다.
         """
         with TestClient(self.app) as client:
@@ -115,7 +115,7 @@ class TimelineApiTests(unittest.TestCase):
                 session["checked"] = time.monotonic() - 31
             response = client.get("/api/dashboard/timeline?year=2026&masterId=1")
             self.assertEqual(response.status_code, 403, response.text)
-            self.assertEqual(response.json()["detail"]["code"], "PLANNER_REQUIRED")
+            self.assertEqual(response.json()["detail"]["code"], "EXECUTIVE_REQUIRED")
             self.assertEqual(self.app.state.sessions, {})
             self.assertEqual(self.provider.messages, [])
 

@@ -4,8 +4,7 @@
               블록에 sql 이 있으면(지표 사전·확정 SQL) 기준 월 인자로 sqlguard 를 거쳐 실행한다
 - sql_check() RPT-09 지표 등록 전 SQL 검사(sqlguard, 실행 안 함)
 - edit()      RPT-15 대화 편집 변경안: chat_edit.interpret(LLM 의도 → 코드 검증) 결과를 proposals 로 바꾼다. 숫자는 바꾸지 않는다
-- pdf_job()   RPT-01·02 PDF 틀 추출: extract_structure 결과를 틀 초안(StoredTemplate)으로 만들어 backend 에 보고한다
-              1차는 HTTP 로 받은 PDF 바이트를 처리하고, 2차는 pdf.jobs 큐·S3 에서 읽는 것만 다르다(보고 본문은 같음)
+- pdf_job()   RPT-01·02 PDF 틀 추출: extract_structure 결과를 틀 초안(StoredTemplate)으로 만들어 backend 에 보고한다. HTTP 로 받은 PDF 바이트를 처리한다
 """
 from __future__ import annotations
 

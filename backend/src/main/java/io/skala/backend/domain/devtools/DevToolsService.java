@@ -21,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 운영자용 계정 선택 로그인(/dev). DB의 활성 사용자를 그대로 보여 주고 이메일 인증 없이 세션을 발급한다.
  * 인증을 건너뛰는 기능이라 기본은 꺼져 있고(app.dev-tools.enabled), 켜도 운영자 아이디·비밀번호
  * (X-Dev-Operator-Id·X-Dev-Operator-Password)가 서버 설정과 같아야 한다. 5번 연속 틀리면 5분 동안 막는다.
- * 로컬(local 프로필)만 require-access-key=false로 운영자 확인 없이 쓴다.
+ * 로컬(local 프로필) 기본 운영자 아이디·비밀번호는 admin / admin이다.
  */
 @Service
 public class DevToolsService {

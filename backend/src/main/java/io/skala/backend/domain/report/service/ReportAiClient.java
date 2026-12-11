@@ -75,7 +75,7 @@ public class ReportAiClient {
                 .contentType(MediaType.APPLICATION_JSON).body(body).retrieve().body(JsonNode.class), path);
     }
 
-    /** PDF 분석 요청(1차 전송: multipart). report-ai는 202를 먼저 주고 끝나면 /internal/pdf-jobs/{id}/result로 보고한다 */
+    /** PDF 분석 요청(multipart). report-ai는 202를 먼저 주고 끝나면 /internal/pdf-jobs/{id}/result로 보고한다 */
     public void submitPdf(long jobId, byte[] pdf, String filename, boolean maskNumbers, long userId) {
         MultiValueMap<String, Object> form = new LinkedMultiValueMap<>();
         form.add("jobId", String.valueOf(jobId));

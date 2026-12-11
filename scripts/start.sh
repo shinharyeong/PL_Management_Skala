@@ -2,6 +2,7 @@
 # 목적: 저장소를 받은 직후 한 번에 로컬 셀장고를 띄운다.
 #   1) 계정·비밀번호를 물어 .env를 만든다(엔터는 기본값)  2) Docker로 전체 서비스를 빌드·실행한다
 #   3) DB가 비어 있으면 시연 데이터를 넣는다(이미 있으면 유지/다시 적재를 묻는다)  4) 접속 주소와 계정을 알려 준다
+#   /dev 계정 선택 화면의 운영자 아이디·비밀번호는 admin / admin(.env의 DEV_OPERATOR_ID·DEV_OPERATOR_PASSWORD)
 # 사용: bash scripts/start.sh        시작(처음이면 설정·적재까지)
 #       bash scripts/start.sh stop   종료(컨테이너만 내리고 DB 볼륨·.env는 남긴다)
 # 필요: Docker Desktop(Compose v2), python3. 비밀번호는 화면에 다시 출력하지 않는다.
@@ -68,6 +69,8 @@ else
         # Compose의 작은따옴표 값은 $ 등을 보간하지 않는다(입력에서 따옴표는 거부).
         printf "APP_AUTH_INITIAL_PASSWORD='%s'\n" "$login_password"
         printf "OPENAI_API_KEY='%s'\nOPENAI_MODEL=gpt-6.2-sol\nAI_VLM_MODEL=\n" "$openai_key"
+        # /dev 계정 선택 화면의 운영자 아이디·비밀번호
+        printf 'DEV_OPERATOR_ID=admin\nDEV_OPERATOR_PASSWORD=admin\n'
     } > .env
     new_env=true
     printf '  .env를 만들었습니다(본인만 읽기 가능).\n'
@@ -113,7 +116,7 @@ address="$(docker compose port frontend 8080 2>/dev/null || echo '127.0.0.1:5173
 say "준비됐습니다."
 cat <<EOF
   주소        http://${address}
-  계정 고르기  http://${address}/dev   (비밀번호 없이 계정을 골라 들어갑니다)
+  계정 고르기  http://${address}/dev   (운영자 아이디 admin / 비밀번호 admin 입력 후 계정 선택)
   P&L Agent   http://${address}/pl-agent/
   일반 로그인  아래 이메일 + 처음에 정한 로그인 초기 비밀번호
     경영기획팀  kim.plan@sk.com

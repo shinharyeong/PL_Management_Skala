@@ -39,22 +39,22 @@ class ControlledBusiness:
             gate.set()
         self.login_started, self.snapshot_started, self.me_started, self.report_started = [asyncio.Event() for _ in range(4)]
         self.login_calls = self.snapshot_calls = self.report_calls = self.logout_calls = 0
-        self.login_role = "PLANNER"
+        self.login_role = "EXECUTIVE"
         self.me_user_id = "1"
         self.fail_snapshot = self.fail_logout = False
 
-    def __call__(self, base_url: str, token: str | None = None, access_key: str | None = None):
+    def __call__(self, base_url: str, token: str | None = None, operator: tuple[str, str] | None = None):
         """서버 의존성 팩토리 계약을 만족하는 읽기 대역을 반환한다.
 
-        Args: base_url 출처, token 토큰, access_key 접근 키. Returns: 현재 대역.
+        Args: base_url 출처, token 토큰, operator 운영자 자격. Returns: 현재 대역.
         Raises: 없음. Side Effects: 없음.
         """
         return self
 
-    async def login(self, email: str, access_key: str | None = None) -> dict:
+    async def login(self, email: str) -> dict:
         """로그인 응답을 지정된 신호까지 지연한다.
 
-        Args: email 계정, access_key 접근 키. Returns: 합성 로그인 응답.
+        Args: email 계정. Returns: 합성 로그인 응답.
         Raises: CancelledError: 요청 취소. Side Effects: 호출 건수·시작 신호 갱신.
         """
         self.login_calls += 1
@@ -80,7 +80,7 @@ class ControlledBusiness:
         """
         self.me_started.set()
         await self.me_gate.wait()
-        return {"role": "PLANNER", "user": {"id": self.me_user_id, "name": "기획 담당자"}}
+        return {"role": "EXECUTIVE", "user": {"id": self.me_user_id, "name": "기획 담당자"}}
 
     async def snapshot(self, master_id: str, year: int) -> dict:
         """확정 전망을 반환하거나 지연·조회 실패를 재현한다.

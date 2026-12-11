@@ -11,7 +11,7 @@ bash scripts/start.sh                # 로컬 compose가 꺼져 있으면 먼저
 bash scripts/tools/demo-data/run.sh   # 확인을 묻고 진행, 약 2분
 ```
 
-끝나면 프런트(`docker compose port frontend 8080`, 보통 http://localhost:5173)의 `/dev`에서 계정을 골라 들어간다. 2027 연간 계획의 기한 경과 알림은 기한(실행 4분 뒤)이 지난 다음 예약 작업(5분 주기)이 돌아야 생긴다.
+업무 API 주소(`DEMO_API_BASE`)와 완료 안내의 화면 주소는 `docker compose port`로 실제 포트를 읽는다. 끝나면 안내된 주소(보통 http://127.0.0.1:5173)의 `/dev`에서 운영자 아이디·비밀번호(기본 admin / admin)를 넣고 계정을 골라 들어간다. 2027 연간 계획의 기한 경과 알림은 기한(실행 4분 뒤)이 지난 다음 예약 작업(5분 주기)이 돌아야 생긴다.
 
 ## 들어가는 데이터
 
