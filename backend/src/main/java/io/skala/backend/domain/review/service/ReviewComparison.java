@@ -52,11 +52,6 @@ public class ReviewComparison {
             Aggregate a = previousValues.get(key);
             return a == null ? null : a.total();
         }
-
-        public BigDecimal currentOf(Key key) {
-            Aggregate a = current.get(key);
-            return a == null ? null : a.total();
-        }
     }
 
     public View build(Submission submission) {

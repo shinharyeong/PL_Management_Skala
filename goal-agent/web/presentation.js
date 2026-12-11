@@ -59,19 +59,6 @@ export function validateAnalysis(value) {
 }
 
 /**
- * 현재 기준본에서 표시할 보호 조건 문구를 만든다.
- * Args: goal(서버의 목표·보호 조건).
- * Returns: 적용 중인 조건 문자열 배열.
- * Raises: 없음. Side Effects: 없음.
- */
-export function constraintLabels(goal) {
-  const labels = [];
-  if (goal?.protectPeople) labels.push('인력 감축 제외');
-  if (goal?.protectRD) labels.push('R&D 예산 축소 제외');
-  return labels;
-}
-
-/**
  * 서버가 단위까지 확인한 사실을 화면용 정수와 조직·항목 표로 표시한다.
  * Args: facts(서버 fact 배열).
  * Returns: 이스케이프된 숫자·조직·항목 표. 유효한 사실이 없으면 빈 문자열.

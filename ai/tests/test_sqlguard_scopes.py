@@ -13,6 +13,7 @@ from app.chat.sqlguard import validate, SqlRejected
  "SELECT a.* FROM fact a LEFT JOIN fact b ON a.version=:version AND b.version=:version",
  "SELECT * FROM fact a WHERE EXISTS (SELECT 1 FROM fact b WHERE b.version=:version)",
  "SELECT a.* FROM fact a WHERE a.version=:version OR a.version=:version_prev",
+ "SELECT * FROM fact a JOIN v_op b ON a.org_code=b.org_code WHERE version=:version",
 ])
 def test_every_source_and_boolean_path_requires_a_version(sql):
     # OR의 두 버전은 각각 제한돼 있어 허용한다. 그 외는 범위가 열린 경로다.
@@ -29,6 +30,7 @@ def test_every_source_and_boolean_path_requires_a_version(sql):
  "SELECT a.* FROM fact a JOIN fact b ON b.version=:version_prev AND a.org_code=b.org_code WHERE a.version=:version",
  "WITH x AS (SELECT * FROM fact WHERE version=:version) SELECT * FROM x",
  "SELECT * FROM (SELECT * FROM fact WHERE version=:version) x",
+ "SELECT f.org_code, x.n FROM fact f JOIN (SELECT org_code, count(*) n FROM fact WHERE version=:version GROUP BY org_code) x ON f.org_code=x.org_code WHERE version=:version",
 ])
 def test_scoped_comparisons_ctes_and_union_remain_supported(sql):
     assert validate(sql)==sql

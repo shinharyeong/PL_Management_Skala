@@ -91,7 +91,7 @@
 | | 엑셀 업로드·검증 결과 확인 | `#/org-upload` | `POST /api/v1/submission-requests/{id}/submissions`, `GET /api/v1/submissions/{id}/diagnostics` |
 | | 소명 작성·첨부·최종 제출 | `#/org-explanation` | `PUT /api/v1/review-items/{id}/answer`, `POST /api/v1/submissions/{id}/submit` |
 | | 제출 이력 | `#/org-history` | `GET /api/v1/submissions` |
-| **경영진** | 손익·조직 비교·수락 소명 조회 | `/pl-agent/` | 조회 전용 API만 허용. 승인·발송·수정은 403 ([설계](docs/development/executive-pl-agent.md)) |
+| **경영진** | 손익·조직 비교·수락 소명 조회 | `/pl-agent/` | 조회 전용 API만 허용. 승인·발송·수정은 403 |
 
 </details>
 
@@ -152,12 +152,12 @@
 |:--|:--|:--|
 | [`frontend/`](frontend/) | 셀장고 웹 앱(경영기획팀·조직 담당자 화면, 소개 화면) | Vue 3, Vite, PrimeVue, Pinia |
 | [`backend/`](backend/) | 업무 API: 인증·요청·제출·Gap·소명·승인·취합본·홈·보고서·인사이트 | Spring Boot 3.4, Java 21, Flyway |
-| [`parser/`](parser/) | 경영기획 엑셀(.xlsx·.xlsb) 파싱·검증. backend가 자식 프로세스로 실행 | Python 3.11 표준 라이브러리 |
+| [`parser/`](parser/) | 경영기획 엑셀(.xlsx·.xlsb) 파싱·검증. backend가 자식 프로세스로 실행 | Python 3.11+ 표준 라이브러리 |
 | [`ai/`](ai/) | 보고서·자연어 조회·소명 추적·도움말 AI 서버(backend만 호출) | FastAPI, LangGraph, OpenAI |
 | [`goal-agent/`](goal-agent/) | P&L Agent(경영진·기획팀용 손익 관제와 대화) | FastAPI, LangGraph, Python 3.12 |
 | [`k8s/`](k8s/) | EKS 배포 매니페스트(kustomize), 모니터링 | Kubernetes, Prometheus, Grafana |
-| [`scripts/`](scripts/) | 로컬 실행·smoke·시연 데이터 적재·검증 | Bash, Python |
-| [`docs/`](docs/) | PRD, API 명세, ERD, 인프라, 개발 문서 | |
+| [`scripts/`](scripts/) | `start.sh` 하나로 로컬 실행·시연 데이터 적재, `tools/`에 배포·데이터 도구 | Bash, Python |
+| [`docs/`](docs/) | PRD, API 명세·OpenAPI, ERD, 인프라. 서비스별 실행·구조는 각 폴더 README | |
 
 ## 기술 스택
 
@@ -215,7 +215,7 @@ flowchart LR
 ```
 
 - AWS 인증은 GitHub OIDC이고 캠퍼스 네트워크에서만 허용돼서, 배포는 캠퍼스 PC의 self-hosted runner에서 돕니다. 배포 시 runner PC가 켜져 있어야 합니다.
-- 공용 반영 확인 절차: [배포 확인](docs/development/production-release.md) · 수동 배포·되돌리기·처음 한 번 만드는 리소스: [인프라 구성](docs/infrastructure.md)
+- 수동 배포·되돌리기·처음 한 번 만드는 리소스: [인프라 구성](docs/infrastructure.md)
 - 모니터링: <https://p1-2.skala-ai.com/grafana/> (로그인 필요)
 
 </details>
@@ -243,13 +243,14 @@ flowchart LR
 
 ## 로컬 실행
 
-Docker Desktop과 저장소 루트의 로컬 `.env`를 준비한 뒤 실행합니다. 필수 변수·포트·DB 볼륨은 [로컬 실행 환경](docs/development/local-environment.md)을 따릅니다.
+Docker Desktop과 python3만 있으면 됩니다. 저장소를 받은 뒤 아래 한 줄이면 계정·비밀번호 설정(엔터는 기본값) → 빌드·실행 → 시연 데이터 적재까지 끝나고 접속 주소를 알려 줍니다.
 
 ```bash
-bash scripts/dev-up.sh            # http://127.0.0.1:5173 (P&L Agent: /pl-agent/)
-python3 -B scripts/smoke-local.py # 합성 정상·손상 초안으로 연결 확인
-bash scripts/dev-down.sh          # DB 볼륨은 보존
+bash scripts/start.sh                   # http://127.0.0.1:5173 (P&L Agent: /pl-agent/)
+bash scripts/start.sh stop              # 종료. DB 볼륨은 보존
 ```
+
+다시 실행하면 기존 `.env`와 DB를 그대로 쓰고, DB를 지우고 다시 넣을지 묻습니다. 다른 도구(배포·데이터 스크립트)는 [`scripts/tools/`](scripts/tools/)에 있습니다.
 
 | 시연 계정 | 역할 |
 |:--|:--|
@@ -257,15 +258,14 @@ bash scripts/dev-down.sh          # DB 볼륨은 보존
 | `choi.infra@sk.com` | 조직 담당자 |
 | `ceo@sk.com` | 경영진(로그인하면 P&L Agent로 이동) |
 
-로컬 비밀번호는 `APP_AUTH_INITIAL_PASSWORD`(기본 `local-pass-1234`)입니다. `/dev`로 접속하면 비밀번호 없이 시연 계정을 골라 로그인할 수 있습니다.
+로컬 비밀번호는 `start.sh`에서 정한 로그인 초기 비밀번호(기본 `local-pass-1234`)입니다. `/dev`로 접속하면 비밀번호 없이 시연 계정을 골라 로그인할 수 있습니다.
 
 </details>
 
 ## 문서
 
-- [문서 목록](docs/README.md) — PRD·인프라·ERD·API 명세·개발 문서
-- [경영진 역할과 P&L Agent](docs/development/executive-pl-agent.md) · [소명 인사이트 파이프라인](docs/development/insight-pipeline.md) · [플랫폼 도움말](docs/development/platform-helper.md)
-- [AI Agent 통합 골든셋과 평가 기준](docs/development/ai-agent-golden-set.md)
+- [문서 목록](docs/README.md) — PRD·인프라·ERD·API 명세
+- [테스트 결과](docs/test-results.md) — 사용한 데이터와 정확도(AI Agent 골든셋 87.0%, 엑셀 파서 금액 셀 4,657,338개 전부 일치)
 - [협업 규칙](CONTRIBUTING.md) — 브랜치 전략, 커밋·이슈·PR 규칙. 입력 데이터, 실행 결과, `.env` 등 비밀 정보는 커밋하지 않습니다.
 
 ## 용어 사전
@@ -282,7 +282,6 @@ bash scripts/dev-down.sh          # DB 볼륨은 보존
 | **제출본 · 버전** | 조직이 올린 엑셀 한 건. 재제출하면 새 버전이 생기고 이전 버전은 보존됩니다 |
 | **취합본(master)** | 승인된 조직 제출본을 모아 발행한 전사 기준 데이터. 손익 현황·보고서·인사이트가 이 값을 씁니다 |
 | **확정본** | 특정 월의 발행된 취합본. AI Agent는 고정한 확정본 기준으로만 계산합니다 |
-| **Contingency** | 연간 계획 확정 때 전사 단위로 따로 입력하는 예비 금액. 월별로 나누거나 자동 차감하지 않습니다 |
 
 </details>
 

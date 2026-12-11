@@ -1,5 +1,5 @@
-# 로컬 개발 환경(dev). 클러스터(k8s/)는 시연·운영(prod)만 쓴다(docs/infrastructure.md, docs/development/local-environment.md).
-# 시작: bash scripts/dev-up.sh  /  종료: bash scripts/dev-down.sh(DB 볼륨은 남김)
+# 로컬 개발 환경(dev). 클러스터(k8s/)는 시연·운영(prod)만 쓴다(docs/infrastructure.md).
+# 시작: bash scripts/start.sh  /  종료: bash scripts/start.sh stop(DB 볼륨은 남김)
 name: skala-local
 
 services:

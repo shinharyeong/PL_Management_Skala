@@ -145,7 +145,7 @@ PYTHONPATH=server PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m uvicorn goal_
 
 새 가상환경·패키지·설정 파일 생성은 프로젝트의 사전 허락 규칙을 따른다. 기존 설정 파일을 쓰려면 `.env` 복사 대신 `GOAL_ENV_FILE`에 그 경로를 지정할 수 있다.
 
-## 검증과 개발 문서
+## 검증
 
 `goal-agent/`에서 기존 환경으로 실행한다.
 
@@ -154,4 +154,4 @@ PYTHONPATH=server .venv/bin/python -B -m unittest discover -s tests -v
 node --test web/*.test.js
 ```
 
-손익·소명·인력·요청의 대표 질문과 통과 기준, 합성 API를 사용한 선택 실행 명령은 [P&L Agent 골든셋](../docs/development/pnl-agent-golden-set.md)에서 확인한다. 검증은 API JSON 호출과 표시 함수의 메모리 대조를 우선한다. 상세 계약, 함수 연결, 시점별 검증 및 미확인 범위는 [개발 문서](../docs/development/standalone-goal-agent.md)와 [함수 명세](../docs/development/function-reference.md)를 따른다. 개발 문서에 남은 이전 목표 화면·브라우저 검증은 당시 구현의 기록이며 현재 통합 화면의 검증 결과를 뜻하지 않는다.
+검증은 API JSON 호출과 표시 함수의 메모리 대조를 우선한다. 골든셋 결과는 [테스트 결과](../docs/test-results.md)에 있다.

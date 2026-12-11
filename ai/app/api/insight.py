@@ -1,4 +1,4 @@
-"""전사 소명 인사이트 내부 API(backend 만 호출). 상태를 저장하지 않는다. 설계: docs/development/insight-pipeline.md"""
+"""전사 소명 인사이트 내부 API(backend 만 호출). 상태를 저장하지 않는다."""
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import AwareDatetime, BaseModel, Field
 from starlette.concurrency import run_in_threadpool

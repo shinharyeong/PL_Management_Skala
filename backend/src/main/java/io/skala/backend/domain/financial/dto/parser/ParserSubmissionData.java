@@ -5,7 +5,6 @@ import java.util.List;
 
 /**
  * 파서 브리지 응답의 {@code submissionData}(adapterVersion financial-submission/1.0).
- * 기준 문서: parser/docs/development/output-contract.md "서비스 제출 검증 어댑터".
  * 금액은 십진 문자열 그대로 받고, 빈 값은 null로 둔다(0으로 바꾸지 않음).
  */
 @JsonIgnoreProperties(ignoreUnknown = true)

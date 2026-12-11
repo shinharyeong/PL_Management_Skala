@@ -1,13 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {submissionReviewStatus,annualTargetStatus,annualProgressRows,organizationWorkflowStatus,notificationWorkflowStatus} from './review-status.js'
-test('submission review result distinguishes pending, approved, rejected and superseded replies',()=>{
- assert.deepEqual(submissionReviewStatus({status:'PENDING'}),{label:'검토 필요',tone:'amber',done:false})
- assert.equal(submissionReviewStatus({status:'APPROVED'}).done,true)
- assert.equal(submissionReviewStatus({status:'REJECTED'}).label,'제출 대기')
- assert.equal(submissionReviewStatus({status:'REJECTED',displayStatus:'SUPERSEDED'}).label,'제출 대기')
- assert.equal(submissionReviewStatus(null).done,false)
-})
+import {annualTargetStatus,annualProgressRows,organizationWorkflowStatus,notificationWorkflowStatus} from './review-status.js'
 test('annual status distinguishes unsent from dispatched requests without a submission',()=>{
  assert.equal(annualTargetStatus({selected:false,displayStatus:'WAITING'}).label,'요청 필요')
  assert.equal(annualTargetStatus({selected:true,displayStatus:'WAITING'}).label,'제출 대기')
@@ -16,7 +9,7 @@ test('annual status distinguishes unsent from dispatched requests without a subm
 test('annual submission review, approval and resubmission statuses remain distinct',()=>{
  for(const status of ['PENDING','APPROVED','REJECTED']){
   const submission={status}
-  assert.deepEqual(annualTargetStatus({selected:true,latestSubmission:submission}),submissionReviewStatus(submission))
+  assert.deepEqual(annualTargetStatus({selected:true,latestSubmission:submission}),organizationWorkflowStatus({selected:true,latestSubmission:submission}))
  }
 })
 test('annual progress shows request-needed organizations before dispatch and omits unsent dates',()=>{

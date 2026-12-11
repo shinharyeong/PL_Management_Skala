@@ -5,7 +5,7 @@
 ## 통합 경계
 
 - Vue → 백엔드 `/api/v1/report/*` → AI 계약 `/v1/pdf-jobs`, `/v1/data`, `/v1/nl-query`, `/v1/edit`, `/v1/sql-check` 순서로 연결합니다.
-- 대화형 Agent는 기존 Spring 서비스를 재사용하는 업무 도구 19개를 제공합니다. 보고서 틀 조회·값 채우기·임시 XLSX 준비와 전사 소명 현황 Tool의 범위·제약은 [통합 계약](docs/integration.md#agent의-보고서전사-소명-도구)에 정리했습니다.
+- 대화형 Agent는 기존 Spring 서비스를 재사용하는 업무 도구 19개를 제공합니다.
 - AI의 DB 연결은 `AI_DATABASE_URL`과 `AI_DB_SCHEMA=report`를 사용하며 항상 읽기 전용입니다. 스키마 생성·값 적재 함수는 운영 앱에서 제거했습니다.
 - `ITEM_GAP`과 `gap_key`를 사용하고, 기준 월과 확정·잠정 상태는 백엔드 `dim_version` 값을 따릅니다. 소명 건수는 검토 항목별 최신 회차 기준입니다.
 - AI는 파일 결과·호출 로그·디스크 캐시를 만들지 않습니다. 일반 AI 채팅 `/v1/chat`의 `file`은 `null`입니다. Agent의 `report_export`는 백엔드가 기존 XLSX 내보내기 서비스로 준비한 임시 메모리 자료의 메타데이터만 받으며 업무 DB 저장·외부 발송은 수행하지 않습니다.
@@ -50,10 +50,8 @@ Astra 호출의 기본 추론 수준은 `low`입니다. 소명 문장 유사도 
 
 응답 캐시는 프로세스당 최대 256개·1시간이며 재시작하면 사라집니다. 호출 이력은 최근 1,000개만 메모리에 유지하고 일일 실제 호출 수는 별도 집계합니다. 여러 프로세스의 전역 비용 한도는 외부에서 관리해야 합니다. `AI_CACHE_DIR`, `OUTPUT_DIR`, `AI_LOG_DIR`는 기존 호출부와의 호환을 위한 메모리 그룹 식별자이며 폴더를 만들지 않습니다.
 
-## 개발 문서와 검증
+## 검증
 
-- [통합 API·운영 경계](docs/integration.md)
-- [#62 변경 함수·호출 관계·검증 범위](docs/development/ai-issue-contract.md)
-- [기존 데모 기록](README_AI_REPORT.md)
+AI Agent 골든셋 점수와 보고서 PDF 구조 읽기 정확도는 [테스트 결과](../docs/test-results.md)에 있습니다. 골든셋 데이터는 `tests/golden/`입니다.
 
 외부 패키지·실제 DB·모델 호출 없이 회귀 검증하려면 저장소 루트에서 `python3 -B ai/tests/test_stateless_runtime.py`를 실행합니다. 전체 pytest는 외부 패키지와 PostgreSQL이 필요하며 기존 fixture가 임시 서버·파일을 만들 수 있으므로 생성이 승인된 환경에서만 실행합니다.

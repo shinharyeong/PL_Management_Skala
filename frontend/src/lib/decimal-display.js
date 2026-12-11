@@ -43,35 +43,3 @@ export function formatRoundedMoney(value, unit = 'HUNDRED_MILLION', fractionDigi
   const formatted = formatMoney(signed, 'KRW'), [integer, fraction = ''] = formatted.split('.')
   return fractionDigits ? `${integer}.${fraction.padEnd(fractionDigits, '0')}` : formatted
 }
-
-/** 양수·음수·0을 포함한 십진 금액을 공통 세로 좌표로 환산한다.
- * Args: values 서버 금액 배열. Returns: 0선과 각 값의 위쪽 기준 백분율 위치.
- * Raises: 없음. Side Effects: 없음; 금액 비교는 BigInt, Number는 0~100의 차트 좌표에만 사용한다.
- * @param {Array<string | null | undefined>} values
- * @returns {{zero: number, positions: Array<number>}}
- */
-export function chartGeometry(values) {
-  const parsed = values.map(parts)
-  let scale = 0
-  for (const value of parsed) if (value) scale = Math.max(scale, value.scale)
-  const numbers = []
-  let minimum = 0n
-  let maximum = 0n
-  for (const value of parsed) {
-    const number = value ? BigInt(value.digits) * 10n ** BigInt(scale - value.scale) * (value.negative ? -1n : 1n) : 0n
-    numbers.push(number)
-    if (number < minimum) minimum = number
-    if (number > maximum) maximum = number
-  }
-  if (maximum === minimum) return { zero: 50, positions: numbers.map(zeroPosition) }
-  const range = maximum - minimum
-  const positions = []
-  for (const number of numbers) positions.push(Number((maximum - number) * 10000n / range) / 100)
-  return { zero: Number(maximum * 10000n / range) / 100, positions }
-}
-
-/** 모든 금액이 0일 때 차트 가운데에 0선을 둔다.
- * Args: 없음. Returns: 백분율 50. Raises: 없음. Side Effects: 없음.
- * @returns {number}
- */
-function zeroPosition() { return 50 }

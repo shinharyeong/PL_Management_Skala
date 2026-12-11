@@ -2,10 +2,6 @@
  * DOM·네트워크를 만지지 않는다. 서버 값(숫자)을 새로 만들지 않고 표시 형식만 바꾼다. */
 
 export const STEP_LABELS = ['시작', '구성 확인', '데이터', '소명 분류', '생성 및 편집']
-const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'
-
-/** 블록 번호 표시: 1~20은 ①~⑳, 그 이상은 숫자. */
-export function circled(n) { return n >= 1 && n <= 20 ? CIRCLED[n - 1] : String(n) }
 
 /** 원 단위 값(문자열·숫자)을 억원 한 자리로 표시한다. sign=true 면 +/−를 붙인다. 값이 없으면 '—'. 표시 전용(원 단위 정밀 값은 서버 문자열을 그대로 쓴다). */
 export function eok(won, { sign = false, unit = '억원' } = {}) {
@@ -130,15 +126,6 @@ export function blockYearMonth(block, base) {
   if (p?.rule === 'fixed' && Number.isInteger(p.year) && Number.isInteger(p.month)) return { year: p.year, month: p.month }
   if (p?.rule === 'base_offset') return shiftMonth(base, p.offset)
   return { year: Number(base.year), month: Number(base.month) }
-}
-
-/** 블록이 실제로 읽을 기간: 기준 월을 따르면 그 월('2026년 10월'), 이동하면 옮긴 월('2026년 8월 · 기준 월 −2개월'). 다른 규칙은 periodText 그대로. */
-export function periodWhen(block, base) {
-  const p = block?.period
-  const at = m => `${m.year}년 ${m.month}월`
-  if (!p || p.rule === 'base') return at(base)
-  if (p.rule === 'base_offset') { const o = Number(p.offset) || 0; return o === 0 ? at(base) : `${at(shiftMonth(base, o))} · ${periodText(block)}` }
-  return periodText(block)
 }
 
 export const COMPARE_LABEL = { plan: '계획 대비', mom: '전월 대비', yoy: '전년 동월 대비', qoq: '전분기 대비', previous_estimate: '직전 추정 대비' }

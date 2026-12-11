@@ -14,7 +14,7 @@
 | --- | --- |
 | Base URL | `/api/v1` (Ingress `/api/*` → backend) |
 | 인증 | 이메일(아이디)·비밀번호 로그인 후 받은 세션 토큰을 `Authorization: Bearer <token>`으로 보냄. 비밀번호는 `app_user.password_hash`(BCrypt)에만 저장, 로그인 실패 횟수는 메모리 보관 |
-| 역할 | `PLANNER` 경영기획팀 · `ORG_MANAGER` 조직 담당자 · `EXECUTIVE` 경영진. 조직 담당자는 자기 조직 데이터만 조회·수정(FR-MENU-002). 경영진은 조직 없이 P&L Agent가 쓰는 조회 API만 허용(home status·pnl·divisions·op-drivers·waterfall, masters, organizations, report explanations·templates·periods·data·export, insight summary·signals·runs, review-items/{id}). 승인·발송·수정은 모두 403([설계](../development/executive-pl-agent.md)). 표의 권한 열 P=PLANNER, O=ORG_MANAGER |
+| 역할 | `PLANNER` 경영기획팀 · `ORG_MANAGER` 조직 담당자 · `EXECUTIVE` 경영진. 조직 담당자는 자기 조직 데이터만 조회·수정(FR-MENU-002). 경영진은 조직 없이 P&L Agent가 쓰는 조회 API만 허용(home status·pnl·divisions·op-drivers·waterfall, masters, organizations, report explanations·templates·periods·data·export, insight summary·signals·runs, review-items/{id}). 승인·발송·수정은 모두 403(설계). 표의 권한 열 P=PLANNER, O=ORG_MANAGER |
 | 금액 | 원 단위 정밀 십진수를 **문자열**로 주고받음(예: `"1240000000"`). 화면 단위(천원·백만원·억원) 변환은 `unit` 쿼리로 요청하거나 프론트에서 처리. 빈 값·계산 불가는 `null` (0으로 바꾸지 않음) |
 | 비율 | 기준값이 0이면 `rate: null`, `rateLabel: "산정 불가"` |
 | 시각 | ISO-8601, UTC 저장·KST 표시 (`2026-11-12T09:00:00Z`) |
@@ -303,7 +303,6 @@ HOME-03~06 계산 기준:
 ## 11-2. 전사 소명 인사이트의 과거 분석·실행 이력
 
 기획팀(`PLANNER`) 전용이며 상세 계약은 [insight-analysis.yaml](insight-analysis.yaml),
-추적 판정·시간 범위는 [인사이트 개발 문서](../development/insight-pipeline.md)를 따른다.
 
 | 메서드 | 경로 | 동작 |
 | --- | --- | --- |

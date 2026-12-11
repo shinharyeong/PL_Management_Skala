@@ -124,13 +124,6 @@ export function insightEvidenceList(evidences) {
     || String(a.explanationId ?? '').localeCompare(String(b.explanationId ?? ''), 'en', { numeric: true }))
 }
 
-/** 근거로 확인된 연결이 아닌 후속 답변 후보만 고른다(같은 건으로 검증된 것은 근거 소명에 있다).
- * Args: track 추적. Returns: 접어서 보여 줄 후보 목록. Raises: 없음. Side Effects: 없음.
- */
-export function unconfirmedFollowups(track) {
-  return (track?.followups || []).filter(item => !(item.result === 'same' && item.verified))
-}
-
 /** 근거 소명의 역할 이름. Args: role 서버 역할. Returns: 화면 문구. Raises: 없음. Side Effects: 없음. */
 export function insightEvidenceRole(role) {
   return { ORIGIN: '처음 소명', FOLLOWUP: '후속 소명', RELATED: '동일 문장' }[role] || '소명'
@@ -251,18 +244,6 @@ export function insightReason(detail) {
       return server || '판정 근거 부족'
     default:
       return server || '판정 근거 부족'
-  }
-}
-
-/** AI 설명 옆에 보일 '다음에 할 일' 한 줄. 판정과 담당자 결정으로만 고르며 새 판정을 만들지 않는다.
- * Args: item 상세(status·decision·track). Returns: 문구(필요 없으면 빈 문자열). Raises: 없음. Side Effects: 없음.
- */
-export function insightNextAction(item) {
-  switch (insightCategory(item)) {
-    case 'DONE': return ''
-    case 'EXCLUDED': return '추적 재개 가능'
-    case 'PROGRESS': return item?.status === 'WAITING' ? '실적 확정 후 자동 재확인' : '담당자 추적 중'
-    default: return item?.status === 'WAITING' ? '예정월 실적 확정 대기' : '담당자 검토 필요'
   }
 }
 

@@ -15,13 +15,4 @@ export function pickMonthlyRequest(rows, chosen, today) {
   return list.filter(row => key(row) < key(today)).sort((a, b) => key(b) - key(a))[0] || null
 }
 
-/** 월간 관리 기간 선택지: 요청이 있는 달 + 이번 달(요청 전이어도 고를 수 있게), 최신 순.
- * Args: rows 월간 요청 목록, today 이번 달. Returns: [{year,month,requested}]. Raises: 없음. Side Effects: 없음.
- */
-export function monthlyPeriodOptions(rows, today) {
-  const byKey = new Map((rows || []).map(row => [key(row), { year: row.year, month: row.month, requested: true }]))
-  if (!byKey.has(key(today))) byKey.set(key(today), { year: today.year, month: today.month, requested: false })
-  return [...byKey.entries()].sort((a, b) => b[0] - a[0]).map(([, period]) => period)
-}
-
 export const samePeriod = (a, b) => !!a && !!b && key(a) === key(b)

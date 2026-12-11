@@ -103,5 +103,3 @@
  *   signal: (id: string) => Promise<SignalDetail>
  * }} InsightSource
  */
-
-export const REASON_TYPES = ['DEFERRAL', 'TEMPORARY']
