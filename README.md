@@ -155,9 +155,12 @@
 | [`parser/`](parser/) | 경영기획 엑셀(.xlsx·.xlsb) 파싱·검증. backend가 자식 프로세스로 실행 | Python 3.11+ 표준 라이브러리 |
 | [`ai/`](ai/) | 보고서·자연어 조회·소명 추적·도움말 AI 서버(backend만 호출) | FastAPI, LangGraph, OpenAI |
 | [`goal-agent/`](goal-agent/) | P&L Agent(경영진·기획팀용 손익 관제와 대화) | FastAPI, LangGraph, Python 3.12 |
+| [`shared/`](shared/) | AI·P&L Agent의 공통 LLM 호출, 한도·사용량·오류 처리 | Python 패키지 |
+| [`evaluation/`](evaluation/README.md) | Agent 160개 평가 사례·합성 자료·실행 코드·결과. `run.py`로 실행·재채점 | Python, Node.js, Java |
 | [`k8s/`](k8s/) | EKS 배포 매니페스트(kustomize), 모니터링 | Kubernetes, Prometheus, Grafana |
 | [`scripts/`](scripts/) | `start.sh` 하나로 로컬 실행·시연 데이터 적재, `tools/`에 배포·데이터 도구 | Bash, Python |
-| [`docs/`](docs/) | PRD, API 명세·OpenAPI, ERD, 인프라. 서비스별 실행·구조는 각 폴더 README | |
+| [`docs/`](docs/) | PRD, API 명세·OpenAPI, ERD, 인프라 문서 | Markdown, OpenAPI, DBML |
+| [`.github/`](.github/) | CI·배포 워크플로와 이슈·PR 템플릿 | GitHub Actions |
 
 ## 기술 스택
 
