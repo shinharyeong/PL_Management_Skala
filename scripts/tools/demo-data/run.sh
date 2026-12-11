@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
 # 목적: 로컬 Docker(compose) DB를 비우고 실데이터형 시연 데이터(조직 10개·2024~2027)를 처음부터 넣는다.
 # 주의: 로컬 DB와 업로드 파일(/data/storage)을 지운다. 제출 양식(/data/templates)은 남긴다. 운영 DB에는 쓰지 않는다.
-# 사용: bash scripts/demo-data/run.sh   (저장소 루트의 .env, 실행 중인 로컬 compose 필요. 약 2분)
+# 사용: bash scripts/tools/demo-data/run.sh   (저장소 루트의 .env, 실행 중인 로컬 compose 필요. 약 2분)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-ROOT="$(cd "$HERE/../.." && pwd)"
+ROOT="$(cd "$HERE/../../.." && pwd)"
 cd "$ROOT"
-[[ -f .env ]] || { echo ".env가 없습니다. docs/development/local-environment.md를 먼저 따라 주세요." >&2; exit 1; }
+[[ -f .env ]] || { echo ".env가 없습니다. bash scripts/start.sh로 먼저 설정하세요." >&2; exit 1; }
 set -a; . ./.env >/dev/null 2>&1; set +a
 
-read -r -p "로컬 DB와 업로드 파일을 모두 지우고 다시 넣습니다. 계속할까요? [y/N] " answer
-[[ "$answer" == "y" || "$answer" == "Y" ]] || { echo "취소했습니다."; exit 1; }
+# --yes: 확인 없이 진행(scripts/start.sh가 이미 물어봤을 때)
+if [[ "${1:-}" != "--yes" ]]; then
+  read -r -p "로컬 DB와 업로드 파일을 모두 지우고 다시 넣습니다. 계속할까요? [y/N] " answer
+  [[ "$answer" == "y" || "$answer" == "Y" ]] || { echo "취소했습니다."; exit 1; }
+fi
 
 backend="$(docker compose ps -q backend)"
-[[ -n "$backend" ]] || { echo "로컬 compose가 실행 중이 아닙니다. bash scripts/dev-up.sh 먼저 실행하세요." >&2; exit 1; }
+[[ -n "$backend" ]] || { echo "로컬 compose가 실행 중이 아닙니다. bash scripts/tools/dev-up.sh 먼저 실행하세요." >&2; exit 1; }
 docker exec "$backend" sh -c 'rm -rf /data/storage/*'
 # 볼륨 이름은 compose 설정에 따라 바뀌므로(예: postgres18_data) 실행 중인 postgres가 쓰는 볼륨을 직접 찾는다.
 pg_volume="$(docker inspect "$(docker compose ps -q postgres)" --format '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{end}}{{end}}')"

@@ -243,13 +243,14 @@ flowchart LR
 
 ## 로컬 실행
 
-Docker Desktop과 저장소 루트의 로컬 `.env`를 준비한 뒤 실행합니다. 필수 변수는 [`.env.example`](.env.example)을 따릅니다.
+Docker Desktop과 python3만 있으면 됩니다. 저장소를 받은 뒤 아래 한 줄이면 계정·비밀번호 설정(엔터는 기본값) → 빌드·실행 → 시연 데이터 적재까지 끝나고 접속 주소를 알려 줍니다.
 
 ```bash
-bash scripts/dev-up.sh            # http://127.0.0.1:5173 (P&L Agent: /pl-agent/)
-python3 -B scripts/smoke-local.py # 합성 정상·손상 초안으로 연결 확인
-bash scripts/dev-down.sh          # DB 볼륨은 보존
+bash scripts/start.sh                   # http://127.0.0.1:5173 (P&L Agent: /pl-agent/)
+bash scripts/tools/dev-down.sh          # 종료. DB 볼륨은 보존
 ```
+
+다시 실행하면 기존 `.env`와 DB를 그대로 쓰고, DB를 지우고 다시 넣을지 묻습니다. 다른 도구(배포·데이터 스크립트)는 [`scripts/tools/`](scripts/tools/)에 있습니다.
 
 | 시연 계정 | 역할 |
 |:--|:--|
@@ -257,7 +258,7 @@ bash scripts/dev-down.sh          # DB 볼륨은 보존
 | `choi.infra@sk.com` | 조직 담당자 |
 | `ceo@sk.com` | 경영진(로그인하면 P&L Agent로 이동) |
 
-로컬 비밀번호는 `APP_AUTH_INITIAL_PASSWORD`(기본 `local-pass-1234`)입니다. `/dev`로 접속하면 비밀번호 없이 시연 계정을 골라 로그인할 수 있습니다.
+로컬 비밀번호는 `start.sh`에서 정한 로그인 초기 비밀번호(기본 `local-pass-1234`)입니다. `/dev`로 접속하면 비밀번호 없이 시연 계정을 골라 로그인할 수 있습니다.
 
 </details>
 

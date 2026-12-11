@@ -12,7 +12,7 @@ import sys
 
 from scenario_model import ITEMS, ORGS, amount, workbook_bytes
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 VARIANTS = (("PLAN", 0, False), ("SEP", 9, False), ("OCT", 10, False),
             ("OCT_V2", 10, True), ("NOV", 11, False), ("DEC", 12, True))
 EXPECTED_PATHS = {

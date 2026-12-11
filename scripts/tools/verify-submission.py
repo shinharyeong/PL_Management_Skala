@@ -155,7 +155,7 @@ def main() -> None:
     actions.add_argument("--submit", action="store_true")
     parser.add_argument("--codes", nargs="*", default=[])
     parser.add_argument("--base-url", default="http://localhost:5173")
-    parser.add_argument("--source", type=Path, default=Path(__file__).resolve().parents[2] / "Data" / "dummy")
+    parser.add_argument("--source", type=Path, default=Path(__file__).resolve().parents[3] / "Data" / "dummy")
     args = parser.parse_args()
     url = urlsplit(args.base_url)
     if url.scheme != "http" or url.hostname not in {"localhost", "127.0.0.1"} or url.port is None or url.username or url.password or url.path or url.query or url.fragment:

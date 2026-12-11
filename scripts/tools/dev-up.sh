@@ -7,15 +7,15 @@
 # 기존 .env와 DB 볼륨의 자료를 삭제하거나 비밀값을 출력하지 않는다.
 set -euo pipefail
 
-repo_dir="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_dir="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo_dir"
 
 if [[ "$#" -ne 0 ]]; then
-    printf '%s\n' '사용법: bash scripts/dev-up.sh' >&2
+    printf '%s\n' '사용법: bash scripts/tools/dev-up.sh' >&2
     exit 2
 fi
 if [[ ! -f .env ]]; then
-    printf '%s\n' '.env가 없습니다. docs/development/local-environment.md의 필수 설정을 먼저 준비하세요.' >&2
+    printf '%s\n' '.env가 없습니다. bash scripts/start.sh로 먼저 설정하세요.' >&2
     exit 1
 fi
 if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then

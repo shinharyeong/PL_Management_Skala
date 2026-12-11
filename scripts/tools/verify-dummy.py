@@ -210,7 +210,7 @@ def main() -> None:
     Side Effects: --upload에서만 run의 로컬 DB 변경·콘솔 출력; 파일 생성 없음.
     """
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, default=Path(__file__).resolve().parents[2] / "Data" / "dummy")
+    parser.add_argument("--source", type=Path, default=Path(__file__).resolve().parents[3] / "Data" / "dummy")
     parser.add_argument("--base-url", default="http://localhost:5173")
     parser.add_argument("--verification-id", default="baseline",
                         help="변경한 파서를 새 초안으로 검증할 때 사용하는 식별자")

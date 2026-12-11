@@ -7,11 +7,11 @@
 # named DB 볼륨·이미지·빌드 캐시·.env는 보존하며 down -v를 사용하지 않는다.
 set -euo pipefail
 
-repo_dir="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_dir="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo_dir"
 
 if [[ "$#" -ne 0 ]]; then
-    printf '%s\n' '사용법: bash scripts/dev-down.sh' >&2
+    printf '%s\n' '사용법: bash scripts/tools/dev-down.sh' >&2
     exit 2
 fi
 if [[ ! -f .env ]]; then

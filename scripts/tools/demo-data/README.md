@@ -7,8 +7,8 @@
 ## 실행
 
 ```bash
-bash scripts/dev-up.sh          # 로컬 compose가 꺼져 있으면 먼저
-bash scripts/demo-data/run.sh   # 확인을 묻고 진행, 약 2분
+bash scripts/tools/dev-up.sh          # 로컬 compose가 꺼져 있으면 먼저
+bash scripts/tools/demo-data/run.sh   # 확인을 묻고 진행, 약 2분
 ```
 
 끝나면 프런트(`docker compose port frontend 8080`, 보통 http://localhost:5173)의 `/dev`에서 계정을 골라 들어간다. 2027 연간 계획의 기한 경과 알림은 기한(실행 4분 뒤)이 지난 다음 예약 작업(5분 주기)이 돌아야 생긴다.

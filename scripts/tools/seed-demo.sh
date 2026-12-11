@@ -4,7 +4,7 @@
 # 비밀번호는 명령줄에 쓰지 않고 Secret rds-credentials를 작업 파드의 환경변수로 받는다.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SEED="$ROOT/backend/src/main/resources/db/local/R__local_seed.sql"
 
 context="$(kubectl config current-context 2>/dev/null || true)"

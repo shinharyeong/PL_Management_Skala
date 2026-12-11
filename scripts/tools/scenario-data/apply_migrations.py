@@ -3,7 +3,7 @@
 
 최신 develop의 1200 버전과 충돌해 계획 snapshot을 1300으로 재번호화했다.
 이 역사 검증기는 현재 migration 실행기가 아니다. --apply와 DB preflight는 중지했으며
-운영 이력 정정은 docs/development/migration-version-reconciliation.md를 따른다.
+마이그레이션 번호 정정(2026-11-30)에 한 번 쓴 도구다.
 """
 
 from __future__ import annotations
@@ -169,7 +169,7 @@ def main() -> int:
         if not arguments.offline_check:
             child_environment.update(credentials(arguments.repository))
         argument = '--offline-check' if arguments.offline_check else '--apply' if arguments.apply else '--preflight'
-        command = [str(JAVA), '-XX:-UsePerfData', '-Djava.io.tmpdir=' + str(ROOT), '--class-path', classpath(), str(arguments.repository / 'scripts/scenario-data/ApplyScenarioMigrations.java'), argument]
+        command = [str(JAVA), '-XX:-UsePerfData', '-Djava.io.tmpdir=' + str(ROOT), '--class-path', classpath(), str(arguments.repository / 'scripts/tools/scenario-data/ApplyScenarioMigrations.java'), argument]
         result = subprocess.run(command, env=child_environment, capture_output=True, text=True, timeout=240, check=False)
         for line in result.stdout.splitlines():
             if re.fullmatch(r'SCENARIO_MIGRATION [A-Za-z0-9_= .-]+', line):

@@ -1,6 +1,6 @@
 # k8s
 
-SKALA EKS 공유 클러스터(네임스페이스 `p1-2`)에 올리는 매니페스트입니다. 평소 배포는 `main` push 때 GitHub Actions(`.github/workflows/deploy.yml`)가 `kustomization.yaml` 기준으로 적용합니다. 직접 적용·되돌리기는 [`scripts/deploy.sh`](../scripts/deploy.sh)를 씁니다.
+SKALA EKS 공유 클러스터(네임스페이스 `p1-2`)에 올리는 매니페스트입니다. 평소 배포는 `main` push 때 GitHub Actions(`.github/workflows/deploy.yml`)가 `kustomization.yaml` 기준으로 적용합니다. 직접 적용·되돌리기는 [`scripts/tools/deploy.sh`](../scripts/tools/deploy.sh)를 씁니다.
 
 | 파일·폴더 | 내용 |
 | --- | --- |

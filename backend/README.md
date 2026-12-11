@@ -22,7 +22,7 @@ Spring Boot 3.4 · Java 21 · PostgreSQL · Flyway
 
 ## 실행
 
-로컬은 저장소 루트에서 `bash scripts/dev-up.sh`로 DB·AI·프론트와 함께 띄웁니다.
+로컬은 저장소 루트에서 `bash scripts/tools/dev-up.sh`로 DB·AI·프론트와 함께 띄웁니다.
 
 ## 테스트
 

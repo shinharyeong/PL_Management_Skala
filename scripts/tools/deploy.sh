@@ -3,12 +3,12 @@
 # 평소 배포는 main push 때 .github/workflows/deploy.yml이 한다(ECR push는 Actions Role로만 된다).
 # 이 스크립트는 runner가 없을 때, 매니페스트만 바꿨을 때, 이전 버전으로 되돌릴 때 쓴다.
 #
-# 사용: scripts/deploy.sh                 origin/main 커밋 해시 12자리 태그로 적용(그 이미지가 ECR에 있어야 한다)
-#       scripts/deploy.sh 1af26bbcdbad    지정한 커밋 해시 태그로 적용
+# 사용: scripts/tools/deploy.sh                 origin/main 커밋 해시 12자리 태그로 적용(그 이미지가 ECR에 있어야 한다)
+#       scripts/tools/deploy.sh 1af26bbcdbad    지정한 커밋 해시 태그로 적용
 # 사전 준비: 포털 가이드 「kubectl 접속」으로 만든 ~/.kube/p1-2.yaml (export KUBECONFIG=~/.kube/p1-2.yaml)
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SERVICES=(backend ai frontend)
 
 fail() { echo "$*" >&2; exit 1; }

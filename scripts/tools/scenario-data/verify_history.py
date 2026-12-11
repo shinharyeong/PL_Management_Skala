@@ -16,7 +16,7 @@ import migrate_history_runtime as migration
 import seed_history as seed
 import seed_scenario as api
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def require(condition: bool, code: str, context: object = None) -> None:

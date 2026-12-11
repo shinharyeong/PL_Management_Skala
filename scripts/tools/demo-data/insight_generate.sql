@@ -1,5 +1,5 @@
 -- 전사 소명 인사이트: "분류된 소명이 이후 실제 데이터에서 지켜졌는지" 확인해 신호를 만든다(규칙 기반 참고 구현. AI 호출 없음).
--- 사용: docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" < scripts/demo-data/insight_generate.sql
+-- 사용: docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" < scripts/tools/demo-data/insight_generate.sql
 --
 -- 입력: 사람이 보고서 4단계에서 붙인 소명 분류(explanation_classification). 금액은 보고서용 뷰 report.gap(전 버전 비교를 우선, 없으면 계획 비교)에서 읽는다.
 --       소명 월 이후의 달은 실적(ACTUAL)이 있으면 실적, 없으면 추정(ESTIMATE)을 쓴다(추정은 월 이름에 "(추정)"을 붙인다).

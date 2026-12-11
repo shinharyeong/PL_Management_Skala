@@ -21,7 +21,7 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 WORK = Path('/private/tmp/pl-agent-verification/rds-local-sync')
 IMAGE = 'pgvector/pgvector:0.8.2-pg18'
 SCHEMAS = ('public', 'report')

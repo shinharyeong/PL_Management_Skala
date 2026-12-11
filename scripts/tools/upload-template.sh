@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # 캠퍼스 네트워크에서 실행: 제출 양식 파일을 backend PVC(/data/templates/)에 올린다(UP-01 다운로드용).
-# 양식은 저장소에 커밋하지 않는다. 사용: scripts/upload-template.sh <양식 파일 경로(.xlsb)>
+# 양식은 저장소에 커밋하지 않는다. 사용: scripts/tools/upload-template.sh <양식 파일 경로(.xlsb)>
 set -euo pipefail
 
-FILE="${1:?사용: scripts/upload-template.sh <양식 파일 경로(.xlsb)>}"
+FILE="${1:?사용: scripts/tools/upload-template.sh <양식 파일 경로(.xlsb)>}"
 [ -f "$FILE" ] || { echo "파일이 없습니다: $FILE" >&2; exit 1; }
 case "$FILE" in
   *.xlsb) ;;

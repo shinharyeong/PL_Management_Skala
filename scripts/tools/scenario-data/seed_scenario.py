@@ -22,7 +22,7 @@ import scenario_model as model
 import evidence_workbook
 from report_catalog import classification_payload
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 WORK = Path('/private/tmp/pl-agent-verification/scenario-2026')
 BASE = 'http://127.0.0.1:18080/api/v1'
 KUBE = ['kubectl', '--kubeconfig', str(Path.home() / '.kube/p1-2.yaml'), '-n', 'p1-2']

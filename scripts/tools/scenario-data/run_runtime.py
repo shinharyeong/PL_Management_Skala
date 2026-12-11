@@ -15,7 +15,7 @@ from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsp
 from dotenv import dotenv_values
 from psycopg.conninfo import make_conninfo
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 WORK = Path("/private/tmp/pl-agent-verification/scenario-2026")
 PYTHON = Path("/private/tmp/pl-agent-verification/venv/bin/python")
 JAVA = Path("/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home/bin/java")

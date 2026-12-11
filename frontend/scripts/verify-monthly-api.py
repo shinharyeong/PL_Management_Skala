@@ -139,7 +139,7 @@ def workbook(organization: dict, year: int, close_month: int | None) -> bytes:
 
 class Api:
     def __init__(self, base: str, repository: Path, local_dev_login: bool = False):
-        specification = importlib.util.spec_from_file_location("monthly_api_http", repository / "scripts/smoke-local.py")
+        specification = importlib.util.spec_from_file_location("monthly_api_http", repository / "scripts/tools/smoke-local.py")
         require(specification is not None and specification.loader is not None, "HTTP helper available")
         self.http = importlib.util.module_from_spec(specification)
         sys.modules[specification.name] = self.http
@@ -356,7 +356,7 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", required=True)
-    parser.add_argument("--repository", type=Path, required=True, help="scripts/smoke-local.py와 parser/src가 있는 백엔드 저장소")
+    parser.add_argument("--repository", type=Path, required=True, help="scripts/tools/smoke-local.py와 parser/src가 있는 백엔드 저장소")
     parser.add_argument("--local-dev-login", action="store_true", help="local 프로필 개발 로그인(/api/v1/dev/sessions)으로 시드 계정 세션을 만든다")
     parser.add_argument("--year", type=int, default=2026)
     parser.add_argument("--month", type=int, default=11)
