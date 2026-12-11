@@ -612,7 +612,7 @@ Table "pdf_job" {
     (status, id) [type: btree, name: "ix_pdf_job_queue"]
   }
 
-  Note: '추가(아키텍처): RabbitMQ pdf.jobs의 상태 기준 테이블. report-ai app은 DB 접속 정보가 없으므로 상태 갱신은 backend 내부 API로 한다'
+  Note: 'PDF 분석 작업의 상태 기준 테이블. report-ai는 결과를 backend 내부 API로 보고하고 backend가 상태를 갱신한다'
 }
 
 Table "report_template" {
@@ -656,7 +656,7 @@ Table "metric" {
   "code" varchar(80) [not null]
   "name" varchar(200) [not null]
   "description" text
-  "sql_text" text [not null, note: '검증된 SELECT 문. db-mcp가 보고서용 뷰에만 실행']
+  "sql_text" text [not null, note: '검증된 SELECT 문. report-ai가 읽기 전용 연결로 보고서용 뷰에만 실행']
   "created_by" bigint [not null]
   "created_at" timestamptz [not null, default: `now()`]
   "updated_at" timestamptz [not null, default: `now()`]

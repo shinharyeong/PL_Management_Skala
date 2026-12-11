@@ -5,7 +5,7 @@
 | 작성일 | 2026-11-23 |
 | 기준 | PRD ver1 기능 요구사항(유효 77개, 취소선 제외) · 물리 ERD 설계안([`docs/erd/physical-erd.dbml`](../erd/physical-erd.dbml)) · 인프라 구성([`docs/infrastructure.md`](../infrastructure.md)) |
 | 대상 | 브라우저(frontend) → backend 공개 API. backend ↔ report-ai 내부 호출은 마지막 절에 따로 정리 |
-| 상세 명세 | [`openapi.yaml`](openapi.yaml)(OpenAPI 3.1) — API별 요청 헤더·경로/쿼리 변수·요청 바디·성공 응답·오류 응답·예시. 이 문서는 개요·FR 대응·정할 것만 다룸 |
+| 상세 명세 | [`openapi.yaml`](openapi.yaml)(OpenAPI 3.1) — API별 요청 헤더·경로/쿼리 변수·요청 바디·성공 응답·오류 응답·예시. 이 문서는 개요와 FR 대응만 다룸 |
 | 보는 법 | 저장소 루트에서 `npx @redocly/cli@1.25.11 preview-docs docs/api/openapi.yaml`(브라우저 미리보기) 또는 `build-docs`로 HTML 생성. 생성한 HTML은 커밋하지 않음 |
 
 ## 0. 공통 규칙
@@ -21,7 +21,7 @@
 | 목록 | `?cursor=&limit=` (기본 50, 최대 100). 응답 `{ items: [...], nextCursor }` — 0-2 참고 |
 | 상태 변경 명령 | `Idempotency-Key` 헤더와 `expectedStateToken` 본문 필드 — 0-1, 0-2 참고 |
 | 오류 형식 | RFC 9457 Problem Details(`application/problem+json`) + `code`·`requestId`·`errors` — 0-3 참고 |
-| 파일 | 업로드는 `multipart/form-data`로 backend에 보내고, 형식·크기·조직 검사 후 로컬 개발은 디스크, 운영은 S3 팀 버킷에 저장(`stored_object`에는 위치·크기·해시). 제출 트랜잭션에서 초안 원본·첨부를 보존 위치로 복사하고, 다운로드는 backend가 권한 확인 후 전달. 초안 7일 자동 삭제는 2차 목표이며 현재 자동 정리는 구현하지 않음 |
+| 파일 | 업로드는 `multipart/form-data`로 backend에 보내고, 형식·크기·조직 검사 후 로컬 개발은 디스크, 운영은 S3 팀 버킷에 저장(`stored_object`에는 위치·크기·해시). 제출 트랜잭션에서 초안 원본·첨부를 보존 위치로 복사하고, 다운로드는 backend가 권한 확인 후 전달. 초안은 제출된 원본과 함께 보존 |
 | 버전 표기 | 조직 제출본 `YYYY-MM-NN`(제출 회차 `seq`) · 승인 버전 `ver{월}.{NN}`(`approved_seq`) · 연간 `YYYY-PLAN-NN` · 월간 master `master_ver{월}.{NN}` · 연간 master `master_plan{연도}.{NN}` — 모두 서버가 계산해 `label`로 내려줌 |
 
 ### 0-1. 공통 요청 헤더
@@ -268,7 +268,7 @@ HOME-03~06 계산 기준:
 
 | ID | 메서드 | 경로 | 설명 | 주요 요청 | 주요 응답 | 권한 | FR | 관련 테이블 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| RPT-01 | POST | `/report/pdf-jobs` | PDF 업로드 → 저장 → report-ai에 분석 요청(비전 LLM, 12절. 1차 HTTP, 2차 RabbitMQ `pdf.jobs`) | multipart `file`(.pdf), `maskNumbers`(기본 true) | `202` `job{id, status: RUNNING}` · report-ai 전달 실패 시 `503 REPORT_AI_UNAVAILABLE`(작업은 FAILED) | P | RPT-001 | pdf_job, stored_object |
+| RPT-01 | POST | `/report/pdf-jobs` | PDF 업로드 → 저장 → report-ai에 분석 요청(비전 LLM, 12절) | multipart `file`(.pdf), `maskNumbers`(기본 true) | `202` `job{id, status: RUNNING}` · report-ai 전달 실패 시 `503 REPORT_AI_UNAVAILABLE`(작업은 FAILED) | P | RPT-001 | pdf_job, stored_object |
 | RPT-02 | GET | `/report/pdf-jobs/{jobId}` | 분석 상태·추출 블록(구성 확인용). 폴링 | — | `status`, `definition`(AI가 추출한 틀 초안, 확인 필요 블록은 `needs_review`), `pages[{no, maskedImageUrl}]`(`GET /report/pdf-jobs/{jobId}/pages/{no}` PNG, 숫자 가림), `errorCode`, `errorMessage` · 실패 시 직접 만들기 안내 | P | RPT-001, 010, 011 | pdf_job |
 | RPT-03 | GET | `/report/templates` | 틀 목록(경영기획팀 공용, 최신 순) | `cursor`, `limit` | `items[{id, name, latestVersion, createdAt, updatedAt}]`, `nextCursor` | P | RPT-003 | report_template |
 | RPT-04 | POST | `/report/templates` | 틀 저장(새 틀, v1). AI 추출 확정본 또는 직접 만든 틀 | `name`, `definition`(AI 틀 형식, 백엔드는 봉투 `schema_version·name·blocks[].id·kind`만 검사), `sourcePdfJobId?` | `201` `template{id, name, version: 1, latestVersion, definition}` · 오류 `INVALID_TEMPLATE`(422) | P | RPT-002, 010, 011 | report_template, report_template_version |
@@ -277,8 +277,8 @@ HOME-03~06 계산 기준:
 | RPT-07 | GET | `/report/periods` | 기준 월 선택지와 월별 상태 | `year`(기본 올해) | `default{year, month}`(최근 확정 월, 없으면 최근 잠정 월), `year`, `months[{month, state: CONFIRMED·PROVISIONAL·NONE, masterId?}]` (보고서용 뷰 `dim_version` 기준) | P | RPT-004 | master_version, submission |
 | RPT-08 | GET | `/report/metrics` | 지표 사전 목록 | `q` | `items[{id, code, name, description}]` | P | RPT-005 | metric |
 | RPT-09 | POST | `/report/metrics` | 자주 쓰는 SQL을 지표 사전으로 등록(검사는 report-ai `/v1/sql-check`) | `code`, `name`, `description`, `sqlText` | `201` `metric{id, code, name}` · 오류 `SQL_NOT_ALLOWED`(422), `METRIC_CODE_EXISTS`(409), `REPORT_AI_UNAVAILABLE`(503) | P | RPT-006 | metric |
-| RPT-10 | POST | `/report/data` | 블록 데이터 채우기(지표 또는 확정 SQL, AI 문장 없음). report-ai로 위임 | `base{year, month}`, `blocks[]`(틀의 블록 그대로, `metricId`는 backend가 지표 SQL로 바꿔 넘김) | `dataStatus`, `blocks[{id, …}]`(AI 형식, 계산할 수 없는 칸은 `missing`) | P | RPT-004, 005 | db-mcp 보고서용 뷰 |
-| RPT-11 | POST | `/report/nl-query` | 자연어 질의 → SQL 생성·미리보기(text2SQL, 읽기 전용) | `question`, `baseYear`, `baseMonth` | `status: OK·CLARIFY·UNKNOWN`, `sql`, `explanation`, `preview{columns, rows}`, `clarifyQuestion`, `clarifyOptions[]` | P | RPT-006 | db-mcp 보고서용 뷰 |
+| RPT-10 | POST | `/report/data` | 블록 데이터 채우기(지표 또는 확정 SQL, AI 문장 없음). report-ai로 위임 | `base{year, month}`, `blocks[]`(틀의 블록 그대로, `metricId`는 backend가 지표 SQL로 바꿔 넘김) | `dataStatus`, `blocks[{id, …}]`(AI 형식, 계산할 수 없는 칸은 `missing`) | P | RPT-004, 005 | 보고서용 뷰 |
+| RPT-11 | POST | `/report/nl-query` | 자연어 질의 → SQL 생성·미리보기(text2SQL, 읽기 전용) | `question`, `baseYear`, `baseMonth` | `status: OK·CLARIFY·UNKNOWN`, `sql`, `explanation`, `preview{columns, rows}`, `clarifyQuestion`, `clarifyOptions[]` | P | RPT-006 | 보고서용 뷰 |
 | RPT-12 | GET | `/report/explanation-categories` | 소명 사유 유형 분류표 | `tableVersion`(기본 최신) | `items[{id, code, name, parentCode, catchAll, assignable}]` (상위 유형 = 하위 합, catchAll = '기타') | P | RPT-007 | explanation_category |
 | RPT-13 | GET | `/report/explanations` | Gap 설명 블록용 승인 소명 카드 + 제안 분류 | `year`, `month`, `comparison` (실적 비교는 기준 월, 추정 비교는 기준 월+1 항목) | `items[{explanationId, organization, item, gapAmount, answer, categoryId, suggestedCategoryId, suggestionSource: RULE·LAST_MONTH}]`, `reviewing[]`, `gapTotal`, `categoryTotals`, `classifiedTotal`, `matchesGapTotal` | P | RPT-007 | review_explanation, explanation_classification, gap_comparison |
 | RPT-14 | PUT | `/report/explanations/{explanationId}/classification` | 소명 카드를 분류함에 배치 | `categoryId`(null이면 빼기), `comparison?` | `explanationId`, `categoryId`, `categoryTotals`, `classifiedTotal`, `gapTotal`, `matchesGapTotal` · 오류 `EXPLANATION_NOT_ACCEPTED`(409), `CATEGORY_NOT_ASSIGNABLE`(400) | P | RPT-007 | explanation_classification |
@@ -341,13 +341,8 @@ backfill은 2000~2100년 중 연속 최대 5년을 받고 트랜잭션 잠금으
 
 report-ai app은 상태를 저장하지 않는다. 저장·권한·감사는 backend가 맡고, 프론트는 report-ai를 직접 부르지 않는다. report-ai가 백엔드를 거치지 않는 것은 보고서용 뷰 읽기(읽기 전용) 하나뿐이다.
 
-**전송과 내용을 나눈다.** 아래 요청·응답 본문이 계약이고, 1차·2차는 전송 방식만 다르다. 2차로 바뀌어도 본문은 그대로다.
-
-| 구분 | 1차 배포(현재: 파드 3개, 파일은 S3) | 2차(목표: RabbitMQ·db-mcp) |
-| --- | --- | --- |
-| PDF 분석 요청 | backend → report-ai `POST /v1/pdf-jobs` (multipart: `jobId`, `maskNumbers`, `file`) → `202` | RabbitMQ `pdf.jobs` 메시지 `{pdfJobId, objectKey, maskNumbers}`, report-ai가 S3 `uploads/pdf/`에서 읽음 |
-| 보고서용 뷰 조회 | report-ai 앱이 읽기 전용 계정으로 직접(`AI_DATABASE_URL`, `AI_DB_SCHEMA=report`) | db-mcp 사이드카(같은 읽기 전용 역할) |
-| 결과 보고·동기 호출 | 아래 HTTP 그대로 | 그대로 |
+- PDF 분석 요청: backend → report-ai `POST /v1/pdf-jobs` (multipart: `jobId`, `maskNumbers`, `file`) → `202`. 결과는 아래 내부 callback으로 받는다.
+- 보고서용 뷰 조회: report-ai 앱이 읽기 전용 연결로 직접 조회한다(`AI_DATABASE_URL`, `AI_DB_SCHEMA=report`).
 
 | 방향 | 경로 | 요청 | 응답 | 공개 API |
 | --- | --- | --- | --- | --- |
@@ -356,7 +351,6 @@ report-ai app은 상태를 저장하지 않는다. 저장·권한·감사는 bac
 | backend → report-ai | `POST /v1/nl-query` | `question`, `baseYear`, `baseMonth`, `conversationId?` | RPT-11 응답과 같은 모양(`status`, `sql`, `explanation`, `preview`, `clarifyQuestion`, `clarifyOptions`) | RPT-11 |
 | backend → report-ai | `POST /v1/sql-check` | `sql` | `ok`, `sql`, `code`, `message`(실행하지 않음) | RPT-09 |
 | backend → report-ai | `POST /v1/edit` | `definition`, `instruction` | RPT-15 응답과 같은 모양(`status`, `message`, `proposals[]`) | RPT-15 |
-| backend → parser-worker | RabbitMQ `parse.jobs` (메시지: `parsingJobId`) | — | — | UP-03 (2차) |
 
 - 틀 형식(`definition`)의 기준은 AI다. backend는 저장 봉투만 검사한다(`backend/src/main/resources/report/template-definition.schema.json`, AI `model.py StoredTemplate`에서 `python ai/tools/export_template_schema.py`로 생성, AI 테스트가 어긋나면 실패).
 - 공통 헤더: 양방향 모두 `X-Internal-Token`(Secret `REPORT_AI_TOKEN`). 운영(backend `prod` 프로필 `app.report-ai.require-token=true`, report-ai `AI_REQUIRE_INTERNAL_TOKEN=true`)은 토큰이 설정되지 않으면 내부 보고·계약 API를 거부하고 상대를 부르지 않는다. 비어 있어도 통과하는 것은 로컬 개발(기본값 false)뿐이다. backend → report-ai는 `X-Request-Id`, `X-User-Id`(감사·호출 한도용)도 보낸다. backend `/internal/**`는 Ingress에 열지 않는다(Ingress는 `/api`만). 주소: backend `REPORT_AI_URL`(`http://ai:8000`), report-ai `AI_BACKEND_URL`(`http://backend:8080`).
@@ -365,15 +359,9 @@ report-ai app은 상태를 저장하지 않는다. 저장·권한·감사는 bac
 
 ## 13. FR 대응 확인
 
-유효 기능 요구사항 77개 모두 위 API 중 하나 이상에 대응한다. 화면 표시만 하는 요구사항(FR-AUTH-007 팝업, FR-UPLOAD-001 제목 구분, FR-MENU-001 메뉴 구성)은 각각 AUTH-03, UP-03 응답의 `kind`, AUTH-04 응답으로 처리한다.
+유효 기능 요구사항은 모두 위 API 중 하나 이상에 대응한다. 화면 표시만 하는 요구사항(FR-AUTH-007 팝업, FR-UPLOAD-001 제목 구분, FR-MENU-001 메뉴 구성)은 각각 AUTH-03, UP-03 응답의 `kind`, AUTH-04 응답으로 처리한다.
 
-## 14. 정할 것
-
-1. `/home/*` 6개를 화면 위젯별로 나눌지, 한 번에 받는 `/home/dashboard`로 합칠지
-2. S3 수명 주기 규칙(`drafts/` 7일 삭제) 설정 권한을 SKALA 플랫폼이 주는지 — 안 되면 backend 예약 작업으로 정리
-
-
-## 개발용 진입점과 공통 문구 (2026-11-25)
+## 개발용 진입점과 공통 문구
 
 `/dev`와 `/dev/`는 프론트 SPA 진입점이며 로컬·배포 빌드에서 동일하게 사용한다. 내부 화면은 기존 hash 라우팅(`/dev#/monthly`)으로 이동한다. URL은 접근 제한 수단이 아니다.
 
@@ -423,7 +411,7 @@ Flyway `V20261125_1800__shared_ui_copy.sql`: `ui_copy_override` 테이블. 기�
 
 `GET /notifications?unreadOnly=true`는 본문의 안 읽은 알림, `readOnly=true`는 하단 읽은 알림 영역에 사용한다. 둘 다 true이면 400이다. 각 목록은 occurredAt DESC, id DESC로 정렬하며 페이지 커서는 읽음 필터별로 분리한다. typeCounts는 선택한 읽음 상태의 유형별 전체 건수, summary.unreadCount는 기존처럼 사용자 전체 안 읽음 배지 건수다. 하단 읽은 알림은 기본 접힘이며 화면 하단에 고정하고 펼친 목록은 내부 스크롤과 독립적인 더 보기를 제공한다. 알림 제목은 생성 시 저장한 값을 유지한다.
 
-### 월간 제출 전 소명 작성 기준 (2026-12-02)
+### 월간 제출 전 소명 작성 기준
 
 - `POST /submission-requests`에 월간 요청의 `gapCriteria`를 함께 보낸다: `{percentEnabled: true, percent: "5", amountEnabled: true, amount: "10000000"}`. 금액 단위는 원이며 숫자는 문자열이다.
 - 켠 조건을 모두 충족하고 실제 금액이 변경된 항목만 최초 소명 작성 필수다. 경계값은 `>=`이며 증감의 절댓값으로 판정한다. 비교 값이 없으면 기준 충족으로 보지 않는다.
@@ -433,7 +421,7 @@ Flyway `V20261125_1800__shared_ui_copy.sql`: `ui_copy_override` 테이블. 기�
 - 배포 전에 발송된 요청의 `gapCriteria=null`은 기존 변경 항목 소명 의무를 유지한다. 기존 초안·회신·승인 내역을 소급 수정하지 않는다.
 - 기준 미만 변경 항목은 초안의 변경 확인 목록에 `answerState=NOT_REQUIRED`로 표시한다. 소명 필수 건수·제출 차단은 필수 항목만 계산한다. 재제출 요청 시 명시적으로 반려한 항목은 금액 조건과 관계없이 보완한다.
 
-### 알림 보관 표시 (2026-12-02)
+### 알림 보관 표시
 
 - 화면에서 `read=true`를 보관됨, `read=false`를 미보관으로 표시한다. 기존 필드와 저장 형식은 유지한다.
 - 카드 클릭은 해당 업무 화면으로 이동만 하며 보관하지 않는다. 보관 버튼은 `/notifications/read`에 선택 ID를, 해제 버튼은 `/notifications/unread`에 선택 ID를 보낸다.

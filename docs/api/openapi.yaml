@@ -20,7 +20,7 @@ info:
 
     - 오류는 RFC 9457 Problem Details(`application/problem+json`)에 `code`·`requestId`·`errors`를 더해 내려줍니다. 화면 분기는 `code`로 합니다.
 
-    - 파일 업로드는 `multipart/form-data`로 backend에 보내고, backend가 형식·크기·조직을 검사한 뒤 로컬 개발은 디스크, 운영은 S3 팀 버킷에 저장합니다. 다운로드는 backend가 권한을 확인하고 파일을 읽어 전달합니다. RabbitMQ 전환과 초안 수명 주기 정리는 2차 목표입니다.
+    - 파일 업로드는 `multipart/form-data`로 backend에 보내고, backend가 형식·크기·조직을 검사한 뒤 로컬 개발은 디스크, 운영은 S3 팀 버킷에 저장합니다. 다운로드는 backend가 권한을 확인하고 파일을 읽어 전달합니다.
 
     - 모든 응답에 `X-Request-ID`, `Cache-Control: private, no-store` 헤더가 붙습니다.
 
@@ -3846,11 +3846,9 @@ paths:
       tags:
       - 업로드·검증
       summary: UP-03 제출 초안 생성 + 파일 규칙 확인 + 파싱 작업 등록
-      description: '엑셀 파일을 multipart로 받아 파일 이름·확장자(.xlsx·.xlsb, 요청당 1개)·조직(코드)을 먼저 확인하고, 통과하면 로컬 디스크·S3 초안 위치에 저장한 뒤 DRAFT와 parsing_job을 만들고 프로세스 내 실행기로 파서를 호출한다. RabbitMQ `parse.jobs`는 2차 목표이다.
+      description: '엑셀 파일을 multipart로 받아 파일 이름·확장자(.xlsx·.xlsb, 요청당 1개)·조직(코드)을 먼저 확인하고, 통과하면 로컬 디스크·S3 초안 위치에 저장한 뒤 DRAFT와 parsing_job을 만들고 프로세스 내 실행기로 파서를 호출한다.
 
-        응답의 `kind`로 화면 제목(연간 계획 제출 / 월간 시트 제출)을 정한다(FR-UPLOAD-001). ''파일 다시 선택''도 이 API로 새 DRAFT를 만든다.
-
-        초안 7일 자동 삭제는 2차 목표이며 현재 구현은 자동 삭제하지 않는다.'
+        응답의 `kind`로 화면 제목(연간 계획 제출 / 월간 시트 제출)을 정한다(FR-UPLOAD-001). ''파일 다시 선택''도 이 API로 새 DRAFT를 만든다.'
       x-fr:
       - FR-UPLOAD-001
       - FR-UPLOAD-003
@@ -4618,7 +4616,7 @@ paths:
       tags:
       - AI 보고서
       summary: RPT-01 PDF 분석 요청(비전 LLM)
-      description: PDF를 multipart로 받아 로컬 디스크·S3에 저장하고 HTTP `/v1/pdf-jobs`로 report-ai 분석을 요청한다. 완료 결과는 내부 callback으로 받는다. maskNumbers 기본값은 true이다. RabbitMQ 전환과 미사용 PDF·결과의 30일 정리는 2차 목표이며 현재 자동 정리는 구현하지 않는다.
+      description: PDF를 multipart로 받아 로컬 디스크·S3에 저장하고 HTTP `/v1/pdf-jobs`로 report-ai 분석을 요청한다. 완료 결과는 내부 callback으로 받는다. maskNumbers 기본값은 true이다.
       x-fr:
       - FR-RPT-001
       x-tables:
@@ -5082,7 +5080,7 @@ paths:
       tags:
       - AI 보고서
       summary: RPT-10 블록 데이터 조회(지표 또는 확정 SQL, AI 미사용)
-      description: 조회성 POST(Idempotency-Key 불필요). db-mcp 읽기 전용 계정으로 보고서용 뷰만 조회하며 행 수·실행 시간 상한이 있다.
+      description: 조회성 POST(Idempotency-Key 불필요). 읽기 전용 연결로 보고서용 뷰만 조회하며 행 수·실행 시간 상한이 있다.
       x-fr:
       - FR-RPT-004
       - FR-RPT-005
