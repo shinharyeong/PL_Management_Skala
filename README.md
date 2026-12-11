@@ -152,12 +152,12 @@
 |:--|:--|:--|
 | [`frontend/`](frontend/) | 셀장고 웹 앱(경영기획팀·조직 담당자 화면, 소개 화면) | Vue 3, Vite, PrimeVue, Pinia |
 | [`backend/`](backend/) | 업무 API: 인증·요청·제출·Gap·소명·승인·취합본·홈·보고서·인사이트 | Spring Boot 3.4, Java 21, Flyway |
-| [`parser/`](parser/) | 경영기획 엑셀(.xlsx·.xlsb) 파싱·검증. backend가 자식 프로세스로 실행 | Python 3.11 표준 라이브러리 |
+| [`parser/`](parser/) | 경영기획 엑셀(.xlsx·.xlsb) 파싱·검증. backend가 자식 프로세스로 실행 | Python 3.11+ 표준 라이브러리 |
 | [`ai/`](ai/) | 보고서·자연어 조회·소명 추적·도움말 AI 서버(backend만 호출) | FastAPI, LangGraph, OpenAI |
 | [`goal-agent/`](goal-agent/) | P&L Agent(경영진·기획팀용 손익 관제와 대화) | FastAPI, LangGraph, Python 3.12 |
 | [`k8s/`](k8s/) | EKS 배포 매니페스트(kustomize), 모니터링 | Kubernetes, Prometheus, Grafana |
-| [`scripts/`](scripts/) | 로컬 실행·smoke·시연 데이터 적재·검증 | Bash, Python |
-| [`docs/`](docs/) | 서비스 공통 문서: PRD, API 명세, ERD, 인프라, 로컬 환경. 서비스별 문서는 각 폴더의 `docs/` | |
+| [`scripts/`](scripts/) | `start.sh` 하나로 로컬 실행·시연 데이터 적재, `tools/`에 배포·데이터 도구 | Bash, Python |
+| [`docs/`](docs/) | PRD, API 명세·OpenAPI, ERD, 인프라. 서비스별 실행·구조는 각 폴더 README | |
 
 ## 기술 스택
 
@@ -281,7 +281,6 @@ bash scripts/start.sh stop              # 종료. DB 볼륨은 보존
 | **제출본 · 버전** | 조직이 올린 엑셀 한 건. 재제출하면 새 버전이 생기고 이전 버전은 보존됩니다 |
 | **취합본(master)** | 승인된 조직 제출본을 모아 발행한 전사 기준 데이터. 손익 현황·보고서·인사이트가 이 값을 씁니다 |
 | **확정본** | 특정 월의 발행된 취합본. AI Agent는 고정한 확정본 기준으로만 계산합니다 |
-| **Contingency** | 연간 계획 확정 때 전사 단위로 따로 입력하는 예비 금액. 월별로 나누거나 자동 차감하지 않습니다 |
 
 </details>
 

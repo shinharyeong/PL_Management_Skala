@@ -12,7 +12,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-SERVICES=(backend ai frontend)
+SERVICES=(backend ai frontend goal-agent)
 
 fail() { echo "$*" >&2; exit 1; }
 
@@ -41,9 +41,9 @@ fi
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 cp -R "$ROOT/k8s" "$WORK/k8s"
-sed -i.bak -E "s/newTag: (backend|ai|frontend)-main/newTag: \1-$SHA/" "$WORK/k8s/kustomization.yaml"
+sed -i.bak -E "s/newTag: (backend|ai|frontend|goal-agent)-main/newTag: \1-$SHA/" "$WORK/k8s/kustomization.yaml"
 rm -f "$WORK/k8s/kustomization.yaml.bak"
-[ "$(grep -c "newTag: .*-$SHA" "$WORK/k8s/kustomization.yaml")" = 3 ] || fail "이미지 태그 치환 실패"
+[ "$(grep -c "newTag: .*-$SHA" "$WORK/k8s/kustomization.yaml")" = 4 ] || fail "이미지 태그 치환 실패"
 
 echo "▶ kubectl apply -k (태그 <서비스>-$SHA)"
 kubectl apply -k "$WORK/k8s"
