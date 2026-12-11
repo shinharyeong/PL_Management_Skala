@@ -77,7 +77,7 @@ class ResponsesAdapterTests(unittest.TestCase):
         self.assertEqual(answer.usage_metadata["output_tokens"], 30)
         self.assertEqual(answer.response_metadata["reasoning_tokens"], 10)
 
-    def test_astra_default_json_and_image_input_use_responses_contract(self):
+    def test_sol_default_json_and_image_input_use_responses_contract(self):
         """기본 Astra 설정에서 이미지·JSON 호출의 Responses 계약을 확인한다.
 
         Args: 없음. Returns: 없음. Raises: AssertionError. Side Effects: 외부 요청 대체.
@@ -92,7 +92,7 @@ class ResponsesAdapterTests(unittest.TestCase):
             settings = get_settings()
             result = llm.ask_json(settings, "Return JSON.", content, max_tokens=1000)
         self.assertTrue(result.data["ok"])
-        self.assertEqual(Settings().openai_model, "gpt-6.2-astra")
+        self.assertEqual(Settings().openai_model, "gpt-6.2-sol")
         self.assertEqual(create.call_args.kwargs["model"], Settings().openai_model)
         self.assertEqual(create.call_args.kwargs["reasoning"], {"effort": "low"})
         self.assertEqual(create.call_args.kwargs["text"], {"format": {"type": "json_object"}})

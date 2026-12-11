@@ -1,0 +1,14 @@
+{
+  "date": "2026-12-11",
+  "model": "gpt-6.2-sol",
+  "reasoning": "low",
+  "dataset_version": "2026-12-11-v3",
+  "scope": "전체 160개; 보완 전 코드 기준",
+  "case_count": 160,
+  "counts": {
+    "PASS": 149,
+    "FAIL": 11
+  },
+  "source_snapshot_sha256": "e97eb1d282f8ff09bd0da833d028b3343783f99bbd34b489a83e9749822631d4",
+  "publication_ready": false
+}

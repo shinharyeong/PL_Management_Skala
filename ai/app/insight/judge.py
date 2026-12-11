@@ -31,6 +31,9 @@ def validate_compare(result: dict, text_a: str, text_b: str) -> dict:
     out = dict(result or {})
     issues: list[str] = []
     verdict = out.get("result")
+    # 원문·전체 응답을 로깅하지 않고 모델 판단과 코드 검증 결과를 구분한다.
+    # 공급자가 임의로 보낸 modelResult는 신뢰하지 않는다.
+    out["modelResult"] = verdict if verdict in VERDICTS else None
     if verdict not in VERDICTS:
         verdict = "unsure"
         issues.append("결과 값이 same·different·unsure 가 아님")

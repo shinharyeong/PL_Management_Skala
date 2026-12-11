@@ -1,6 +1,34 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { applyChanges, asksHow, conditionText, followUpFrom, isLeadingFollowUp, statusKind, archiveQuery, archiveTargetFromQuery, contextFor, hitPath, hitRound, hitTarget, looksLikeExplanationSearch, matchDestination, matchPage, needsInterpretation, parseExplanationQuery, mentionedPeriods } from './helper-guide.js'
+import { applyChanges, asksHow, conditionText, followUpFrom, isLeadingFollowUp, statusKind, archiveQuery, archiveTargetFromQuery, contextFor, hitPath, hitRound, hitTarget, looksLikeExplanationSearch, matchDestination, matchPage, needsInterpretation, parseExplanationQuery, mentionedPeriods, resolveHelperNavigation, DESTINATIONS } from './helper-guide.js'
+
+test('없는 최근 본 셀은 모델이 홈이라고 해도 허위 바로가기를 만들지 않는다', () => {
+  const result = resolveHelperNavigation('최근 본 셀은 어디 있어?', { intent: 'navigate', page: '홈' })
+  assert.equal(result.kind, 'unavailable')
+  assert.equal(result.dest, undefined)
+})
+
+test('조직 담당자 절차는 설명만 제공하고 경영기획팀 권한의 현황 화면에만 연결한다', () => {
+  for (const [question, id] of [['엑셀 파일을 어떻게 올려?', 'org-upload'], ['보완 소명에 어떻게 회신해?', 'org-explanation']]) {
+    const { dest } = resolveHelperNavigation(question)
+    assert.equal(dest.id, id)
+    assert.equal(dest.how.guideOnly, true)
+    assert.match(dest.note, /조직 담당자용/)
+    assert.ok(dest.how.also.every(target => !DESTINATIONS.find(d => d.id === target).page.startsWith('org-')))
+  }
+})
+
+test('승인 절차는 현재 월간/연간 업무를 구분하며 실제 승인 작업을 수행하지 않는다', () => {
+  assert.ok(asksHow('제출본을 승인하는 순서 알려줘'))
+  const monthly = resolveHelperNavigation('제출본을 승인하는 순서 알려줘').dest
+  const annual = resolveHelperNavigation('제출본 승인', {}, { annual: true }).dest
+  assert.equal(monthly.page, 'monthly')
+  assert.match(monthly.how.steps.join(' '), /검토·소명을 완료/)
+  assert.equal(annual.page, 'annual')
+  assert.doesNotMatch(annual.how.steps.join(' '), /소명/)
+  assert.equal(resolveHelperNavigation('연간 계획 제출본 승인 순서').dest.page, 'annual')
+  assert.equal(resolveHelperNavigation('월간 제출본 승인 순서', {}, { annual: true }).dest.page, 'monthly')
+})
 
 const orgs = [{ id: '7', name: 'B2B사업부' }, { id: '8', name: 'MNO사업부' }, { id: '9', name: 'AI사업부' }, { id: '10', name: '마케팅부문' }]
 

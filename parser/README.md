@@ -92,7 +92,7 @@ PYTHONPATH=parser/src python3 -B -m excel_parser.benchmark.source_audit \
 
 ## 결과와 검증 한계
 
-원본 전수 대조 결과(금액 셀 4,657,338개 전부 일치 등)는 [테스트 결과](../docs/test-results.md)에 있습니다.
+원본 전수 대조는 위 `source_audit` 명령으로 재실행해 확인합니다. AI 에이전트 평가 결과와는 별도로 검증합니다.
 
 원본 셀·표준 레코드·워크북 구조·진단은 gzip JSONL, 실행 요약과 검증은 JSON으로 저장합니다.
 

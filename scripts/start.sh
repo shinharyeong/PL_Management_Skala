@@ -67,7 +67,7 @@ else
         printf 'POSTGRES_DB=skala\nPOSTGRES_USER=%s\nPOSTGRES_PASSWORD=%s\n' "$db_user" "$db_password"
         # Compose의 작은따옴표 값은 $ 등을 보간하지 않는다(입력에서 따옴표는 거부).
         printf "APP_AUTH_INITIAL_PASSWORD='%s'\n" "$login_password"
-        printf "OPENAI_API_KEY='%s'\nOPENAI_MODEL=gpt-6.2-astra\nAI_VLM_MODEL=\n" "$openai_key"
+        printf "OPENAI_API_KEY='%s'\nOPENAI_MODEL=gpt-6.2-sol\nAI_VLM_MODEL=\n" "$openai_key"
     } > .env
     new_env=true
     printf '  .env를 만들었습니다(본인만 읽기 가능).\n'

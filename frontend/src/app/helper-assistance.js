@@ -110,6 +110,16 @@ export function helperReadBase(text, screen, previous, organizations = []) {
   return { ...(continuing ? previous : screen) }
 }
 
+/** 등록 목록과 맞지 않는 명시적 조직명은 전사·직전 조직으로 대체하지 않는다. */
+export function unresolvedHelperOrganization(text, organizations = []) {
+  let rest = String(text ?? '').replace(/\s/g, '').replace(/^(?:그럼|그러면|그렇다면|이어서|그리고|현재|지금)/, ' ')
+  for (const org of [...organizations].sort((a, b) => b.name.length - a.name.length)) {
+    rest = rest.replaceAll(org.name.replace(/\s/g, ''), ' ')
+  }
+  const names = rest.match(/[가-힣A-Za-z0-9/&._-]*(?:사업부|부문|본부|부서|조직|팀)\d*|\bF\d+\b/g) || []
+  return names.some(name => !/^(?:전사|전체|모든|각|어느|다른|이|그|해당|선택|선택한|선택된)?(?:사업부|부문|본부|부서|조직|팀)$/.test(name))
+}
+
 /** 질문에 명시한 조건만 덮어쓰고 기간이 달라지면 이전 확정본 ID를 해제한다.
  * Args: text 질문, scope 화면 또는 직전 답변 기준, organizations 조회 가능한 조직 목록,
  *       period 여러 기간 중 사용자가 고른 기간 {year, month}(없으면 질문에서 고른 기간).

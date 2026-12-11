@@ -43,7 +43,7 @@ def fact_catalog(observation: dict) -> list[dict]:
         result.append({"id": f"fact-{observation['id']}-0", "evidenceId": observation["id"], "path": "/items",
             "subject": subject, "label": "이번 응답의 항목 수", "value": str(count), "unit": "COUNT", "display": f"{count}건"})
     basis = observation["data"].get("basis") if isinstance(observation["data"], dict) else None
-    if (observation["tool"].startswith("historical_") or observation["tool"] in {"monthly_pnl", "monthly_timeline"}) and isinstance(basis, dict) and type(basis.get("year")) is int and type(basis.get("month")) is int:
+    if (observation["tool"].startswith("historical_") or observation["tool"] in {"monthly_pnl", "monthly_timeline", "monthly_metrics"}) and isinstance(basis, dict) and type(basis.get("year")) is int and type(basis.get("month")) is int:
         subject = f"{basis['year']}년 {basis['month']}월 · {subject}"
         result.append({"id": f"fact-{observation['id']}-0", "evidenceId": observation["id"], "path": "/basis",
             "subject": subject, "label": "비교 기준 월", "value": f"{basis['year']:04d}-{basis['month']:02d}",
@@ -114,6 +114,9 @@ def collect_facts(value: Any, path: str, subject: str, observation: dict, result
             special_money = MONTHLY_OP_MONEY.get(key)
         if observation["tool"] == "monthly_timeline" and re.fullmatch(r"/months/\d+/company", path):
             special_money = TIMELINE_MONEY.get(key)
+        if observation["tool"] == "monthly_metrics" and re.fullmatch(r"/values/\d+", path):
+            special_money = {"actual": "기준월 실적", "plan": "기준월 계획", "previousEstimate": "전월에 예측한 기준월 추정",
+                             "profitImpactWon": "다른 손익이 같을 때 비용 차이의 이익 영향"}.get(key)
         margin = observation["tool"] in {"company_pnl", "historical_pnl", "monthly_pnl"} and path.endswith("/opMargin") and key in MARGIN
         unit = "PERCENT_POINT" if margin and key.endswith("Point") else "PERCENT" if margin else "WON" if key in MONEY or (insight and key in INSIGHT_MONEY) or report_money or special_money else "PERCENT" if key in PERCENT else "EOK" if key in EOK and observation["tool"] == "calculate_scenarios" else None
         if unit is None or raw is None or isinstance(raw, bool):

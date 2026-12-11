@@ -19,7 +19,7 @@ from dotenv import dotenv_values
 
 AI_DIR = Path(__file__).resolve().parents[1]          # ai/
 REPO_ROOT = AI_DIR.parent                              # 저장소 루트
-DEFAULT_MODEL = "gpt-6.2-astra"
+DEFAULT_MODEL = "gpt-6.2-sol"
 logger = logging.getLogger("ai.config")
 
 

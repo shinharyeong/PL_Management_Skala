@@ -110,6 +110,10 @@ jobs:
         env:
           AI_TEST_DATABASE_URL: postgresql://aitest:aitest@127.0.0.1:5432/aitest
         run: python -B -m pytest -q -p no:cacheprovider . ../shared/tests
+      - name: validate offline agent golden set
+        run: |
+          python -B evaluation/agents/run.py validate
+          python -B -m unittest discover -s evaluation/agents/tests -p 'test_*.py' -q
 
   frontend:
     runs-on: ubuntu-latest

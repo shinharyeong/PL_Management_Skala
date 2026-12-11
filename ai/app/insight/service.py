@@ -119,6 +119,8 @@ def compare(pairs: list[dict]) -> dict:
 
     Args: pairs 두 원문·소명 ID와 선택 continuityEvidence(서버가 원문으로 재확인한 이전 동일 건 회신)의 목록.
     Returns: 동일 건 여부·양쪽 인용·공통 사유·판단 이유·부족 정보·검증 오류.
+        modelResult는 모델의 최초 판정(허용된 열거값만), validationChanged는 중간 근거까지 검증한 뒤의 판정 변경 여부다.
+        verified는 결과의 형식·근거 검사 통과 여부이며, result=unsure이면 동일 건 확인을 뜻하지 않는다.
     Raises: Unavailable: 키 없음, 모델 호출 오류를 전달한다.
     Side Effects: 모델 호출만 수행한다. 검증 실패는 unsure로 낮추며 DB는 변경하지 않는다.
     """
@@ -137,6 +139,7 @@ def compare(pairs: list[dict]) -> dict:
         checked = judge.validate_compare(reply.data if isinstance(reply.data, dict) else {}, str(a.get("text") or ""), str(b.get("text") or ""))
         checked = validate_continuity(checked, continuity)
         results.append({"aId": a.get("id"), "bId": b.get("id"), "result": checked["result"], "commonCause": checked.get("commonCause") or "",
+                        "modelResult": checked["modelResult"], "validationChanged": checked["modelResult"] != checked["result"],
                         "quoteA": checked.get("quoteA") or "", "quoteB": checked.get("quoteB") or "", "missingInfo": checked.get("missingInfo") or "",
                         "reason": checked.get("reason") or "",
                         "continuityCitations": checked["continuityCitations"],
