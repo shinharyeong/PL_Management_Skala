@@ -41,10 +41,4 @@ public class SubmissionAccess {
         user.requireOrganizationAccess(submission.getOrganizationId());
         return submission;
     }
-
-    /** 조직 담당자 전용 명령. 다른 역할이거나 다른 조직이면 403. */
-    public Submission loadForOrgManager(Long submissionId, AuthenticatedUser user) {
-        user.requireRole(UserRole.ORG_MANAGER);
-        return loadForRead(submissionId, user);
-    }
 }

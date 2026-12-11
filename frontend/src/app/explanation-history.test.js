@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { explanationEvents, loadVersionExplanations } from './explanation-history.js'
+import { loadVersionExplanations } from './explanation-history.js'
 import { hierarchyTableRows, expandedGapItems } from './hierarchy-table-rows.js'
 
 test('a collapsed major retains exact totals and removes its descendants and rails only',()=>{
@@ -12,20 +12,6 @@ test('a collapsed major retains exact totals and removes its descendants and rai
   assert.deepEqual(expandedGapItems(rows,collapsed).map(row=>row.id),['3'])
   assert.deepEqual(result[0].rails,[])
   assert.deepEqual(hierarchyTableRows(rows).filter(row=>row.id).map(row=>row.id),['1','2','3'])
-})
-
-test('timeline distinguishes explanation approval and submission approval without inventing decision times',()=>{
-  const events=explanationEvents({label:'2026-11-01',approvedLabel:'ver11.01',submittedAt:'2026-11-01T00:00:00Z',submittedBy:{name:'조직 담당자'},history:[{event:'APPROVED',label:'ver11.01',at:'2026-11-05T00:00:00Z',actor:{name:'기획자'}}]},[{id:'1',round:2,requestedAt:'2026-11-02T00:00:00Z',requestedBy:{name:'기획자'},answeredAt:'2026-11-03T00:00:00Z',answer:'원문',answeredBy:{name:'조직 담당자'},verdict:'ACCEPTED',approvedLabel:'ver11.01'}])
-  assert.deepEqual(events.map(e=>e.label),['최초 제출','소명 요청','소명 회신','소명 승인 · ver11.01','제출본 승인'])
-  assert.equal(events[3].at,null);assert.equal(events[3].actor,null)
-  assert.equal(events[4].at,'2026-11-05T00:00:00Z')
-})
-
-test('a new submission does not inherit a previous version rejection in its own timeline',()=>{
-  const history=[{event:'RESUBMIT_REQUESTED',label:'2026-11-01',at:'2026-11-10T00:00:00Z'},{event:'APPROVED',label:'ver11.01',at:'2026-11-12T00:00:00Z'}]
-  assert.deepEqual(explanationEvents({label:'2026-11-02',approvedLabel:null,history},[]),[])
-  const own=explanationEvents({label:'2026-11-01',approvedLabel:null,history},[])
-  assert.deepEqual(own.map(event=>event.label),['파일 재제출 요청'])
 })
 
 test('version history resolves the full path instead of joining same-name accounts',async()=>{

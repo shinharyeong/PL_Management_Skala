@@ -162,8 +162,6 @@ export function archiveTargetFromQuery(query = {}) {
   if (!/^\d+$/.test(org) || !Number.isInteger(year) || year < 2000 || year > 2100 || !Number.isInteger(month) || month < 1 || month > 12) return null
   return { org, year, month, version: /^\d+$/.test(version) ? version : '', explanation: /^\d+$/.test(explanation) ? explanation : '' }
 }
-/** 같은 소명을 가리키는 같은 결과(검색 결과 중복 제거용 키). */
-export const hitKey = hit => String(hit.explanationId)
 
 /** AI 해석이 필요한 자유 입력인지: 규칙으로 화면·사업부·소명 질문 어느 것도 못 알아본 4자 이상의 글. */
 export function needsInterpretation(text, organizations = []) {

@@ -42,8 +42,6 @@
 | `baselineLabel` | `ANNUAL_PLAN`·`PREV_MONTH_APPROVED`·`REJECTED`·`NONE` 표시. 검토·제출 확인·이력에서 사용 |
 | `frontend/src/lib/submission-api.js::normalizeSubmission` | 제출 DTO 표시 변환, HIST-02 배열과 금액·토큰 보존 |
 | `normalizeOrgReviewPage` | 항목·월 계층을 표시 목록으로 펼침; 기준 버전·표시 금액 보존 |
-| `normalizeDiagnostics` | 페이지 구분 없는 진단 목록의 위치·수정 안내 보존 |
-| `normalizeUploadRequest` | 요청 상세와 자기 조직 대상으로 기본 접수 가능 표시; 최종 권한은 서버 판정 |
 | `frontend/src/lib/upload-filename.js::preserveWorkbookExtension` | 파일 바이트를 변환하지 않고 선택 파일의 XLSX/XLSB 확장자를 제출 이름에 유지 |
 | `inspectUploadFilename` | 이름 보정 동의 조건과 조직·기간 확인; XLSB를 XLSX로 이름만 바꾸지 않음 |
 | `frontend/src/components/CurrentSubmissionReviews.vue::load/select` | 목록 → 상세·첨부·원천 근거 조회, 이전 HTTP 취소 |
