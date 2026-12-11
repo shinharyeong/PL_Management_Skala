@@ -93,6 +93,15 @@ class ArchiveExplanationSearchIntegrationTest extends PostgresIntegrationTest {
         assertThat(item.explanation()).contains("재확인");
     }
 
+    @Test void emptyKeywordSearchStillListsItemNamesOfTheSameScope() {
+        // 키워드로 0건이어도 같은 사업부·연도·월에서 소명이 있는 항목 이름을 돌려준다(헬퍼의 대체 검색어 후보).
+        var none = archive.searchExplanations(planner, 7L, 2024, 4, "없는항목", 20);
+        assertThat(none.items()).isEmpty();
+        assertThat(none.itemNames()).containsExactly("공공 SI 검수");               // MNO의 '음성기본료'는 다른 사업부라 빠진다
+        assertThat(archive.searchExplanations(planner, null, 2024, 4, "없는항목", 20).itemNames()).containsExactly("공공 SI 검수", "음성기본료");
+        assertThat(archive.searchExplanations(planner, 7L, 2023, null, "공공", 20).itemNames()).isEmpty();
+    }
+
     @Test void emptyAndInvalidSearches() {
         assertThat(archive.searchExplanations(planner, 7L, 2024, 4, "없는항목", 20).items()).isEmpty();
         assertThat(archive.searchExplanations(planner, 7L, 2023, null, "공공", 20).years()).isEmpty();

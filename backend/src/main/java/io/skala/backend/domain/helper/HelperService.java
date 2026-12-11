@@ -1,6 +1,7 @@
 package io.skala.backend.domain.helper;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.skala.backend.domain.dashboard.service.ArchiveQueryService;
 import io.skala.backend.domain.user.value.UserRole;
 import io.skala.backend.global.exception.BusinessException;
 import io.skala.backend.global.exception.ErrorCode;
@@ -27,6 +28,7 @@ public class HelperService {
     private final HelperAiClient ai;
     private final Clock clock;
     private final JdbcTemplate jdbc;
+    private final ArchiveQueryService archive;
 
     /** 이어 묻기에서 바뀐 값(바뀌지 않은 값은 null). keywords 가 null이 아니면 검색어를 그 값으로 바꾼다. */
     public record Changes(String organization, Integer year, Integer month, List<String> keywords) {
@@ -50,24 +52,45 @@ public class HelperService {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, "질문은 1~150자로 입력해 주세요.");
         }
         int thisYear = LocalDate.now(clock.withZone(KST)).getYear();
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("question", text);
+        body.put("thisYear", thisYear);
+        SearchContext context = cleanContext(last, thisYear);
+        if (context != null) body.put("lastSearch", context);
+        List<String> failed = words(failedKeywords, 5);
+        List<String> itemNames = null;
+        if (!failed.isEmpty()) {
+            body.put("failedKeywords", failed);
+            // 대체 검색어 후보: 직전 검색과 같은 사업부·연도·월에서 승인본 소명이 있는 항목 이름만 보낸다(소명 원문은 보내지 않는다).
+            itemNames = explanationItemNames(context);
+            body.put("itemNames", itemNames);
+        }
         JsonNode reply;
         try {
-            Map<String, Object> body = new java.util.LinkedHashMap<>();
-            body.put("question", text);
-            body.put("thisYear", thisYear);
-            SearchContext context = cleanContext(last, thisYear);
-            if (context != null) body.put("lastSearch", context);
-            List<String> failed = words(failedKeywords, 5);
-            if (!failed.isEmpty()) {
-                body.put("failedKeywords", failed);
-                // 대체 검색어 후보용으로 화면의 항목 이름만 함께 보낸다(소명 원문은 보내지 않는다).
-                body.put("itemNames", jdbc.queryForList("SELECT DISTINCT name FROM report_item WHERE name IS NOT NULL ORDER BY name LIMIT 80", String.class));
-            }
             reply = ai.interpret(body);
         } catch (RuntimeException e) {
             throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "HELPER_AI_UNAVAILABLE", "질문 해석을 지금 사용할 수 없습니다.");
         }
-        return clean(reply, thisYear);
+        Interpretation out = clean(reply, thisYear);
+        return itemNames == null ? out : new Interpretation(out.intent(), out.organization(), out.year(), out.month(), out.keywords(),
+                out.page(), out.changes(), grounded(out.suggestions(), itemNames));
+    }
+
+    /** 직전 검색 범위의 항목 이름. 사업부 이름이 정확히 한 조직과 맞으면 그 조직으로 좁히고, 아니면 사업부 조건 없이 찾는다. */
+    private List<String> explanationItemNames(SearchContext context) {
+        if (context == null) return archive.explanationItemNames(null, null, null);
+        List<Long> orgs = context.organization() == null ? List.of()
+                : jdbc.queryForList("SELECT id FROM organization WHERE name = ?", Long.class, context.organization());
+        return archive.explanationItemNames(orgs.size() == 1 ? orgs.get(0) : null, context.year(), context.month());
+    }
+
+    /** 대체 검색어는 근거 목록(항목 이름)에 들어 있는 말만 남긴다. 목록에 없는 일반어를 내면 다시 0건이 되기 때문이다. */
+    static List<String> grounded(List<String> suggestions, List<String> itemNames) {
+        List<String> names = itemNames.stream().map(name -> name.replace(" ", "")).toList();
+        return suggestions.stream().filter(word -> {
+            String compact = word.replace(" ", "");
+            return names.stream().anyMatch(name -> name.contains(compact) || compact.contains(name));
+        }).toList();
     }
 
     /** AI 응답을 다시 검증해 허용 값만 남긴다(서버가 신뢰 경계). */

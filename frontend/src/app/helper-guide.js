@@ -108,9 +108,12 @@ const PARTICLES = /(은|는|이|가|을|를|의|도|에|에서)$/
  * Args: text 질문, organizations [{id, name}]. Returns: { orgs[], year|null, month|null, keywords[] }. */
 export function parseExplanationQuery(text, organizations = []) {
   const orgs = organizations.filter(org => orgKeys(org.name).some(key => mentions(text, key)))
-  const year = Number((/(20\d\d)\s*년/.exec(text) || [])[1]) || null
-  const month = Number((/(?:^|[^\d])(1[0-2]|0?[1-9])\s*월/.exec(text) || [])[1]) || null
-  let rest = String(text).replace(/(20\d\d)\s*년/g, ' ').replace(/(1[0-2]|0?[1-9])\s*월/g, ' ')
+  const periods = mentionedPeriods(text)
+  // "10월 말고 11월"처럼 뒤에 부정 표현이 붙은 기간은 건너뛰고, 남은 기간 중 첫 번째를 쓴다.
+  const first = periods.find(period => !period.excluded) || {}
+  const year = first.year || null
+  const month = first.month || null
+  let rest = String(text).replace(PERIOD_TOKEN, ' ').replace(NEGATION_WORD, ' ')
   for (const org of orgs) for (const key of orgKeys(org.name)) rest = rest.replace(new RegExp(key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' ')
   for (const name of orgs.map(org => org.name)) rest = rest.replace(name, ' ')
   rest = rest.replace(/[?!.,"'“”‘’()]/g, ' ')
@@ -122,7 +125,35 @@ export function parseExplanationQuery(text, organizations = []) {
     if (word.length < 2 || STOP.has(word) || keywords.includes(word)) continue
     keywords.push(word)
   }
-  return { orgs, year, month, keywords: keywords.slice(0, 5) }
+  const asked = periods.filter(period => !period.excluded)
+  const distinct = asked.filter((period, index) => asked.findIndex(other => other.year === period.year && other.month === period.month) === index)
+  // 범위(1월부터 3월까지)는 한 질문이므로 여러 기간으로 보지 않는다.
+  const multiple = distinct.length > 1 && !/부터|까지|~|∼/.test(text)
+  return { orgs, year, month, keywords: keywords.slice(0, 5), periods: multiple ? distinct : [] }
+}
+
+// 연·월 표현 하나: "2025년 12월", "2025년", "12월"
+const PERIOD_TOKEN = /(?:(20\d\d)\s*년\s*)?(?<![\d])(1[0-2]|0?[1-9])\s*월|(20\d\d)\s*년/g
+// 기간 바로 뒤에 붙어 그 기간을 빼는 말
+const NEGATION_AFTER = /^\s*(?:은|는|이|가)?\s*(?:말고|아니고|아니라|대신|빼고|제외(?:하고)?)/
+const NEGATION_WORD = /(말고|아니고|아니라|대신|빼고|제외하고|제외)/g
+
+/** 질문에 나온 연·월 표현을 순서대로 읽는다.
+ * Args: text 질문. Returns: [{year, month, label, excluded}] — excluded는 바로 뒤에 '말고·대신·빼고' 등이 붙은 기간.
+ * Raises: 없음. Side Effects: 없음.
+ */
+export function mentionedPeriods(text) {
+  const value = String(text || ''), found = []
+  let lastYear = null
+  for (const match of value.matchAll(PERIOD_TOKEN)) {
+    const stated = Number(match[1] || match[3]) || null, month = Number(match[2]) || null
+    // "2026년 10월 말고 11월"의 11월처럼 연도를 생략한 월은 앞에서 말한 연도를 이어 쓴다.
+    const year = stated || (month ? lastYear : null)
+    if (stated) lastYear = stated
+    const after = value.slice(match.index + match[0].length)
+    found.push({ year, month, label: [stated && `${stated}년`, month && `${month}월`].filter(Boolean).join(' '), excluded: NEGATION_AFTER.test(after) })
+  }
+  return found
 }
 
 /** 소명을 찾는 질문처럼 보이는지: 사업부가 나왔거나, 'N월'과 '소명'이 함께 나온 경우. */

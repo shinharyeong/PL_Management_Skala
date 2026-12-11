@@ -220,7 +220,7 @@ HOME-03~06 계산 기준:
 | ARCH-03 | GET | `/submissions/{submissionId}/change-history` | 버전의 변경 이력(변경 일자별 항목·소명 사유, 소명/재소명). 아카이브 화면은 승인된 제출본만 보이고, 이 값과 PROOF-02의 answerCell·reflected로 제출 원본 엑셀에서 승인됨 항목의 답안지 칸에만 사유를 표시한다 | — | `dates[{changedAt, state: EXPLAINED·RE_EXPLAINED, items[{no, code, name, month, scenario, explanation, explanationId, round}]}]` (`explanationId`는 review_explanation.id로 ARCH-06 검색 결과와 같은 값, `round` 1 = 최초 소명·2 이상 = 재소명) | P | ARCH-003 | review_item, review_explanation |
 | ARCH-04 | GET | `/masters` | 월별 master 목록과 상태 | `year` | `items[{id, month, label, state: WAITING·CONFIRMED, createdAt}]` | P | ARCH-004 | master_version |
 | ARCH-05 | GET | `/masters/{masterId}/file` | master 엑셀 다운로드 | — | xlsx 스트림 | P | ARCH-004 | master_source |
-| ARCH-06 | GET | `/archive/explanations` | 승인된 월간 제출본의 소명 검색(셀장고 헬퍼). 승인(APPROVED) 제출본의 답변 있는 소명만, 읽기 전용 | `organizationId`, `year`, `month`(제출 월 또는 소명 대상 월), `q`(공백 구분 검색어 최대 5개, 모두 항목명·소명 글에 포함), `limit`(1~50, 기본 20) | `items[{explanationId, submissionId, organizationId, organizationName, year, submissionMonth, versionLabel, approvedLabel, itemCode, itemName, targetMonth, scenario, round, answeredAt, explanation}]`, `years[]`(걸린 제출 연도), `truncated` | P | — | review_explanation, review_item, submission |
+| ARCH-06 | GET | `/archive/explanations` | 승인된 월간 제출본의 소명 검색(셀장고 헬퍼). 승인(APPROVED) 제출본의 답변 있는 소명만, 읽기 전용 | `organizationId`, `year`, `month`(제출 월 또는 소명 대상 월), `q`(공백 구분 검색어 최대 5개, 모두 항목명·소명 글에 포함), `limit`(1~50, 기본 20) | `items[{explanationId, submissionId, organizationId, organizationName, year, submissionMonth, versionLabel, approvedLabel, itemCode, itemName, targetMonth, scenario, round, answeredAt, explanation}]`, `years[]`(걸린 제출 연도), `truncated`, `itemNames[]`(키워드를 뺀 같은 사업부·연도·월 범위에서 소명이 있는 항목 이름, 최대 80개 — 0건일 때 대체 검색어 후보) | P | — | review_explanation, review_item, submission |
 
 ## 7. 요청함 (FR-NOTI-U) — 조직 담당자
 
@@ -293,7 +293,7 @@ HOME-03~06 계산 기준:
 | 메서드 | 경로 | 동작 |
 | --- | --- | --- |
 | GET | `/archive/explanations` | ARCH-06 승인본 소명 검색(위 표). 결과의 `explanationId`는 ARCH-03 변경 이력과 같은 값이며 화면이 소명 행을 정확히 강조하는 데 쓴다 |
-| POST | `/helper/interpret` | 자유 입력 해석(PLANNER). 본문 `{question, lastSearch?, failedKeywords?}`. 응답 `{intent, organization, year, month, keywords, page, changes, suggestions}`. AI 실패 시 503 `HELPER_AI_UNAVAILABLE` |
+| POST | `/helper/interpret` | 자유 입력 해석(PLANNER). 본문 `{question, lastSearch?, failedKeywords?}`. 응답 `{intent, organization, year, month, keywords, page, changes, suggestions}`. `failedKeywords`가 있으면 서버가 `lastSearch` 범위(ARCH-06 `itemNames`와 같은 범위)의 항목 이름을 AI에 함께 보내고, `suggestions`는 그 이름에 들어 있는 말만 남긴다. AI 실패 시 503 `HELPER_AI_UNAVAILABLE` |
 
 - `intent`: `find_explanation`·`follow_up`(직전 검색에서 바뀐 값만 `changes`)·`procedure`·`status_question`·`navigate`·`unknown`.
 - 모델에는 질문 한 줄, 기준 연도, 직전 검색 조건, 결과 없던 검색어와 항목 이름만 보낸다. 소명 원문은 보내지 않으며 응답은 서버가 다시 검증한다.

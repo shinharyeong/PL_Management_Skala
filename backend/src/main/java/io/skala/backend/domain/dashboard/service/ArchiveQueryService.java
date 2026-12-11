@@ -119,7 +119,7 @@ public class ArchiveQueryService {
 
     /** 목적: 승인된 월간 제출본의 소명 원문을 사업부·연도·월·키워드로 읽기 전용 검색한다(셀장고 헬퍼의 소명 위치 찾기).
      * Args: actor 경영기획팀 사용자, organizationId·year·month 선택 범위(month는 제출 월 또는 소명 대상 월), q 공백으로 나눈 키워드(모두 항목명이나 소명에 포함), limit 1~50.
-     * Returns: 근거 소명 목록(승인 버전·소명 ID 포함)과 걸린 제출 연도 목록. Raises: 권한·범위 오류.
+     * Returns: 근거 소명 목록(승인 버전·소명 ID 포함), 걸린 제출 연도 목록, 키워드를 뺀 같은 범위의 항목 이름 목록. Raises: 권한·범위 오류.
      * Side Effects: 읽기만 하며 승인(APPROVED) 제출본의 답변이 있는 소명만 반환한다. */
     @Transactional(readOnly = true)
     public ExplanationSearchResponse searchExplanations(AuthenticatedUser actor, Long organizationId, Integer year, Integer month, String q, int limit) {
@@ -131,27 +131,15 @@ public class ArchiveQueryService {
         if (tokens.stream().anyMatch(t -> t.length() > 30)) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, "검색어는 30자 이하로 입력해 주세요.");
         }
-        StringBuilder where = new StringBuilder("""
-                 WHERE s.status = 'APPROVED' AND r.type = 'MONTHLY_ACTUAL' AND e.answer IS NOT NULL AND btrim(e.answer) <> ''
-                """);
-        List<Object> args = new ArrayList<>();
-        if (organizationId != null) { where.append(" AND s.organization_id = ?"); args.add(organizationId); }
-        if (year != null) { where.append(" AND p.year = ?"); args.add(year); }
-        if (month != null) { where.append(" AND (r.month = ? OR ri.month = ?)"); args.add(month); args.add(month); }
+        ExplanationScope scope = explanationScope(organizationId, year, month);
+        StringBuilder where = new StringBuilder(scope.where());
+        List<Object> args = new ArrayList<>(scope.args());
         for (String token : tokens) {
             String like = "%" + token.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
             where.append(" AND (rpt.name ILIKE ? OR e.answer ILIKE ?)");
             args.add(like); args.add(like);
         }
-        String from = """
-                  FROM review_explanation e
-                  JOIN review_item ri ON ri.id = e.review_item_id
-                  JOIN report_item rpt ON rpt.id = ri.report_item_id
-                  JOIN submission s ON s.id = ri.submission_id
-                  JOIN submission_request r ON r.id = s.request_id
-                  JOIN annual_plan p ON p.id = r.annual_plan_id
-                  JOIN organization o ON o.id = s.organization_id
-                """;
+        String from = EXPLANATION_FROM;
         List<Object> listArgs = new ArrayList<>(args);
         listArgs.add(limit + 1);
         List<ExplanationSearchResponse.Hit> hits = jdbc.query("""
@@ -174,7 +162,42 @@ public class ArchiveQueryService {
         }, listArgs.toArray());
         boolean truncated = hits.size() > limit;
         List<Integer> years = jdbc.queryForList("SELECT DISTINCT p.year" + from + where + " ORDER BY p.year DESC", Integer.class, args.toArray());
-        return new ExplanationSearchResponse(truncated ? hits.subList(0, limit) : hits, years, truncated);
+        return new ExplanationSearchResponse(truncated ? hits.subList(0, limit) : hits, years, truncated,
+                explanationItemNames(organizationId, year, month));
+    }
+
+    /** 승인된 월간 제출본의 답변 있는 소명(헬퍼 검색 대상)을 읽는 FROM 절. */
+    private static final String EXPLANATION_FROM = """
+              FROM review_explanation e
+              JOIN review_item ri ON ri.id = e.review_item_id
+              JOIN report_item rpt ON rpt.id = ri.report_item_id
+              JOIN submission s ON s.id = ri.submission_id
+              JOIN submission_request r ON r.id = s.request_id
+              JOIN annual_plan p ON p.id = r.annual_plan_id
+              JOIN organization o ON o.id = s.organization_id
+            """;
+
+    private record ExplanationScope(String where, List<Object> args) {
+    }
+
+    /** 키워드를 빼고 사업부·연도·월(제출 월 또는 소명 대상 월)로만 좁힌 검색 범위. null 조건은 걸지 않는다. */
+    private static ExplanationScope explanationScope(Long organizationId, Integer year, Integer month) {
+        StringBuilder where = new StringBuilder(" WHERE s.status = 'APPROVED' AND r.type = 'MONTHLY_ACTUAL' AND e.answer IS NOT NULL AND btrim(e.answer) <> ''");
+        List<Object> args = new ArrayList<>();
+        if (organizationId != null) { where.append(" AND s.organization_id = ?"); args.add(organizationId); }
+        if (year != null) { where.append(" AND p.year = ?"); args.add(year); }
+        if (month != null) { where.append(" AND (r.month = ? OR ri.month = ?)"); args.add(month); args.add(month); }
+        return new ExplanationScope(where.toString(), args);
+    }
+
+    /** 목적: 같은 사업부·연도·월 범위에서 승인본 소명이 있는 항목 이름(최대 80개, 표시 순서)을 돌려준다.
+     * 키워드 검색이 0건일 때 대체 검색어를 이 안에서만 고르게 하는 근거 목록이다(헬퍼 검색 응답과 질문 해석이 함께 쓴다).
+     * Args: organizationId·year·month 범위(null이면 조건 없음). Returns: 항목 이름 목록. Raises: 없음.
+     * Side Effects: 읽기만 한다. 권한 확인은 호출부가 한다. */
+    public List<String> explanationItemNames(Long organizationId, Integer year, Integer month) {
+        ExplanationScope scope = explanationScope(organizationId, year, month);
+        return jdbc.queryForList("SELECT rpt.name" + EXPLANATION_FROM + scope.where()
+                + " GROUP BY rpt.name ORDER BY min(rpt.display_order), rpt.name LIMIT 80", String.class, scope.args().toArray());
     }
 
     private record Row(long explanationId, int round, String answer, OffsetDateTime answeredAt, OffsetDateTime submittedAt, String code,

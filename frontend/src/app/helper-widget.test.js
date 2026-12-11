@@ -149,9 +149,11 @@ async function mountHelper(t, initial = {}) {
    * Args: path 실제 컴포넌트의 API 경로. Returns: Promise<조회 응답>.
    * Raises: 예약한 실패 또는 알 수 없는 경로. Side Effects: 호출 목록과 예약 상태를 메모리에 기록한다.
    */
-  store.api = async function api(path) {
+  store.api = async function api(path, options = {}) {
+    // 실제 fetch처럼 취소된 신호로는 요청을 보내지 않는다.
+    if (options.signal?.aborted) { const stopped = new Error('aborted'); stopped.name = 'AbortError'; throw stopped }
     const url = new URL(path, 'https://helper.invalid'), params = Object.fromEntries(url.searchParams)
-    calls.push({ path: url.pathname, ...params })
+    calls.push({ path: url.pathname, ...params, ...(options.body ? { body: options.body } : {}) })
     if (url.pathname === '/api/v1/home/status') {
       if (control.pending) { const wait = control.pending; control.pending = null; await wait }
       const id = Number(params.year) * 100 + Number(params.month)
@@ -167,6 +169,7 @@ async function mountHelper(t, initial = {}) {
       organization: org, op: '1200000000', revenue: '1200000000', vsPlanAmount: '200000000',
     })) }
     if (url.pathname === '/api/v1/archive/explanations') return control.explanations || { items: [], years: [2026] }
+    if (url.pathname === '/api/v1/helper/interpret') return control.interpret || { suggestions: [] }
     throw new Error(`unexpected API: ${url.pathname}`)
   }
   const app = renderer.createApp(HelperWidget)
@@ -220,7 +223,7 @@ async function mountHelper(t, initial = {}) {
    */
   function lastRead() { return calls.filter(call => call.path !== '/api/v1/home/status').at(-1) }
 
-  return { ask, click, screen, texts, lastRead, calls, control }
+  return { ask, click, screen, texts, lastRead, calls, control, store }
 }
 
 test('화면 11월에서 10월 조회 후 지표를 이어 물으면 동일 월·확정본을 유지한다', async t => {
@@ -451,4 +454,49 @@ test('첫 질문 목록도 탭으로 닫고 다시 열 수 있으며 대화와 �
   await helper.click('자주 쓰는 질문')
   assert.ok(helper.texts('helper-question-copy').length)
   assert.deepEqual(helper.texts('hp-bubble'), answers)
+})
+
+test('HELP-09: "10월 말고 11월"은 뺀 달이 아니라 남은 달을 조회한다', async t => {
+  const helper = await mountHelper(t)
+  await helper.ask('2026년 10월 말고 11월 전사 영업이익 알려줘')
+  assert.equal(helper.lastRead().month, '11')
+  assert.equal(helper.lastRead().year, '2026')
+  assert.ok(!helper.calls.some(call => call.month === '10'))
+})
+
+test('HELP-10: 두 기간을 함께 물으면 한쪽만 답하지 않고 기간을 고르게 하며, 고른 기간만 조회한다', async t => {
+  const helper = await mountHelper(t)
+  await helper.ask('2025년 12월과 2026년 1월 각각 영업이익 알려줘')
+  assert.equal(helper.calls.length, 0)
+  await helper.click('2026년 1월')
+  assert.equal(helper.lastRead().year, '2026')
+  assert.equal(helper.lastRead().month, '1')
+  assert.ok(!helper.calls.some(call => call.month === '12'))
+})
+
+test('HELP-13: 계정이 바뀌면 이전 질문이 시작한 후속 조회도 보내지 않는다', async t => {
+  const helper = await mountHelper(t)
+  let release
+  helper.control.pending = new Promise(resolve => { release = resolve })
+  await helper.ask('10월 영업이익 알려줘')
+  helper.store.actor = { id: 8, role: 'planner' }
+  await settle()
+  release()
+  await settle()
+  assert.ok(!helper.calls.some(call => call.path === '/api/v1/home/pnl'))
+  assert.equal(helper.texts('helper-result-title').length, 0)
+})
+
+test('HELP-07: 검색이 0건이면 같은 범위 조건으로 대체 검색어를 묻고, 그 범위에 소명 항목이 없으면 묻지 않는다', async t => {
+  const helper = await mountHelper(t)
+  helper.control.explanations = { items: [], years: [2026], itemNames: ['기타외주용역비', '통신시설수선비'] }
+  helper.control.interpret = { suggestions: ['외주용역비'] }
+  await helper.ask('네트워크인프라부문 10월 하청 소명 찾아줘')
+  const interpret = helper.calls.find(call => call.path === '/api/v1/helper/interpret')
+  assert.deepEqual(interpret.body.lastSearch, { organization: '네트워크인프라부문', year: 2026, month: 10, keywords: ['하청'] })
+  assert.equal(helper.lastRead().q, '외주용역비')
+  helper.control.explanations = { items: [], years: [], itemNames: [] }
+  const before = helper.calls.filter(call => call.path === '/api/v1/helper/interpret').length
+  await helper.ask('플랫폼부문 3월 하청 소명 찾아줘')
+  assert.equal(helper.calls.filter(call => call.path === '/api/v1/helper/interpret').length, before)  // 후보가 없으면 AI를 부르지 않는다
 })
