@@ -119,7 +119,7 @@ def _call_openai(settings: Settings, facts: list[dict], status: str, system_prom
     # 추론(reasoning) 설정은 보내지 않는다
     reply = llm.ask_json(settings, system_prompt or SYSTEM_PROMPT,
                          json.dumps({"status": status, "facts": [{"id": f["id"], "kind": f["kind"], "text": f["text"]} for f in facts]}, ensure_ascii=False),
-                         max_tokens=settings.ai_max_output_tokens)
+                         max_tokens=settings.ai_max_output_tokens, task="key_messages")
     sentences = reply.data["sentences"]
     if not isinstance(sentences, list):
         raise ValueError("sentences is not a list")
@@ -167,28 +167,28 @@ def generate(facts: list[dict], status: str, *, templates: list[dict] | None = N
         ai_sents = cached["sentences"]
         result["cached"] = True
         result["usage"]["cached"] = True
-        log.append({**meta, "outcome": "cache_hit", "input_tokens": 0, "output_tokens": 0})
+        log.append_event({**meta, "outcome": "cache_hit", "input_tokens": 0, "output_tokens": 0})
     elif not allow_call or not facts:
         why_not = "AI_NOT_USED"
     elif not s.key_present:
         why_not = "NO_API_KEY"
-        log.append({**meta, "outcome": "skipped_no_key", "input_tokens": 0, "output_tokens": 0})
+        log.append_event({**meta, "outcome": "skipped_no_key", "input_tokens": 0, "output_tokens": 0})
     elif log.calls_today() >= s.ai_daily_call_limit:
         why_not = "DAILY_LIMIT_EXCEEDED"
-        log.append({**meta, "outcome": "skipped_daily_limit", "input_tokens": 0, "output_tokens": 0})
+        log.append_event({**meta, "outcome": "skipped_daily_limit", "input_tokens": 0, "output_tokens": 0})
     else:
         result["ai_attempted"] = True
         try:
             ai_sents, usage = _call_openai(s, facts, status, system_prompt)
             result["usage"] = {**usage, "cached": False}
             response_cache.put(cpath, {"sentences": ai_sents, "usage": usage, "model": s.openai_model, "prompt_version": pv})
-            log.append({**meta, "outcome": "success", "input_tokens": usage["input_tokens"], "output_tokens": usage["output_tokens"]})
+            log.append_event({**meta, "outcome": "success", "input_tokens": usage["input_tokens"], "output_tokens": usage["output_tokens"]})
         except Exception as e:  # 오류 종류만 기록(키·응답 원문 없음)
             kind = type(e).__name__ + (f" HTTP {e.status_code}" if getattr(e, "status_code", None) else "")
             result["error"] = kind
             why_not = f"AI_CALL_FAILED:{kind}"
             ai_sents = None
-            log.append({**meta, "outcome": "error", "input_tokens": 0, "output_tokens": 0, "error": kind})
+            log.append_event({**meta, "outcome": "error", "input_tokens": 0, "output_tokens": 0, "error": kind})
 
     used, out = set(), []
 

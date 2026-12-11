@@ -155,3 +155,7 @@ node --test web/*.test.js
 ```
 
 검증은 API JSON 호출과 표시 함수의 메모리 대조를 우선한다. 골든셋 결과는 [테스트 결과](../docs/test-results.md)에 있다.
+
+## 공통 LLM 호출
+
+모델 전송은 `shared/llm_runtime`을 사용합니다. 로컬 Python 실행 전 저장소 루트에서 `pip install ./shared`를 실행합니다. Docker·CI는 함께 설치합니다. `GOAL_MODEL_TIMEOUT_SECONDS`(기본 65초), `GOAL_DAILY_CALL_LIMIT`(기본 30회/프로세스/한국 날짜)로 제한하며 SDK 자동 재시도는 0입니다. 모델 도구 선택·프롬프트·결과 검증은 기존 Agent가 유지합니다. 사용량에는 원문·키·응답을 기록하지 않습니다. 서버 간 합산 한도는 아닙니다.

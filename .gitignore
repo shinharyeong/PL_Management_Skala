@@ -50,3 +50,7 @@ logs/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+
+# Local shared Python package build metadata
+*.egg-info/
+/shared/build/

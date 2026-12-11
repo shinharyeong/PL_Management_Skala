@@ -41,7 +41,7 @@ def test_length_error_splits_batch_without_losing_reordering_or_mutating_inputs(
     before = deepcopy(source)
     calls = []
 
-    def ask(settings, system, payload, *, max_tokens):
+    def ask(settings, system, payload, *, max_tokens, task):
         """다섯 항목을 넘는 출력에만 길이 실패를 재현한다.
 
         Args: settings/system/payload/max_tokens 모델 계약. Returns: 완료 응답.
@@ -70,7 +70,7 @@ def test_single_item_has_one_bounded_larger_retry_and_then_fails(monkeypatch):
     """
     calls = []
 
-    def ask(settings, system, payload, *, max_tokens):
+    def ask(settings, system, payload, *, max_tokens, task):
         """모든 요청에 길이 실패를 반환한다.
 
         Args: settings/system/payload/max_tokens 모델 계약. Returns: 없음.
@@ -93,7 +93,7 @@ def test_single_item_can_complete_on_the_larger_output_limit(monkeypatch):
     """
     calls = []
 
-    def ask(settings, system, payload, *, max_tokens):
+    def ask(settings, system, payload, *, max_tokens, task):
         """기본 한도만 실패하고 확장 한도에서 완료한다.
 
         Args: settings/system/payload/max_tokens 모델 계약. Returns: 완료 응답.
@@ -138,7 +138,7 @@ def test_missing_ids_are_asked_again_once_and_merged_in_input_order(monkeypatch)
     """
     asked = []
 
-    def ask(settings, system, payload, *, max_tokens):
+    def ask(settings, system, payload, *, max_tokens, task):
         """첫 호출은 마지막 ID를 빠뜨리고 이후에는 요청한 ID를 모두 답한다.
 
         Args: settings/system/payload/max_tokens 모델 계약. Returns: 응답 대역.
@@ -192,7 +192,7 @@ def test_second_split_failure_does_not_return_the_first_half_as_complete(monkeyp
     """
     calls = []
 
-    def ask(settings, system, payload, *, max_tokens):
+    def ask(settings, system, payload, *, max_tokens, task):
         """첫 단일 원문만 성공하는 분할 실패를 만든다.
 
         Args: settings/system/payload/max_tokens 모델 계약. Returns: 첫 단일 원문 결과.

@@ -23,6 +23,7 @@ from langchain_core.utils.function_calling import convert_to_openai_tool
 from ..config import Settings
 from . import openai_client
 from .responses_adapter import generate_response
+from llm_runtime import invoke
 
 _ROLES = {"system": "system", "human": "user", "ai": "assistant"}
 
@@ -90,6 +91,7 @@ class _SdkChatModel(BaseChatModel):
     temperature: float
     max_tokens: int
     json_mode: bool = True
+    task_name: str = "chat"
 
     @property
     def _llm_type(self) -> str:
@@ -136,8 +138,17 @@ class _SdkChatModel(BaseChatModel):
         Side Effects:
             openai_client.make_client로 SDK 요청 한 번을 수행한다. 원문 로그·파일을 만들지 않는다.
         """
+        return invoke(lambda: openai_client.make_client(self.settings),
+                      lambda client: self._request(client, messages, kwargs),
+                      policy=openai_client.policy(self.settings),
+                      namespace=self.settings.log_dir or self.settings.output_dir,
+                      task=self.task_name, model=self.model_name,
+                      usage=lambda result: result.generations[0].message.usage_metadata or {})
+
+    def _request(self, client, messages, kwargs):
+        """모델별 전송 형식만 처리한다. 한도·기록·연결 종료는 공통 런타임이 처리한다."""
         if self.model_name.startswith("gpt-6"):
-            message = generate_response(openai_client.make_client(self.settings), self.model_name, messages,
+            message = generate_response(client, self.model_name, messages,
                                         max_tokens=self.max_tokens, reasoning_effort=self.settings.openai_reasoning_effort,
                                         json_mode=self.json_mode, options=kwargs)
             return ChatResult(generations=[ChatGeneration(message=message)])
@@ -153,7 +164,7 @@ class _SdkChatModel(BaseChatModel):
             if key in kwargs:
                 args[key] = kwargs[key]
         args["messages"] = [sdk_message(message) for message in messages]
-        resp = openai_client.make_client(self.settings).chat.completions.create(**args)
+        resp = client.chat.completions.create(**args)
         tin = int(getattr(resp.usage, "prompt_tokens", 0) or 0)
         tout = int(getattr(resp.usage, "completion_tokens", 0) or 0)
         choice = resp.choices[0]
@@ -182,7 +193,7 @@ def is_reasoning_model(name: str) -> bool:
 
 
 def chat_model(settings: Settings, *, max_tokens: int, temperature: float | None = None, model: str | None = None,
-               json_mode: bool = True) -> BaseChatModel:
+               json_mode: bool = True, task: str = "chat") -> BaseChatModel:
     """실제 모델 이름에 따라 전송을 선택하는 공통 LangChain 모델을 구성한다.
 
     Args: settings 실행 설정, max_tokens 출력 상한, temperature 선택 온도,
@@ -193,7 +204,7 @@ def chat_model(settings: Settings, *, max_tokens: int, temperature: float | None
     """
     return _SdkChatModel(settings=settings, model_name=model or settings.openai_model,
                          temperature=settings.ai_temperature if temperature is None else temperature,
-                         max_tokens=max_tokens, json_mode=json_mode)
+                         max_tokens=max_tokens, json_mode=json_mode, task_name=task)
 
 
 @dataclass(frozen=True)
@@ -220,7 +231,7 @@ class ModelOutputLimitError(ValueError):
 
 
 def ask_json(settings: Settings, system: str, user: str | list, *, max_tokens: int, temperature: float | None = None,
-             model: str | None = None) -> JsonReply:
+             model: str | None = None, task: str = "json") -> JsonReply:
     """완료된 JSON 응답 한 건과 실제 토큰 사용량을 반환한다.
 
     Args: settings 실행 설정, system 지시, user 텍스트·이미지 블록, max_tokens 출력 상한,
@@ -230,7 +241,7 @@ def ask_json(settings: Settings, system: str, user: str | list, *, max_tokens: i
         SDK 오류: 모델 요청 실패.
     Side Effects: 외부 모델 한 번 호출. 결과 파일·원문 로그 생성 없음.
     """
-    reply = chat_model(settings, max_tokens=max_tokens, temperature=temperature, model=model).invoke(
+    reply = chat_model(settings, max_tokens=max_tokens, temperature=temperature, model=model, task=task).invoke(
         [SystemMessage(content=system), HumanMessage(content=user)])
     usage = reply.usage_metadata or {}
     input_tokens, output_tokens = int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0))

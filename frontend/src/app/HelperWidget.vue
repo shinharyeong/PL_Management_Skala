@@ -187,7 +187,7 @@ async function readData(kind, text, base = null, period = null) {
   base = base || helperReadBase(text, scope.value, lastRead.value?.scope, orgs)
   // 조회 API는 한 번에 한 기간만 읽는다. 질문에 기간이 둘 이상이면 한쪽만 답하지 않고 기간을 고르게 한다.
   const asked = period ? [] : parseExplanationQuery(text, orgs).periods
-  if (asked.length > 1) return push({ kind: 'periodchoice', text: '두 기간은 한 번에 조회하지 않아요. 먼저 볼 기간을 골라 주세요.', periods: asked, queryKind: kind, question: text, queryScope: base })
+  if (asked.length > 1) return push({ kind: 'periodchoice', text: '한 번에 한 기간만 조회할 수 있어요. 먼저 볼 기간을 골라 주세요.', periods: asked, queryKind: kind, question: text, queryScope: base })
   const selected = helperQuestionScope(text, base, orgs, period)
   if (!turnCurrent()) return
   if (base.loading) return push({ kind: 'text', text: '화면의 기준 자료를 불러온 뒤 다시 선택해 주세요.' })

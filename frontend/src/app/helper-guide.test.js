@@ -127,6 +127,6 @@ test('기간 표현은 모두 읽고 "말고·대신·빼고"가 붙은 기간�
   assert.equal(one.month, 11); assert.deepEqual(one.periods, []); assert.ok(!one.keywords.includes('말고'))
   const two = parseExplanationQuery('2025년 12월과 2026년 1월 각각 영업이익', [])
   assert.deepEqual(two.periods.map(p => p.label), ['2025년 12월', '2026년 1월'])
-  assert.deepEqual(parseExplanationQuery('1월부터 3월까지 매출', []).periods, [])   // 범위는 한 질문
+  assert.deepEqual(parseExplanationQuery('1월부터 3월까지 매출', []).periods.map(p => p.month), [1, 3])
   assert.equal(parseExplanationQuery('110월 매출', []).month, null)
 })

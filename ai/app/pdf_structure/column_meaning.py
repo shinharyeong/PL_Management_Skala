@@ -47,7 +47,7 @@ def ask_labels(headers: list[str], settings=None) -> dict[str, dict]:
             s = settings or get_settings()
             if not s.openai_api_key:
                 return {}                                   # 키 없음: 캐시하지 않고 규칙만(키가 생기면 다시 시도)
-            reply = llm.ask_json(s, SYSTEM, json.dumps(todo, ensure_ascii=False), max_tokens=1500)
+            reply = llm.ask_json(s, SYSTEM, json.dumps(todo, ensure_ascii=False), max_tokens=1500, task="column_meaning")
             got = reply.data.get("labels") if isinstance(reply.data, dict) else None
             if isinstance(got, dict):
                 for h in todo:

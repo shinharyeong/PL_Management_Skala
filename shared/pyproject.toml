@@ -1,0 +1,12 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "skala-llm-runtime"
+version = "0.1.0"
+requires-python = ">=3.11"
+description = "Shared model invocation policy and metadata-only usage accounting"
+
+[tool.setuptools.packages.find]
+include = ["llm_runtime*"]

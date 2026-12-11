@@ -100,7 +100,7 @@ def interpret(settings: Settings, req: "InterpretRequest") -> dict:
         payload["failedKeywords"] = req.failedKeywords
         if req.itemNames:
             payload["itemNames"] = [name[:40] for name in req.itemNames]
-    reply = llm.ask_json(settings, SYSTEM, json.dumps(payload, ensure_ascii=False), max_tokens=500)
+    reply = llm.ask_json(settings, SYSTEM, json.dumps(payload, ensure_ascii=False), max_tokens=500, task="helper_interpret")
     return _clean(reply.data, req.thisYear)
 
 

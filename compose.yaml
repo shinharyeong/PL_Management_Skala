@@ -97,6 +97,8 @@ services:
       GOAL_COOKIE_PATH: /pl-agent
       GOAL_DEV_LOGIN: "true"          # 로컬은 개발 계정 선택도 허용
       GOAL_ENV_FILE: /nonexistent
+      GOAL_MODEL_TIMEOUT_SECONDS: ${GOAL_MODEL_TIMEOUT_SECONDS:-65}
+      GOAL_DAILY_CALL_LIMIT: ${GOAL_DAILY_CALL_LIMIT:-30}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.2-astra}
     ports:
