@@ -24,7 +24,7 @@ class AuthBusiness:
         """
         self.me_status = 200
         self.me_network_error = False
-        self.role = "PLANNER"
+        self.role = "EXECUTIVE"
         self.user_id = "1"
         self.snapshot_status = 200
         self.transport = httpx.MockTransport(self.respond)

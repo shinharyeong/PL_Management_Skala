@@ -147,8 +147,8 @@ class WorkforceBaselineApiTests(unittest.TestCase):
             self.assertEqual(self.provider.messages, [])
             self.assertEqual(client.get("/api/analyses").json(), {"items": []})
 
-    def test_catalog_rechecks_planner_role(self) -> None:
-        """만료된 인증 확인에서 기획 권한이 사라지면 고정 기준도 제공하지 않는다.
+    def test_catalog_rechecks_executive_role(self) -> None:
+        """만료된 인증 확인에서 경영진 권한이 사라지면 고정 기준도 제공하지 않는다.
 
         Args: 없음. Returns: 없음. Raises: AssertionError 권한 우회.
         Side Effects: 합성 인증 상태와 앱 세션 메모리만 변경한다.
@@ -160,6 +160,6 @@ class WorkforceBaselineApiTests(unittest.TestCase):
                 session["checked"] = time.monotonic() - 31
             response = client.get("/api/workforce/baselines?year=2026")
             self.assertEqual(response.status_code, 403, response.text)
-            self.assertEqual(response.json()["detail"]["code"], "PLANNER_REQUIRED")
+            self.assertEqual(response.json()["detail"]["code"], "EXECUTIVE_REQUIRED")
             self.assertEqual(self.app.state.sessions, {})
             self.assertEqual(self.provider.messages, [])

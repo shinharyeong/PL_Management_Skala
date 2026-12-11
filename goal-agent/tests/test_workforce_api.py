@@ -93,8 +93,8 @@ class WorkforceApiTests(unittest.TestCase):
             self.assertEqual(self.business.requests, before)
             self.assertEqual(self.provider.messages, [])
 
-    def test_planner_revalidation_is_preserved(self) -> None:
-        """권한 재검증에서 기획 역할을 잃으면 계산을 제공하지 않는다.
+    def test_executive_revalidation_is_preserved(self) -> None:
+        """권한 재검증에서 경영진 역할을 잃으면 계산을 제공하지 않는다.
 
         Args: 없음. Returns: 없음. Raises: AssertionError 권한 우회·업무 조회.
         Side Effects: 합성 권한 상태·세션 메모리만 변경한다.
@@ -107,7 +107,7 @@ class WorkforceApiTests(unittest.TestCase):
             before = len(self.business.requests)
             response = client.post("/api/workforce/simulate", json=self.payload)
             self.assertEqual(response.status_code, 403, response.text)
-            self.assertEqual(response.json()["detail"]["code"], "PLANNER_REQUIRED")
+            self.assertEqual(response.json()["detail"]["code"], "EXECUTIVE_REQUIRED")
             self.assertEqual([item["path"] for item in self.business.requests[before:]], ["/api/v1/me"])
             self.assertEqual(self.app.state.sessions, {})
             self.assertEqual(self.provider.messages, [])
