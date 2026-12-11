@@ -62,6 +62,58 @@
 
 </details>
 
+## 실행 방법
+
+**준비물:** Docker Desktop(Compose v2)과 python3. 저장소를 받은 뒤 루트에서 한 줄이면 됩니다.
+
+> 압축 파일로 받았다면 Finder에서 더블클릭하거나 `ditto -x -k <파일>.zip <폴더>`로 풉니다. macOS 기본 `unzip`은 한글 파일명(`docs/경영팀을부탁해_PRD_ver1.xlsx`)에서 `write error`로 실패합니다.
+
+```bash
+bash scripts/start.sh          # 설정(.env) → 빌드·실행 → 시연 데이터 적재 → 접속 주소 안내
+bash scripts/start.sh stop     # 종료. DB 볼륨과 .env는 남김
+```
+
+처음 실행하면 DB 계정·로그인 초기 비밀번호·OpenAI API 키(선택)를 묻습니다. 엔터만 누르면 기본값을 씁니다. 다시 실행하면 기존 `.env`와 DB를 그대로 쓰고, DB를 지우고 다시 넣을지 묻습니다.
+
+| 주소 | 용도 |
+|:--|:--|
+| <http://127.0.0.1:5173> | 셀장고 웹(이메일 + 로그인 초기 비밀번호, 기본 `local-pass-1234`) |
+| <http://127.0.0.1:5173/dev> | 시연 계정 고르기. 운영자 아이디 **`admin`** / 비밀번호 **`admin`** 입력 후 계정 선택 |
+| <http://127.0.0.1:5173/pl-agent/> | P&L Agent(경영진 계정) |
+
+| 시연 계정 | 역할 |
+|:--|:--|
+| `kim.plan@sk.com` | 경영기획팀 |
+| `park.media@sk.com` 등 | 조직 담당자(미디어사업부 등 10개 조직) |
+| `ceo@sk.com` | 경영진(로그인하면 P&L Agent로 이동) |
+
+**AI 기능을 쓰려면 평가자가 OpenAI API 키를 직접 넣어야 합니다.** 첫 실행 때 키를 묻는 질문에 입력하거나, 루트 `.env`의 `OPENAI_API_KEY=`에 넣고 `bash scripts/start.sh`를 다시 실행합니다. 키가 없으면 AI 보고서·도움말·P&L Agent 답변만 꺼지고 제출·검증·승인 같은 업무 흐름은 그대로 동작합니다.
+
+### 배치 실행 방법(시연 데이터)
+
+시연 데이터는 별도 데이터 파일 없이 Python 배치 프로그램이 합성해 실제 업무 API 흐름(업로드 → 검증 → 소명 → 제출 → 수락·승인)으로 적재합니다. `bash scripts/start.sh`가 처음 실행할 때 자동으로 돌리며, 따로 다시 돌릴 때는 아래 한 줄을 씁니다.
+
+```bash
+bash scripts/tools/demo-data/run.sh   # 로컬 DB를 비우고 다시 적재(확인을 묻고 진행, 약 2분)
+```
+
+10개 조직, 2024년 1월~2026년 11월 월별 제출과 2027 연간 계획이 들어갑니다. 구성과 시나리오 수정 방법은 [scripts/tools/demo-data/README.md](scripts/tools/demo-data/README.md)에 있습니다.
+
+<details>
+<summary><strong>그 밖의 스크립트</strong></summary>
+
+저장소 루트에서 실행합니다. 자세한 옵션은 [scripts/README.md](scripts/README.md)를 봅니다.
+
+| 스크립트 | 용도 |
+|:--|:--|
+| `bash scripts/tools/deploy.sh [커밋 해시 \| seed-demo]` | 개인 kubectl로 EKS에 직접 적용·이전 이미지로 되돌리기, 빈 운영 DB에 체험 계정 시드 |
+| `python3 scripts/tools/scenario-data/<스크립트>.py [--apply]` | 합성 시나리오·보고서 틀 추가 적재와 출처·합계 검증(`--apply`일 때만 쓰기) |
+| `python3 scripts/tools/sync-rds-local.py [--apply]` | 운영 RDS 스냅샷을 빈 로컬 DB로 복원·대사(기본은 읽기 점검) |
+
+서비스별 개발 실행·테스트는 각 폴더 README([frontend](frontend/README.md) · [backend](backend/README.md) · [parser](parser/README.md) · [ai](ai/README.md) · [goal-agent](goal-agent/README.md))에 있습니다.
+
+</details>
+
 ## 어떻게 동작하나요?
 
 <p align="center"><img src="docs/readme/how-it-works.png" width="1000" alt="동작 흐름: 요청 발송, 엑셀 제출, 셀 단위 검증, Gap 계산, 기준 초과 시 소명 요청과 회신·검토, 제출본 승인, 취합본 발행, 전사 손익과 AI"></p>
@@ -220,42 +272,6 @@ flowchart LR
 - 모델 키가 없거나 한도·검증 실패 시 규칙 기반 문장으로 대신하고 "대체 경로"임을 표시합니다.
 
 </details>
-
-<details>
-<summary><strong>로컬 실행</strong></summary>
-
-## 로컬 실행
-
-Docker Desktop과 python3만 있으면 됩니다. 저장소를 받은 뒤 아래 한 줄이면 계정·비밀번호 설정(엔터는 기본값) → 빌드·실행 → 시연 데이터 적재까지 끝나고 접속 주소를 알려 줍니다.
-
-```bash
-bash scripts/start.sh                   # http://127.0.0.1:5173 (P&L Agent: /pl-agent/)
-bash scripts/start.sh stop              # 종료. DB 볼륨은 보존
-```
-
-다시 실행하면 기존 `.env`와 DB를 그대로 쓰고, DB를 지우고 다시 넣을지 묻습니다.
-
-| 시연 계정 | 역할 |
-|:--|:--|
-| `kim.plan@sk.com` | 경영기획팀 |
-| `choi.infra@sk.com` | 조직 담당자 |
-| `ceo@sk.com` | 경영진(로그인하면 P&L Agent로 이동) |
-
-로컬 비밀번호는 `start.sh`에서 정한 로그인 초기 비밀번호(기본 `local-pass-1234`)입니다. `/dev`로 접속하면 비밀번호 없이 시연 계정을 골라 로그인할 수 있습니다.
-
-</details>
-
-## 스크립트
-
-저장소 루트에서 실행합니다. 자세한 옵션은 [scripts/README.md](scripts/README.md)를 봅니다.
-
-| 스크립트 | 용도 |
-|:--|:--|
-| `bash scripts/start.sh` / `stop` | 로컬 전체 서비스 시작(처음이면 설정·빌드·시연 데이터 적재) / 종료(DB 볼륨 보존) |
-| `bash scripts/tools/demo-data/run.sh` | 로컬 DB를 비우고 합성 시연 데이터를 실제 업무 API 흐름으로 다시 적재 |
-| `bash scripts/tools/deploy.sh [커밋 해시 \| seed-demo]` | 개인 kubectl로 EKS에 직접 적용·이전 이미지로 되돌리기, 빈 운영 DB에 체험 계정 시드 |
-| `python3 scripts/tools/scenario-data/<스크립트>.py [--apply]` | 합성 시나리오·보고서 틀 추가 적재와 출처·합계 검증(`--apply`일 때만 쓰기) |
-| `python3 scripts/tools/sync-rds-local.py [--apply]` | 운영 RDS 스냅샷을 빈 로컬 DB로 복원·대사(기본은 읽기 점검) |
 
 ## Agent 성능평가
 

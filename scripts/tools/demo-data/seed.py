@@ -25,6 +25,9 @@ def call(method, path, token=None, body=None, raw=None, ctype=None, ok=(200, 201
         if data is not None: req.add_header("Content-Type", ctype or "application/json")
         if token: req.add_header("Authorization", "Bearer " + token)
         if method != "GET": req.add_header("Idempotency-Key", str(uuid.uuid4()))
+        if path.startswith("/dev/"):  # /dev 계정 선택 로그인은 운영자 아이디·비밀번호가 필요하다
+            req.add_header("X-Dev-Operator-Id", os.environ.get("DEV_OPERATOR_ID", "admin"))
+            req.add_header("X-Dev-Operator-Password", os.environ.get("DEV_OPERATOR_PASSWORD", "admin"))
         try:
             with urllib.request.urlopen(req, timeout=300) as r: b, st = r.read(), r.status
         except urllib.error.HTTPError as e: b, st = e.read(), e.code

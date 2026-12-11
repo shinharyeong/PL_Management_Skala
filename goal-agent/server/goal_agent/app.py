@@ -42,7 +42,6 @@ class Payload(BaseModel):
 
 class Login(Payload):
     email: str = Field(min_length=3, max_length=254)
-    accessKey: str | None = Field(default=None, max_length=512)
 
 
 class TokenLogin(Payload):
@@ -249,15 +248,15 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
         """
         return JSONResponse({"detail": {"code": "INVALID_INPUT", "message": str(error)[:500]}}, status_code=422)
 
-    def client(session: dict | None = None, key: str | None = None):
+    def client(session: dict | None = None):
         """사용자 인증을 서버 내부에서만 업무 API에 연결한다.
 
-        Args: session 선택 세션, key 개발 접근 키.
+        Args: session 선택 세션. 개발 계정 조회·로그인에는 설정의 운영자 자격을 붙인다.
         Returns: BusinessClient.
         Raises: 어댑터 설정 오류.
         Side Effects: 네트워크 호출 없음.
         """
-        return client_factory(cfg.business_url, token=session["token"] if session else None, access_key=key)
+        return client_factory(cfg.business_url, token=session["token"] if session else None, operator=cfg.dev_operator)
 
     async def discard_session(sid: str) -> dict | None:
         """세션과 그 세션이 시작한 진행 작업을 함께 폐기한다.
@@ -386,14 +385,14 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
     async def accounts(request: Request):
         """기존 서버가 허용한 개발 계정만 보여 준다.
 
-        Args: request 선택 X-Dev-Access-Key 헤더.
+        Args: request 현재 요청.
         Returns: 원 서버 개발 계정 목록.
         Raises: HTTPException 또는 BusinessError: 개발 로그인 비활성·인증 실패.
         Side Effects: 원 서버 읽기 요청. 계정을 생성하지 않는다.
         """
         if not cfg.dev_login:
             raise problem(403, "DEV_LOGIN_DISABLED", "이 서버에서는 개발 계정 로그인이 꺼져 있습니다.")
-        return await client(key=request.headers.get("x-dev-access-key")).accounts()
+        return await client().accounts()
 
     def open_session(token: str, me: dict, response: Response) -> dict:
         """업무 서버가 확인한 사용자로 독립 앱 세션을 만들고 HttpOnly 쿠키를 붙인다.
@@ -473,7 +472,7 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
         issued_token = None
         accepted = False
         try:
-            result = await client().login(payload.email, payload.accessKey)
+            result = await client().login(payload.email)
             issued_token = result.get("token")
             me = result.get("me")
             if not isinstance(issued_token, str) or not issued_token or not isinstance(me, dict):

@@ -42,15 +42,15 @@ class MockBusiness:
         self.explanations: dict | int | None = None
         self.transport = httpx.MockTransport(self.respond)
 
-    def __call__(self, base_url: str, token: str | None = None, access_key: str | None = None) -> BusinessClient:
+    def __call__(self, base_url: str, token: str | None = None, operator: tuple[str, str] | None = None) -> BusinessClient:
         """앱의 팩토리 계약을 실제 어댑터와 MockTransport로 구현한다.
 
-        Args: base_url 고정 업무 출처, token 세션 토큰, access_key 개발 접근 키.
+        Args: base_url 고정 업무 출처, token 세션 토큰, operator 개발 도구 운영자 자격.
         Returns: 외부 네트워크를 사용하지 않는 BusinessClient.
         Raises: BusinessError: 어댑터 설정 오류.
         Side Effects: 클라이언트 메모리 생성만 수행한다.
         """
-        return BusinessClient(base_url, token=token, access_key=access_key, transport=self.transport)
+        return BusinessClient(base_url, token=token, operator=operator, transport=self.transport)
 
     def respond(self, request: httpx.Request) -> httpx.Response:
         """기존 공개 API와 동일한 형태의 합성 응답만 반환한다.
