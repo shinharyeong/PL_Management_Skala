@@ -4,6 +4,8 @@
 
 # 경영팀을 부탁해 · 셀장고
 
+**SKALA 판교캠퍼스 1반 2조 프로젝트**
+
 ### 조직별 경영기획 엑셀을 모으고, 차이의 이유까지 함께 보관하는 손익 관리 플랫폼
 
 <sub>요청 → 엑셀 제출 → 자동 검증 → 계획 대비 Gap 검토 → 소명 → 승인 → 취합본 → 보고</sub>
@@ -65,33 +67,11 @@
 <p align="center"><img src="docs/readme/how-it-works.png" width="1000" alt="동작 흐름: 요청 발송, 엑셀 제출, 셀 단위 검증, Gap 계산, 기준 초과 시 소명 요청과 회신·검토, 제출본 승인, 취합본 발행, 전사 손익과 AI"></p>
 
 <details>
-<summary><strong>제출본 상태와 역할별 유즈케이스 보기</strong></summary>
+<summary><strong>역할별 유즈케이스 보기</strong></summary>
 
-### 제출본 상태
+<p align="center"><img src="docs/readme/use-cases.png" width="1200" alt="셀장고 역할별 유즈케이스: 경영기획팀, 조직 담당자, 경영진"></p>
 
-| 상태 | 언제? | 화면에서 |
-|:--:|:--|:--|
-| **DRAFT** | 업로드 직후, 파싱·검증·소명 작성 중 | 조직 담당자가 오류 수정·소명 작성 |
-| **PENDING** | 조직이 최종 제출 | 기획팀 검토 대기, Gap 항목별 검토 |
-| **APPROVED** | 기획팀이 제출본 승인 | 취합본(master)에 반영, 아카이브에 버전 표시 |
-| **REJECTED** | 기획팀이 재제출 요청 | 조직 요청함에 재제출 카드와 반려 사유 표시 |
-
-### 역할별 유즈케이스
-
-| 역할 | 유즈케이스 | 화면 | API |
-|:--|:--|:--|:--|
-| **경영기획팀** | 연간 계획·월간 시트 요청 발송 | `#/annual-request`, `#/monthly-request` | `POST /api/v1/submission-requests` |
-| | 조직별 진행 현황·제출본 검토 | `#/annual`, `#/monthly` | `GET /api/v1/submission-requests/{id}`, `GET /api/v1/review-items` |
-| | Gap 항목 선택·소명 요청·제외 | `#/monthly` | `POST /api/v1/review-items/actions` |
-| | 소명 수락·재요청, 제출본 승인·반려 | `#/monthly`, `#/annual` | `POST /api/v1/review-items/{id}/decisions`, `POST /api/v1/submissions/{id}/decisions` |
-| | 전사 손익·사업부·워터폴 | `#/home` | `GET /api/v1/home/pnl`, `/home/divisions`, `/home/waterfall` |
-| | 버전 원본·취합본 아카이브 | `#/organizations` | `GET /api/v1/organizations/{id}/versions`, `GET /api/v1/masters` |
-| | AI 보고서·소명 추적 | `#/reports`, `#/insights` | `/api/v1/report/*`, `/api/v1/insight/*` |
-| **조직 담당자** | 요청 확인·양식 다운로드 | `#/org-requests` | `GET /api/v1/inbox`, `GET /api/v1/submission-template/file` |
-| | 엑셀 업로드·검증 결과 확인 | `#/org-upload` | `POST /api/v1/submission-requests/{id}/submissions`, `GET /api/v1/submissions/{id}/diagnostics` |
-| | 소명 작성·첨부·최종 제출 | `#/org-explanation` | `PUT /api/v1/review-items/{id}/answer`, `POST /api/v1/submissions/{id}/submit` |
-| | 제출 이력 | `#/org-history` | `GET /api/v1/submissions` |
-| **경영진** | 손익·조직 비교·수락 소명 조회 | `/pl-agent/` | 조회 전용 API만 허용. 승인·발송·수정은 403 |
+[draw.io 원본](docs/readme/use-cases.drawio)
 
 </details>
 
