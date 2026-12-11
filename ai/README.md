@@ -40,7 +40,7 @@ Astra 호출의 기본 추론 수준은 `low`입니다. 소명 문장 유사도 
 | `AI_VLM_MODEL` | `OPENAI_MODEL`과 동일 | 보고서 이미지 판독 모델 |
 | `OPENAI_REASONING_EFFORT` | `low` | GPT-6 Responses 추론 수준 |
 | `AI_REASONING_EFFORT` | `none` | GPT-5·o 계열 Chat Completions의 기존 추론 수준 |
-| `AI_TIMEOUT_SECONDS` / `AI_MAX_RETRIES` | `30` / `0` | 호출 제한 시간·SDK 재시도 |
+| `AI_TIMEOUT_SECONDS` / `AI_MAX_RETRIES` | `30` / `0` | 호출 제한 시간·SDK 재시도(공통 런타임에서 0으로 고정) |
 | `AI_DAILY_CALL_LIMIT` | `30` | 한국 날짜 기준 프로세스 내 성공·실패 호출 수 상한 |
 | `AI_DB_SCHEMA` | `report` | 백엔드 보고서용 뷰 스키마 |
 | `REPORT_AI_TOKEN` | 없음 | 백엔드와 AI의 내부 인증 토큰 |
@@ -55,3 +55,9 @@ Astra 호출의 기본 추론 수준은 `low`입니다. 소명 문장 유사도 
 AI Agent 골든셋 점수와 보고서 PDF 구조 읽기 정확도는 [테스트 결과](../docs/test-results.md)에 있습니다. 골든셋 데이터는 `tests/golden/`입니다.
 
 외부 패키지·실제 DB·모델 호출 없이 회귀 검증하려면 저장소 루트에서 `python3 -B ai/tests/test_stateless_runtime.py`를 실행합니다. 전체 pytest는 외부 패키지와 PostgreSQL이 필요하며 기존 fixture가 임시 서버·파일을 만들 수 있으므로 생성이 승인된 환경에서만 실행합니다.
+
+## 공통 LLM 호출
+
+AI·P&L Agent는 `shared/llm_runtime`의 동기/비동기 호출 정책을 사용합니다. 로컬 Python 실행 전 저장소 루트에서 `pip install ./shared`를 실행합니다. Docker·CI는 함께 설치합니다. 기능별 프롬프트와 결과 검증은 각 기능에 둡니다.
+
+모델 전송 시도마다 일일 한도를 원자적으로 예약하고 입력·출력 토큰, 호출 목적, 시간, 오류 코드만 기록합니다. 캐시·기능 검증 기록은 호출 수에 중복 반영하지 않습니다. SDK 자동 재시도는 0이며 명시적 재호출은 각각 집계합니다. 클라이언트는 성공·실패·취소 시 닫습니다. 한도는 프로세스 메모리 기준으로 재시작 시 초기화되고 서버·복제본 간 합산 한도는 아닙니다.

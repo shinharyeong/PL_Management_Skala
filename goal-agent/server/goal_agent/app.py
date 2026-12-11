@@ -32,6 +32,7 @@ from .workforce_profit import attach_workforce_profit, validate_workforce_compar
 from .workforce_chat import validate_workforce_context
 from .workflow import WorkflowClient, prepare_action, public_context, verify_prepared, verify_action_response, workflow_write_requested
 from .request_center import request_overview, request_public, prepare_request, verify_request, verify_request_response
+from llm_runtime.usage import configure_logging
 
 
 class Payload(BaseModel):
@@ -200,6 +201,7 @@ def create_app(config: Config | None = None, client_factory=BusinessClient, prov
         Side Effects: 종료 시 메모리 세션 삭제·진행 작업 취소. 업무 API·DB 변경 없음.
         """
         nonlocal closing
+        configure_logging()
         try:
             yield
         finally:

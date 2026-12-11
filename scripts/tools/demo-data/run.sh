@@ -7,7 +7,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
 cd "$ROOT"
 [[ -f .env ]] || { echo ".env가 없습니다. bash scripts/start.sh로 먼저 설정하세요." >&2; exit 1; }
-set -a; . ./.env >/dev/null 2>&1; set +a
 
 # --yes: 확인 없이 진행(scripts/start.sh가 이미 물어봤을 때)
 if [[ "${1:-}" != "--yes" ]]; then
@@ -25,7 +24,7 @@ docker compose stop backend postgres >/dev/null
 docker compose rm -f postgres >/dev/null
 docker volume rm "$pg_volume" >/dev/null
 docker compose up -d --wait --wait-timeout 300 >/dev/null
-python3 -B "$HERE/model.py" | docker compose exec -T postgres psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+python3 -B "$HERE/model.py" | docker compose exec -T postgres sh -c 'exec psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 
 cd "$HERE"
 # 빈 DB에 여러 조직 파일을 동시에 처음 올리면 답안지 항목 생성이 충돌할 수 있어 한 번 더 시도한다.

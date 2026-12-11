@@ -65,8 +65,9 @@ else
     {
         printf '# scripts/start.sh가 만든 로컬 설정. 저장소에 커밋하지 않는다.\n'
         printf 'POSTGRES_DB=skala\nPOSTGRES_USER=%s\nPOSTGRES_PASSWORD=%s\n' "$db_user" "$db_password"
-        printf 'APP_AUTH_INITIAL_PASSWORD=%s\n' "$login_password"
-        printf 'OPENAI_API_KEY=%s\nOPENAI_MODEL=gpt-6.2-astra\nAI_VLM_MODEL=\n' "$openai_key"
+        # Compose의 작은따옴표 값은 $ 등을 보간하지 않는다(입력에서 따옴표는 거부).
+        printf "APP_AUTH_INITIAL_PASSWORD='%s'\n" "$login_password"
+        printf "OPENAI_API_KEY='%s'\nOPENAI_MODEL=gpt-6.2-astra\nAI_VLM_MODEL=\n" "$openai_key"
     } > .env
     new_env=true
     printf '  .env를 만들었습니다(본인만 읽기 가능).\n'
@@ -88,8 +89,8 @@ docker compose up --build --detach --wait --wait-timeout 240 </dev/null
 docker compose ps </dev/null
 
 # 3. DB 적재
-set -a; . ./.env; set +a
-count="$(docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc 'SELECT count(*) FROM submission' </dev/null 2>/dev/null || echo 0)"
+# .env는 셸 코드가 아니다. 실제 컨테이너 환경을 사용해 기존 설정도 안전하게 읽는다.
+count="$(docker compose exec -T postgres sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT count(*) FROM submission"' </dev/null)"
 load=false
 if [[ "${count:-0}" == "0" ]]; then
     say "DB가 비어 있어 시연 데이터를 넣습니다(약 2분)."

@@ -127,8 +127,8 @@ export function parseExplanationQuery(text, organizations = []) {
   }
   const asked = periods.filter(period => !period.excluded)
   const distinct = asked.filter((period, index) => asked.findIndex(other => other.year === period.year && other.month === period.month) === index)
-  // 범위(1월부터 3월까지)는 한 질문이므로 여러 기간으로 보지 않는다.
-  const multiple = distinct.length > 1 && !/부터|까지|~|∼/.test(text)
+  // 단일 기간 조회 API이므로 범위도 첫 달로 조용히 축소하지 않는다.
+  const multiple = distinct.length > 1
   return { orgs, year, month, keywords: keywords.slice(0, 5), periods: multiple ? distinct : [] }
 }
 

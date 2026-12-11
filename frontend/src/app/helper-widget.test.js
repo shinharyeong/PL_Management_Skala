@@ -487,6 +487,15 @@ test('HELP-13: 계정이 바뀌면 이전 질문이 시작한 후속 조회도 �
   assert.equal(helper.texts('helper-result-title').length, 0)
 })
 
+test('기간 범위는 첫 달을 자동 조회하지 않고 선택한 기간만 조회한다', async t => {
+  const helper = await mountHelper(t)
+  await helper.ask('2026년 1월부터 3월까지 매출 알려줘')
+  assert.equal(helper.calls.length, 0)
+  await helper.click('3월')
+  assert.equal(helper.lastRead().year, '2026')
+  assert.equal(helper.lastRead().month, '3')
+})
+
 test('HELP-07: 검색이 0건이면 같은 범위 조건으로 대체 검색어를 묻고, 그 범위에 소명 항목이 없으면 묻지 않는다', async t => {
   const helper = await mountHelper(t)
   helper.control.explanations = { items: [], years: [2026], itemNames: ['기타외주용역비', '통신시설수선비'] }

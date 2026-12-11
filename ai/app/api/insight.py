@@ -111,7 +111,7 @@ def _extract_track_items(settings: Settings, items: list[dict], *, max_tokens: i
         raise TrackExtractionError("추적 소명 입력 범위를 확인하지 못했습니다.")
     payload = [{"id": str(item["id"]), "text": item["text"], "baseMonth": item["month"]} for item in items]
     try:
-        reply = llm.ask_json(settings, tracking.EXTRACT_SYSTEM, json.dumps(payload, ensure_ascii=False), max_tokens=max_tokens)
+        reply = llm.ask_json(settings, tracking.EXTRACT_SYSTEM, json.dumps(payload, ensure_ascii=False), max_tokens=max_tokens, task="insight_tracking")
     except llm.ModelOutputLimitError:
         if len(items) == 1:
             if max_tokens >= 8000:
