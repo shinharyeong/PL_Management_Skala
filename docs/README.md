@@ -13,6 +13,7 @@
 
 - [AI Agent 골든셋](test-results/ai-agent-golden-set.md) — P&L·보고서·소명 추적·도움말 Agent 사례·평가 기준·관측 점수(87.0%, 47/54)
 - [P&L Agent 골든셋](test-results/pnl-agent-golden-set.md) — 대표 질문과 합격 조건
+- [AI 보고서 PDF 구조 추출·채우기](test-results/ai-report-pdf-extraction.md) — 규칙 vs VLM 블록 일치, 어려운 PDF 채점, 적재 정답 대조
 - [파서 정확도 검증](test-results/parser-accuracy.md) — 원본 전수 대조 결과와 평가 계약
 
 서비스별 실행·구조는 각 폴더 README([frontend](../frontend/README.md) · [backend](../backend/README.md) · [parser](../parser/README.md) · [ai](../ai/README.md) · [goal-agent](../goal-agent/README.md) · [k8s](../k8s/README.md))를 봅니다.
