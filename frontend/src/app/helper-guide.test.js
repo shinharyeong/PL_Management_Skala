@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { applyChanges, asksHow, conditionText, followUpFrom, isLeadingFollowUp, statusKind, archiveQuery, archiveTargetFromQuery, contextFor, hitPath, hitRound, hitTarget, looksLikeExplanationSearch, matchDestination, matchPage, needsInterpretation, parseExplanationQuery } from './helper-guide.js'
+import { applyChanges, asksHow, conditionText, followUpFrom, isLeadingFollowUp, statusKind, archiveQuery, archiveTargetFromQuery, contextFor, hitPath, hitRound, hitTarget, looksLikeExplanationSearch, matchDestination, matchPage, needsInterpretation, parseExplanationQuery, mentionedPeriods } from './helper-guide.js'
 
 const orgs = [{ id: '7', name: 'B2B사업부' }, { id: '8', name: 'MNO사업부' }, { id: '9', name: 'AI사업부' }, { id: '10', name: '마케팅부문' }]
 
@@ -118,4 +118,15 @@ test('수치·반영 여부 질문은 화면 안내로만 보낸다', () => {
   assert.equal(statusKind('영업이익 어때'), 'numbers')
   assert.equal(statusKind('처리 이력 어디 있어'), null)
   assert.equal(statusKind('아카이브는 어디 있어?'), null)
+})
+
+test('기간 표현은 모두 읽고 "말고·대신·빼고"가 붙은 기간은 제외로 표시한다', () => {
+  assert.deepEqual(mentionedPeriods('2026년 10월 말고 11월 영업이익').map(p => [p.year, p.month, p.excluded]), [[2026, 10, true], [2026, 11, false]])
+  assert.deepEqual(mentionedPeriods('10월 대신 9월').map(p => [p.month, p.excluded]), [[10, true], [9, false]])
+  const one = parseExplanationQuery('10월 말고 11월 전사 영업이익', [])
+  assert.equal(one.month, 11); assert.deepEqual(one.periods, []); assert.ok(!one.keywords.includes('말고'))
+  const two = parseExplanationQuery('2025년 12월과 2026년 1월 각각 영업이익', [])
+  assert.deepEqual(two.periods.map(p => p.label), ['2025년 12월', '2026년 1월'])
+  assert.deepEqual(parseExplanationQuery('1월부터 3월까지 매출', []).periods, [])   // 범위는 한 질문
+  assert.equal(parseExplanationQuery('110월 매출', []).month, null)
 })

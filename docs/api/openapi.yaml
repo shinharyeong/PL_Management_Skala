@@ -3604,6 +3604,11 @@ paths:
                     items: {type: integer}
                     description: 조건에 걸린 제출 연도(내림차순). 여러 개면 화면이 연도를 고르게 한다.
                   truncated: {type: boolean, description: limit 때문에 일부만 반환했는지}
+                  itemNames:
+                    type: array
+                    items: {type: string}
+                    maxItems: 80
+                    description: 키워드를 뺀 같은 사업부·연도·월 범위에서 승인본 소명이 있는 항목 이름(표시 순서). 키워드 검색이 0건일 때 대체 검색어를 이 안에서 고른다.
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -3639,7 +3644,7 @@ paths:
                 failedKeywords:
                   type: array
                   items: {type: string}
-                  description: 승인본에서 결과가 없던 검색어. 있으면 대체 검색어 후보(suggestions)를 받는다(항목 이름은 서버가 보낸다).
+                  description: 승인본에서 결과가 없던 검색어. 있으면 대체 검색어 후보(suggestions)를 받는다. 항목 이름은 서버가 lastSearch 범위에서 소명이 있는 것만 골라 AI에 보내고, suggestions는 그 이름에 들어 있는 말만 남긴다.
       responses:
         '200':
           description: 해석 결과
