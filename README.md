@@ -82,7 +82,7 @@
 | **보고서 생성 Agent** | 숫자를 가린 PDF에서 제목·표·차트·문장 구조를 읽어 틀로 만들고, 확정 데이터로 채운 뒤 소명을 분류해 XLSX로 내보냅니다 | 숫자는 보고서용 DB 뷰와 검사된 SQL이 계산. 구조가 불확실한 블록은 `needs_review`로 남김 |
 | **소명 추적 에이전트** | 월간 취합본이 발행되면 자동 실행. 소명 속 약속("다음 달 반영", "일시적")을 찾아 이후 확정 실적의 계획 차이로 추적합니다 | 금액·개월 수는 백엔드가 계산, AI는 문장 비교·설명만. 담당자가 추적 제외·완료를 결정 |
 | **도움말 Agent** | 화면 오른쪽 도움말에서 질문을 해석해 실제 API로 손익·미제출 조직·소명 위치를 찾고 해당 화면으로 연결합니다 | 질문 해석만 AI, 조회는 기존 API와 사용자 권한 그대로 |
-| **P&L Agent** | 경영진·기획팀이 월별 영업이익 대시보드를 보며 대화로 조직 비교·소명을 묻고, 인력 증감 시나리오의 인건비·영업이익 영향을 계산합니다 | 계산은 Decimal 코드가 담당. 인력 기준은 "목업"으로 표시. 경영진은 조회 전용 |
+| **P&L Agent** | 경영진이 월별 영업이익 대시보드를 보며 대화로 조직 비교·소명을 묻고, 인력 증감 시나리오의 인건비·영업이익 영향을 계산합니다 | 계산은 Decimal 코드가 담당. 인력 기준은 "목업"으로 표시. 경영진은 조회 전용 |
 
 ## 사용자가 마주하는 화면
 
@@ -134,11 +134,11 @@
 | [`backend/`](backend/) | 업무 API: 인증·요청·제출·Gap·소명·승인·취합본·홈·보고서·인사이트 | Spring Boot 3.4, Java 21, Flyway |
 | [`parser/`](parser/) | 경영기획 엑셀(.xlsx·.xlsb) 파싱·검증. backend가 자식 프로세스로 실행 | Python 3.11+ 표준 라이브러리 |
 | [`ai/`](ai/) | 보고서·자연어 조회·소명 추적·도움말 AI 서버(backend만 호출) | FastAPI, LangGraph, OpenAI |
-| [`goal-agent/`](goal-agent/) | P&L Agent(경영진·기획팀용 손익 관제와 대화) | FastAPI, LangGraph, Python 3.12 |
+| [`goal-agent/`](goal-agent/) | P&L Agent(경영진용 손익 관제와 대화) | FastAPI, LangGraph, Python 3.12 |
 | [`shared/`](shared/) | AI·P&L Agent의 공통 LLM 호출, 한도·사용량·오류 처리 | Python 패키지 |
 | [`evaluation/`](evaluation/README.md) | Agent 160개 평가 사례·합성 자료·실행 코드·결과. `run.py`로 실행·재채점 | Python, Node.js, Java |
 | [`k8s/`](k8s/) | EKS 배포 매니페스트(kustomize), 모니터링 | Kubernetes, Prometheus, Grafana |
-| [`scripts/`](scripts/) | `start.sh` 하나로 로컬 실행·시연 데이터 적재, `tools/`에 배포·데이터 도구 | Bash, Python |
+| [`scripts/`](scripts/README.md) | `start.sh` 하나로 로컬 실행·시연 데이터 적재, `tools/`에 배포·데이터 도구 | Bash, Python |
 | [`docs/`](docs/) | PRD, API 명세·OpenAPI, ERD, 인프라 문서 | Markdown, OpenAPI, DBML |
 | [`.github/`](.github/) | CI·배포 워크플로와 이슈·PR 템플릿 | GitHub Actions |
 
@@ -233,7 +233,7 @@ bash scripts/start.sh                   # http://127.0.0.1:5173 (P&L Agent: /pl-
 bash scripts/start.sh stop              # 종료. DB 볼륨은 보존
 ```
 
-다시 실행하면 기존 `.env`와 DB를 그대로 쓰고, DB를 지우고 다시 넣을지 묻습니다. 다른 도구(배포·데이터 스크립트)는 [`scripts/tools/`](scripts/tools/)에 있습니다.
+다시 실행하면 기존 `.env`와 DB를 그대로 쓰고, DB를 지우고 다시 넣을지 묻습니다.
 
 | 시연 계정 | 역할 |
 |:--|:--|
@@ -244,6 +244,18 @@ bash scripts/start.sh stop              # 종료. DB 볼륨은 보존
 로컬 비밀번호는 `start.sh`에서 정한 로그인 초기 비밀번호(기본 `local-pass-1234`)입니다. `/dev`로 접속하면 비밀번호 없이 시연 계정을 골라 로그인할 수 있습니다.
 
 </details>
+
+## 스크립트
+
+저장소 루트에서 실행합니다. 자세한 옵션은 [scripts/README.md](scripts/README.md)를 봅니다.
+
+| 스크립트 | 용도 |
+|:--|:--|
+| `bash scripts/start.sh` / `stop` | 로컬 전체 서비스 시작(처음이면 설정·빌드·시연 데이터 적재) / 종료(DB 볼륨 보존) |
+| `bash scripts/tools/demo-data/run.sh` | 로컬 DB를 비우고 합성 시연 데이터를 실제 업무 API 흐름으로 다시 적재 |
+| `bash scripts/tools/deploy.sh [커밋 해시 \| seed-demo]` | 개인 kubectl로 EKS에 직접 적용·이전 이미지로 되돌리기, 빈 운영 DB에 체험 계정 시드 |
+| `python3 scripts/tools/scenario-data/<스크립트>.py [--apply]` | 합성 시나리오·보고서 틀 추가 적재와 출처·합계 검증(`--apply`일 때만 쓰기) |
+| `python3 scripts/tools/sync-rds-local.py [--apply]` | 운영 RDS 스냅샷을 빈 로컬 DB로 복원·대사(기본은 읽기 점검) |
 
 ## Agent 성능평가
 
