@@ -39,7 +39,7 @@ class ControlledBusiness:
             gate.set()
         self.login_started, self.snapshot_started, self.me_started, self.report_started = [asyncio.Event() for _ in range(4)]
         self.login_calls = self.snapshot_calls = self.report_calls = self.logout_calls = 0
-        self.login_role = "PLANNER"
+        self.login_role = "EXECUTIVE"
         self.me_user_id = "1"
         self.fail_snapshot = self.fail_logout = False
 
@@ -80,7 +80,7 @@ class ControlledBusiness:
         """
         self.me_started.set()
         await self.me_gate.wait()
-        return {"role": "PLANNER", "user": {"id": self.me_user_id, "name": "기획 담당자"}}
+        return {"role": "EXECUTIVE", "user": {"id": self.me_user_id, "name": "기획 담당자"}}
 
     async def snapshot(self, master_id: str, year: int) -> dict:
         """확정 전망을 반환하거나 지연·조회 실패를 재현한다.

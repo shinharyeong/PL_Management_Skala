@@ -20,8 +20,8 @@ import { workforceAnswerMarkup } from './workforce-answer-view.js';
 import { workforceScenarioStudioMarkup } from './workforce-scenario-view.js';
 import { installPnlSceneMotion } from './pnl-scene-motion.js';
 import { installWorkspaceMotion, revealCurrentWorkspaceMonth } from './workspace-motion.js';
-import { workflowMarkup, initialWorkflowDraft, workflowPreviewPayload } from './workflow-view.js';
-import { requestCenterMarkup, initialRequestDraft, requestPreviewPayload } from './request-center-view.js';
+import { workflowMarkup, initialWorkflowDraft } from './workflow-view.js';
+import { requestCenterMarkup } from './request-center-view.js';
 import { installPanelFocus } from './panel-focus.js';
 import { readWorkspaceRecords, saveWorkspaceRecord, annotateWorkspaceRecord, removeWorkspaceRecord } from './workspace-archive.js';
 import { workspaceArchiveList, workspaceArchiveDetail } from './workspace-archive-view.js';
@@ -1018,40 +1018,13 @@ async function loadRequestCenter(refresh = false, requestId = requestCenter.sele
 }
 
 /**
- * 요청 작성의 기간·대상·문구를 메모리 초안에 반영한다.
- * Args: target(입력 요소). Returns: 처리 여부. Raises: 없음.
- * Side Effects: 기간 변경 시 기존 요청 상세만 읽으며 입력 중 메시지 DOM은 보존한다.
- */
-function handleRequestChange(target) {
-  if (!target.hasAttribute?.('data-request-field') && !target.hasAttribute?.('data-request-organization')) return false;
-  if (state.busy || state.run || workflow.busy || requestCenter.busy || requestCenter.preview || !requestCenter.draft || !requestCenterScope()) return true;
-  requestCenter.error = ''; requestCenter.result = null;
-  const draft = requestCenter.draft, field = target.dataset.requestField;
-  if (target.hasAttribute('data-request-organization')) {
-    const ids = new Set(draft.organizationIds), id = target.dataset.requestOrganization;
-    if (target.checked) ids.add(id); else ids.delete(id);
-    draft.organizationIds = [...ids]; renderWorkflow();
-    document.querySelector(`[data-request-organization="${id}"]`)?.focus?.({ preventScroll: true });
-  } else if (['type', 'month'].includes(field)) {
-    if (field === 'type' && ['MONTHLY_ACTUAL', 'ANNUAL_PLAN'].includes(target.value)) draft.type = target.value;
-    if (field === 'month' && /^([1-9]|1[0-2])$/.test(target.value)) draft.month = Number(target.value);
-    draft.organizationIds = [];
-    const existing = requestCenter.overview?.requests.find(row => row.type === draft.type && (draft.type === 'ANNUAL_PLAN' || row.month === draft.month));
-    workspace.homeOrganizationId = ''; invalidateWorkflow(); void loadRequestCenter(true, existing?.id || '');
-  } else if (['dueDate', 'message'].includes(field)) draft[field] = target.value;
-  return true;
-}
-
-/**
- * 요청 목록·작성·검토 버튼을 실제 업무 흐름에 연결한다.
+ * 요청 목록의 선택·검토 열기·새로고침 버튼을 처리한다. 요청 작성·발송은 경영기획팀 화면에서만 한다.
  * Args: button(선택 버튼). Returns: 처리 여부. Raises: 없음.
- * Side Effects: 선택/초안/조회 또는 명시적 확인 후 발송. 모델 자동 발송 없음.
+ * Side Effects: 선택 상태 변경과 GET 재조회만.
  */
 function handleRequestClick(button) {
-  if (!['open', 'review', 'new', 'cancel', 'refresh', 'preview', 'execute', 'edit', 'check'].some(key => button.hasAttribute(`data-request-${key}`))) return false;
+  if (!['open', 'review', 'refresh'].some(key => button.hasAttribute(`data-request-${key}`))) return false;
   if (!requestCenterScope() || requestCenter.busy || workflow.busy || state.busy || state.run) return true;
-  if (button.dataset.requestCheck && button.dataset.requestCheck === requestCenter.preview?.previewId) { void checkRequest(); return true; }
-  if (button.dataset.requestExecute && button.dataset.requestExecute === requestCenter.preview?.previewId) { void executeRequest(); return true; }
   if (button.hasAttribute('data-request-refresh')) { void loadRequestCenter(true); if (workflowScope()) void loadWorkflow(true); return true; }
   if (button.dataset.requestOpen) {
     const id = button.dataset.requestOpen;
@@ -1062,17 +1035,6 @@ function handleRequestClick(button) {
   if (button.dataset.requestReview) {
     void openRequestOrganization(button.dataset.requestReview); return true;
   }
-  if (button.hasAttribute('data-request-new')) {
-    if (requestCenter.overview?.role !== 'PLANNER') return true;
-    requestCenter.draft = initialRequestDraft(requestCenter.overview.basis); requestCenter.preview = null; requestCenter.result = null;
-    const existing = requestCenter.overview.requests.find(row => row.type === 'MONTHLY_ACTUAL' && row.month === requestCenter.draft.month);
-    workspace.homeOrganizationId = ''; invalidateWorkflow(); void loadRequestCenter(true, existing?.id || ''); return true;
-  }
-  if (button.hasAttribute('data-request-cancel')) { requestCenter.draft = null; requestCenter.preview = null; requestCenter.result = null; requestCenter.error = ''; renderWorkflow(); return true; }
-  if (button.hasAttribute('data-request-edit') && requestCenter.preview?.status === 'PREPARED' && !requestCenter.result) {
-    requestCenter.preview = null; requestCenter.error = ''; renderWorkflow(); return true;
-  }
-  if (button.hasAttribute('data-request-preview')) void previewRequest();
   return true;
 }
 
@@ -1090,78 +1052,6 @@ async function openRequestOrganization(organizationId) {
   await loadWorkflow(true);
   if (workspace.homeRelation === 'workflow' && workspace.homeOrganizationId === organizationId && requestCenter.selectedRequestId === selected.request.id) {
     document.querySelector('.workflow-panel')?.scrollIntoView?.({ behavior: 'auto', block: 'start' });
-  }
-}
-
-/**
- * 검증한 사용자 입력을 서버의 발송 미리보기로 고정한다.
- * Args: 없음. Returns: Promise<void>. Raises: 없음.
- * Side Effects: 미리보기 POST만. 원 서버 업무 쓰기 없음.
- */
-async function previewRequest() {
-  const scope = requestCenterScope();
-  if (!scope || requestCenter.key !== scope.key || requestCenter.busy || workflow.busy || state.busy || state.run || requestCenter.preview) return;
-  const { payload, error } = requestPreviewPayload(requestCenter.overview, requestCenter.draft);
-  if (error) { requestCenter.error = error; renderWorkflow(); return; }
-  const revision = requestCenter.revision; requestCenter.busy = true; requestCenter.error = ''; renderWorkflow();
-  try {
-    const preview = await request('/api/workflow/requests/preview', { method: 'POST', body: payload });
-    if (revision !== requestCenter.revision || requestCenterScope()?.key !== scope.key) return;
-    requestCenter.preview = preview;
-  } catch (error) {
-    if (revision !== requestCenter.revision || requestCenterScope()?.key !== scope.key) return;
-    if (error.status === 401) { clearAnalysisSession(); return; }
-    requestCenter.error = error.message;
-  } finally {
-    if (revision === requestCenter.revision) { requestCenter.busy = false; renderWorkflow(); }
-  }
-}
-
-/**
- * 사용자가 최종 확인한 제출 요청을 한 번 실행한다.
- * Args: 없음. Returns: Promise<void>. Raises: 없음.
- * Side Effects: 발송 API 한 번 호출. 실패 시 상태 조회로 전환하고 다시 보내지 않는다.
- */
-async function executeRequest() {
-  const scope = requestCenterScope(), preview = requestCenter.preview;
-  if (!scope || requestCenter.key !== scope.key || !preview || preview.status !== 'PREPARED' || requestCenter.result || requestCenter.busy || workflow.busy || state.busy || state.run) return;
-  const revision = requestCenter.revision; requestCenter.busy = true; requestCenter.error = ''; renderWorkflow();
-  try {
-    const result = await request(`/api/workflow/requests/actions/${encodeURIComponent(preview.previewId)}/execute`, { method: 'POST', body: { confirm: true } });
-    if (revision !== requestCenter.revision || requestCenterScope()?.key !== scope.key) return;
-    requestCenter.result = result;
-  } catch (error) {
-    if (revision !== requestCenter.revision || requestCenterScope()?.key !== scope.key) return;
-    if (error.status === 401) { clearAnalysisSession(); return; }
-    requestCenter.error = error.message; requestCenter.result = { status: 'UNKNOWN', message: '발송 결과를 확인해 주세요.' };
-    await checkRequest(true);
-  } finally {
-    if (revision === requestCenter.revision) { requestCenter.busy = false; renderWorkflow(); }
-  }
-}
-
-/**
- * 응답이 끊긴 요청의 서버 처리 상태를 재발송 없이 확인한다.
- * Args: afterExecute(발송 오류 내부 호출). Returns: Promise<void>. Raises: 없음.
- * Side Effects: 상태 GET과 화면 갱신만.
- */
-async function checkRequest(afterExecute = false) {
-  const scope = requestCenterScope(), preview = requestCenter.preview;
-  if (!scope || requestCenter.key !== scope.key || !preview || (requestCenter.busy && !afterExecute)) return;
-  const revision = requestCenter.revision; requestCenter.busy = true; renderWorkflow();
-  try {
-    const status = await request(`/api/workflow/requests/actions/${encodeURIComponent(preview.previewId)}`);
-    if (revision !== requestCenter.revision || requestCenterScope()?.key !== scope.key) return;
-    requestCenter.preview = status;
-    requestCenter.result = status.status === 'COMPLETED' ? status.result : status.status === 'PREPARED' ? null
-      : { status: status.status, message: status.status === 'UNKNOWN' ? '처리 결과가 미확인입니다. 요청 목록을 확인해 주세요.' : '새 미리보기에서 다시 검토해 주세요.' };
-    requestCenter.error = '';
-  } catch (error) {
-    if (revision !== requestCenter.revision || requestCenterScope()?.key !== scope.key) return;
-    if (error.status === 401) { clearAnalysisSession(); return; }
-    requestCenter.error = error.message;
-  } finally {
-    if (revision === requestCenter.revision && !afterExecute) { requestCenter.busy = false; renderWorkflow(); }
   }
 }
 
@@ -1237,139 +1127,29 @@ async function loadWorkflow(refresh = false) {
 }
 
 /**
- * 폼 선택을 요청 초안에 반영한다.
- * Args: target(변경 요소). Returns: 업무 입력 처리 여부. Raises: 없음.
- * Side Effects: 조직은 새로 조회하고 나머지는 메모리 초안만 갱신한다. 입력 중 본문 DOM은 보존한다.
+ * 업무 화면의 조직 선택을 반영한다.
+ * Args: target(입력 요소). Returns: 처리 여부. Raises: 없음.
+ * Side Effects: 선택 조직의 업무 화면 GET.
  */
 function handleWorkflowChange(target) {
-  const isWorkflow = ['data-workflow-organization', 'data-workflow-submission', 'data-workflow-item', 'data-workflow-field'].some(name => target.hasAttribute?.(name));
+  const isWorkflow = target.hasAttribute?.('data-workflow-organization');
   if (!isWorkflow) return false;
   if (workflow.busy || requestCenter.busy || state.busy || state.run || workspace.homeRelation !== 'workflow') return true;
-  if (target.hasAttribute('data-workflow-organization')) {
-    if (requestCenter.overview?.selected) void openRequestOrganization(target.value);
-    else selectPnlHome('workflow', target.value);
-    return true;
-  }
-  if (!workflow.draft || workflow.key !== workflowScope()?.key || workflow.preview) return true;
-  workflow.error = ''; workflow.result = null;
-  if (target.hasAttribute('data-workflow-submission')) {
-    if (!workflow.context.submissions.some(item => String(item.id) === target.value)) return true;
-    workflow.draft.submissionId = target.value; workflow.draft.reviewItemIds = []; renderWorkflow();
-    document.querySelector('[data-workflow-submission]')?.focus?.({ preventScroll: true });
-  } else if (target.hasAttribute('data-workflow-item')) {
-    const itemId = target.dataset.workflowItem, items = new Set(workflow.draft.reviewItemIds.map(String));
-    if (target.checked) items.add(itemId); else items.delete(itemId);
-    workflow.draft.reviewItemIds = [...items]; renderWorkflow();
-    [...document.querySelectorAll('[data-workflow-item]')].find(node => node.dataset.workflowItem === itemId)?.focus?.({ preventScroll: true });
-  } else if (['message', 'dueDate', 'comment'].includes(target.dataset.workflowField)) {
-    workflow.draft[target.dataset.workflowField] = target.value;
-  }
+  if (requestCenter.overview?.selected) void openRequestOrganization(target.value);
+  else selectPnlHome('workflow', target.value);
   return true;
 }
 
 /**
- * 업무 요청 버튼을 같은 범위의 초안·미리보기·실행으로 분기한다.
+ * 업무 화면의 새로고침 버튼을 처리한다.
  * Args: button(클릭 버튼). Returns: 처리 여부. Raises: 없음.
- * Side Effects: 명시적 실행 버튼에서만 전송 API를 호출한다.
+ * Side Effects: 업무 화면 GET 재조회.
  */
 function handleWorkflowClick(button) {
-  if (!['data-workflow-action', 'data-workflow-preview', 'data-workflow-execute', 'data-workflow-edit', 'data-workflow-refresh', 'data-workflow-check', 'data-workflow-select-submission'].some(name => button.hasAttribute(name))) return false;
+  if (!button.hasAttribute('data-workflow-refresh')) return false;
   if (workflow.busy || requestCenter.busy || state.busy || state.run || !workflowScope()) return true;
-  if (button.hasAttribute('data-workflow-refresh')) { void loadWorkflow(true); return true; }
-  if (workflow.key !== workflowScope()?.key) return true;
-  if (button.dataset.workflowCheck && button.dataset.workflowCheck === workflow.preview?.previewId) { void checkWorkflow(); return true; }
-  if (button.dataset.workflowSelectSubmission) {
-    const submission = workflow.context?.submissions.find(row => row.id === button.dataset.workflowSelectSubmission);
-    if (!submission || submission.id === workflow.draft?.submissionId) return true;
-    workflow.draft = { ...initialWorkflowDraft(workflow.context, workflow.draft?.action), submissionId: submission.id, reviewItemIds: [] };
-    workflow.preview = null; workflow.result = null; workflow.error = ''; renderWorkflow(); return true;
-  }
-  if (button.dataset.workflowAction && ['REQUEST_EXPLANATION', 'REQUEST_RESUBMISSION', 'SELECT_REVIEW_ITEMS', 'APPROVE_REVIEW_ITEMS', 'EXCLUDE_REVIEW_ITEMS', 'ACCEPT_EXPLANATION', 'REQUEST_EXPLANATION_AGAIN', 'APPROVE_SUBMISSION', 'REJECT_SUBMISSION'].includes(button.dataset.workflowAction)) {
-    if (button.dataset.workflowAction === workflow.draft?.action) return true;
-    const submissionId = workflow.draft?.submissionId;
-    workflow.draft = initialWorkflowDraft(workflow.context, button.dataset.workflowAction);
-    if (workflow.context.submissions.some(row => row.id === submissionId)) workflow.draft.submissionId = submissionId; workflow.preview = null; workflow.result = null; workflow.error = ''; renderWorkflow();
-    document.querySelector(`[data-workflow-action="${button.dataset.workflowAction}"]`)?.focus?.({ preventScroll: true });
-  } else if (button.hasAttribute('data-workflow-edit')) {
-    workflow.preview = null; workflow.error = ''; renderWorkflow();
-  } else if (button.hasAttribute('data-workflow-preview')) void previewWorkflow();
-  else if (button.dataset.workflowExecute === workflow.preview?.previewId) void executeWorkflow();
+  void loadWorkflow(true);
   return true;
-}
-
-/**
- * 요청 항목·사유·기한을 검증하고 서버에 불변 미리보기를 만든다.
- * Args: 없음. Returns: Promise<void>. Raises: 없음.
- * Side Effects: 미리보기 API만 호출하며 실제 업무 요청은 전송하지 않는다.
- */
-async function previewWorkflow() {
-  const scope = workflowScope();
-  if (!scope || workflow.key !== scope.key || workflow.busy || state.busy || state.run || workflow.preview) return;
-  const { payload, error } = workflowPreviewPayload(workflow.context, workflow.draft);
-  if (error) { workflow.error = error; renderWorkflow(); return; }
-  const revision = workflow.revision; workflow.busy = true; workflow.error = ''; renderWorkflow();
-  try {
-    const preview = await request('/api/workflow/actions/preview', { method: 'POST', body: payload });
-    if (workflow.revision !== revision || workflowScope()?.key !== scope.key) return;
-    workflow.preview = preview;
-  } catch (error) {
-    if (workflow.revision !== revision || workflowScope()?.key !== scope.key) return;
-    if (error.status === 401) { clearAnalysisSession(); return; }
-    workflow.error = error.message;
-  } finally {
-    if (workflow.revision === revision) { workflow.busy = false; renderWorkflow(); }
-  }
-}
-
-/**
- * 사용자가 확인한 미리보기 한 건을 명시적으로 실행한다.
- * Args: 없음. Returns: Promise<void>. Raises: 없음.
- * Side Effects: 제한된 업무 API 실행. 실패 시 미리보기 식별자를 유지해 같은 요청을 재확인한다.
- */
-async function executeWorkflow() {
-  const scope = workflowScope(), preview = workflow.preview;
-  if (!scope || workflow.key !== scope.key || !preview || workflow.result || workflow.busy || state.busy || state.run) return;
-  const revision = workflow.revision; workflow.busy = true; workflow.error = ''; renderWorkflow();
-  try {
-    const result = await request(`/api/workflow/actions/${encodeURIComponent(preview.previewId)}/execute`, { method: 'POST', body: { confirm: true } });
-    if (workflow.revision !== revision || workflowScope()?.key !== scope.key) return;
-    workflow.result = result;
-    rememberWorkspace({ type: 'WORKFLOW', basis: workflow.context.basis, context: workflow.context, result,
-      title: `${workflow.context.organization.name || '선택 조직'} · 요청 처리` });
-  } catch (error) {
-    if (workflow.revision !== revision || workflowScope()?.key !== scope.key) return;
-    if (error.status === 401) { clearAnalysisSession(); return; }
-    workflow.error = error.message;
-    workflow.result = { previewId: preview.previewId, status: 'UNKNOWN', message: '요청 결과를 확인하고 있습니다. 처리 상태를 확인해 주세요.' };
-    await checkWorkflow(true);
-  } finally {
-    if (workflow.revision === revision) { workflow.busy = false; renderWorkflow(); }
-  }
-}
-
-/**
- * 전송 결과가 불확실할 때 서버에 보관된 실행 상태만 조회한다.
- * Args: afterExecute(현재 실행의 오류 처리에서 호출했는지). Returns: Promise<void>. Raises: 없음.
- * Side Effects: 상태 조회만 수행하며 업무 요청을 다시 전송하지 않는다.
- */
-async function checkWorkflow(afterExecute = false) {
-  const scope = workflowScope(), preview = workflow.preview;
-  if (!scope || workflow.key !== scope.key || !preview || (workflow.busy && !afterExecute)) return;
-  const revision = workflow.revision; workflow.busy = true; renderWorkflow();
-  try {
-    const status = await request(`/api/workflow/actions/${encodeURIComponent(preview.previewId)}`);
-    if (workflow.revision !== revision || workflowScope()?.key !== scope.key) return;
-    workflow.preview = status;
-    workflow.result = status.status === 'COMPLETED' ? status.result : status.status === 'PREPARED' ? null
-      : { previewId: preview.previewId, status: status.status, message: status.message || (status.status === 'UNKNOWN' ? '처리 결과를 확정하지 못했습니다. 제출 상태를 새로 조회해 주세요.' : '요청 처리 상태를 확인해 주세요.') };
-    workflow.error = '';
-  } catch (error) {
-    if (workflow.revision !== revision || workflowScope()?.key !== scope.key) return;
-    if (error.status === 401) { clearAnalysisSession(); return; }
-    workflow.error = error.message;
-  } finally {
-    if (workflow.revision === revision && !afterExecute) { workflow.busy = false; renderWorkflow(); }
-  }
 }
 
 /**
@@ -3387,8 +3167,6 @@ function handleClick(event) {
  * Side Effects: 페이지 이동을 막고 기존 채팅 API를 실행한다.
  */
 function handleSubmit(event) {
-  if (event.target.id === 'requestCenterForm') { event.preventDefault(); void previewRequest(); return; }
-  if (event.target.id === 'workflowForm') { event.preventDefault(); void previewWorkflow(); return; }
   event.preventDefault();
   if (event.target.id === 'intentForm') void perform(submitIntent);
   if (event.target.id === 'workforceAllocationForm' && event.target.reportValidity()) void submitWorkforceAllocation(event.target);
@@ -3412,7 +3190,6 @@ function handleChange(event) {
     if (!workspace.result.scenarios.some(item => item.id === target.value) || target.value === workspace.profitScenarioId) return;
     workspace.referenceScenarioId = target.value; renderDashboard(true); return;
   }
-  if (handleRequestChange(target)) return;
   if (handleWorkflowChange(target)) return;
   if (target.hasAttribute?.('data-workforce-compose-event')) {
     if (workspace.composerEditor?.dirty) {
@@ -3504,8 +3281,6 @@ function handleInput(event) {
   if (event.target.id === 'workforceReportNoteInput' && state.report?.kind === 'WORKFORCE_REPORT') {
     text('workforceReportMemo', event.target.value.trim() || '미작성'); text('workforceReportSaveStatus', ''); return;
   }
-  if (event.target.dataset.requestField) { handleRequestChange(event.target); return; }
-  if (event.target.dataset.workflowField) { handleWorkflowChange(event.target); return; }
   if (event.target.dataset.workforceComposeField) {
     if (state.busy || state.run || workspace.view !== 'workforce' || !workspace.composerEditor) return;
     const field = event.target.dataset.workforceComposeField;

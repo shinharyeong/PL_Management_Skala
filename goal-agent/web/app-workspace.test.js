@@ -210,7 +210,7 @@ function harness({ storage = memoryStorage(), design = 'classic' } = {}) {
   });
   assert.equal((appSource.match(/^void perform\(bootstrap\);$/gm) || []).length, 1);
   const executable = appSource.replace(/^import .*;\n/gm, '').replace(/^void perform\(bootstrap\);$/m, '');
-  vm.runInContext(`${executable}\nglobalThis.appUnderTest = { state, workspace, dashboard, timeline, workflow, requestCenter, archive, loadRequestCenter, previewRequest, executeRequest, checkRequest, loadWorkflow, previewWorkflow, executeWorkflow, checkWorkflow, openPnlOverview, pollRun, applyWorkspaceSelection, calculateWorkforce, clearAnalysisSession, perform, renderDashboard, loadDashboard, loadWorkforceBaselines, sendPrompt, setBusy, restoreConversation, openHistory, openArchivedRecord, reuseArchivedRecord, rememberWorkspace, openWorkforceReport, saveWorkforceReport };`, context);
+  vm.runInContext(`${executable}\nglobalThis.appUnderTest = { state, workspace, dashboard, timeline, workflow, requestCenter, archive, loadRequestCenter, loadWorkflow, openPnlOverview, pollRun, applyWorkspaceSelection, calculateWorkforce, clearAnalysisSession, perform, renderDashboard, loadDashboard, loadWorkforceBaselines, sendPrompt, setBusy, restoreConversation, openHistory, openArchivedRecord, reuseArchivedRecord, rememberWorkspace, openWorkforceReport, saveWorkforceReport };`, context);
   return { app: context.appUnderTest, document, calls, timers, storage,
     /** 목적: 다음 요청 응답 예약. Args: path, response. Returns: 없음. Raises: 없음. Side Effects: 응답 큐 변경. */
     reply(path, response) { const queue = replies.get(path) || []; queue.push(response); replies.set(path, queue); } };
@@ -1254,82 +1254,6 @@ test('업무요청은 조직 미선택 상태에서도 월간·연간 요청과 
  * Args: 없음. Returns: Promise<void>. Raises: AssertionError 범위 오류.
  * Side Effects: 합성 조회·미리보기만.
  */
-test('9월 요청의 검토와 승인 미리보기는 10월 관제 기준과 requestId를 함께 유지한다', async function previousRequestReview() {
-  const h = harness(); await openRequestCenterFixture(h);
-  h.reply('/api/workflow/requests?year=2026&masterId=35&requestId=79', requestCenterFixture('79'));
-  await clickPnlHome(h, 'data-request-open', '79');
-  const { context, preview } = workflowFixture();
-  context.requestId = '79'; context.period = '2026.09'; context.requestType = 'MONTHLY_ACTUAL';
-  context.submissions[0].period = '2026.09'; context.submissions[0].allowedActions = ['APPROVE_SUBMISSION'];
-  h.reply('/api/workflow/context?year=2026&masterId=35&organizationId=7&requestId=79', context);
-  await clickPnlHome(h, 'data-request-review', '7');
-  assert.match(h.document.getElementById('pnlWorkflowSlot').innerHTML, /요청 기간 2026년 9월/);
-  await clickPnlHome(h, 'data-workflow-action', 'APPROVE_SUBMISSION');
-  h.reply('/api/workflow/actions/preview', { ...preview, action: 'APPROVE_SUBMISSION', requestId: '79' });
-  await h.app.previewWorkflow();
-  assert.equal(h.calls.at(-1).body.requestId, '79');
-  assert.equal(h.calls.at(-1).body.masterId, '35');
-  assert.equal(h.calls.at(-1).body.submissionId, '401');
-  assert.ok(h.calls.every(call => !call.path.endsWith('/execute')));
-});
-
-/**
- * 대상 추가의 입력·검토·명시적 최종 발송을 실제 버튼으로 연결한다.
- * Args: 없음. Returns: Promise<void>. Raises: AssertionError 계약 오류.
- * Side Effects: 합성 발송 기록만. 외부 업무 변경 없음.
- */
-test('요청 작성은 기선택 조직을 잠그고 추가 대상과 기한을 검토한 뒤 한 번 발송한다', async function requestTargetsPreviewExecute() {
-  const h = harness(); await openRequestCenterFixture(h);
-  h.reply('/api/workflow/requests?year=2026&masterId=35&requestId=80', requestCenterFixture('80'));
-  await clickPnlHome(h, 'data-request-new', '');
-  assert.equal(h.document.querySelector('[data-request-organization="7"]').disabled, true);
-  const target = h.document.querySelector('[data-request-organization="8"]'); target.checked = true; h.document.emit('change', target);
-  await editRequestField(h, 'dueDate', '2027-01-01'); await editRequestField(h, 'message', '확정 산식 기준으로 제출해 주세요.');
-  const preview = { previewId: 'request-preview', status: 'PREPARED', operation: 'ADD_TARGETS', basis: pnlHomeFixture().basis,
-    type: 'MONTHLY_ACTUAL', year: 2026, month: 10, requestId: '80', organizations: [requestCenterFixture().organizations[1]], dueAt: '2027-01-01T23:59:59+09:00', message: '확정 산식 기준으로 제출해 주세요.' };
-  h.reply('/api/workflow/requests/preview', preview); await clickPnlHome(h, 'data-request-preview', '');
-  assert.deepEqual(h.calls.at(-1).body.organizationIds, ['8']);
-  assert.equal(h.calls.at(-1).body.dueAt, preview.dueAt);
-  assert.ok(h.calls.every(call => !call.path.endsWith('/execute')));
-  const waiting = deferred();
-  h.reply('/api/workflow/requests/actions/request-preview/execute', waiting.promise);
-  const execute = h.document.querySelector('[data-request-execute]');
-  h.document.emit('click', execute); h.document.emit('click', execute); await nextTurn();
-  assert.equal(h.document.getElementById('basisSelect').disabled, true);
-  h.app.openPnlOverview(); assert.equal(h.app.workspace.homeRelation, 'workflow');
-  waiting.resolve({ previewId: preview.previewId, requestId: '80', status: 'COMPLETED', message: '추가 조직에 요청했습니다.' }); await nextTurn();
-  assert.equal(h.calls.filter(call => call.path.endsWith('/execute')).length, 1);
-  assert.deepEqual(h.calls.at(-1).body, { confirm: true });
-  assert.equal(h.app.requestCenter.result.status, 'COMPLETED');
-  assert.equal(h.document.getElementById('basisSelect').disabled, false);
-  assert.ok(h.document.querySelector('[data-request-open="80"]'));
-});
-
-/**
- * 발송 결과가 유실되면 같은 요청을 다시 보내지 않고 상태 조회만 허용한다.
- * Args: 없음. Returns: Promise<void>. Raises: AssertionError 재발송 오류.
- * Side Effects: 합성 실행 오류·GET만.
- */
-test('새 제출 요청 응답 유실은 UNKNOWN을 유지하고 자동 재발송하지 않는다', async function requestUnknownOutcome() {
-  const h = harness(); await openRequestCenterFixture(h);
-  const preview = { previewId: 'lost-request', status: 'PREPARED', operation: 'CREATE_REQUEST', basis: pnlHomeFixture().basis,
-    type: 'MONTHLY_ACTUAL', year: 2026, month: 11, organizations: requestCenterFixture().organizations, dueAt: '2027-01-01T23:59:59+09:00' };
-  h.app.requestCenter.preview = preview; h.app.renderDashboard(true);
-  h.reply('/api/workflow/requests/actions/lost-request/execute', new Error('응답 유실'));
-  h.reply('/api/workflow/requests/actions/lost-request', { ...preview, status: 'UNKNOWN' });
-  await clickPnlHome(h, 'data-request-execute', 'lost-request');
-  assert.equal(h.app.requestCenter.result.status, 'UNKNOWN');
-  assert.equal(h.document.querySelector('[data-request-execute]'), null);
-  assert.ok(h.document.querySelector('[data-request-check="lost-request"]'));
-  await h.app.executeRequest();
-  assert.equal(h.calls.filter(call => call.path.endsWith('/execute')).length, 1);
-});
-
-/**
- * 대기 중 목록의 늦은 응답이 메인 복귀 후 이전 업무를 복원하지 않는지 확인한다.
- * Args: 없음. Returns: Promise<void>. Raises: AssertionError stale 응답 오류.
- * Side Effects: 메모리 지연 응답만.
- */
 test('요청 목록 조회 중 메인으로 돌아오면 늦은 목록과 초안은 폐기한다', async function lateRequestCenterResponse() {
   const h = harness(), waiting = deferred(); preparePnlHome(h);
   h.reply('/api/workflow/requests?year=2026&masterId=35', waiting.promise);
@@ -1394,39 +1318,6 @@ test('관계도로 복귀하면 차트와 상세를 접고 직접 쓴 대화는 
   assert.equal(h.calls.length, 0);
 });
 
-test('조직 노드에서 소명 요청은 미리보기 뒤 최종 전송으로만 실행한다', async () => {
-  const h = harness(), { preview } = workflowFixture(); await openWorkflowFixture(h);
-  assert.equal(h.app.workflow.context.organization.id, '7');
-  assert.equal(h.calls.length, 2); assert.ok(h.calls.every(call => call.method === 'GET'));
-  fillWorkflowFixture(h);
-  h.reply('/api/workflow/actions/preview', preview);
-  h.document.emit('submit', h.document.getElementById('workflowForm')); await nextTurn();
-  assert.equal(h.calls.length, 3); assert.ok(h.calls.every(call => !call.path.endsWith('/execute')));
-  assert.equal(h.calls.at(-1).body.dueAt, '2027-01-01T23:59:59+09:00');
-  assert.deepEqual(h.calls.at(-1).body.reviewItemIds, ['501']);
-  assert.match(h.document.getElementById('pnlWorkflowSlot').innerHTML, /새 합성 제출본/);
-  h.reply('/api/workflow/actions/preview-memory/execute', { previewId: preview.previewId, status: 'COMPLETED', action: preview.action, message: '소명 요청 완료' });
-  const button = h.document.querySelector('[data-workflow-execute]');
-  h.document.emit('click', button); h.document.emit('click', button); await nextTurn();
-  assert.equal(h.calls.filter(call => call.path.endsWith('/execute')).length, 1);
-  assert.deepEqual(h.calls.at(-1).body, { confirm: true });
-  assert.equal(h.app.workflow.result.status, 'COMPLETED');
-  assert.match(h.document.getElementById('pnlWorkflowSlot').innerHTML, /소명 요청 완료/);
-});
-
-test('재제출 요청은 같은 제출본과 사유를 미리보기로 전달한다', async () => {
-  const h = harness(), { preview } = workflowFixture(); await openWorkflowFixture(h);
-  await clickPnlHome(h, 'data-workflow-action', 'REQUEST_RESUBMISSION');
-  const input = h.document.querySelector('[data-workflow-field="comment"]'); input.value = '인식 월 확인 후 재제출'; h.document.emit('input', input);
-  h.reply('/api/workflow/actions/preview', { ...preview, action: 'REQUEST_RESUBMISSION', items: [], comment: input.value });
-  h.document.emit('submit', h.document.getElementById('workflowForm')); await nextTurn();
-  assert.equal(h.calls.at(-1).body.submissionId, '401');
-  assert.equal(h.calls.at(-1).body.comment, '인식 월 확인 후 재제출');
-  assert.equal(h.calls.at(-1).body.action, 'REQUEST_RESUBMISSION');
-  assert.equal(h.calls.at(-1).body.message, undefined);
-  assert.ok(h.calls.every(call => !call.path.endsWith('/execute')));
-});
-
 test('요청 조회 중 기준을 바꾸면 늦은 업무 응답과 미리보기를 폐기한다', async () => {
   const h = harness(); preparePnlHome(h); const { context } = workflowFixture();
   await clickPnlHome(h, 'data-pnl-organization', '7');
@@ -1438,21 +1329,6 @@ test('요청 조회 중 기준을 바꾸면 늦은 업무 응답과 미리보기
   assert.equal(h.app.workflow.context, null); assert.equal(h.app.workflow.preview, null);
   assert.equal(h.app.workspace.homeExpanded, false);
   assert.equal(h.calls.length, 2); assert.ok(h.calls.every(call => call.method === 'GET'));
-});
-
-test('전송 결과 불명은 상태 조회만 하고 자동으로 재전송하지 않는다', async () => {
-  const h = harness(), { preview } = workflowFixture(); await openWorkflowFixture(h); fillWorkflowFixture(h);
-  h.reply('/api/workflow/actions/preview', preview); await h.app.previewWorkflow();
-  h.reply('/api/workflow/actions/preview-memory/execute', new Error('연결 종료'));
-  h.reply('/api/workflow/actions/preview-memory', { ...preview, status: 'UNKNOWN' });
-  await clickPnlHome(h, 'data-workflow-execute', preview.previewId);
-  assert.equal(h.app.workflow.result.status, 'UNKNOWN');
-  assert.equal(h.calls.filter(call => call.path.endsWith('/execute')).length, 1);
-  assert.equal(h.document.querySelector('[data-workflow-execute]'), null);
-  h.reply('/api/workflow/actions/preview-memory', { ...preview, status: 'COMPLETED', result: { previewId: preview.previewId, status: 'COMPLETED', message: '확인 완료' } });
-  await clickPnlHome(h, 'data-workflow-check', preview.previewId);
-  assert.equal(h.app.workflow.result.status, 'COMPLETED');
-  assert.equal(h.calls.filter(call => call.path.endsWith('/execute')).length, 1);
 });
 
 test('수락 완료 제출본과 경영진 계정에는 요청 전송 폼을 표시하지 않는다', async () => {

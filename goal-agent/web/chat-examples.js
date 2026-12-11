@@ -24,7 +24,6 @@ export function chatExamples({ view = 'company', relation = '', organizationName
       : `${scope}의 이번 기준월 영업이익 차이와 관련 수락 소명을 보여줘. 같은 비교 건인지 확인하고, 없으면 없다고 알려줘.`, outputs: ['소명 원문', '연결 기준', '확인할 내용'] },
     { id: 'workforce', label: '인력 비교', question: `${scope}의 인력 시뮬레이션에서 7월부터 신규 채용 100명과 200명을 가정해 비교해줘. 인건비와 영업이익 영향을 보여줘.`, outputs: ['채용 가정', '인건비', '영업이익'] }
   ];
-  if (role === 'PLANNER') examples.push({ id: 'requests', label: '업무 요청 준비', question: '업무 요청 화면을 열어 이번 기준연도의 제출 요청과 회신 현황을 보여줘. 발송 전에 확인할 대상과 기한을 알려줘.', outputs: ['요청 목록', '회신 현황', '대상·기한'] });
   return examples;
 }
 
