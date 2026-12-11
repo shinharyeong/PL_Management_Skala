@@ -112,8 +112,8 @@ jobs:
         run: python -B -m pytest -q -p no:cacheprovider . ../shared/tests
       - name: validate offline agent golden set
         run: |
-          python -B evaluation/agents/run.py validate
-          python -B -m unittest discover -s evaluation/agents/tests -p 'test_*.py' -q
+          python -B evaluation/run.py validate
+          python -B -m unittest discover -s evaluation/tests -p 'test_*.py' -q
 
   frontend:
     runs-on: ubuntu-latest

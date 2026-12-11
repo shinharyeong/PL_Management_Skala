@@ -33,7 +33,7 @@ def helper(settings, fixture, case):
       guidance:r?.kind??null,guide_only:d?.how?.guideOnly??false,
       procedure:d?.how?d.id:null}));"""
     resolved = subprocess.run(['node', '--input-type=module', '-e', js, case['input']['question'], json.dumps(actual)],
-                              cwd=ROOT.parents[1], capture_output=True, text=True, check=True)
+                              cwd=ROOT.parent, capture_output=True, text=True, check=True)
     navigation = json.loads(resolved.stdout)
     actual.update(navigation)
     # Procedure is the actual guide destination, or absent when unsupported.
@@ -121,7 +121,7 @@ def main():
     from llm_runtime.usage import CallLog
     if not get_settings().openai_api_key:
         cli.error('Configured API key missing')
-    revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT.parents[1], text=True).strip()
+    revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT.parent, text=True).strip()
     fixtures = json.loads((ROOT / 'data/fixtures.json').read_text())['fixtures']
     selected = [c for c in load_cases() if c['agent'] in args.agents and c['layer'] == 'MODEL']
     if args.resume and args.output.exists():

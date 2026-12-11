@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs'
 import {mountHelper,organizations} from './helper-harness.mjs'
-import {helperQuestionScope} from '../../../../frontend/src/app/helper-assistance.js'
-import {parseExplanationQuery} from '../../../../frontend/src/app/helper-guide.js'
+import {helperQuestionScope} from '../../../frontend/src/app/helper-assistance.js'
+import {parseExplanationQuery} from '../../../frontend/src/app/helper-guide.js'
 const {case: c,fixture}=JSON.parse(readFileSync(0,'utf8')), n=Number(c.id.split('-').at(-1))
 organizations.splice(0,organizations.length,...fixture.organizations)
 const cleanup=[],h=await mountHelper({after:f=>cleanup.push(f)})

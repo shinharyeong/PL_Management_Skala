@@ -20,7 +20,7 @@ def main():
     args = cli.parse_args()
     if not args.live:
         cli.error('--live required; external model calls incur charges')
-    repo = ROOT.parents[1]
+    repo = ROOT.parent
     cases = load_cases()
     destination = args.output_dir.resolve()
     if destination.exists():
@@ -29,10 +29,10 @@ def main():
     if not link.exists():
         if not (repo / 'frontend/node_modules').is_dir():
             cli.error('Run npm ci in frontend first')
-        link.symlink_to('../../../../frontend/node_modules', target_is_directory=True)
+        link.symlink_to('../../../frontend/node_modules', target_is_directory=True)
 
     sources = []
-    for relative in ['ai/app', 'shared/llm_runtime', 'goal-agent/server', 'frontend/src', 'backend/src', 'evaluation/agents']:
+    for relative in ['ai/app', 'shared/llm_runtime', 'goal-agent/server', 'frontend/src', 'backend/src', 'evaluation']:
         sources.extend(p for p in (repo / relative).rglob('*')
                        if p.is_file() and p.suffix in ('.py', '.js', '.mjs', '.vue', '.java', '.json', '.pdf')
                        and 'node_modules' not in p.parts and '__pycache__' not in p.parts
@@ -45,7 +45,7 @@ def main():
     with TemporaryDirectory(prefix='agent-evaluation-') as folder:
         work = Path(folder)
         env = {**os.environ,
-               'PYTHONPATH': os.pathsep.join(str(repo / p) for p in ['shared', 'ai', 'ai/tests', 'goal-agent/server', 'goal-agent/tests', 'evaluation/agents/src']),
+               'PYTHONPATH': os.pathsep.join(str(repo / p) for p in ['shared', 'ai', 'ai/tests', 'goal-agent/server', 'goal-agent/tests', 'evaluation/src']),
                'AGENT_EVAL_OUTPUT': str(work), 'AGENT160_OUTPUT': str(work),
                'TEST_DB_URL': 'jdbc:postgresql://127.0.0.1:15439/skala_agent160', 'TEST_DB_USERNAME': 'postgres'}
 

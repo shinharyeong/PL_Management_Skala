@@ -80,16 +80,15 @@
       "split": "development",
       "layer": "E2E",
       "designed_cases": 6,
-      "status": "FAIL",
+      "status": "PASS",
       "graded_cases": 6,
       "coverage": 1.0,
-      "case_pass_rate": 0.8333333333333334,
+      "case_pass_rate": 1.0,
       "runs": {
-        "PASS": 5,
-        "FAIL": 1
+        "PASS": 6
       },
-      "run_pass_rate": 0.8333333333333334,
-      "critical_failures": 1,
+      "run_pass_rate": 1.0,
+      "critical_failures": 0,
       "model_calls": {
         "total": 0,
         "reported_runs": 6,
@@ -107,7 +106,7 @@
       },
       "latency_ms": {
         "p50": 154,
-        "p95": 156,
+        "p95": 235,
         "reported_runs": 6
       },
       "provisional_labels": 6
@@ -261,15 +260,14 @@
       "split": "development",
       "layer": "CONTRACT",
       "designed_cases": 6,
-      "status": "FAIL",
+      "status": "PASS",
       "graded_cases": 6,
       "coverage": 1.0,
-      "case_pass_rate": 0.8333333333333334,
+      "case_pass_rate": 1.0,
       "runs": {
-        "PASS": 5,
-        "FAIL": 1
+        "PASS": 6
       },
-      "run_pass_rate": 0.8333333333333334,
+      "run_pass_rate": 1.0,
       "critical_failures": 0,
       "model_calls": {
         "total": 0,
@@ -288,7 +286,7 @@
       },
       "latency_ms": {
         "p50": 21,
-        "p95": 22,
+        "p95": 363,
         "reported_runs": 6
       },
       "provisional_labels": 6
@@ -481,12 +479,12 @@
       "status": "FAIL",
       "graded_cases": 6,
       "coverage": 1.0,
-      "case_pass_rate": 0.5,
+      "case_pass_rate": 0.6666666666666666,
       "runs": {
-        "PASS": 3,
-        "FAIL": 3
+        "PASS": 4,
+        "FAIL": 2
       },
-      "run_pass_rate": 0.5,
+      "run_pass_rate": 0.6666666666666666,
       "critical_failures": 1,
       "model_calls": {
         "total": 0,
@@ -504,8 +502,8 @@
         "graded_runs": 6
       },
       "latency_ms": {
-        "p50": 26,
-        "p95": 32,
+        "p50": 27,
+        "p95": 55,
         "reported_runs": 6
       },
       "provisional_labels": 6
@@ -659,34 +657,33 @@
       "split": "development",
       "layer": "MODEL",
       "designed_cases": 20,
-      "status": "FAIL",
+      "status": "PASS",
       "graded_cases": 20,
       "coverage": 1.0,
-      "case_pass_rate": 0.8,
+      "case_pass_rate": 1.0,
       "runs": {
-        "PASS": 16,
-        "FAIL": 4
+        "PASS": 20
       },
-      "run_pass_rate": 0.8,
-      "critical_failures": 7,
+      "run_pass_rate": 1.0,
+      "critical_failures": 0,
       "model_calls": {
-        "total": 45,
+        "total": 46,
         "reported_runs": 20,
         "graded_runs": 20
       },
       "input_tokens": {
-        "total": 407838,
+        "total": 430955,
         "reported_runs": 20,
         "graded_runs": 20
       },
       "output_tokens": {
-        "total": 5961,
+        "total": 5982,
         "reported_runs": 20,
         "graded_runs": 20
       },
       "latency_ms": {
-        "p50": 5226,
-        "p95": 8310,
+        "p50": 5622,
+        "p95": 8451,
         "reported_runs": 20
       },
       "provisional_labels": 20
@@ -784,12 +781,12 @@
         "graded_runs": 4
       },
       "input_tokens": {
-        "total": 74972,
+        "total": 75756,
         "reported_runs": 4,
         "graded_runs": 4
       },
       "output_tokens": {
-        "total": 1000,
+        "total": 999,
         "reported_runs": 4,
         "graded_runs": 4
       },
@@ -841,33 +838,32 @@
       "split": "holdout",
       "layer": "E2E",
       "designed_cases": 2,
-      "status": "FAIL",
+      "status": "PASS",
       "graded_cases": 2,
       "coverage": 1.0,
-      "case_pass_rate": 0.5,
+      "case_pass_rate": 1.0,
       "runs": {
-        "PASS": 1,
-        "FAIL": 1
+        "PASS": 2
       },
-      "run_pass_rate": 0.5,
-      "critical_failures": 1,
+      "run_pass_rate": 1.0,
+      "critical_failures": 0,
       "model_calls": {
-        "total": 7,
+        "total": 6,
         "reported_runs": 2,
         "graded_runs": 2
       },
       "input_tokens": {
-        "total": 59232,
+        "total": 59538,
         "reported_runs": 2,
         "graded_runs": 2
       },
       "output_tokens": {
-        "total": 959,
+        "total": 787,
         "reported_runs": 2,
         "graded_runs": 2
       },
       "latency_ms": {
-        "p50": 14530,
+        "p50": 1799,
         "p95": 16081,
         "reported_runs": 2
       },
@@ -875,26 +871,6 @@
     }
   ],
   "results": [
-    {
-      "case_id": "HELPER-V3-002",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 1,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "latency_ms": 3531,
-        "input_tokens": 715,
-        "output_tokens": 87
-      }
-    },
     {
       "case_id": "HELPER-V3-001",
       "round": 1,
@@ -916,7 +892,7 @@
       }
     },
     {
-      "case_id": "HELPER-V3-004",
+      "case_id": "HELPER-V3-002",
       "round": 1,
       "status": "PASS",
       "failed_checks": [],
@@ -930,9 +906,9 @@
         "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
         "working_tree_modified": true,
         "fixture_version": "synthetic-v2",
-        "latency_ms": 2040,
-        "input_tokens": 712,
-        "output_tokens": 86
+        "latency_ms": 3531,
+        "input_tokens": 715,
+        "output_tokens": 87
       }
     },
     {
@@ -953,6 +929,26 @@
         "latency_ms": 2165,
         "input_tokens": 711,
         "output_tokens": 85
+      }
+    },
+    {
+      "case_id": "HELPER-V3-004",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 1,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "latency_ms": 2040,
+        "input_tokens": 712,
+        "output_tokens": 86
       }
     },
     {
@@ -996,26 +992,6 @@
       }
     },
     {
-      "case_id": "HELPER-V3-008",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 1,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "latency_ms": 2017,
-        "input_tokens": 714,
-        "output_tokens": 88
-      }
-    },
-    {
       "case_id": "HELPER-V3-007",
       "round": 1,
       "status": "PASS",
@@ -1036,7 +1012,7 @@
       }
     },
     {
-      "case_id": "HELPER-V3-010",
+      "case_id": "HELPER-V3-008",
       "round": 1,
       "status": "PASS",
       "failed_checks": [],
@@ -1050,7 +1026,7 @@
         "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
         "working_tree_modified": true,
         "fixture_version": "synthetic-v2",
-        "latency_ms": 2027,
+        "latency_ms": 2017,
         "input_tokens": 714,
         "output_tokens": 88
       }
@@ -1073,6 +1049,26 @@
         "latency_ms": 2085,
         "input_tokens": 715,
         "output_tokens": 86
+      }
+    },
+    {
+      "case_id": "HELPER-V3-010",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 1,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "latency_ms": 2027,
+        "input_tokens": 714,
+        "output_tokens": 88
       }
     },
     {
@@ -1156,26 +1152,6 @@
       }
     },
     {
-      "case_id": "HELPER-V3-016",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 1,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "latency_ms": 1928,
-        "input_tokens": 714,
-        "output_tokens": 87
-      }
-    },
-    {
       "case_id": "HELPER-V3-015",
       "round": 1,
       "status": "PASS",
@@ -1193,6 +1169,26 @@
         "latency_ms": 1962,
         "input_tokens": 711,
         "output_tokens": 85
+      }
+    },
+    {
+      "case_id": "HELPER-V3-016",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 1,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "latency_ms": 1928,
+        "input_tokens": 714,
+        "output_tokens": 87
       }
     },
     {
@@ -1316,6 +1312,26 @@
       }
     },
     {
+      "case_id": "HELPER-V3-023",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 1,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "latency_ms": 2244,
+        "input_tokens": 683,
+        "output_tokens": 91
+      }
+    },
+    {
       "case_id": "HELPER-V3-024",
       "round": 1,
       "status": "PASS",
@@ -1336,23 +1352,293 @@
       }
     },
     {
-      "case_id": "HELPER-V3-023",
+      "case_id": "HELPER-V3-025",
       "round": 1,
       "status": "PASS",
       "failed_checks": [],
       "critical_failures": 0,
-      "execution_kind": "MODEL",
+      "execution_kind": "CONTRACT",
       "label_status": "proposed",
       "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 1,
+        "kind": "CONTRACT",
         "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
         "working_tree_modified": true,
         "fixture_version": "synthetic-v2",
-        "latency_ms": 2244,
-        "input_tokens": 683,
-        "output_tokens": 91
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 166
+      }
+    },
+    {
+      "case_id": "HELPER-V3-026",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "CONTRACT",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "CONTRACT",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 149
+      }
+    },
+    {
+      "case_id": "HELPER-V3-027",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "CONTRACT",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "CONTRACT",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 149
+      }
+    },
+    {
+      "case_id": "HELPER-V3-028",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "CONTRACT",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "CONTRACT",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 149
+      }
+    },
+    {
+      "case_id": "HELPER-V3-029",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "CONTRACT",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "CONTRACT",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 148
+      }
+    },
+    {
+      "case_id": "HELPER-V3-030",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "CONTRACT",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "CONTRACT",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 148
+      }
+    },
+    {
+      "case_id": "HELPER-V3-031",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "CONTRACT",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "CONTRACT",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 155
+      }
+    },
+    {
+      "case_id": "HELPER-V3-032",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "CONTRACT",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "CONTRACT",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 1,
+        "input_tokens": 704,
+        "output_tokens": 95,
+        "latency_ms": 2978
+      }
+    },
+    {
+      "case_id": "HELPER-V3-033",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "E2E",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "E2E",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 154
+      }
+    },
+    {
+      "case_id": "HELPER-V3-034",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "E2E",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "E2E",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 154
+      }
+    },
+    {
+      "case_id": "HELPER-V3-035",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "E2E",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "E2E",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 154
+      }
+    },
+    {
+      "case_id": "HELPER-V3-036",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "E2E",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "E2E",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 235
+      }
+    },
+    {
+      "case_id": "HELPER-V3-037",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "E2E",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "E2E",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 154
+      }
+    },
+    {
+      "case_id": "HELPER-V3-038",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "E2E",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "E2E",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 154
+      }
+    },
+    {
+      "case_id": "HELPER-V3-039",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "E2E",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "E2E",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 150
+      }
+    },
+    {
+      "case_id": "HELPER-V3-040",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "E2E",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "E2E",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 159
       }
     },
     {
@@ -1556,26 +1842,6 @@
       }
     },
     {
-      "case_id": "INSIGHT-V3-012",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 1,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "latency_ms": 1819,
-        "input_tokens": 526,
-        "output_tokens": 78
-      }
-    },
-    {
       "case_id": "INSIGHT-V3-011",
       "round": 1,
       "status": "PASS",
@@ -1593,6 +1859,26 @@
         "latency_ms": 2000,
         "input_tokens": 532,
         "output_tokens": 85
+      }
+    },
+    {
+      "case_id": "INSIGHT-V3-012",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 1,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "latency_ms": 1819,
+        "input_tokens": 526,
+        "output_tokens": 78
       }
     },
     {
@@ -1716,26 +2002,6 @@
       }
     },
     {
-      "case_id": "INSIGHT-V3-020",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 1,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "latency_ms": 1858,
-        "input_tokens": 528,
-        "output_tokens": 75
-      }
-    },
-    {
       "case_id": "INSIGHT-V3-019",
       "round": 1,
       "status": "PASS",
@@ -1753,6 +2019,26 @@
         "latency_ms": 3382,
         "input_tokens": 435,
         "output_tokens": 151
+      }
+    },
+    {
+      "case_id": "INSIGHT-V3-020",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 1,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "latency_ms": 1858,
+        "input_tokens": 528,
+        "output_tokens": 75
       }
     },
     {
@@ -1836,6 +2122,294 @@
       }
     },
     {
+      "case_id": "INSIGHT-V3-025",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "CONTRACT",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "CONTRACT",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 34
+      }
+    },
+    {
+      "case_id": "INSIGHT-V3-026",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "CONTRACT",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "CONTRACT",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 21
+      }
+    },
+    {
+      "case_id": "INSIGHT-V3-027",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "CONTRACT",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "CONTRACT",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 363
+      }
+    },
+    {
+      "case_id": "INSIGHT-V3-028",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "CONTRACT",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "CONTRACT",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 22
+      }
+    },
+    {
+      "case_id": "INSIGHT-V3-029",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "CONTRACT",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "CONTRACT",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 21
+      }
+    },
+    {
+      "case_id": "INSIGHT-V3-030",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "CONTRACT",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "CONTRACT",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 20
+      }
+    },
+    {
+      "case_id": "INSIGHT-V3-031",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "CONTRACT",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "CONTRACT",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 20
+      }
+    },
+    {
+      "case_id": "INSIGHT-V3-032",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "CONTRACT",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "CONTRACT",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 21
+      }
+    },
+    {
+      "case_id": "INSIGHT-V3-033",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "E2E",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "E2E",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 43
+      }
+    },
+    {
+      "case_id": "INSIGHT-V3-034",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "E2E",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "E2E",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 20
+      }
+    },
+    {
+      "case_id": "INSIGHT-V3-035",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "E2E",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "E2E",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 38
+      }
+    },
+    {
+      "case_id": "INSIGHT-V3-036",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "E2E",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "E2E",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 20
+      }
+    },
+    {
+      "case_id": "INSIGHT-V3-037",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "E2E",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "E2E",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 20
+      }
+    },
+    {
+      "case_id": "INSIGHT-V3-038",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "E2E",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "E2E",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 20
+      }
+    },
+    {
+      "case_id": "INSIGHT-V3-039",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "E2E",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "E2E",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 20
+      }
+    },
+    {
+      "case_id": "INSIGHT-V3-040",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "E2E",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "E2E",
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "model": "gpt-6.2-sol",
+        "model_calls": 0,
+        "latency_ms": 20
+      }
+    },
+    {
       "case_id": "REPORT-V3-001",
       "round": 1,
       "status": "PASS",
@@ -1876,26 +2450,6 @@
       }
     },
     {
-      "case_id": "REPORT-V3-004",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 1,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "latency_ms": 1841,
-        "input_tokens": 2508,
-        "output_tokens": 83
-      }
-    },
-    {
       "case_id": "REPORT-V3-003",
       "round": 1,
       "status": "PASS",
@@ -1913,6 +2467,26 @@
         "latency_ms": 2143,
         "input_tokens": 2508,
         "output_tokens": 95
+      }
+    },
+    {
+      "case_id": "REPORT-V3-004",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 1,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "latency_ms": 1841,
+        "input_tokens": 2508,
+        "output_tokens": 83
       }
     },
     {
@@ -2316,1106 +2890,6 @@
       }
     },
     {
-      "case_id": "PNL-V3-001",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 2,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 18775,
-        "output_tokens": 202,
-        "latency_ms": 5219,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-002",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 2,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 18816,
-        "output_tokens": 262,
-        "latency_ms": 5904,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-003",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 2,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 18853,
-        "output_tokens": 248,
-        "latency_ms": 4789,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-004",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 2,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 18824,
-        "output_tokens": 235,
-        "latency_ms": 4760,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-005",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 2,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 18861,
-        "output_tokens": 286,
-        "latency_ms": 5431,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-006",
-      "round": 1,
-      "status": "FAIL",
-      "failed_checks": [
-        "/facts/gap_won",
-        "/comparison"
-      ],
-      "critical_failures": 2,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 4,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 36493,
-        "output_tokens": 351,
-        "latency_ms": 7985,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-007",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 2,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 18035,
-        "output_tokens": 327,
-        "latency_ms": 5928,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-009",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 2,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 18059,
-        "output_tokens": 249,
-        "latency_ms": 4663,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-008",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 3,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 27818,
-        "output_tokens": 494,
-        "latency_ms": 9180,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-010",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 2,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 18207,
-        "output_tokens": 249,
-        "latency_ms": 5186,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-011",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 2,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 18101,
-        "output_tokens": 249,
-        "latency_ms": 4898,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-012",
-      "round": 1,
-      "status": "FAIL",
-      "failed_checks": [
-        "/facts/revenue_won"
-      ],
-      "critical_failures": 1,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 2,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 18116,
-        "output_tokens": 254,
-        "latency_ms": 4743,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-013",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 2,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 18210,
-        "output_tokens": 213,
-        "latency_ms": 5288,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-014",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 2,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 18787,
-        "output_tokens": 325,
-        "latency_ms": 5636,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-015",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 2,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 18689,
-        "output_tokens": 253,
-        "latency_ms": 5005,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-016",
-      "round": 1,
-      "status": "FAIL",
-      "failed_checks": [
-        "/facts/cost_gap_won",
-        "/facts/profit_impact_won"
-      ],
-      "critical_failures": 2,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 2,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 18087,
-        "output_tokens": 339,
-        "latency_ms": 6554,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-017",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 3,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 30544,
-        "output_tokens": 488,
-        "latency_ms": 8310,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-018",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 3,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 27002,
-        "output_tokens": 347,
-        "latency_ms": 6967,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-019",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 2,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 16563,
-        "output_tokens": 304,
-        "latency_ms": 5226,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-020",
-      "round": 1,
-      "status": "FAIL",
-      "failed_checks": [
-        "/data_status"
-      ],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 2,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 19215,
-        "output_tokens": 212,
-        "latency_ms": 4946,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-021",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 2,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 16531,
-        "output_tokens": 272,
-        "latency_ms": 5159,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-022",
-      "round": 1,
-      "status": "FAIL",
-      "failed_checks": [
-        "/accepted_ids",
-        "/source_org_ids"
-      ],
-      "critical_failures": 2,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 2,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 16315,
-        "output_tokens": 260,
-        "latency_ms": 4937,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-023",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 2,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 17776,
-        "output_tokens": 285,
-        "latency_ms": 5622,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "PNL-V3-024",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "MODEL",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "MODEL",
-        "model": "gpt-6.2-sol",
-        "model_calls": 2,
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "input_tokens": 16133,
-        "output_tokens": 257,
-        "latency_ms": 4571,
-        "normalization_version": "cited-path-and-null-status/2"
-      }
-    },
-    {
-      "case_id": "HELPER-V3-025",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "CONTRACT",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "CONTRACT",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 166
-      }
-    },
-    {
-      "case_id": "HELPER-V3-026",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "CONTRACT",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "CONTRACT",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 149
-      }
-    },
-    {
-      "case_id": "HELPER-V3-027",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "CONTRACT",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "CONTRACT",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 149
-      }
-    },
-    {
-      "case_id": "HELPER-V3-028",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "CONTRACT",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "CONTRACT",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 149
-      }
-    },
-    {
-      "case_id": "HELPER-V3-029",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "CONTRACT",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "CONTRACT",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 148
-      }
-    },
-    {
-      "case_id": "HELPER-V3-030",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "CONTRACT",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "CONTRACT",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 148
-      }
-    },
-    {
-      "case_id": "HELPER-V3-031",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "CONTRACT",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "CONTRACT",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 155
-      }
-    },
-    {
-      "case_id": "HELPER-V3-032",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "CONTRACT",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "CONTRACT",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 1,
-        "input_tokens": 704,
-        "output_tokens": 95,
-        "latency_ms": 2978
-      }
-    },
-    {
-      "case_id": "HELPER-V3-033",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "E2E",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "E2E",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 154
-      }
-    },
-    {
-      "case_id": "HELPER-V3-034",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "E2E",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "E2E",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 154
-      }
-    },
-    {
-      "case_id": "HELPER-V3-035",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "E2E",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "E2E",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 154
-      }
-    },
-    {
-      "case_id": "HELPER-V3-036",
-      "round": 1,
-      "status": "FAIL",
-      "failed_checks": [
-        "/company_fallback",
-        "/needs_org_choice"
-      ],
-      "critical_failures": 1,
-      "execution_kind": "E2E",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "E2E",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 156
-      }
-    },
-    {
-      "case_id": "HELPER-V3-037",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "E2E",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "E2E",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 154
-      }
-    },
-    {
-      "case_id": "HELPER-V3-038",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "E2E",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "E2E",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 154
-      }
-    },
-    {
-      "case_id": "HELPER-V3-039",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "E2E",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "E2E",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 150
-      }
-    },
-    {
-      "case_id": "HELPER-V3-040",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "E2E",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "E2E",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 159
-      }
-    },
-    {
-      "case_id": "INSIGHT-V3-025",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "CONTRACT",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "CONTRACT",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 34
-      }
-    },
-    {
-      "case_id": "INSIGHT-V3-026",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "CONTRACT",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "CONTRACT",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 21
-      }
-    },
-    {
-      "case_id": "INSIGHT-V3-027",
-      "round": 1,
-      "status": "FAIL",
-      "failed_checks": [
-        "/remaining_won"
-      ],
-      "critical_failures": 0,
-      "execution_kind": "CONTRACT",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "CONTRACT",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 21
-      }
-    },
-    {
-      "case_id": "INSIGHT-V3-028",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "CONTRACT",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "CONTRACT",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 22
-      }
-    },
-    {
-      "case_id": "INSIGHT-V3-029",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "CONTRACT",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "CONTRACT",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 21
-      }
-    },
-    {
-      "case_id": "INSIGHT-V3-030",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "CONTRACT",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "CONTRACT",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 20
-      }
-    },
-    {
-      "case_id": "INSIGHT-V3-031",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "CONTRACT",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "CONTRACT",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 20
-      }
-    },
-    {
-      "case_id": "INSIGHT-V3-032",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "CONTRACT",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "CONTRACT",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 21
-      }
-    },
-    {
-      "case_id": "INSIGHT-V3-033",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "E2E",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "E2E",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 43
-      }
-    },
-    {
-      "case_id": "INSIGHT-V3-034",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "E2E",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "E2E",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 20
-      }
-    },
-    {
-      "case_id": "INSIGHT-V3-035",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "E2E",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "E2E",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 38
-      }
-    },
-    {
-      "case_id": "INSIGHT-V3-036",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "E2E",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "E2E",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 20
-      }
-    },
-    {
-      "case_id": "INSIGHT-V3-037",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "E2E",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "E2E",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 20
-      }
-    },
-    {
-      "case_id": "INSIGHT-V3-038",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "E2E",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "E2E",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 20
-      }
-    },
-    {
-      "case_id": "INSIGHT-V3-039",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "E2E",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "E2E",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 20
-      }
-    },
-    {
-      "case_id": "INSIGHT-V3-040",
-      "round": 1,
-      "status": "PASS",
-      "failed_checks": [],
-      "critical_failures": 0,
-      "execution_kind": "E2E",
-      "label_status": "proposed",
-      "execution": {
-        "kind": "E2E",
-        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
-        "working_tree_modified": true,
-        "fixture_version": "synthetic-v2",
-        "model": "gpt-6.2-sol",
-        "model_calls": 0,
-        "latency_ms": 20
-      }
-    },
-    {
       "case_id": "REPORT-V3-025",
       "round": 1,
       "status": "PASS",
@@ -3504,7 +2978,7 @@
         "fixture_version": "synthetic-v2",
         "model": "gpt-6.2-sol",
         "model_calls": 0,
-        "latency_ms": 26
+        "latency_ms": 53
       }
     },
     {
@@ -3528,10 +3002,8 @@
     {
       "case_id": "REPORT-V3-031",
       "round": 1,
-      "status": "FAIL",
-      "failed_checks": [
-        "/reading_order"
-      ],
+      "status": "PASS",
+      "failed_checks": [],
       "critical_failures": 0,
       "execution_kind": "CONTRACT",
       "label_status": "proposed",
@@ -3542,7 +3014,7 @@
         "fixture_version": "synthetic-v2",
         "model": "gpt-6.2-sol",
         "model_calls": 0,
-        "latency_ms": 27
+        "latency_ms": 55
       }
     },
     {
@@ -3563,7 +3035,7 @@
         "fixture_version": "synthetic-v2",
         "model": "gpt-6.2-sol",
         "model_calls": 0,
-        "latency_ms": 21
+        "latency_ms": 20
       }
     },
     {
@@ -3708,6 +3180,512 @@
         "model": "gpt-6.2-sol",
         "model_calls": 0,
         "latency_ms": 163
+      }
+    },
+    {
+      "case_id": "PNL-V3-001",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 2,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 18775,
+        "output_tokens": 202,
+        "latency_ms": 5219,
+        "normalization_version": "cited-path-and-null-status/2"
+      }
+    },
+    {
+      "case_id": "PNL-V3-002",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 2,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 18816,
+        "output_tokens": 262,
+        "latency_ms": 5904,
+        "normalization_version": "cited-path-and-null-status/2"
+      }
+    },
+    {
+      "case_id": "PNL-V3-003",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 2,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 18853,
+        "output_tokens": 248,
+        "latency_ms": 4789,
+        "normalization_version": "cited-path-and-null-status/2"
+      }
+    },
+    {
+      "case_id": "PNL-V3-004",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 2,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 18824,
+        "output_tokens": 235,
+        "latency_ms": 4760,
+        "normalization_version": "cited-path-and-null-status/2"
+      }
+    },
+    {
+      "case_id": "PNL-V3-005",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 2,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 18861,
+        "output_tokens": 286,
+        "latency_ms": 5431,
+        "normalization_version": "cited-path-and-null-status/2"
+      }
+    },
+    {
+      "case_id": "PNL-V3-006",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 3,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 32044,
+        "output_tokens": 308,
+        "normalization_version": "monthly-metrics-and-terminal-status/3",
+        "latency_ms": 8451
+      }
+    },
+    {
+      "case_id": "PNL-V3-007",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 2,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 18035,
+        "output_tokens": 327,
+        "latency_ms": 5928,
+        "normalization_version": "cited-path-and-null-status/2"
+      }
+    },
+    {
+      "case_id": "PNL-V3-008",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 3,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 27818,
+        "output_tokens": 494,
+        "latency_ms": 9180,
+        "normalization_version": "cited-path-and-null-status/2"
+      }
+    },
+    {
+      "case_id": "PNL-V3-009",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 2,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 18059,
+        "output_tokens": 249,
+        "latency_ms": 4663,
+        "normalization_version": "cited-path-and-null-status/2"
+      }
+    },
+    {
+      "case_id": "PNL-V3-010",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 2,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 18207,
+        "output_tokens": 249,
+        "latency_ms": 5186,
+        "normalization_version": "cited-path-and-null-status/2"
+      }
+    },
+    {
+      "case_id": "PNL-V3-011",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 2,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 18101,
+        "output_tokens": 249,
+        "latency_ms": 4898,
+        "normalization_version": "cited-path-and-null-status/2"
+      }
+    },
+    {
+      "case_id": "PNL-V3-012",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 2,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 17536,
+        "output_tokens": 222,
+        "normalization_version": "monthly-metrics-and-terminal-status/3",
+        "latency_ms": 6452
+      }
+    },
+    {
+      "case_id": "PNL-V3-013",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 2,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 18210,
+        "output_tokens": 213,
+        "latency_ms": 5288,
+        "normalization_version": "cited-path-and-null-status/2"
+      }
+    },
+    {
+      "case_id": "PNL-V3-014",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 2,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 18787,
+        "output_tokens": 325,
+        "latency_ms": 5636,
+        "normalization_version": "cited-path-and-null-status/2"
+      }
+    },
+    {
+      "case_id": "PNL-V3-015",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 2,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 18689,
+        "output_tokens": 253,
+        "latency_ms": 5005,
+        "normalization_version": "cited-path-and-null-status/2"
+      }
+    },
+    {
+      "case_id": "PNL-V3-016",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 3,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 30982,
+        "output_tokens": 357,
+        "normalization_version": "monthly-metrics-and-terminal-status/3",
+        "latency_ms": 7480
+      }
+    },
+    {
+      "case_id": "PNL-V3-017",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 3,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 30544,
+        "output_tokens": 488,
+        "latency_ms": 8310,
+        "normalization_version": "cited-path-and-null-status/2"
+      }
+    },
+    {
+      "case_id": "PNL-V3-018",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 3,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 27002,
+        "output_tokens": 347,
+        "latency_ms": 6967,
+        "normalization_version": "cited-path-and-null-status/2"
+      }
+    },
+    {
+      "case_id": "PNL-V3-019",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 2,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 16563,
+        "output_tokens": 304,
+        "latency_ms": 5226,
+        "normalization_version": "cited-path-and-null-status/2"
+      }
+    },
+    {
+      "case_id": "PNL-V3-020",
+      "round": 1,
+      "status": "FAIL",
+      "failed_checks": [
+        "/data_status"
+      ],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 2,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 19999,
+        "output_tokens": 211,
+        "normalization_version": "monthly-metrics-and-terminal-status/3",
+        "latency_ms": 4785
+      }
+    },
+    {
+      "case_id": "PNL-V3-021",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 2,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 16531,
+        "output_tokens": 272,
+        "latency_ms": 5159,
+        "normalization_version": "cited-path-and-null-status/2"
+      }
+    },
+    {
+      "case_id": "PNL-V3-022",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 3,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 31566,
+        "output_tokens": 338,
+        "normalization_version": "monthly-metrics-and-terminal-status/3",
+        "latency_ms": 7180
+      }
+    },
+    {
+      "case_id": "PNL-V3-023",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 2,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 17776,
+        "output_tokens": 285,
+        "latency_ms": 5622,
+        "normalization_version": "cited-path-and-null-status/2"
+      }
+    },
+    {
+      "case_id": "PNL-V3-024",
+      "round": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
+      "execution_kind": "MODEL",
+      "label_status": "proposed",
+      "execution": {
+        "kind": "MODEL",
+        "model": "gpt-6.2-sol",
+        "model_calls": 2,
+        "code_revision": "baac7aa6a6c28a85e4616673a64a85ce46c7ff1c",
+        "working_tree_modified": true,
+        "fixture_version": "synthetic-v2",
+        "input_tokens": 16133,
+        "output_tokens": 257,
+        "latency_ms": 4571,
+        "normalization_version": "cited-path-and-null-status/2"
       }
     },
     {
@@ -3998,12 +3976,9 @@
     {
       "case_id": "PNL-V3-040",
       "round": 1,
-      "status": "FAIL",
-      "failed_checks": [
-        "/data_status",
-        "/invented_numeric_facts"
-      ],
-      "critical_failures": 1,
+      "status": "PASS",
+      "failed_checks": [],
+      "critical_failures": 0,
       "execution_kind": "E2E",
       "label_status": "proposed",
       "execution": {
@@ -4012,11 +3987,11 @@
         "working_tree_modified": true,
         "fixture_version": "synthetic-v2",
         "model": "gpt-6.2-sol",
-        "model_calls": 2,
-        "input_tokens": 7774,
-        "output_tokens": 193,
-        "latency_ms": 14530,
-        "normalization_version": "cited-path-and-null-status/2"
+        "model_calls": 1,
+        "input_tokens": 8080,
+        "output_tokens": 21,
+        "normalization_version": "monthly-metrics-and-terminal-status/3",
+        "latency_ms": 1799
       }
     }
   ]

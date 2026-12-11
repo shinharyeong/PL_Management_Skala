@@ -1,6 +1,6 @@
 import {readFileSync} from 'node:fs'
 const {case:c}=JSON.parse(readFileSync(0,'utf8')),n=Number(c.id.split('-').at(-1))
-const url=new URL('../../../../goal-agent/web/app-workspace.test.js',import.meta.url)
+const url=new URL('../../../goal-agent/web/app-workspace.test.js',import.meta.url)
 let source=readFileSync(url,'utf8').replace("import test from 'node:test';","const tests=[];function test(name,fn){tests.push({name,fn})}")
 source=source.replace(/from (['"])(\.\/[^'"]+)\1/g,(_,q,s)=>`from ${q}${new URL(s,url).href}${q}`)
 source=source.replaceAll('import.meta.url',JSON.stringify(url.href))

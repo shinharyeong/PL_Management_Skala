@@ -5,11 +5,11 @@ import { compileScript, parse } from '@vue/compiler-sfc'
 import { createRenderer, nextTick } from 'vue'
 import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { useAppStore } from '../../../../frontend/src/app/live-store.js'
-import { helperScreenContext } from '../../../../frontend/src/app/helper-context.js'
-import { helperIntent, helperReadBase, helperScopeLabel } from '../../../../frontend/src/app/helper-assistance.js'
+import { useAppStore } from '../../../frontend/src/app/live-store.js'
+import { helperScreenContext } from '../../../frontend/src/app/helper-context.js'
+import { helperIntent, helperReadBase, helperScopeLabel } from '../../../frontend/src/app/helper-assistance.js'
 
-const widgetUrl = new URL('../../../../frontend/src/app/HelperWidget.vue', import.meta.url)
+const widgetUrl = new URL('../../../frontend/src/app/HelperWidget.vue', import.meta.url)
 const descriptor = parse(readFileSync(widgetUrl, 'utf8')).descriptor
 // 스타일 애니메이션만 제외하고 실제 템플릿·입력 이벤트·조회 흐름을 메모리에서 실행한다.
 const compiled = compileScript(descriptor, { id: 'helper-widget-regression', inlineTemplate: true }).content

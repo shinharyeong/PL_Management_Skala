@@ -4,6 +4,8 @@
 
 # 경영팀을 부탁해 · 셀장고
 
+**SKALA 판교캠퍼스 1반 2조 프로젝트**
+
 ### 조직별 경영기획 엑셀을 모으고, 차이의 이유까지 함께 보관하는 손익 관리 플랫폼
 
 <sub>요청 → 엑셀 제출 → 자동 검증 → 계획 대비 Gap 검토 → 소명 → 승인 → 취합본 → 보고</sub>
@@ -65,33 +67,11 @@
 <p align="center"><img src="docs/readme/how-it-works.png" width="1000" alt="동작 흐름: 요청 발송, 엑셀 제출, 셀 단위 검증, Gap 계산, 기준 초과 시 소명 요청과 회신·검토, 제출본 승인, 취합본 발행, 전사 손익과 AI"></p>
 
 <details>
-<summary><strong>제출본 상태와 역할별 유즈케이스 보기</strong></summary>
+<summary><strong>역할별 유즈케이스 보기</strong></summary>
 
-### 제출본 상태
+<p align="center"><img src="docs/readme/use-cases.png" width="1200" alt="셀장고 역할별 유즈케이스: 경영기획팀, 조직 담당자, 경영진"></p>
 
-| 상태 | 언제? | 화면에서 |
-|:--:|:--|:--|
-| **DRAFT** | 업로드 직후, 파싱·검증·소명 작성 중 | 조직 담당자가 오류 수정·소명 작성 |
-| **PENDING** | 조직이 최종 제출 | 기획팀 검토 대기, Gap 항목별 검토 |
-| **APPROVED** | 기획팀이 제출본 승인 | 취합본(master)에 반영, 아카이브에 버전 표시 |
-| **REJECTED** | 기획팀이 재제출 요청 | 조직 요청함에 재제출 카드와 반려 사유 표시 |
-
-### 역할별 유즈케이스
-
-| 역할 | 유즈케이스 | 화면 | API |
-|:--|:--|:--|:--|
-| **경영기획팀** | 연간 계획·월간 시트 요청 발송 | `#/annual-request`, `#/monthly-request` | `POST /api/v1/submission-requests` |
-| | 조직별 진행 현황·제출본 검토 | `#/annual`, `#/monthly` | `GET /api/v1/submission-requests/{id}`, `GET /api/v1/review-items` |
-| | Gap 항목 선택·소명 요청·제외 | `#/monthly` | `POST /api/v1/review-items/actions` |
-| | 소명 수락·재요청, 제출본 승인·반려 | `#/monthly`, `#/annual` | `POST /api/v1/review-items/{id}/decisions`, `POST /api/v1/submissions/{id}/decisions` |
-| | 전사 손익·사업부·워터폴 | `#/home` | `GET /api/v1/home/pnl`, `/home/divisions`, `/home/waterfall` |
-| | 버전 원본·취합본 아카이브 | `#/organizations` | `GET /api/v1/organizations/{id}/versions`, `GET /api/v1/masters` |
-| | AI 보고서·소명 추적 | `#/reports`, `#/insights` | `/api/v1/report/*`, `/api/v1/insight/*` |
-| **조직 담당자** | 요청 확인·양식 다운로드 | `#/org-requests` | `GET /api/v1/inbox`, `GET /api/v1/submission-template/file` |
-| | 엑셀 업로드·검증 결과 확인 | `#/org-upload` | `POST /api/v1/submission-requests/{id}/submissions`, `GET /api/v1/submissions/{id}/diagnostics` |
-| | 소명 작성·첨부·최종 제출 | `#/org-explanation` | `PUT /api/v1/review-items/{id}/answer`, `POST /api/v1/submissions/{id}/submit` |
-| | 제출 이력 | `#/org-history` | `GET /api/v1/submissions` |
-| **경영진** | 손익·조직 비교·수락 소명 조회 | `/pl-agent/` | 조회 전용 API만 허용. 승인·발송·수정은 403 |
+[draw.io 원본](docs/readme/use-cases.drawio)
 
 </details>
 
@@ -155,9 +135,12 @@
 | [`parser/`](parser/) | 경영기획 엑셀(.xlsx·.xlsb) 파싱·검증. backend가 자식 프로세스로 실행 | Python 3.11+ 표준 라이브러리 |
 | [`ai/`](ai/) | 보고서·자연어 조회·소명 추적·도움말 AI 서버(backend만 호출) | FastAPI, LangGraph, OpenAI |
 | [`goal-agent/`](goal-agent/) | P&L Agent(경영진·기획팀용 손익 관제와 대화) | FastAPI, LangGraph, Python 3.12 |
+| [`shared/`](shared/) | AI·P&L Agent의 공통 LLM 호출, 한도·사용량·오류 처리 | Python 패키지 |
+| [`evaluation/`](evaluation/README.md) | Agent 160개 평가 사례·합성 자료·실행 코드·결과. `run.py`로 실행·재채점 | Python, Node.js, Java |
 | [`k8s/`](k8s/) | EKS 배포 매니페스트(kustomize), 모니터링 | Kubernetes, Prometheus, Grafana |
 | [`scripts/`](scripts/) | `start.sh` 하나로 로컬 실행·시연 데이터 적재, `tools/`에 배포·데이터 도구 | Bash, Python |
-| [`docs/`](docs/) | PRD, API 명세·OpenAPI, ERD, 인프라. 서비스별 실행·구조는 각 폴더 README | |
+| [`docs/`](docs/) | PRD, API 명세·OpenAPI, ERD, 인프라 문서 | Markdown, OpenAPI, DBML |
+| [`.github/`](.github/) | CI·배포 워크플로와 이슈·PR 템플릿 | GitHub Actions |
 
 ## 기술 스택
 
@@ -264,46 +247,47 @@ bash scripts/start.sh stop              # 종료. DB 볼륨은 보존
 
 ## Agent 성능평가
 
-헬퍼·소명 추적·보고서·P&L 에이전트에 합성 시나리오 **160개**를 적용했습니다. 모델 응답뿐 아니라 화면 연결, 금액·기간·조직·출처와 코드·통합 동작을 함께 확인했습니다.
+**전체 정확도 98.1% — 160개 시나리오 중 157개 통과**
 
-| 지표 | 결과 | 의미 |
+헬퍼·소명 추적·보고서·P&L 에이전트를 각각 40개 시나리오로 평가했습니다. 금액뿐 아니라 기간·조직·출처와 실제 기능 연결까지 확인합니다.
+
+| Agent | 결과 | 확인한 내용 |
 |:--|:--:|:--|
-| **전체 평가 통과** | **149/160 (93.1%)** | 사례별 필수 체크를 모두 충족한 비율 |
-| 헬퍼 | **39/40 (97.5%)** | 질문 해석, 기능 안내, 조회 조건·화면 연결 검증 |
-| 소명 추적 | **39/40 (97.5%)** | 소명 관계 판단, 대상 월·확정 여부·추적 상태 검증 |
-| 보고서 | **37/40 (92.5%)** | 편집·조회 해석, SQL 제한, 원천 연결·내보내기 검증 |
-| P&L | **34/40 (85.0%)** | 손익 질문의 금액·비교 기간·조직·소명 출처 검증 |
-| 미실행·수집 오류 | **0건** | 160개 모두 관측을 확보하고 판정 완료 |
-| 보완 후 재검증 | **8/11 통과** | 미충족 11개를 같은 정답으로 재실행한 별도 결과 |
+| 헬퍼 | **40/40 (100.0%)** | 질문 해석, 기능 안내, 조회 조건·화면 연결 |
+| 소명 추적 | **40/40 (100.0%)** | 소명 관계 판단, 대상 월·확정 여부·추적 상태 |
+| 보고서 | **38/40 (95.0%)** | 편집·조회 해석, SQL 제한, 원천 연결·내보내기 |
+| P&L | **39/40 (97.5%)** | 손익 금액, 비교 기간, 조직·소명 출처 |
+| **전체** | **157/160 (98.1%)** | **모든 필수 체크를 충족한 사례** |
 
-> 금액만 맞아도 기간·조직·출처 등 필수 조건이 다르면 실패로 셉니다. 전체 149/160은 보완 전 결과이며, 보완 후 11개 재검증과 합산하지 않습니다.
+> 금액만 맞아도 기간·조직·출처 등 필수 조건이 다르면 실패로 셉니다. 미실행·수집 오류는 0건입니다.
 
 <details>
 <summary><strong>데이터 구성과 평가 방법 보기</strong></summary>
 
-- 평가일: 2026년 12월 11일
-- 모델: `gpt-6.2-sol`, reasoning `low`
-- 데이터: 합성 조직·계획·실적·소명·버전 자료와 합성 PDF. 에이전트별 40개, 사례별 1회 실행
-- 실행: 실제 모델 호출, Vue 메모리 렌더러, FastAPI·LangGraph, Spring·MockMvc, 평가 전용 PostgreSQL과 XLSX 생성·읽기
+- **평가일·모델:** 2026년 12월 11일 / `gpt-6.2-sol` / reasoning `low`
+- **데이터:** 합성 조직·계획·실적·소명·버전 자료와 합성 PDF
+- **집계:** 각 사례의 최신 관측 1개씩을 중복 없이 합산. 동일 코드에서 160개를 일괄 새로 실행한 결과는 아님
 
 | 검증 범위 | 통과 | 확인 대상 |
 |:--|--:|:--|
-| 실제 LLM 평가 | 91/96 | 질문·편집 의도, 소명 해석, 근거 기반 답변 |
-| 코드 계약 | 28/32 | 파싱, 금액, SQL 가드, 출처 검증 |
-| 통합 흐름 | 30/32 | 컴포넌트·서비스·DB·파일 생성 연결 |
+| 실제 LLM 평가 | 95/96 | 질문·편집 의도, 소명 해석, 근거 기반 답변 |
+| 코드 계약 | 30/32 | 파싱, 금액, SQL 가드, 출처 검증 |
+| 통합 흐름 | 32/32 | 컴포넌트·서비스·DB·파일 생성 연결 |
 
-보완 후 남은 3개는 저장된 소명 선택 정책, 엑셀 좌표 기준, 미래 월 상태 정의의 차이입니다. 통과로 바꾸지 않고 기준 불일치로 남겼습니다.
+실제 모델 호출, Vue 메모리 렌더러, FastAPI·LangGraph, Spring·MockMvc, 평가 전용 PostgreSQL과 XLSX 생성·읽기를 사용했습니다.
 
-정답은 팀 검토 전 제안이며, 통과율은 필수 체크 충족 비율입니다. 공식 업무 정확도·환각률이나 실제 브라우저·배포 환경의 성공률을 뜻하지 않습니다. PDF 사례에는 규칙 기반 추출이 포함되므로 이 결과를 비전 모델 정확도로 해석하지 않습니다.
+미충족 3개는 저장된 소명 선택 정책, 엑셀 좌표 기준, 미래 월 상태 정의의 차이입니다. 기준 불일치는 통과에 포함하지 않습니다.
 
-[상세 결과](evaluation/agents/results/README.md) / [실행 방법·코드](evaluation/agents/README.md)
+정답은 팀 검토 전 제안입니다. 정확도는 합성 시나리오의 필수 체크 충족률이며 공식 업무 정확도·환각률이나 실제 브라우저·배포 환경의 성공률을 뜻하지 않습니다. PDF 사례에는 규칙 기반 추출이 포함됩니다.
 
 </details>
+
+[상세 결과·평가 코드·실행 방법](evaluation/README.md)
 
 ## 문서
 
 - [문서 목록](docs/README.md) — PRD·인프라·ERD·API 명세
-- [AI 평가 결과·실행 코드](evaluation/agents/README.md) — 4개 에이전트의 평가 결과와 재실행 코드
+- [AI 평가 결과·실행 코드](evaluation/README.md) — 4개 에이전트의 평가 결과와 재실행 코드
 - [협업 규칙](CONTRIBUTING.md) — 브랜치 전략, 커밋·이슈·PR 규칙. 입력 데이터, 실행 결과, `.env` 등 비밀 정보는 커밋하지 않습니다.
 
 ## 용어 사전

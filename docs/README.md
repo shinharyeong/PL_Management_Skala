@@ -11,7 +11,7 @@
 
 ## 테스트 결과
 
-- [AI 평가 결과·실행 코드](../evaluation/agents/README.md) — 4개 에이전트의 평가 결과와 재실행 코드
+- [AI 평가 결과·실행 코드](../evaluation/README.md) — 4개 에이전트의 평가 결과와 재실행 코드
 
 서비스별 실행·구조는 각 폴더 README([frontend](../frontend/README.md) · [backend](../backend/README.md) · [parser](../parser/README.md) · [ai](../ai/README.md) · [goal-agent](../goal-agent/README.md) · [k8s](../k8s/README.md))를 봅니다.
 
