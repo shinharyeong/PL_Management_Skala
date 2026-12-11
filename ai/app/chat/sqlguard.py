@@ -86,7 +86,9 @@ def _validate_version_scopes(sql: str) -> None:
                         alias = column.table.lower()
                         if alias in guarded:
                             return {alias}
-                        if not alias and len(sources) == 1:
+                        # 별칭 없는 version은 제한 대상 테이블이 하나뿐일 때만 그 테이블로 본다.
+                        # 함께 쓴 하위 조회·CTE에도 version 열이 있으면 PostgreSQL이 모호한 열로 거절하므로 범위가 새지 않는다.
+                        if not alias and len(guarded) == 1:
                             return set(guarded)
             return set()
 
