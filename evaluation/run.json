@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-11",
+  "model": "gpt-6.2-sol",
+  "reasoning": "low",
+  "dataset_version": "2026-12-11-v3",
+  "scope": "160개 사례별 최신 관측",
+  "aggregation": "latest_observation_per_case",
+  "single_run": false,
+  "case_count": 160,
+  "counts": {
+    "PASS": 157,
+    "FAIL": 3,
+    "BLOCKED": 0,
+    "NOT_RUN": 0
+  },
+  "accuracy_percent": 98.125,
+  "publication_ready": false,
+  "source_snapshots": {
+    "retained": "e97eb1d282f8ff09bd0da833d028b3343783f99bbd34b489a83e9749822631d4",
+    "updated": "6bf43f589871b52daeec9640ab7e0ef0f3a2c8da87082d602aa91f9b43594af5"
+  },
+  "updated_case_ids": [
+    "HELPER-V3-036",
+    "INSIGHT-V3-027",
+    "PNL-V3-006",
+    "PNL-V3-012",
+    "PNL-V3-016",
+    "PNL-V3-020",
+    "PNL-V3-022",
+    "PNL-V3-040",
+    "REPORT-V3-029",
+    "REPORT-V3-031",
+    "REPORT-V3-032"
+  ]
+}

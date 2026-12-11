@@ -7,7 +7,7 @@ from evaluate import load_cases,VERSION,fingerprint,ROOT
 from pnl_adapter import run_case
 cli=argparse.ArgumentParser();cli.add_argument('--live',action='store_true');cli.add_argument('--output',type=Path,required=True);cli.add_argument('--case',action='append',default=[]);args=cli.parse_args()
 if not args.live:cli.error('--live required; actual paid model calls')
-f=json.loads((ROOT/'data/fixtures.json').read_text())['fixtures']['finance'];cases=[c for c in load_cases() if c['agent']=='pnl' and c['layer']=='MODEL'];rev=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT.parents[1],text=True).strip()
+f=json.loads((ROOT/'data/fixtures.json').read_text())['fixtures']['finance'];cases=[c for c in load_cases() if c['agent']=='pnl' and c['layer']=='MODEL'];rev=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT.parents[2],text=True).strip()
 if args.case:
  if set(args.case)-{c['id'] for c in cases}:cli.error('Unknown P&L model case')
  cases=[c for c in cases if c['id'] in args.case]

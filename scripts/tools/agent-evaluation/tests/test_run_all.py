@@ -38,7 +38,7 @@ class RunnerTests(unittest.TestCase):
 
         with TemporaryDirectory() as directory:
             repo = Path(directory) / 'repo'
-            root = repo / 'evaluation/agents'
+            root = repo / 'scripts/tools/agent-evaluation'
             (root / 'src/ui/node_modules').mkdir(parents=True)
             (repo / 'backend').mkdir()
             (repo / 'backend/build.gradle.kts').write_text('// test fixture')
