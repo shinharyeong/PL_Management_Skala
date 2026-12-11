@@ -16,12 +16,6 @@
 계획과 어긋난 셀마다 담당자가 남긴 **소명(차이 사유)** 을 숫자와 함께 쌓습니다.<br>
 쌓인 숫자와 소명 위에서 AI Agent가 보고서를 만들고, 약속을 추적하고, 경영 판단을 돕습니다.
 
-[![서비스](https://img.shields.io/badge/서비스-p1--2.skala--ai.com-0E8448?style=for-the-badge)](https://p1-2.skala-ai.com)
-[![API 명세](https://img.shields.io/badge/API-명세-2563EB?style=for-the-badge)](docs/api/api-spec.md)
-[![인프라](https://img.shields.io/badge/인프라-EKS-FF9900?style=for-the-badge&logo=amazonaws&logoColor=white)](docs/infrastructure.md)
-
-<sub>서비스 주소는 SKALA 캠퍼스 네트워크에서만 열립니다.</sub>
-
 </div>
 
 <br>
@@ -58,70 +52,6 @@
 | **근거는 ID로** | 소명, 제출본, 검토 항목, 취합본을 ID로 연결합니다. AI가 인용한 근거 ID는 실제 조회 결과에 있는지 다시 검사합니다 |
 | **모르면 멈춤** | 모델이 없거나 검증에 실패하면 규칙 기반 문장으로 대신하고 그 사실을 표시합니다. 근거 없는 추정 문장은 내보내지 않습니다 |
 | **원본은 보존** | 제출 원본 엑셀과 이전 버전을 지우지 않습니다. 재제출은 새 버전이고, 취합본은 승인된 버전으로만 바뀝니다 |
-
-</details>
-
-## 실행 방법
-
-**준비물:** Docker Desktop(Compose v2)과 python3. 저장소를 받은 뒤 루트에서 한 줄이면 됩니다.
-
-```bash
-bash scripts/start.sh          # 설정(.env) → 빌드·실행 → 시연 데이터 적재 → 접속 주소 안내
-bash scripts/start.sh stop     # 종료. DB 볼륨과 .env는 남김
-```
-
-처음 실행하면 DB 계정·로그인 초기 비밀번호·OpenAI API 키(선택)를 묻습니다. 엔터만 누르면 기본값을 씁니다. 다시 실행하면 기존 `.env`와 DB를 그대로 쓰고, DB를 지우고 다시 넣을지 묻습니다.
-
-| 주소 | 용도 |
-|:--|:--|
-| <http://127.0.0.1:5173> | 셀장고 웹(이메일 + 로그인 초기 비밀번호, 기본 `local-pass-1234`) |
-| <http://127.0.0.1:5173/dev> | 시연 계정 고르기. 운영자 아이디 **`admin`** / 비밀번호 **`admin`** 입력 후 계정 선택 |
-| <http://127.0.0.1:5173/pl-agent/> | P&L Agent(경영진 계정) |
-
-| 시연 계정 | 역할 |
-|:--|:--|
-| `kim.plan@sk.com` | 경영기획팀 |
-| `park.media@sk.com` 등 | 조직 담당자(미디어사업부 등 10개 조직) |
-| `ceo@sk.com` | 경영진(로그인하면 P&L Agent로 이동) |
-
-**AI 기능을 쓰려면 평가자가 OpenAI API 키를 직접 넣어야 합니다.** 첫 실행 때 키를 묻는 질문에 입력하거나, 루트 `.env`의 `OPENAI_API_KEY=`에 넣고 `bash scripts/start.sh`를 다시 실행합니다. 키가 없어도 서버는 정상으로 뜨고 제출·검증·승인 같은 업무 흐름은 그대로 동작하지만, 소명 추적(결과 0건)·자연어 조회·AI 보고서 생성·도움말·P&L Agent 답변은 동작하지 않습니다.
-
-### `/dev`로 테스트하기
-
-<http://127.0.0.1:5173/dev>에서 운영자 아이디 `admin` / 비밀번호 `admin`을 넣으면 계정 목록이 열리고, 계정을 누르면 사용자 비밀번호 없이 그 계정으로 로그인됩니다. 역할별 권한은 실제와 같습니다. 시연 데이터의 2026년 11월 상태 그대로 아래 흐름을 바로 확인할 수 있습니다.
-
-| 계정 | 확인할 수 있는 것 |
-|:--|:--|
-| `kim.plan@sk.com` (경영기획팀) | 제출 요청 보내기, 검토 대기 제출 수락·승인·재제출 요청, Gap 소명 검토, 전사 손익·AI 보고서 |
-| `yoon.plat@sk.com` (플랫폼사업부, 작성 중) | 엑셀 업로드 → 자동 검증 결과 → 수정 후 제출 |
-| `kang.ent@sk.com` (엔터프라이즈사업부, 재제출 요청) | 반려 사유 확인 → 재제출(v.02) |
-| `seo.mkt@sk.com` (마케팅부문, 소명 진행중) | Gap 소명 작성·회신 |
-| `han.ai@sk.com` (AI사업부, 미제출) | 기한 알림, 처음부터 제출 |
-| `ceo@sk.com` (경영진) | P&L Agent 질의. 로컬 P&L Agent의 계정 선택 로그인은 서버가 운영자 자격을 자동으로 붙여 admin / admin 입력 없이 들어갑니다 |
-
-`/dev` 화면에서는 우클릭으로 화면 문구도 바로 고칠 수 있습니다. 화면 오른쪽 도움말에 질문하면 해당 화면으로 안내합니다.
-
-### 배치 실행 방법(시연 데이터)
-
-시연 데이터는 별도 데이터 파일 없이 Python 배치 프로그램이 합성해 실제 업무 API 흐름(업로드 → 검증 → 소명 → 제출 → 수락·승인)으로 적재합니다. `bash scripts/start.sh`가 처음 실행할 때 자동으로 돌리며, 따로 다시 돌릴 때는 아래 한 줄을 씁니다.
-
-```bash
-bash scripts/tools/demo-data/run.sh   # 로컬 DB를 비우고 다시 적재(확인을 묻고 진행, 약 2분)
-```
-
-10개 조직, 2024년 1월~2026년 11월 월별 제출과 2027 연간 계획이 들어갑니다. 구성과 시나리오 수정 방법은 [scripts/tools/demo-data/README.md](scripts/tools/demo-data/README.md)에 있습니다.
-
-<details>
-<summary><strong>그 밖의 스크립트</strong></summary>
-
-저장소 루트에서 실행합니다. 자세한 옵션은 [scripts/README.md](scripts/README.md)를 봅니다.
-
-| 스크립트 | 용도 |
-|:--|:--|
-| `bash scripts/tools/deploy.sh [커밋 해시 \| seed-demo]` | 개인 kubectl로 EKS에 직접 적용·이전 이미지로 되돌리기, 빈 운영 DB에 체험 계정 시드 |
-| `python3 scripts/tools/sync-rds-local.py [--apply]` | 운영 RDS 스냅샷을 빈 로컬 DB로 복원·대사(기본은 읽기 점검) |
-
-서비스별 개발 실행·테스트는 각 폴더 README([frontend](frontend/README.md) · [backend](backend/README.md) · [parser](parser/README.md) · [ai](ai/README.md) · [goal-agent](goal-agent/README.md))에 있습니다.
 
 </details>
 
@@ -215,6 +145,70 @@ bash scripts/tools/demo-data/run.sh   # 로컬 DB를 비우고 다시 적재(확
 | **AI** | FastAPI, LangGraph, LangChain Core, OpenAI(텍스트·비전), 임베딩 |
 | **Infra** | AWS EKS(SKALA 공유 클러스터), ECR, NGINX Ingress, GitHub Actions(self-hosted runner), Docker Compose |
 | **Ops** | Prometheus, Grafana, Spring Actuator |
+
+## 실행 방법
+
+**준비물:** Docker Desktop(Compose v2)과 python3. 저장소를 받은 뒤 루트에서 한 줄이면 됩니다.
+
+```bash
+bash scripts/start.sh          # 설정(.env) → 빌드·실행 → 시연 데이터 적재 → 접속 주소 안내
+bash scripts/start.sh stop     # 종료. DB 볼륨과 .env는 남김
+```
+
+처음 실행하면 DB 계정·로그인 초기 비밀번호·OpenAI API 키(선택)를 묻습니다. 엔터만 누르면 기본값을 씁니다. 다시 실행하면 기존 `.env`와 DB를 그대로 쓰고, DB를 지우고 다시 넣을지 묻습니다.
+
+| 주소 | 용도 |
+|:--|:--|
+| <http://127.0.0.1:5173> | 셀장고 웹(이메일 + 로그인 초기 비밀번호, 기본 `local-pass-1234`) |
+| <http://127.0.0.1:5173/dev> | 시연 계정 고르기. 운영자 아이디 **`admin`** / 비밀번호 **`admin`** 입력 후 계정 선택 |
+| <http://127.0.0.1:5173/pl-agent/> | P&L Agent(경영진 계정) |
+
+| 시연 계정 | 역할 |
+|:--|:--|
+| `kim.plan@sk.com` | 경영기획팀 |
+| `park.media@sk.com` 등 | 조직 담당자(미디어사업부 등 10개 조직) |
+| `ceo@sk.com` | 경영진(로그인하면 P&L Agent로 이동) |
+
+**AI 기능을 쓰려면 평가자가 OpenAI API 키를 직접 넣어야 합니다.** 첫 실행 때 키를 묻는 질문에 입력하거나, 루트 `.env`의 `OPENAI_API_KEY=`에 넣고 `bash scripts/start.sh`를 다시 실행합니다. 키가 없어도 서버는 정상으로 뜨고 제출·검증·승인 같은 업무 흐름은 그대로 동작하지만, 소명 추적(결과 0건)·자연어 조회·AI 보고서 생성·도움말·P&L Agent 답변은 동작하지 않습니다.
+
+### `/dev`로 테스트하기
+
+<http://127.0.0.1:5173/dev>에서 운영자 아이디 `admin` / 비밀번호 `admin`을 넣으면 계정 목록이 열리고, 계정을 누르면 사용자 비밀번호 없이 그 계정으로 로그인됩니다. 역할별 권한은 실제와 같습니다. 시연 데이터의 2026년 11월 상태 그대로 아래 흐름을 바로 확인할 수 있습니다.
+
+| 계정 | 확인할 수 있는 것 |
+|:--|:--|
+| `kim.plan@sk.com` (경영기획팀) | 제출 요청 보내기, 검토 대기 제출 수락·승인·재제출 요청, Gap 소명 검토, 전사 손익·AI 보고서 |
+| `yoon.plat@sk.com` (플랫폼사업부, 작성 중) | 엑셀 업로드 → 자동 검증 결과 → 수정 후 제출 |
+| `kang.ent@sk.com` (엔터프라이즈사업부, 재제출 요청) | 반려 사유 확인 → 재제출(v.02) |
+| `seo.mkt@sk.com` (마케팅부문, 소명 진행중) | Gap 소명 작성·회신 |
+| `han.ai@sk.com` (AI사업부, 미제출) | 기한 알림, 처음부터 제출 |
+| `ceo@sk.com` (경영진) | P&L Agent 질의. 로컬 P&L Agent의 계정 선택 로그인은 서버가 운영자 자격을 자동으로 붙여 admin / admin 입력 없이 들어갑니다 |
+
+`/dev` 화면에서는 우클릭으로 화면 문구도 바로 고칠 수 있습니다. 화면 오른쪽 도움말에 질문하면 해당 화면으로 안내합니다.
+
+### 배치 실행 방법(시연 데이터)
+
+시연 데이터는 별도 데이터 파일 없이 Python 배치 프로그램이 합성해 실제 업무 API 흐름(업로드 → 검증 → 소명 → 제출 → 수락·승인)으로 적재합니다. `bash scripts/start.sh`가 처음 실행할 때 자동으로 돌리며, 따로 다시 돌릴 때는 아래 한 줄을 씁니다.
+
+```bash
+bash scripts/tools/demo-data/run.sh   # 로컬 DB를 비우고 다시 적재(확인을 묻고 진행, 약 2분)
+```
+
+10개 조직, 2024년 1월~2026년 11월 월별 제출과 2027 연간 계획이 들어갑니다. 구성과 시나리오 수정 방법은 [scripts/tools/demo-data/README.md](scripts/tools/demo-data/README.md)에 있습니다.
+
+<details>
+<summary><strong>그 밖의 스크립트</strong></summary>
+
+저장소 루트에서 실행합니다. 자세한 옵션은 [scripts/README.md](scripts/README.md)를 봅니다.
+
+| 스크립트 | 용도 |
+|:--|:--|
+| `bash scripts/tools/deploy.sh [커밋 해시 \| seed-demo]` | 개인 kubectl로 EKS에 직접 적용·이전 이미지로 되돌리기, 빈 운영 DB에 체험 계정 시드 |
+| `python3 scripts/tools/sync-rds-local.py [--apply]` | 운영 RDS 스냅샷을 빈 로컬 DB로 복원·대사(기본은 읽기 점검) |
+
+서비스별 개발 실행·테스트는 각 폴더 README([frontend](frontend/README.md) · [backend](backend/README.md) · [parser](parser/README.md) · [ai](ai/README.md) · [goal-agent](goal-agent/README.md))에 있습니다.
+
+</details>
 
 ## 기술 문서
 
