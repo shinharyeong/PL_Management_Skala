@@ -18,7 +18,6 @@
 
 [![서비스](https://img.shields.io/badge/서비스-p1--2.skala--ai.com-0E8448?style=for-the-badge)](https://p1-2.skala-ai.com)
 [![API 명세](https://img.shields.io/badge/API-명세-2563EB?style=for-the-badge)](docs/api/api-spec.md)
-[![PRD](https://img.shields.io/badge/요구사항-PRD-4B5563?style=for-the-badge)](docs/경영팀을부탁해_PRD_ver1.xlsx)
 [![인프라](https://img.shields.io/badge/인프라-EKS-FF9900?style=for-the-badge&logo=amazonaws&logoColor=white)](docs/infrastructure.md)
 
 <sub>서비스 주소는 SKALA 캠퍼스 네트워크에서만 열립니다.</sub>
@@ -66,8 +65,6 @@
 
 **준비물:** Docker Desktop(Compose v2)과 python3. 저장소를 받은 뒤 루트에서 한 줄이면 됩니다.
 
-> 압축 파일로 받았다면 Finder에서 더블클릭하거나 `ditto -x -k <파일>.zip <폴더>`로 풉니다. macOS 기본 `unzip`은 한글 파일명(`docs/경영팀을부탁해_PRD_ver1.xlsx`)에서 `write error`로 실패합니다.
-
 ```bash
 bash scripts/start.sh          # 설정(.env) → 빌드·실행 → 시연 데이터 적재 → 접속 주소 안내
 bash scripts/start.sh stop     # 종료. DB 볼륨과 .env는 남김
@@ -88,6 +85,21 @@ bash scripts/start.sh stop     # 종료. DB 볼륨과 .env는 남김
 | `ceo@sk.com` | 경영진(로그인하면 P&L Agent로 이동) |
 
 **AI 기능을 쓰려면 평가자가 OpenAI API 키를 직접 넣어야 합니다.** 첫 실행 때 키를 묻는 질문에 입력하거나, 루트 `.env`의 `OPENAI_API_KEY=`에 넣고 `bash scripts/start.sh`를 다시 실행합니다. 키가 없으면 AI 보고서·도움말·P&L Agent 답변만 꺼지고 제출·검증·승인 같은 업무 흐름은 그대로 동작합니다.
+
+### `/dev`로 테스트하기
+
+<http://127.0.0.1:5173/dev>에서 운영자 아이디 `admin` / 비밀번호 `admin`을 넣으면 계정 목록이 열리고, 계정을 누르면 사용자 비밀번호 없이 그 계정으로 로그인됩니다. 역할별 권한은 실제와 같습니다. 시연 데이터의 2026년 11월 상태 그대로 아래 흐름을 바로 확인할 수 있습니다.
+
+| 계정 | 확인할 수 있는 것 |
+|:--|:--|
+| `kim.plan@sk.com` (경영기획팀) | 제출 요청 보내기, 검토 대기 제출 수락·승인·재제출 요청, Gap 소명 검토, 전사 손익·AI 보고서 |
+| `yoon.plat@sk.com` (플랫폼사업부, 작성 중) | 엑셀 업로드 → 자동 검증 결과 → 수정 후 제출 |
+| `kang.ent@sk.com` (엔터프라이즈사업부, 재제출 요청) | 반려 사유 확인 → 재제출(v.02) |
+| `seo.mkt@sk.com` (마케팅부문, 소명 진행중) | Gap 소명 작성·회신 |
+| `han.ai@sk.com` (AI사업부, 미제출) | 기한 알림, 처음부터 제출 |
+| `ceo@sk.com` (경영진) | P&L Agent 질의 |
+
+`/dev` 화면에서는 우클릭으로 화면 문구도 바로 고칠 수 있습니다. 화면 오른쪽 도움말에 질문하면 해당 화면으로 안내합니다.
 
 ### 배치 실행 방법(시연 데이터)
 
@@ -191,7 +203,7 @@ bash scripts/tools/demo-data/run.sh   # 로컬 DB를 비우고 다시 적재(확
 | [`evaluation/`](evaluation/README.md) | Agent 160개 평가 사례·합성 자료·실행 코드·결과. `run.py`로 실행·재채점 | Python, Node.js, Java |
 | [`k8s/`](k8s/) | EKS 배포 매니페스트(kustomize), 모니터링 | Kubernetes, Prometheus, Grafana |
 | [`scripts/`](scripts/README.md) | `start.sh` 하나로 로컬 실행·시연 데이터 적재, `tools/`에 배포·데이터 도구 | Bash, Python |
-| [`docs/`](docs/) | PRD, API 명세·OpenAPI, ERD, 인프라 문서 | Markdown, OpenAPI, DBML |
+| [`docs/`](docs/) | API 명세·OpenAPI, ERD, 인프라 문서 | Markdown, OpenAPI, DBML |
 | [`.github/`](.github/) | CI·배포 워크플로와 이슈·PR 템플릿 | GitHub Actions |
 
 ## 기술 스택
@@ -314,7 +326,7 @@ flowchart LR
 
 ## 문서
 
-- [문서 목록](docs/README.md) — PRD·인프라·ERD·API 명세
+- [문서 목록](docs/README.md) — 인프라·ERD·API 명세
 - [AI 평가 결과·실행 코드](evaluation/README.md) — 4개 에이전트의 평가 결과와 재실행 코드
 - [협업 규칙](CONTRIBUTING.md) — 브랜치 전략, 커밋·이슈·PR 규칙. 입력 데이터, 실행 결과, `.env` 등 비밀 정보는 커밋하지 않습니다.
 

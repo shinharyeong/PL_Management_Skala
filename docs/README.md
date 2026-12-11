@@ -1,8 +1,5 @@
 # docs
 
-요구사항은 PRD를 기준으로 합니다.
-
-- [PRD](경영팀을부탁해_PRD_ver1.xlsx) — 기능·비기능 요구사항, 용어, 범위 (기준 문서)
 - [인프라 구성](infrastructure.md) — SKALA 플랫폼 EKS 공유 클러스터(`skala-pg`) 기준 요청 경로·워크로드·RDS·ECR·GitHub Actions 배포·runner·모니터링·S3 파일 저장
 - [인프라 구성도](architecture.png)
 - [물리 ERD 원본(DBML)](erd/physical-erd.dbml) — [dbdiagram.io](https://dbdiagram.io) 편집창에서 확인·수정할 수 있음. 실제 환경 적용 여부는 Flyway 이력으로 확인

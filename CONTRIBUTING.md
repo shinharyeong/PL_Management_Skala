@@ -22,7 +22,7 @@ root/
 │   └── results/   # 관측·점수·집계 정보
 ├── k8s/           # 배포·모니터링 매니페스트
 ├── scripts/       # 로컬 실행·배포·데이터 도구
-├── docs/          # PRD·API·ERD·인프라 문서
+├── docs/          # API·ERD·인프라 문서
 ├── .github/       # CI·배포 워크플로, 이슈·PR 템플릿
 ├── compose.yaml   # 로컬 서비스 구성
 ├── .gitignore     # 추적 제외 규칙
