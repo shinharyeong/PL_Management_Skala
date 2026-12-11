@@ -119,7 +119,6 @@ bash scripts/tools/demo-data/run.sh   # 로컬 DB를 비우고 다시 적재(확
 | 스크립트 | 용도 |
 |:--|:--|
 | `bash scripts/tools/deploy.sh [커밋 해시 \| seed-demo]` | 개인 kubectl로 EKS에 직접 적용·이전 이미지로 되돌리기, 빈 운영 DB에 체험 계정 시드 |
-| `python3 scripts/tools/scenario-data/<스크립트>.py [--apply]` | 합성 시나리오·보고서 틀 추가 적재와 출처·합계 검증(`--apply`일 때만 쓰기) |
 | `python3 scripts/tools/sync-rds-local.py [--apply]` | 운영 RDS 스냅샷을 빈 로컬 DB로 복원·대사(기본은 읽기 점검) |
 
 서비스별 개발 실행·테스트는 각 폴더 README([frontend](frontend/README.md) · [backend](backend/README.md) · [parser](parser/README.md) · [ai](ai/README.md) · [goal-agent](goal-agent/README.md))에 있습니다.

@@ -16,7 +16,7 @@ def load_sync() -> ModuleType:
     Raises: ImportError: 스크립트·의존성 로딩 실패.
     Side Effects: 소스 읽기와 메모리 모듈 생성만 수행한다.
     """
-    spec = importlib.util.spec_from_file_location('sync_rds_local', Path(__file__).with_name('sync-rds-local.py'))
+    spec = importlib.util.spec_from_file_location('sync_rds_local', Path(__file__).resolve().parents[1] / 'tools' / 'sync-rds-local.py')
     if spec is None or spec.loader is None:
         raise ImportError('SYNC_MODULE_NOT_FOUND')
     module = importlib.util.module_from_spec(spec)
@@ -24,9 +24,11 @@ def load_sync() -> ModuleType:
     return module
 
 
-SYNC = load_sync()
+DEPS = all(importlib.util.find_spec(name) for name in ("dotenv", "psycopg"))
+SYNC = load_sync() if DEPS else None
 
 
+@unittest.skipUnless(DEPS, "python-dotenv·psycopg가 필요함")
 class LocalSyncTests(unittest.TestCase):
     """비밀값·실제 연결·임시 파일 없이 변경 경계와 의미 보존을 검사한다."""
 
