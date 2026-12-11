@@ -265,6 +265,7 @@ bash scripts/start.sh stop              # 종료. DB 볼륨은 보존
 ## 문서
 
 - [문서 목록](docs/README.md) — PRD·인프라·ERD·API 명세
+- [테스트 결과](docs/test-results.md) — 사용한 데이터와 정확도(AI Agent 골든셋 87.0%, 엑셀 파서 금액 셀 4,657,338개 전부 일치)
 - [협업 규칙](CONTRIBUTING.md) — 브랜치 전략, 커밋·이슈·PR 규칙. 입력 데이터, 실행 결과, `.env` 등 비밀 정보는 커밋하지 않습니다.
 
 ## 용어 사전

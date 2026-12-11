@@ -52,6 +52,6 @@ Astra 호출의 기본 추론 수준은 `low`입니다. 소명 문장 유사도 
 
 ## 검증
 
-AI Agent 골든셋(사례·평가 기준·관측 점수)은 [docs/test-results/ai-agent-golden-set.md](../docs/test-results/ai-agent-golden-set.md)에 있습니다. 보고서 PDF 구조 추출·채우기 정확도는 [docs/test-results/ai-report-pdf-extraction.md](../docs/test-results/ai-report-pdf-extraction.md)에 있습니다. 골든셋 데이터는 `tests/golden/`입니다.
+AI Agent 골든셋 점수와 보고서 PDF 구조 읽기 정확도는 [테스트 결과](../docs/test-results.md)에 있습니다. 골든셋 데이터는 `tests/golden/`입니다.
 
 외부 패키지·실제 DB·모델 호출 없이 회귀 검증하려면 저장소 루트에서 `python3 -B ai/tests/test_stateless_runtime.py`를 실행합니다. 전체 pytest는 외부 패키지와 PostgreSQL이 필요하며 기존 fixture가 임시 서버·파일을 만들 수 있으므로 생성이 승인된 환경에서만 실행합니다.
