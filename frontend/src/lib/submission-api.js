@@ -33,20 +33,3 @@ export function normalizeOrgReviewPage(page) {
   }
   return { ...page, items }
 }
-
-/** 페이지 구분 없는 진단 DTO의 위치와 수정 안내를 보존한다.
- * Args: page 진단 DTO. Returns: 표시용 진단 목록. Raises: 없음. Side Effects: 없음.
- */
-export function normalizeDiagnostics(page) {
-  return { ...page, items: (page.items || []).map(row => ({ ...row, code: row.rule, message: row.rule, action: row.guide, guide: row.guide, severity: 'ERROR' })), nextCursor: null }
-}
-
-/** 요청 상세에서 자기 조직의 기본 업로드 가능 상태를 표시한다.
- * Args: detail 요청 상세 DTO, actor 인증 사용자.
- * Returns: 표시용 요청과 접수 상태. Raises: 없음. Side Effects: 없음.
- * 최종 권한·동시 제출·파일 검증은 서버가 다시 판정한다.
- */
-export function normalizeUploadRequest(detail, actor) {
-  const target = detail.targets?.find(row => String(row.organization.id) === String(actor.organization?.id))
-  return { ...detail.request, targets: detail.targets, myWorkflow: { canUpload: detail.request?.status === 'OPEN' && target?.selected === true && target.latestSubmission?.status !== 'PENDING', latestStatus: target?.latestSubmission?.status, latestSubmittedSubmissionId: target?.latestSubmission?.id, blockingCode: detail.request?.status !== 'OPEN' ? 'REQUEST_CLOSED' : null } }
-}

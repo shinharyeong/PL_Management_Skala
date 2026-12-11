@@ -1,5 +1,5 @@
-# 로컬 개발 환경(dev). 클러스터(k8s/)는 시연·운영(prod)만 쓴다(docs/infrastructure.md, docs/development/local-environment.md).
-# 시작: bash scripts/dev-up.sh  /  종료: bash scripts/dev-down.sh(DB 볼륨은 남김)
+# 로컬 개발 환경(dev). 클러스터(k8s/)는 시연·운영(prod)만 쓴다(docs/infrastructure.md).
+# 시작: bash scripts/start.sh  /  종료: bash scripts/start.sh stop(DB 볼륨은 남김)
 name: skala-local
 
 services:
@@ -69,7 +69,7 @@ services:
       # Agent·보고서 조회는 같은 PostgreSQL의 report 스키마를 사용한다. OpenAI 키는 .env에서 읽는다.
       AI_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.2-astra}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.2-sol}
       AI_VLM_MODEL: ${AI_VLM_MODEL:-}
       AI_BACKEND_URL: http://backend:8080
       REPORT_AI_TOKEN: ${REPORT_AI_TOKEN:-}
@@ -97,8 +97,10 @@ services:
       GOAL_COOKIE_PATH: /pl-agent
       GOAL_DEV_LOGIN: "true"          # 로컬은 개발 계정 선택도 허용
       GOAL_ENV_FILE: /nonexistent
+      GOAL_MODEL_TIMEOUT_SECONDS: ${GOAL_MODEL_TIMEOUT_SECONDS:-65}
+      GOAL_DAILY_CALL_LIMIT: ${GOAL_DAILY_CALL_LIMIT:-30}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.2-astra}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.2-sol}
     ports:
       - "127.0.0.1:18700:18700"
     depends_on:

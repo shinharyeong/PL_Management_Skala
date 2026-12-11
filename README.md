@@ -91,7 +91,7 @@
 | | 엑셀 업로드·검증 결과 확인 | `#/org-upload` | `POST /api/v1/submission-requests/{id}/submissions`, `GET /api/v1/submissions/{id}/diagnostics` |
 | | 소명 작성·첨부·최종 제출 | `#/org-explanation` | `PUT /api/v1/review-items/{id}/answer`, `POST /api/v1/submissions/{id}/submit` |
 | | 제출 이력 | `#/org-history` | `GET /api/v1/submissions` |
-| **경영진** | 손익·조직 비교·수락 소명 조회 | `/pl-agent/` | 조회 전용 API만 허용. 승인·발송·수정은 403 ([설계](docs/development/executive-pl-agent.md)) |
+| **경영진** | 손익·조직 비교·수락 소명 조회 | `/pl-agent/` | 조회 전용 API만 허용. 승인·발송·수정은 403 |
 
 </details>
 
@@ -152,12 +152,12 @@
 |:--|:--|:--|
 | [`frontend/`](frontend/) | 셀장고 웹 앱(경영기획팀·조직 담당자 화면, 소개 화면) | Vue 3, Vite, PrimeVue, Pinia |
 | [`backend/`](backend/) | 업무 API: 인증·요청·제출·Gap·소명·승인·취합본·홈·보고서·인사이트 | Spring Boot 3.4, Java 21, Flyway |
-| [`parser/`](parser/) | 경영기획 엑셀(.xlsx·.xlsb) 파싱·검증. backend가 자식 프로세스로 실행 | Python 3.11 표준 라이브러리 |
+| [`parser/`](parser/) | 경영기획 엑셀(.xlsx·.xlsb) 파싱·검증. backend가 자식 프로세스로 실행 | Python 3.11+ 표준 라이브러리 |
 | [`ai/`](ai/) | 보고서·자연어 조회·소명 추적·도움말 AI 서버(backend만 호출) | FastAPI, LangGraph, OpenAI |
 | [`goal-agent/`](goal-agent/) | P&L Agent(경영진·기획팀용 손익 관제와 대화) | FastAPI, LangGraph, Python 3.12 |
 | [`k8s/`](k8s/) | EKS 배포 매니페스트(kustomize), 모니터링 | Kubernetes, Prometheus, Grafana |
-| [`scripts/`](scripts/) | 로컬 실행·smoke·시연 데이터 적재·검증 | Bash, Python |
-| [`docs/`](docs/) | PRD, API 명세, ERD, 인프라, 개발 문서 | |
+| [`scripts/`](scripts/) | `start.sh` 하나로 로컬 실행·시연 데이터 적재, `tools/`에 배포·데이터 도구 | Bash, Python |
+| [`docs/`](docs/) | PRD, API 명세·OpenAPI, ERD, 인프라. 서비스별 실행·구조는 각 폴더 README | |
 
 ## 기술 스택
 
@@ -194,7 +194,7 @@ flowchart LR
 ```
 
 - 브라우저는 frontend와 backend(`/api`), P&L Agent(`/pl-agent/`)만 부릅니다. ai 서버는 클러스터 안에서 backend만 호출합니다(NetworkPolicy, 내부 토큰).
-- 엑셀 파싱은 backend Pod 안에서 parser를 자식 프로세스로 실행합니다. 업로드 원본은 PVC에 보관합니다.
+- 엑셀 파싱은 backend Pod 안에서 parser를 자식 프로세스로 실행합니다. 업로드 원본·첨부·제출 양식 등 파일은 S3 팀 버킷에 보관합니다(로컬 개발은 디스크).
 - 상세: [인프라 구성](docs/infrastructure.md) · [ERD(DBML)](docs/erd/physical-erd.dbml) · [API 명세](docs/api/api-spec.md) · [OpenAPI](docs/api/openapi.yaml)
 
 </details>
@@ -215,7 +215,7 @@ flowchart LR
 ```
 
 - AWS 인증은 GitHub OIDC이고 캠퍼스 네트워크에서만 허용돼서, 배포는 캠퍼스 PC의 self-hosted runner에서 돕니다. 배포 시 runner PC가 켜져 있어야 합니다.
-- 공용 반영 확인 절차: [배포 확인](docs/development/production-release.md) · 수동 배포·되돌리기·처음 한 번 만드는 리소스: [인프라 구성](docs/infrastructure.md)
+- 수동 배포·되돌리기·처음 한 번 만드는 리소스: [인프라 구성](docs/infrastructure.md)
 - 모니터링: <https://p1-2.skala-ai.com/grafana/> (로그인 필요)
 
 </details>
@@ -243,13 +243,14 @@ flowchart LR
 
 ## 로컬 실행
 
-Docker Desktop과 저장소 루트의 로컬 `.env`를 준비한 뒤 실행합니다. 필수 변수·포트·DB 볼륨은 [로컬 실행 환경](docs/development/local-environment.md)을 따릅니다.
+Docker Desktop과 python3만 있으면 됩니다. 저장소를 받은 뒤 아래 한 줄이면 계정·비밀번호 설정(엔터는 기본값) → 빌드·실행 → 시연 데이터 적재까지 끝나고 접속 주소를 알려 줍니다.
 
 ```bash
-bash scripts/dev-up.sh            # http://127.0.0.1:5173 (P&L Agent: /pl-agent/)
-python3 -B scripts/smoke-local.py # 합성 정상·손상 초안으로 연결 확인
-bash scripts/dev-down.sh          # DB 볼륨은 보존
+bash scripts/start.sh                   # http://127.0.0.1:5173 (P&L Agent: /pl-agent/)
+bash scripts/start.sh stop              # 종료. DB 볼륨은 보존
 ```
+
+다시 실행하면 기존 `.env`와 DB를 그대로 쓰고, DB를 지우고 다시 넣을지 묻습니다. 다른 도구(배포·데이터 스크립트)는 [`scripts/tools/`](scripts/tools/)에 있습니다.
 
 | 시연 계정 | 역할 |
 |:--|:--|
@@ -257,15 +258,52 @@ bash scripts/dev-down.sh          # DB 볼륨은 보존
 | `choi.infra@sk.com` | 조직 담당자 |
 | `ceo@sk.com` | 경영진(로그인하면 P&L Agent로 이동) |
 
-로컬 비밀번호는 `APP_AUTH_INITIAL_PASSWORD`(기본 `local-pass-1234`)입니다. `/dev`로 접속하면 비밀번호 없이 시연 계정을 골라 로그인할 수 있습니다.
+로컬 비밀번호는 `start.sh`에서 정한 로그인 초기 비밀번호(기본 `local-pass-1234`)입니다. `/dev`로 접속하면 비밀번호 없이 시연 계정을 골라 로그인할 수 있습니다.
+
+</details>
+
+## Agent 성능평가
+
+헬퍼·소명 추적·보고서·P&L 에이전트에 합성 시나리오 **160개**를 적용했습니다. 모델 응답뿐 아니라 화면 연결, 금액·기간·조직·출처와 코드·통합 동작을 함께 확인했습니다.
+
+| 지표 | 결과 | 의미 |
+|:--|:--:|:--|
+| **전체 평가 통과** | **149/160 (93.1%)** | 사례별 필수 체크를 모두 충족한 비율 |
+| 헬퍼 | **39/40 (97.5%)** | 질문 해석, 기능 안내, 조회 조건·화면 연결 검증 |
+| 소명 추적 | **39/40 (97.5%)** | 소명 관계 판단, 대상 월·확정 여부·추적 상태 검증 |
+| 보고서 | **37/40 (92.5%)** | 편집·조회 해석, SQL 제한, 원천 연결·내보내기 검증 |
+| P&L | **34/40 (85.0%)** | 손익 질문의 금액·비교 기간·조직·소명 출처 검증 |
+| 미실행·수집 오류 | **0건** | 160개 모두 관측을 확보하고 판정 완료 |
+| 보완 후 재검증 | **8/11 통과** | 미충족 11개를 같은 정답으로 재실행한 별도 결과 |
+
+> 금액만 맞아도 기간·조직·출처 등 필수 조건이 다르면 실패로 셉니다. 전체 149/160은 보완 전 결과이며, 보완 후 11개 재검증과 합산하지 않습니다.
+
+<details>
+<summary><strong>데이터 구성과 평가 방법 보기</strong></summary>
+
+- 평가일: 2026년 12월 11일
+- 모델: `gpt-6.2-sol`, reasoning `low`
+- 데이터: 합성 조직·계획·실적·소명·버전 자료와 합성 PDF. 에이전트별 40개, 사례별 1회 실행
+- 실행: 실제 모델 호출, Vue 메모리 렌더러, FastAPI·LangGraph, Spring·MockMvc, 평가 전용 PostgreSQL과 XLSX 생성·읽기
+
+| 검증 범위 | 통과 | 확인 대상 |
+|:--|--:|:--|
+| 실제 LLM 평가 | 91/96 | 질문·편집 의도, 소명 해석, 근거 기반 답변 |
+| 코드 계약 | 28/32 | 파싱, 금액, SQL 가드, 출처 검증 |
+| 통합 흐름 | 30/32 | 컴포넌트·서비스·DB·파일 생성 연결 |
+
+보완 후 남은 3개는 저장된 소명 선택 정책, 엑셀 좌표 기준, 미래 월 상태 정의의 차이입니다. 통과로 바꾸지 않고 기준 불일치로 남겼습니다.
+
+정답은 팀 검토 전 제안이며, 통과율은 필수 체크 충족 비율입니다. 공식 업무 정확도·환각률이나 실제 브라우저·배포 환경의 성공률을 뜻하지 않습니다. PDF 사례에는 규칙 기반 추출이 포함되므로 이 결과를 비전 모델 정확도로 해석하지 않습니다.
+
+[상세 결과](evaluation/agents/results/README.md) / [실행 방법·코드](evaluation/agents/README.md)
 
 </details>
 
 ## 문서
 
-- [문서 목록](docs/README.md) — PRD·인프라·ERD·API 명세·개발 문서
-- [경영진 역할과 P&L Agent](docs/development/executive-pl-agent.md) · [소명 인사이트 파이프라인](docs/development/insight-pipeline.md) · [플랫폼 도움말](docs/development/platform-helper.md)
-- [AI Agent 통합 골든셋과 평가 기준](docs/development/ai-agent-golden-set.md)
+- [문서 목록](docs/README.md) — PRD·인프라·ERD·API 명세
+- [AI 평가 결과·실행 코드](evaluation/agents/README.md) — 4개 에이전트의 평가 결과와 재실행 코드
 - [협업 규칙](CONTRIBUTING.md) — 브랜치 전략, 커밋·이슈·PR 규칙. 입력 데이터, 실행 결과, `.env` 등 비밀 정보는 커밋하지 않습니다.
 
 ## 용어 사전
@@ -282,7 +320,6 @@ bash scripts/dev-down.sh          # DB 볼륨은 보존
 | **제출본 · 버전** | 조직이 올린 엑셀 한 건. 재제출하면 새 버전이 생기고 이전 버전은 보존됩니다 |
 | **취합본(master)** | 승인된 조직 제출본을 모아 발행한 전사 기준 데이터. 손익 현황·보고서·인사이트가 이 값을 씁니다 |
 | **확정본** | 특정 월의 발행된 취합본. AI Agent는 고정한 확정본 기준으로만 계산합니다 |
-| **Contingency** | 연간 계획 확정 때 전사 단위로 따로 입력하는 예비 금액. 월별로 나누거나 자동 차감하지 않습니다 |
 
 </details>
 

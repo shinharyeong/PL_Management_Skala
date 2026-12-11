@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { monthlyPeriodOptions, pickMonthlyRequest, samePeriod } from './monthly-period.js'
+import { pickMonthlyRequest, samePeriod } from './monthly-period.js'
 
 const rows = [{ id: 'oct', year: 2026, month: 10 }, { id: 'nov', year: 2026, month: 11 }]
 
@@ -24,14 +24,6 @@ test('고른 기간을 우선하고, 그 기간에 요청이 없으면 null', ()
 
 test('미래 요청만 있으면 고르지 않는다', () => {
   assert.equal(pickMonthlyRequest([{ id: 'jan', year: 2027, month: 1 }], null, { year: 2026, month: 12 }), null)
-})
-
-test('기간 선택지는 요청한 달과 이번 달을 최신 순으로 보여 준다', () => {
-  assert.deepEqual(monthlyPeriodOptions(rows, { year: 2026, month: 12 }), [
-    { year: 2026, month: 12, requested: false },
-    { year: 2026, month: 11, requested: true },
-    { year: 2026, month: 10, requested: true },
-  ])
 })
 
 test('samePeriod는 연·월이 같을 때만 참', () => {

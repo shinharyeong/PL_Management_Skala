@@ -2,10 +2,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from './live-store.js'
-import { applyChanges, archiveQuery, asksHow, conditionText, contextFor, DESTINATIONS, followUpFrom, hitPath, hitRound, hitTarget, isLeadingFollowUp, matchDestination, matchPage, needsInterpretation, parseExplanationQuery, looksLikeExplanationSearch, statusKind } from './helper-guide.js'
+import { applyChanges, archiveQuery, asksHow, conditionText, contextFor, DESTINATIONS, followUpFrom, hitPath, hitRound, hitTarget, isLeadingFollowUp, matchDestination, matchPage, needsInterpretation, parseExplanationQuery, looksLikeExplanationSearch, resolveHelperNavigation, statusKind } from './helper-guide.js'
 import { requestHelperTarget } from './helper-target.js'
 import { helperScreenContext } from './helper-context.js'
-import { helperActions, helperFrequentQuestions, helperScope, helperScopeKey, helperScopeLabel, helperIntent, helperReadBase, helperQuestionScope, helperExplanationScope, helperErrorMessage } from './helper-assistance.js'
+import { helperActions, helperFrequentQuestions, helperScope, helperScopeKey, helperScopeLabel, helperIntent, helperReadBase, helperQuestionScope, helperExplanationScope, helperErrorMessage, unresolvedHelperOrganization } from './helper-assistance.js'
 import { readHelperPnl, readHelperProgress } from './helper-data.js'
 import './helper.css'
 import './helper-theme.css'
@@ -26,6 +26,8 @@ const frequentQuestions = computed(() => {
 const suggestionsOpen = ref(true)
 const busyVisible = ref(false), lastRead = ref(null), contextChanged = ref(false)
 let activeTurn = null, scopeRevision = 0
+// 한 번의 질문(turn)이 보내는 모든 읽기 요청의 수명. 계정·화면 기준이 바뀌면 진행 중인 요청과 그 뒤에 이어질 요청을 함께 취소한다.
+let turnRequests = null
 watch(busy, (value, previous, onCleanup) => {
   busyVisible.value = false
   if (!value) return
@@ -35,14 +37,15 @@ watch(busy, (value, previous, onCleanup) => {
 // 직전 소명 검색 조건 한 건(세션 메모리). 새 검색이나 사용자 변경(로그아웃)에서 바뀌거나 지워진다. 확정되지 않은 조건은 채우지 않는다.
 const memory = ref(null)
 let nextId = 1, generation = 0
-watch(() => store.actor?.id, () => { generation++; memory.value = null; lastRead.value = null; log.value = []; suggestionsOpen.value = true })
+watch(() => store.actor?.id, () => { turnRequests?.abort(); generation++; memory.value = null; lastRead.value = null; log.value = []; suggestionsOpen.value = true })
 watch(scopeKey, (next, previous) => {
   if (next === previous) return
+  turnRequests?.abort()
   scopeRevision++
   memory.value = null; lastRead.value = null
   contextChanged.value = log.value.length > 0
 }, { flush: 'sync' })
-onBeforeUnmount(() => { generation++; document.removeEventListener('keydown', onEscape) })
+onBeforeUnmount(() => { turnRequests?.abort(); generation++; document.removeEventListener('keydown', onEscape) })
 // 헬퍼가 열려 있는 동안은 포커스가 본문에 있어도 Esc로 닫는다.
 function onEscape(event) { if (event.key === 'Escape' && open.value) hide() }
 onMounted(() => document.addEventListener('keydown', onEscape))
@@ -52,6 +55,13 @@ onMounted(() => document.addEventListener('keydown', onEscape))
  * Args: 없음. Returns: 현재 요청이면 true. Raises: 없음. Side Effects: 없음. */
 function turnCurrent() {
   return !activeTurn || (activeTurn.revision === scopeRevision && activeTurn.key === scopeKey.value && activeTurn.actor === store.actor?.id)
+}
+
+/** 이번 질문의 수명에 묶인 읽기 요청을 보낸다. 계정·화면 기준이 바뀌어 수명이 끝나면 요청이 취소된다.
+ * 늦게 온 응답을 화면에서 버리는 것만으로는 그 응답이 시작하는 후속 조회를 막지 못하므로 요청 자체를 질문 수명에 묶는다.
+ * Args: path·options store.api와 같음. Returns: 응답 Promise. Raises: 취소되면 AbortError. Side Effects: 읽기 요청. */
+function turnApi(path, options = {}) {
+  return store.api(path, turnRequests ? { ...options, signal: turnRequests.signal } : options)
 }
 
 /** 대화 한 줄을 추가하고 새 답변의 시작 부분을 보여 준다. 기준 변경 뒤 늦은 응답은 버린다.
@@ -146,12 +156,13 @@ async function go(dest) {
 
 const destById = id => DESTINATIONS.find(dest => dest.id === id)
 function destinationReply(dest) {
+  if (dest.how?.guideOnly) return procedureReply(dest)
   const pageTitle = contextFor(dest.page).title
   push({ kind: 'place', path: pageTitle === dest.place || !dest.place ? pageTitle : `${pageTitle} › ${dest.place}`, label: `${dest.place} 위치로 이동`, dest, note: dest.note || '' })
 }
 /** 등록된 절차 설명(짧은 문장들)과 바로가기. 바로가기는 화면 이동·펼치기·포커스까지만 한다. */
 function procedureReply(dest) {
-  const buttons = [dest, ...(dest.how.also || []).map(destById).filter(Boolean)].map(item => ({ label: `${item.place} 위치로 이동`, dest: item }))
+  const buttons = [...(dest.how.guideOnly ? [] : [dest]), ...(dest.how.also || []).map(destById).filter(Boolean)].map(item => ({ label: `${item.place} 위치로 이동`, dest: item }))
   push({ kind: 'procedure', title: contextFor(dest.page).title === dest.place ? dest.place : `${contextFor(dest.page).title} › ${dest.place}`, steps: dest.how.steps, buttons, note: dest.note || '' })
 }
 /** 수치 질문은 기존 API로 읽고 반영 판정은 근거 화면에 연결한다.
@@ -172,10 +183,17 @@ async function statusReply(kind, text = '영업이익 알려줘') {
 /** 질문 조건을 고정해 기존 조회 API의 결과를 업무 카드로 추가한다.
  * Args: kind pnl/progress, text 원문, base 직전 또는 현재 화면 기준.
  * Returns: Promise<void>. Raises: API 오류. Side Effects: GET 호출·대화와 직전 조회 갱신. */
-async function readData(kind, text, base = null) {
+async function readData(kind, text, base = null, period = null, chosenOrganization = null) {
   const orgs = await organizations()
   base = base || helperReadBase(text, scope.value, lastRead.value?.scope, orgs)
-  const selected = helperQuestionScope(text, base, orgs)
+  if (!chosenOrganization && unresolvedHelperOrganization(text, orgs)) {
+    return push({ kind: 'readchoice', text: '조직명을 찾지 못했습니다. 확인할 조직을 선택해 주세요.', orgs, queryKind: kind, question: text, queryScope: base })
+  }
+  // 조회 API는 한 번에 한 기간만 읽는다. 질문에 기간이 둘 이상이면 한쪽만 답하지 않고 기간을 고르게 한다.
+  const asked = period ? [] : parseExplanationQuery(text, orgs).periods
+  if (asked.length > 1) return push({ kind: 'periodchoice', text: '한 번에 한 기간만 조회할 수 있어요. 먼저 볼 기간을 골라 주세요.', periods: asked, queryKind: kind, question: text, queryScope: base, chosenOrganization })
+  const selected = helperQuestionScope(text, base, orgs, period)
+  if (chosenOrganization) Object.assign(selected, { organizationId: chosenOrganization.id, organizationName: chosenOrganization.name })
   if (!turnCurrent()) return
   if (base.loading) return push({ kind: 'text', text: '화면의 기준 자료를 불러온 뒤 다시 선택해 주세요.' })
   if (!selected.year || (!(kind === 'progress' && selected.requestType === 'ANNUAL_PLAN') && !selected.month)) {
@@ -187,8 +205,8 @@ async function readData(kind, text, base = null) {
   }
   if (activeTurn) activeTurn.readScope = { ...selected }
   const result = kind === 'progress'
-    ? await readHelperProgress(store.api.bind(store), selected, { pendingOnly: !/진행|현황|상태/.test(text) || /미제출|안\s*(냈|낸|내)/.test(text) })
-    : await readHelperPnl(store.api.bind(store), selected)
+    ? await readHelperProgress(turnApi, selected, { pendingOnly: !/진행|현황|상태/.test(text) || /미제출|안\s*(냈|낸|내)/.test(text) })
+    : await readHelperPnl(turnApi, selected)
   if (!turnCurrent()) return
   const resolved = { ...selected, ...result.resolvedScope }
   memory.value = null
@@ -230,7 +248,7 @@ async function searchExplanations({ orgId, year, month, keywords }) {
   if (year) params.set('year', String(year))
   if (month) params.set('month', String(month))
   if (keywords.length) params.set('q', keywords.join(' '))
-  return store.api(`/api/v1/archive/explanations?${params}`)
+  return turnApi(`/api/v1/archive/explanations?${params}`)
 }
 function hitDestination(hit) {
   return { page: 'organizations', id: 'archive-explanation', query: archiveQuery(hit), params: { ...archiveQuery(hit) }, target: { attr: 'archive-explanation' } }
@@ -238,19 +256,25 @@ function hitDestination(hit) {
 const searchTargets = orgs => (orgs.length ? orgs.slice(0, 3) : [null])
 async function searchAll(parsed, keywords = parsed.keywords) {
   const results = await Promise.all(searchTargets(parsed.orgs).map(org => searchExplanations({ orgId: org?.id, year: parsed.year, month: parsed.month, keywords })))
-  return { items: results.flatMap(result => result.items), years: [...new Set(results.flatMap(result => result.years))].sort((a, b) => b - a), truncated: results.some(result => result.truncated) }
+  return { items: results.flatMap(result => result.items), years: [...new Set(results.flatMap(result => result.years))].sort((a, b) => b - a), truncated: results.some(result => result.truncated),
+    itemNames: [...new Set(results.flatMap(result => result.itemNames || []))] }
 }
 /** AI 해석 API 호출. 질문 한 줄과 필요한 검색 조건만 보낸다. Raises: 호출 오류(호출부가 규칙 안내로 대신한다). */
 function interpretCall(question, extra = {}) {
-  return store.api('/api/v1/helper/interpret', { method: 'POST', body: { question, ...extra } })
+  return turnApi('/api/v1/helper/interpret', { method: 'POST', body: { question, ...extra } })
 }
 const contextOf = conditions => ({ organization: conditions.orgs?.length === 1 ? conditions.orgs[0].name : null, year: conditions.year || null, month: conditions.month || null, keywords: conditions.keywords || [] })
 
 /** 같은 검색 조건의 승인본 소명을 찾고 부족한 조건을 선택하게 한다.
  * Args: parsed 검색 조건, ask 질문, options.suggested 검색어 보완 여부.
  * Returns: Promise<void>. Raises: 조회 오류. Side Effects: 읽기 API·검색 기억·대화 갱신. */
-async function findExplanation(parsed, ask, { suggested = false } = {}) {
+async function findExplanation(parsed, ask, { suggested = false, organizationChosen = false } = {}) {
   if (!turnCurrent()) return
+  const availableOrganizations = await organizations()
+  if (!organizationChosen && unresolvedHelperOrganization(ask, availableOrganizations)) {
+    const keywords = parsed.keywords.filter(word => !unresolvedHelperOrganization(word, availableOrganizations))
+    return push({ kind: 'orgchoice', text: '조직명을 찾지 못했습니다. 확인할 조직을 선택해 주세요.', orgs: availableOrganizations, parsed: { ...parsed, orgs: [], keywords }, ask })
+  }
   lastRead.value = null
   if (!parsed.orgs.length && !parsed.keywords.length && !(parsed.year && parsed.month)) {
     const all = await organizations()
@@ -265,7 +289,7 @@ async function findExplanation(parsed, ask, { suggested = false } = {}) {
   memory.value = { orgs: parsed.orgs.slice(0, 3), year: parsed.year || null, month: parsed.month || null, keywords: [...parsed.keywords] }
   const found = await searchAll(parsed)
   if (!turnCurrent()) return
-  if (!found.items.length) return await noResult(parsed, ask, suggested)
+  if (!found.items.length) return await noResult(parsed, ask, suggested, found.itemNames)
   const conditions = conditionText(memory.value)
   if (!parsed.year && found.years.length > 1) {
     await push({ kind: 'yearchoice', text: '여러 연도에서 찾았어요. 연도를 골라 주세요.', years: found.years, parsed, ask, conditions })
@@ -277,12 +301,13 @@ async function findExplanation(parsed, ask, { suggested = false } = {}) {
 /** 빈 검색에 조건 선택을 제공하고 필요한 경우 검색어 후보를 확인한다.
  * Args: parsed 검색 조건, ask 질문, suggested 이미 보완했는지 여부.
  * Returns: Promise<void>. Raises: 조회 오류. Side Effects: 해석 API·승인본 읽기·대화 갱신. */
-async function noResult(parsed, ask, suggested) {
+async function noResult(parsed, ask, suggested, itemNames = []) {
   const conditions = conditionText(memory.value || parsed)
   const again = { kind: 'emptysearch', text: '이 조건에 맞는 승인본 소명이 없습니다.', conditions, parsed, ask }
-  if (suggested || !parsed.keywords.length) return push(again)
+  // 대체 검색어는 서버가 같은 범위에서 소명이 있는 항목 이름 안에서만 고른다. 그 범위에 항목이 하나도 없으면 AI를 부르지 않는다.
+  if (suggested || !parsed.keywords.length || !itemNames.length) return push(again)
   let words = []
-  try { words = (await interpretCall(ask, { failedKeywords: parsed.keywords, lastSearch: contextOf(parsed) })).suggestions || [] } catch { /* AI를 못 쓰면 직접 검색 안내만 한다 */ }
+  try { words = (await interpretCall(ask, { failedKeywords: parsed.keywords, lastSearch: contextOf(parsed) })).suggestions || [] } catch (cause) { if (cause?.name === 'AbortError') throw cause /* AI를 못 쓰면 직접 검색 안내만 한다 */ }
   const candidates = []
   for (const word of words.slice(0, 2)) {
     const keywords = word.split(/\s+/).filter(Boolean).slice(0, 5)
@@ -313,13 +338,14 @@ async function runRequest(work, userText, retry = userText) {
   busy.value = true
   if (userText) suggestionsOpen.value = false
   activeTurn = { key: scopeKey.value, actor: store.actor?.id, scope: { ...scope.value }, revision: scopeRevision }
+  const requests = turnRequests = new AbortController()
   contextChanged.value = false
   try {
     if (userText) await push({ kind: 'user', text: userText })
     await work()
   } catch (cause) {
     await push({ kind: 'error', text: helperErrorMessage(cause), retry, basis: helperScopeLabel(activeTurn.readScope || activeTurn.scope) })
-  } finally { activeTurn = null; busy.value = false }
+  } finally { if (turnRequests === requests) turnRequests = null; activeTurn = null; busy.value = false }
 }
 
 /** 조회·사용 안내·소명 검색을 구분하고 기존 자유 입력 해석으로 연결한다.
@@ -329,6 +355,9 @@ async function answer(raw) {
   const text = raw.trim()
   if (!text || busy.value) return
   return runRequest(async () => {
+    const navigation = resolveHelperNavigation(text, {}, { annual: scope.value.requestType === 'ANNUAL_PLAN' })
+    if (navigation?.kind === 'unavailable') return push({ kind: 'text', text: navigation.text })
+    if (navigation?.dest?.how?.guideOnly && (asksHow(text) || /어디|위치/.test(text))) return procedureReply(navigation.dest)
     const initialIntent = helperIntent(text, lastRead.value?.kind)
     if (initialIntent === 'basis') return push({ kind: 'basis', text: helperScopeLabel(scope.value) || '이 화면에는 선택된 조회 기간이 없습니다.', title: context.value.title })
     if (initialIntent === 'reflection') return statusReply('reflection', text)
@@ -393,6 +422,10 @@ async function interpretWithAi(text, orgs) {
   const resolveOrgs = name => orgs.filter(org => name && parseExplanationQuery(name, [org]).orgs.length)
   if (result.intent === 'find_explanation') {
     const current = helperExplanationScope(text, scope.value, orgs)
+    if (result.organization && !resolveOrgs(result.organization).length) {
+      const keywords = current.keywords.filter(word => !unresolvedHelperOrganization(word, orgs))
+      return push({ kind: 'orgchoice', text: '조직명을 찾지 못했습니다. 확인할 조직을 선택해 주세요.', orgs, parsed: { ...current, orgs: [], keywords }, ask: text })
+    }
     return findExplanation({ orgs: result.organization ? resolveOrgs(result.organization) : current.orgs,
       year: result.year || current.year, month: result.month || current.month, keywords: result.keywords || [] }, text)
   }
@@ -409,9 +442,10 @@ async function interpretWithAi(text, orgs) {
   }
   const hint = `${result.page || ''} ${(result.keywords || []).join(' ')}`
   if (result.intent === 'procedure' || result.intent === 'navigate') {
-    const dest = matchDestination(hint), page = matchPage(result.page || '')
-    if (dest) return result.intent === 'procedure' && dest.how ? procedureReply(dest) : destinationReply(dest)
-    if (page) return push({ kind: 'place', path: page.title, label: `${page.title}으로 이동`, dest: { page: page.page, id: 'page' } })
+    const navigation = resolveHelperNavigation(text, result, { annual: scope.value.requestType === 'ANNUAL_PLAN' })
+    if (navigation?.kind === 'unavailable') return push({ kind: 'text', text: navigation.text })
+    if (navigation?.dest) return result.intent === 'procedure' && navigation.dest.how ? procedureReply(navigation.dest) : destinationReply(navigation.dest)
+    if (navigation?.page) return push({ kind: 'place', path: navigation.page.title, label: `${navigation.page.title}으로 이동`, dest: { page: navigation.page.page, id: 'page' } })
   }
   if (result.intent === 'status_question') return statusReply(statusKind(`${text} ${hint}`) || (/(소명|추적|반영)/.test(hint) ? 'reflection' : 'numbers'), text)
   await push({ kind: 'help', text: '확인할 내용이나 하려는 작업을 골라 주세요.', actions: shortcuts.value })
@@ -420,7 +454,7 @@ async function interpretWithAi(text, orgs) {
 /** 선택한 조직으로 소명 검색을 이어간다.
  * Args: choice 대기 질문, org 조직. Returns: Promise<void>. Raises: 없음. Side Effects: 읽기 조회·대화 갱신. */
 async function chooseOrg(choice, org) {
-  return runRequest(() => findExplanation({ ...choice.parsed, orgs: [org] }, choice.ask), org.name, choice.ask)
+  return runRequest(() => findExplanation({ ...choice.parsed, orgs: [org] }, choice.ask, { organizationChosen: true }), org.name, choice.ask)
 }
 /** 선택한 연도로 소명 검색을 이어간다.
  * Args: choice 대기 질문, year 연도. Returns: Promise<void>. Raises: 없음. Side Effects: 읽기 조회·대화 갱신. */
@@ -454,7 +488,13 @@ async function relatedExplanations(item) {
  * Args: item 대기 조회, org 선택 조직. Returns: Promise<void>. Raises: 없음.
  * Side Effects: 읽기 API·대화 갱신. */
 async function chooseReadOrganization(item, org) {
-  return runRequest(() => readData(item.queryKind, item.question, { ...item.queryScope, organizationId: org.id, organizationName: org.name }), org.name, item.question)
+  return runRequest(() => readData(item.queryKind, item.question, { ...item.queryScope, organizationId: org.id, organizationName: org.name }, null, org), org.name, item.question)
+}
+/** 여러 기간이 언급된 조회를 사용자가 고른 한 기간으로 확정한다.
+ * Args: item 대기 조회, period 선택 기간 {year, month, label}. Returns: Promise<void>. Raises: 없음.
+ * Side Effects: 읽기 API·대화 갱신. */
+async function chooseReadPeriod(item, period) {
+  return runRequest(() => readData(item.queryKind, item.question, item.queryScope, period, item.chosenOrganization), period.label, item.question)
 }
 /** 입력을 전송한다. 처리 중에는 작성한 문장을 보존한다.
  * Args: 없음. Returns: 없음. Raises: 없음. Side Effects: 입력창·대화 갱신. */
@@ -519,6 +559,7 @@ function submit() { if (busy.value || !input.value.trim()) return; const text = 
           <div class="hp-result"><button v-for="button in item.buttons" :key="button.label" type="button" class="hp-go" @click="go(button.dest)">{{ button.label }}</button></div></div>
         <div v-else-if="item.kind === 'candidates'" :data-helper-message="item.id" class="hp-bubble">{{ item.text }}<div class="hp-choices"><button v-for="candidate in item.candidates" :key="candidate.word" type="button" class="hp-quick" :disabled="busy" @click="chooseCandidate(item, candidate)">‘{{ candidate.word }}’로 찾기 ({{ candidate.count }}건)</button></div></div>
         <div v-else-if="item.kind === 'orgchoice'" :data-helper-message="item.id" class="hp-bubble">{{ item.text }}<div class="hp-choices"><button v-for="org in item.orgs" :key="org.id" type="button" class="hp-quick" :disabled="busy" @click="chooseOrg(item, org)">{{ org.name }}<small v-if="org.code" class="helper-org-code">{{ org.code }}</small></button></div></div>
+        <div v-else-if="item.kind === 'periodchoice'" :data-helper-message="item.id" class="hp-bubble">{{ item.text }}<div class="hp-choices"><button v-for="period in item.periods" :key="period.label" type="button" class="hp-quick" :disabled="busy" @click="chooseReadPeriod(item, period)">{{ period.label }}</button></div></div>
         <div v-else-if="item.kind === 'readchoice'" :data-helper-message="item.id" class="hp-bubble">{{ item.text }}<div class="hp-choices"><button v-for="org in item.orgs" :key="org.id" type="button" class="hp-quick" :disabled="busy" @click="chooseReadOrganization(item, org)">{{ org.name }}<small v-if="org.code" class="helper-org-code">{{ org.code }}</small></button></div></div>
         <div v-else-if="item.kind === 'yearchoice'" :data-helper-message="item.id" class="hp-bubble">{{ item.text }}<small v-if="item.conditions" class="hp-cond">조건 · {{ item.conditions }}</small><div class="hp-choices"><button v-for="year in item.years" :key="year" type="button" class="hp-quick" :disabled="busy" @click="chooseYear(item, year)">{{ year }}년</button></div></div>
         <div v-else-if="item.kind === 'monthchoice'" :data-helper-message="item.id" class="hp-bubble">{{ item.text }}<div class="hp-choices"><button v-for="month in 12" :key="month" type="button" class="hp-quick" :disabled="busy" @click="chooseMonth(item, month)">{{ month }}월</button></div></div>

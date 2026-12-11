@@ -1,6 +1,6 @@
 # P&L Agent(goal-agent, FastAPI). 같은 도메인 https://p1-2.skala-ai.com/pl-agent/ 로 연다.
 # 경영기획팀·경영진이 본 서비스에서 로그인한 토큰을 이어받아 쓴다(개발 계정 로그인은 끔).
-# 업무 데이터는 backend 조회 API만 부른다(DB 직접 접근 없음). 설계: docs/development/executive-pl-agent.md
+# 업무 데이터는 backend 조회 API만 부른다(DB 직접 접근 없음).
 apiVersion: apps/v1
 kind: Deployment
 metadata: { name: goal-agent, labels: { app: goal-agent } }
@@ -23,7 +23,7 @@ spec:
             - { name: GOAL_COOKIE_PATH, value: "/pl-agent" }
             - { name: GOAL_DEV_LOGIN, value: "false" }
             - { name: GOAL_ENV_FILE, value: "/nonexistent" }               # 이미지 안 .env를 읽지 않는다
-            - { name: OPENAI_MODEL, value: "gpt-6.2-astra" }
+            - { name: OPENAI_MODEL, value: "gpt-6.2-sol" }
             - { name: OPENAI_REASONING_EFFORT, value: "low" }
             # app-secrets 전체를 넣지 않고 모델 키만 넣는다(초기 비밀번호·내부 토큰 노출 방지)
             - name: OPENAI_API_KEY

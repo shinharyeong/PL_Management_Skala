@@ -82,5 +82,14 @@ public class S3FileStorage implements FileStorage, AutoCloseable {
         catch(NoSuchKeyException e){throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);}
         catch(software.amazon.awssdk.core.exception.SdkException e){throw new BusinessException(ErrorCode.PROCESSING_UNAVAILABLE,"S3 파일 조회에 실패했습니다.");}
     }
+    @Override public Optional<KeyedFile> openKey(String key) {
+        if (key.isBlank() || key.startsWith("/") || Arrays.asList(key.split("/")).contains("..")) throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        try{
+            var in=client.getObject(GetObjectRequest.builder().bucket(bucket).key(key).build());
+            return Optional.of(new KeyedFile(in.response().contentLength(), in));
+        }
+        catch(NoSuchKeyException e){return Optional.empty();}
+        catch(software.amazon.awssdk.core.exception.SdkException e){throw new BusinessException(ErrorCode.PROCESSING_UNAVAILABLE,"S3 파일 조회에 실패했습니다.");}
+    }
     @Override public void close(){client.close();}
 }

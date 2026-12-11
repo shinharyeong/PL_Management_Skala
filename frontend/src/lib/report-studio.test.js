@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { stepsLikeChart, applyShownEdit, titleAbove, circled, compareOf, eok, highlightParts, isTextual, layoutWidth, monthCell, needsCompare, nextCompare, nextScope, orgMode, orgSpecIssue, periodLabel, periodText, reorder, scopeNeeded, scopeOf, styleCss, withStyle, blockLabel, blockSummary, detectOriginalMonth, periodWhen, shiftMonth } from './report-studio.js'
+import { stepsLikeChart, applyShownEdit, titleAbove, compareOf, eok, highlightParts, isTextual, layoutWidth, monthCell, needsCompare, nextCompare, nextScope, orgMode, orgSpecIssue, periodLabel, periodText, reorder, scopeNeeded, scopeOf, styleCss, withStyle, blockLabel, blockSummary, detectOriginalMonth, shiftMonth } from './report-studio.js'
 
 test('amounts are shown in 억원 with one decimal and a sign when asked', () => {
   assert.equal(eok('53780000000'), '537.8억')
@@ -26,9 +26,6 @@ test('month cells follow the master state', () => {
 })
 
 test('block numbers and period text', () => {
-  assert.equal(circled(1), '①')
-  assert.equal(circled(20), '⑳')
-  assert.equal(circled(21), '21')
   assert.equal(periodText({}), '기준 월 따름')
   assert.equal(periodText({ period: { rule: 'base_offset', offset: -1 } }), '기준 월 −1개월')
   assert.equal(periodText({ period: { rule: 'base_offset', offset: 2 } }), '기준 월 +2개월')
@@ -85,10 +82,6 @@ test('PDF 원본의 기준 월을 여러 표기에서 읽고, 월을 옮긴 기�
   assert.deepEqual(detectOriginalMonth([{ text: '기준 2026-11' }]), { year: 2026, month: 11 })
   assert.equal(detectOriginalMonth([{ text: '월 표기 없음' }, { text: '13월' }]), null)
   assert.deepEqual(shiftMonth({ year: 2026, month: 1 }, -2), { year: 2025, month: 11 })
-  const base = { year: 2026, month: 10 }
-  assert.equal(periodWhen({}, base), '2026년 10월')
-  assert.equal(periodWhen({ period: { rule: 'base_offset', offset: -2 } }, base), '2026년 8월 · 기준 월 −2개월')
-  assert.equal(periodWhen({ period: { rule: 'base_offset', offset: 0 } }, base), '2026년 10월')
 })
 
 test('3단계 블록 이름은 내부 번호 대신 제목·카드 이름·바로 위 제목·머리글로 알아본다', () => {
@@ -250,4 +243,12 @@ test('블록이 실제로 읽는 달: 기준 월 따라가기·이동·고정', 
   assert.deepEqual(blockYearMonth({ period: { rule: 'base_offset', offset: -1 } }, base), { year: 2026, month: 9 })
   assert.deepEqual(blockYearMonth({ period: { rule: 'fixed', year: 2025, month: 12 } }, base), { year: 2025, month: 12 })
   assert.deepEqual(blockYearMonth({ period: { rule: 'base_offset', offset: -10 } }, base), { year: 2025, month: 12 })
+})
+
+test('단일 조직 카드의 빈 선택은 전사 조회로 통과하지 않는다',()=>{
+ const card={kind:'numbercard',title:'미디어사업부 매출',data_spec:{org:{mode:'single',min_count:1,max_count:1}},scope_orgs:[]}
+ assert.match(orgSpecIssue(card),/1개 선택/)
+ assert.equal(orgSpecIssue({...card,scope_orgs:['F12']}),null)
+ assert.match(orgSpecIssue({kind:'chart',data_spec:{org:{mode:'select_n',min_count:2}},scope:['F12']}),/최소 2개/)
+ assert.equal(orgSpecIssue({kind:'numbercard',data_spec:{org:{mode:'company'}},scope_orgs:[]}),null)
 })

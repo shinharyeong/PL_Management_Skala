@@ -33,3 +33,14 @@ def test_different_and_unknown_values():
     weird = judge.validate_compare({"result": "maybe"}, A, B)
     assert weird["result"] == "unsure" and not weird["verified"]
     assert judge.validate_compare(None, A, B)["result"] == "unsure"
+
+
+def test_model_verdict_is_preserved_separately_from_validation():
+    original = {"result": "same", "modelResult": "different", "quoteA": "없는 인용", "quoteB": B, "commonCause": "원인"}
+    checked = judge.validate_compare(original, A, B)
+    assert checked["modelResult"] == "same" and checked["result"] == "unsure"
+    assert original["result"] == "same" and original["modelResult"] == "different"
+    unsure = judge.validate_compare({"result": "unsure", "reason": "계약별 반영 근거가 없음"}, A, B)
+    assert unsure["modelResult"] == "unsure" and unsure["result"] == "unsure" and unsure["verified"] is True
+    invalid = judge.validate_compare({"result": "private free text", "modelResult": "same"}, A, B)
+    assert invalid["modelResult"] is None and invalid["result"] == "unsure"

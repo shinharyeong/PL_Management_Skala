@@ -6,6 +6,31 @@ from app.pdf_structure import data_select as D
 BASE = {"year": 2026, "month": 10}
 
 
+def test_item_specific_revenue_is_not_replaced_with_company_revenue():
+    text = "제휴상품 매출 / 11월 당월. 계획 {수치} 원 | 실적 {수치} 원. Gap {수치} 원"
+    out, missing = D._fill_text(None, {}, BASE, text, ["매출"], {}, [])
+    assert missing and out.count("[값]") == 3
+    assert "1559" not in out
+
+
+def test_named_org_without_matching_scope_is_not_company_total():
+    out, missing = D._fill_text(None, {}, BASE, "미디어사업부 매출 {수치}", ["매출"], {},
+                                [{"code": "F12", "name": "미디어사업부"}])
+    assert missing and out == "미디어사업부 매출 [값]"
+
+
+def test_named_org_with_explicit_matching_scope_can_be_filled(monkeypatch):
+    scopes = []
+    monkeypatch.setattr(D, "_bases", lambda con, info, y, m, col, org: scopes.append(org) or {"현재": 100_000_000})
+    token = D.SCOPE_ORG.set("F12")
+    try:
+        out, missing = D._fill_text(None, {}, BASE, "미디어사업부 매출 {수치}", ["매출"], {},
+                                    [{"code": "F12", "name": "미디어사업부"}])
+        assert not missing and "[값]" not in out and scopes == ["F12"]
+    finally:
+        D.SCOPE_ORG.reset(token)
+
+
 @pytest.fixture(autouse=True)
 def fixed_values(monkeypatch):
     monkeypatch.setattr(D, "_bases", lambda con, info, y, m, col, org: {"현재": 155_900_000_000, "계획": 100_000_000_000, "직전 월": 180_000_000_000, "전년 동월": 150_000_000_000, "직전 추정": None})

@@ -2,10 +2,6 @@
  * DOM·네트워크를 만지지 않는다. 서버 값(숫자)을 새로 만들지 않고 표시 형식만 바꾼다. */
 
 export const STEP_LABELS = ['시작', '구성 확인', '데이터', '소명 분류', '생성 및 편집']
-const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'
-
-/** 블록 번호 표시: 1~20은 ①~⑳, 그 이상은 숫자. */
-export function circled(n) { return n >= 1 && n <= 20 ? CIRCLED[n - 1] : String(n) }
 
 /** 원 단위 값(문자열·숫자)을 억원 한 자리로 표시한다. sign=true 면 +/−를 붙인다. 값이 없으면 '—'. 표시 전용(원 단위 정밀 값은 서버 문자열을 그대로 쓴다). */
 export function eok(won, { sign = false, unit = '억원' } = {}) {
@@ -132,15 +128,6 @@ export function blockYearMonth(block, base) {
   return { year: Number(base.year), month: Number(base.month) }
 }
 
-/** 블록이 실제로 읽을 기간: 기준 월을 따르면 그 월('2026년 10월'), 이동하면 옮긴 월('2026년 8월 · 기준 월 −2개월'). 다른 규칙은 periodText 그대로. */
-export function periodWhen(block, base) {
-  const p = block?.period
-  const at = m => `${m.year}년 ${m.month}월`
-  if (!p || p.rule === 'base') return at(base)
-  if (p.rule === 'base_offset') { const o = Number(p.offset) || 0; return o === 0 ? at(base) : `${at(shiftMonth(base, o))} · ${periodText(block)}` }
-  return periodText(block)
-}
-
 export const COMPARE_LABEL = { plan: '계획 대비', mom: '전월 대비', yoy: '전년 동월 대비', qoq: '전분기 대비', previous_estimate: '직전 추정 대비' }
 
 /** 2단계 분류(block.data_spec)가 없는(예전에 저장된) 블록도 안전하게 같은 모양으로 다루는 기본 자료 조건.
@@ -174,9 +161,12 @@ export function scopeNeeded(block) {
   return false
 }
 
-/** 지금 고른 조직 코드들. 서버 계약의 필드 이름이 종류마다 달라도(표 scope_orgs·차트 scope·숫자카드 scope_org 단일값) 배열 하나로 다룬다. */
+/** 지금 고른 조직 코드와 기존 단일 조직 카드의 저장값을 같은 형식으로 읽는다.
+ * Args: block 보고서 블록. Returns: 선택한 조직 코드 배열. Raises: 없음. Side Effects: 없음. */
 export function scopeOf(block) {
-  return (block.kind === 'chart' ? block.scope : block.kind === 'numbercard' ? [block.scope_org].filter(Boolean) : block.scope_orgs) || []
+  if (block.kind === 'chart') return block.scope || []
+  if (Array.isArray(block.scope_orgs)) return block.scope_orgs
+  return block.kind === 'numbercard' && block.scope_org ? [block.scope_org] : []
 }
 
 /** 조직 코드 하나를 고르거나 뺐을 때의 다음 선택 목록. single 은 새로 고르면 이전 선택을 대체하고, max_count 가 있으면 상한을 넘겨 고를 수 없다. */
@@ -197,7 +187,8 @@ export function orgSpecIssue(block) {
   const now = scopeOf(block)
   const name = block.title || block.id || '이 블록'
   if (spec.mode === 'company' && now.length && !(['list', 'explist', 'chart'].includes(block.kind) || scopeNeeded(block))) return `'${name}'은 전사 범위입니다. 조직 선택을 모두 해제해 주세요.`
-  if (spec.mode === 'single' && now.length > 1) return `'${name}'은 조직을 1개만 선택할 수 있습니다. ${now.length}개 중 1개만 남겨 주세요.`
+  if (spec.mode === 'single' && now.length !== 1) return now.length ? `'${name}'은 조직을 1개만 선택할 수 있습니다. ${now.length}개 중 1개만 남겨 주세요.` : `'${name}'은 조직을 1개 선택해 주세요.`
+  if (Number.isInteger(spec.min_count) && now.length < spec.min_count) return `'${name}'은 조직을 최소 ${spec.min_count}개 선택해 주세요.`
   if (Number.isInteger(spec.max_count) && now.length > spec.max_count) return `'${name}'은 최대 ${spec.max_count}개까지 선택할 수 있습니다. ${now.length - spec.max_count}개를 빼 주세요.`
   return null
 }

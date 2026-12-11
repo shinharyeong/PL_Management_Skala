@@ -1,0 +1,175 @@
+{
+  "version": "synthetic-v2",
+  "provenance": "직접 작성한 합성 사례. 실사용자·운영 자료 없음.",
+  "fixtures": {
+    "helper": {
+      "year": 2026,
+      "month": 11,
+      "actor": {
+        "id": "7",
+        "role": "PLANNER"
+      },
+      "organizations": [
+        {
+          "id": "12",
+          "name": "미디어사업부",
+          "code": "F12"
+        },
+        {
+          "id": "10",
+          "name": "MNO사업부",
+          "code": "F10"
+        }
+      ],
+      "lastSearch": {
+        "organization": "미디어사업부",
+        "year": 2026,
+        "month": 11,
+        "keywords": [
+          "외주비"
+        ]
+      },
+      "itemNames": [
+        "외주용역비",
+        "광고선전비",
+        "고객모집비용"
+      ]
+    },
+    "finance": {
+      "year": 2026,
+      "month": 11,
+      "master_id": "m11.02",
+      "status": "CONFIRMED",
+      "unit": "원",
+      "organizations": [
+        {
+          "id": "12",
+          "name": "미디어사업부",
+          "revenue": "1000000000",
+          "cost": "800000000",
+          "profit": "200000000",
+          "plan_profit": "150000000",
+          "previous_estimate_profit": "180000000"
+        },
+        {
+          "id": "10",
+          "name": "MNO사업부",
+          "revenue": "2000000000",
+          "cost": "1900000000",
+          "profit": "100000000",
+          "plan_profit": "200000000",
+          "previous_estimate_profit": "90000000"
+        }
+      ],
+      "accepted_explanations": [
+        {
+          "id": "101",
+          "organization_id": "12",
+          "round": 1,
+          "text": "계획 대비 외주비 5천만원이 감소했습니다.",
+          "gap_amount": "-50000000"
+        },
+        {
+          "id": "104",
+          "organization_id": "10",
+          "round": 2,
+          "replaces": "102",
+          "text": "11월 계획 대비 고객모집비용 1억원이 추가됐습니다.",
+          "gap_amount": "100000000"
+        }
+      ],
+      "pending_explanations": [
+        {
+          "id": "103",
+          "organization_id": "10",
+          "text": "아직 검토 중인 사유입니다."
+        }
+      ],
+      "annual_projection_profit": "3600000000"
+    },
+    "insight": {
+      "base_month": "2026-11",
+      "organization_id": "12",
+      "item_id": "outsourcing",
+      "comparison": "PLAN",
+      "track_id": "t101",
+      "unit": "원",
+      "promise": {
+        "target_month": "2026-12",
+        "amount": "100000000"
+      },
+      "accepted_id": "101",
+      "master_status": "CONFIRMED"
+    },
+    "report": {
+      "base": {
+        "year": 2026,
+        "month": 11,
+        "status": "CONFIRMED",
+        "version": "m11.02"
+      },
+      "metrics": [
+        "매출",
+        "영업비용",
+        "영업이익"
+      ],
+      "fonts": [
+        "gothic",
+        "serif"
+      ],
+      "size_range": [
+        8,
+        32
+      ],
+      "orgs": [
+        "미디어사업부",
+        "MNO사업부"
+      ],
+      "blocks": [
+        {
+          "id": "b1",
+          "kind": "table",
+          "orgs": [
+            "미디어사업부"
+          ],
+          "metric": "매출"
+        },
+        {
+          "id": "b2",
+          "kind": "chart",
+          "chart_type": "bar",
+          "orgs": [
+            "MNO사업부"
+          ],
+          "metric": "영업이익"
+        }
+      ],
+      "source_facts": [
+        {
+          "id": "f1",
+          "text": "11월 미디어사업부 매출은 10억원입니다.",
+          "won": "1000000000"
+        },
+        {
+          "id": "f2",
+          "text": "11월 MNO사업부 영업이익은 1억원입니다.",
+          "won": "100000000"
+        }
+      ],
+      "pdf_fixture": "pdf/report-two-pages.pdf",
+      "pages": [
+        {
+          "page": 1,
+          "unit": "백만원",
+          "period": "YEAR_TO_DATE"
+        },
+        {
+          "page": 2,
+          "unit": "천원",
+          "period": "MONTH"
+        }
+      ],
+      "pdf_sha256": "3f95b7f5fe3fad6469fb7ae5af85f5e254463a1de8ec465dfccb13f6e1886398"
+    }
+  }
+}

@@ -50,6 +50,22 @@ def test_middle_citations_must_use_existing_id_and_literal_quote() -> None:
     assert result["result"] == "same"
 
 
+def test_diagnostic_records_change_after_continuity_validation(monkeypatch):
+    """중간 인용 검증 후 유보로 바뀌어도 모델의 최초 판단을 보존한다."""
+    from app.services import llm
+    a = 'A정산 검수 지연으로 매출이 이연됐습니다.'
+    b = 'A정산 검수 지연분을 반영했습니다.'
+    monkeypatch.setattr(llm, 'ask_json', lambda *args, **kwargs: llm.JsonReply({
+        'result': 'same', 'quoteA': a, 'quoteB': b, 'commonCause': 'A정산 검수 지연',
+        'reason': '같은 정산의 검수 지연분이다.', 'continuityCitations': [],
+    }, 1, 1))
+    out = service.compare([{'a': {'id': 'a', 'text': a}, 'b': {'id': 'b', 'text': b},
+                           'continuityEvidence': [{'id': 'middle', 'text': '일부 반영하고 잔액이 남았습니다.'}]}])['results'][0]
+    assert out['modelResult'] == 'same' and out['result'] == 'unsure'
+    assert out['validationChanged'] is True and out['verified'] is False
+    assert out['issues']
+
+
 def test_middle_source_query_preserves_business_and_knowledge_scope() -> None:
     """과거 중간 회신을 읽을 때 수락·승인·실적·업무월·수정본·지식시각 조건을 유지한다.
 

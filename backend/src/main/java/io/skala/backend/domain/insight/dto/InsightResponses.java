@@ -3,7 +3,7 @@ package io.skala.backend.domain.insight.dto;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
 
-/** 전사 소명 인사이트 공개 API 응답. 금액은 원 단위 문자열이고 숫자·문장은 서버가 저장한 값 그대로다. 설계: docs/development/insight-pipeline.md 6.1 */
+/** 전사 소명 인사이트 공개 API 응답. 금액은 원 단위 문자열이고 숫자·문장은 서버가 저장한 값 그대로다. */
 public final class InsightResponses {
 
     private InsightResponses() {

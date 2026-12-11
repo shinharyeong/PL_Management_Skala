@@ -57,6 +57,26 @@ export async function reportPng(definition, result, base) {
 
 const STRIP = '.hd, .bt, .rz'   // 편집용 손잡이·빼기·크기 조절 표시는 그림에 넣지 않는다.
 
+/** cloneNode는 캔버스의 픽셀을 복사하지 않는다. 인쇄·PNG 모두 로드가 끝난 이미지로 고정한다. */
+export async function snapshotReportCanvases(source, clone) {
+  const originals = [...source.querySelectorAll('canvas')]
+  await Promise.all([...clone.querySelectorAll('canvas')].map(async (canvas, index) => {
+    const original = originals[index]
+    if (!original?.width || !original?.height) throw new Error('차트가 준비되지 않았습니다.')
+    const image = new Image()
+    image.alt = original.getAttribute('aria-label') || '보고서 차트'
+    image.style.cssText = 'display:block;width:100%;height:auto;max-width:100%'
+    const ready = new Promise((resolve, reject) => {
+      image.onload = resolve
+      image.onerror = () => reject(new Error('차트 이미지를 준비하지 못했습니다.'))
+    })
+    image.src = original.toDataURL('image/png')
+    await ready
+    if (image.decode) await image.decode()
+    canvas.replaceWith(image)
+  }))
+}
+
 /** 5단계 미리보기 요소를 화면 모양(서식·너비·나란히 배치) 그대로 PNG로 만든다. 의존 라이브러리 없이 SVG foreignObject 를 쓴다.
  * Args: element 미리보기 요소(.report-preview), scale 배율(기본 2).
  * Returns: PNG Blob Promise. Raises: Error 렌더링 실패(호출자가 글자판 PNG로 대신한다).
@@ -67,6 +87,7 @@ export async function elementPng(element, scale = 2) {
   if (height * scale > 28000) throw new Error('PNG 한 장으로 만들기에는 내용이 많습니다. XLSX 또는 인쇄·PDF 저장을 사용해 주세요.')
   const clone = element.cloneNode(true)
   inlineStyles(element, clone)
+  await snapshotReportCanvases(element, clone)
   clone.querySelectorAll(STRIP).forEach(node => node.remove())
   clone.querySelectorAll('.rs-rb').forEach(node => { node.style.borderColor = 'transparent'; node.style.background = 'none'; node.style.opacity = '1' })
   clone.style.margin = '0'; clone.style.width = `${width}px`; clone.style.height = `${height}px`; clone.style.border = '0'; clone.style.borderRadius = '0'

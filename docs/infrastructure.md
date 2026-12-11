@@ -2,8 +2,8 @@
 
 SKALA 플랫폼이 제공하는 EKS 공유 클러스터(`skala-pg`)에 팀 네임스페이스 `p1-2` 하나로 배포합니다. 진입은 플랫폼 공용 NGINX Ingress Controller(`public-nginx`), 이미지 저장소는 ECR, 배포는 **main에 push되면 GitHub Actions(`deploy.yml`)가 캠퍼스 PC의 self-hosted runner에서** 합니다. 보안 사후 조치로 이전 클러스터(`skala-2026`)가 삭제되고 2026-11-24에 새로 만들어졌습니다(Harbor → ECR). Namespace·쿼터·RDS·S3·도메인과 플랫폼 Secret(`rds-credentials`, `team-tls`)은 그대로 옮겨졌고, 팀이 만든 것은 다시 만들었습니다. 구성도는 [architecture.png](architecture.png)입니다.
 
-- **1차 배포(현재)**: frontend·backend·ai 세 파드. backend가 파서를 자식 프로세스로 실행하고, 업로드 원본 등 파일은 S3 팀 버킷에 둡니다(제출 양식만 PVC). 매니페스트는 [`k8s/`](../k8s), 절차는 아래 4절입니다.
-- **목표 구성(2차)**: 아래 2절 표처럼 RabbitMQ·parser-worker·db-mcp를 더하고 원본을 S3로 옮깁니다.
+- **1차 배포(현재)**: frontend·backend·ai 세 파드. backend가 파서를 자식 프로세스로 실행하고, 업로드 원본 등 파일은 제출 양식까지 모두 S3 팀 버킷에 둡니다. 매니페스트는 [`k8s/`](../k8s), 절차는 아래 4절입니다.
+- **목표 구성(2차)**: 아래 2절 표처럼 RabbitMQ·parser-worker·db-mcp를 더합니다(파일 S3 저장은 1차에 이미 적용).
 
 > 비밀번호·키·토큰과 RDS 주소는 저장소에 넣지 않습니다(Secret과 팀 내부 문서). 팀 도메인, ECR 저장소 주소, Ingress의 캠퍼스 IP 허용 목록은 매니페스트에 필요해서 `k8s/`에 있습니다.
 
@@ -29,7 +29,7 @@ SKALA 플랫폼이 제공하는 EKS 공유 클러스터(`skala-pg`)에 팀 네�
 | 파드 | requests | limits | 비고 |
 | --- | --- | --- | --- |
 | frontend | 50m / 64Mi | 200m / 128Mi | nginx 8080(비루트) |
-| backend | 500m / 1.5Gi | 1.5 / 2Gi | 파서 포함 이미지, 파일은 S3(ServiceAccount `s3-access`). 제출 양식용 PVC `backend-data` 5Gi를 `/data`에. 볼륨이 한 파드에만 붙으므로 Recreate로 교체 |
+| backend | 500m / 1.5Gi | 1.5 / 2Gi | 파서 포함 이미지, 파일·제출 양식은 S3(ServiceAccount `s3-access`, 양식 키 `templates/submission-template.xlsb`). 볼륨이 없어 RollingUpdate로 중단 없이 교체 |
 | ai | 200m / 512Mi | 1 / 1Gi | 클러스터 내부 전용(`http://ai:8000`). 조회 DB는 팀 DB의 `ai` 스키마(`AI_DATABASE_URL`) |
 | goal-agent | 100m / 256Mi | 1 / 768Mi | P&L Agent. Ingress `goal-agent`가 `/pl-agent/…`를 앞부분을 떼고 전달(18700). backend 조회 API만 부르고 DB 직접 접근 없음. 세션·대화는 메모리(×1). `OPENAI_API_KEY`만 `app-secrets`에서 받음 |
 
@@ -95,10 +95,10 @@ PL_Management_Skala/
 ├── k8s/                        # kubectl apply -k 로 배포하는 매니페스트(Kustomize)
 │   ├── kustomization.yaml      # 이미지 태그는 자리표시(<서비스>-main). deploy.yml이 임시 복사본에서 커밋 해시로 바꿔 적용
 │   ├── backend.yaml  ai.yaml  frontend.yaml  ingress.yaml
-│   ├── once/                   # 개인 kubectl로 한 번만 적용: PVC backend-data, NetworkPolicy(Actions Role 권한 밖)
+│   ├── once/                   # 개인 kubectl로 한 번만 적용: PVC backend-data(예전 파일·되돌리기용, backend는 안 씀), NetworkPolicy(Actions Role 권한 밖)
 │   └── jobs/seed-demo.yaml     # 체험 계정 시드 Job(deploy.yml을 seed=true로 수동 실행할 때)
 ├── docs/
-└── scripts/                    # deploy.sh(빌드 없이 태그로 적용)·seed-demo.sh·upload-template.sh, 로컬 개발·검증 스크립트
+└── scripts/                    # start.sh(로컬 한 번에 실행), tools/deploy.sh(빌드 없이 태그로 적용·seed-demo)·시연 데이터 도구
 ```
 
 목표 구성(2차)에서는 `parser/`를 parser-worker 이미지로 분리하고, RabbitMQ StatefulSet과 큐 메시지 스키마를 더합니다.
@@ -136,9 +136,9 @@ PL_Management_Skala/
 | Actions 로그 | 공개 저장소라 누구나 본다. 워크플로에서 Pod 로그·Secret·비밀번호를 출력하지 않는다 |
 | Actions Role 권한 | Deployment·StatefulSet·Service·ConfigMap·Ingress·HPA·Job·CronJob 생성·수정. Secret·PVC·NetworkPolicy와 삭제는 안 되므로 그런 것은 `k8s/`의 kustomization 밖(`k8s/once/`)에 두고 개인 kubectl로 적용한다 |
 | 개인 kubectl | 포털 가이드 「kubectl 접속」 명령으로 `~/.kube/p1-2.yaml`을 만든다. 토큰은 매일 06:00 재발급(26시간 유효), 캠퍼스 네트워크에서만. p1-2 안의 Secret·PVC 생성·삭제, logs·exec·port-forward가 된다. AWS 자격 증명은 없어 ECR push는 Actions로만 한다 |
-| 처음 한 번(개인 kubectl) | `kubectl create secret generic app-secrets --from-literal=REPORT_AI_TOKEN="$(openssl rand -hex 32)"`(`OPENAI_API_KEY`는 선택. 로그인 초기 비밀번호 `APP_AUTH_INITIAL_PASSWORD`(8자 이상)도 여기에 넣는다) → `kubectl create secret generic grafana-admin --from-literal=admin-user=admin --from-literal=admin-password="$(openssl rand -base64 24 \| tr -d '/+=')"` → `kubectl apply -f k8s/once/` → 배포 → `scripts/upload-template.sh <양식.xlsb>`. 빈 DB일 때만 `scripts/seed-demo.sh` |
+| 처음 한 번(개인 kubectl) | `kubectl create secret generic app-secrets --from-literal=REPORT_AI_TOKEN="$(openssl rand -hex 32)"`(`OPENAI_API_KEY`는 선택. 로그인 초기 비밀번호 `APP_AUTH_INITIAL_PASSWORD`(8자 이상)도 여기에 넣는다) → `kubectl create secret generic grafana-admin --from-literal=admin-user=admin --from-literal=admin-password="$(openssl rand -base64 24 \| tr -d '/+=')"` → `kubectl apply -f k8s/once/` → 배포 → 제출 양식을 S3 버킷의 `templates/submission-template.xlsb`에 올린다. 빈 DB일 때만 `scripts/tools/deploy.sh seed-demo` |
 | 개발 도구(/dev) | 운영자가 DB의 활성 계정을 골라 이메일 인증 없이 로그인하고 공통 문구를 고치는 기능. 켜 두되(`APP_DEV_TOOLS_ENABLED: "true"`, `APP_DEV_TOOLS_REQUIRE_ACCESS_KEY: "true"`) **운영자 아이디·비밀번호**를 입력해야 계정 목록과 로그인이 열린다. 값은 Secret `app-secrets`의 `APP_DEV_TOOLS_OPERATOR_ID`·`APP_DEV_TOOLS_OPERATOR_PASSWORD`에만 두고 저장소에는 적지 않는다(`kubectl -n p1-2 patch secret app-secrets --type merge -p '{"stringData":{"APP_DEV_TOOLS_OPERATOR_ID":"<아이디>","APP_DEV_TOOLS_OPERATOR_PASSWORD":"<비밀번호>"}}'` 후 `kubectl -n p1-2 rollout restart deploy/backend`). 둘 중 하나라도 없으면 `/dev`로는 아무도 들어올 수 없다. 5번 연속 틀리면 5분 동안 막는다. 헤더로 보내므로 아이디·비밀번호는 영문·숫자·기호(ASCII)만 쓴다. 실제 사용자가 쓰는 운영으로 바뀌면 `APP_DEV_TOOLS_ENABLED`를 `"false"`로 끈다 |
-| 수동 배포 | runner가 없거나 매니페스트만 바꿨을 때, 되돌릴 때: `scripts/deploy.sh [커밋 해시 12자리]`. ECR에 있는 `<서비스>-<해시>` 이미지로 `kubectl apply -k`만 한다(빌드 없음) |
+| 수동 배포 | runner가 없거나 매니페스트만 바꿨을 때, 되돌릴 때: `scripts/tools/deploy.sh [커밋 해시 12자리]`. ECR에 있는 `<서비스>-<해시>` 이미지로 `kubectl apply -k`만 한다(빌드 없음) |
 | NetworkPolicy | `k8s/once/networkpolicy.yaml`(ai는 backend에서만). 2026-11-25 확인 결과 플랫폼이 NetworkPolicy를 강제하지 않아(frontend → ai 접속이 열려 있음) 지금은 효과가 없다. 대신 ai 계약 API는 `REPORT_AI_TOKEN`으로 막는다 |
 | 비용 | 포털 자원 관리에서 끄고 켠다. 끄지 않으면 밤·주말에도 비용이 쌓인다 |
 | 모니터링 | 팀 네임스페이스에 Prometheus·Grafana를 둔다(`k8s/monitoring/`). Grafana는 https://p1-2.skala-ai.com/grafana/ (캠퍼스 IP, 로그인 필요). 관리자 비밀번호는 `kubectl get secret grafana-admin -o jsonpath='{.data.admin-password}' \| base64 -d \| pbcopy`로 복사해 쓰고 채팅에 남기지 않는다. 대시보드 「PL Management · 백엔드」는 `k8s/monitoring/dashboards/backend.json`에서 만들어지며 화면에서 고친 내용은 파드가 바뀌면 사라진다(고칠 때는 JSON을 내보내 이 파일을 바꾼다) |
@@ -151,6 +151,6 @@ PL_Management_Skala/
 | --- | --- |
 | DB 읽기 전용 역할 | 팀 계정으로 역할을 만들 수 있는지. 안 되면 운영 측에 요청하고, 그래도 안 되면 NFR-SEC-004를 db-mcp 검사 기준으로 수정 |
 | 파서 분리(2차) | 1차는 backend가 파서를 자식 프로세스로 실행하고 DB 작업 큐를 씀. parser-worker 분리와 RabbitMQ 전환 작업 필요 |
-| 제출 양식 S3 이전 | 파일 저장은 S3로 옮겼다(`STORAGE_PROVIDER=s3`). 제출 양식(`/data/templates`)만 PVC에 남아 있어, 이것까지 옮기면 PVC와 Recreate 교체를 없앨 수 있다 |
+| PVC `backend-data` 정리 | 파일과 제출 양식을 모두 S3로 옮겨 backend는 PVC를 쓰지 않는다. 되돌릴 일이 없다고 판단되면 개인 kubectl로 PVC를 지운다(양식을 바꿀 때는 `aws s3 cp 파일 s3://$S3_BUCKET/templates/submission-template.xlsb`) |
 | SSE | 대화 편집을 스트리밍으로 보내면 Ingress에 `proxy-buffering: "off"` 주석 추가(`proxy-read-timeout`은 120초로 이미 있음) |
 | 자료 렌더링 | 차트·표 이미지 생성을 브라우저에서 할지 서버에서 할지 결정 |

@@ -124,4 +124,20 @@ public class LocalFileStorage implements FileStorage {
             throw new IllegalStateException(e);
         }
     }
+
+    @Override
+    public java.util.Optional<KeyedFile> openKey(String key) {
+        Path path = root.resolve(key).normalize();
+        if (!path.startsWith(root)) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        }
+        if (!Files.isRegularFile(path)) {
+            return java.util.Optional.empty();
+        }
+        try {
+            return java.util.Optional.of(new KeyedFile(Files.size(path), Files.newInputStream(path)));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
 }

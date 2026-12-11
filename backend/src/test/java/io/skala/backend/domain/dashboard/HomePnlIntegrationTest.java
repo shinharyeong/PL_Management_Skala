@@ -170,6 +170,23 @@ class HomePnlIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(jsonPath("$.opMargin.planRate").value("64.3"))
                 .andExpect(jsonPath("$.opMargin.vsPlanPoint").value("-4.3"));
 
+        // 조직별 월간 지표도 같은 출처의 실적·계획·전월 추정을 읽고 경영진에게 읽기 권한만 제공한다.
+        long executiveId = jdbc.queryForObject("INSERT INTO app_user(email, name, role) VALUES (?, '경영진', 'EXECUTIVE') RETURNING id",
+                Long.class, "executive-" + UUID.randomUUID() + "@sk.com");
+        for (String token : new String[]{planner, sessions.issue(executiveId).token()}) {
+            mvc.perform(auth(get("/api/v1/home/division-pnl").param("year", y()).param("month", "10")
+                            .param("masterId", String.valueOf(master)).param("organizationId", String.valueOf(orgA)), token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.included").value(true))
+                    .andExpect(jsonPath("$.values[0].actual").value("1000"))
+                    .andExpect(jsonPath("$.values[0].plan").value("800"))
+                    .andExpect(jsonPath("$.values[0].previousEstimate").value("950"))
+                    .andExpect(jsonPath("$.values[1].previousEstimate").isEmpty());
+        }
+        mvc.perform(auth(get("/api/v1/home/division-pnl").param("year", y()).param("month", "10")
+                        .param("masterId", String.valueOf(master)).param("organizationId", String.valueOf(orgA)), manager))
+                .andExpect(status().isForbidden());
+
         // 요청의 현재 계획 연결이 해제되어도 이미 확정된 master의 계획 비교는 그대로 유지한다.
         jdbc.update("UPDATE request_target SET confirmed_plan_submission_id = NULL WHERE request_id = ?", october);
         mvc.perform(auth(get("/api/v1/home/pnl").param("year", y()).param("month", "10")

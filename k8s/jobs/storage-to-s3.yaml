@@ -27,11 +27,14 @@ spec:
             - -c
             - |
               set -e
-              local_count=$(find /data/storage -type f ! -name '*.tmp' | wc -l)
               aws s3 sync /data/storage/ "s3://$S3_BUCKET/" --exclude '*.tmp' --only-show-errors
-              s3_count=$(aws s3 ls "s3://$S3_BUCKET/" --recursive | grep -v '_check/' | wc -l)
-              echo "local=$local_count s3=$s3_count"
-              [ "$s3_count" -ge "$local_count" ]
+              # 개수가 아니라 키 목록을 비교한다: PVC 에 있는 파일이 S3 에 하나라도 없으면 실패
+              (cd /data/storage && find . -type f ! -name '*.tmp' | sed 's|^\./||' | sort) > /tmp/local.txt
+              aws s3 ls "s3://$S3_BUCKET/" --recursive | sed -E 's/^[0-9-]+ +[0-9:]+ +[0-9]+ //' | sort > /tmp/s3.txt
+              comm -23 /tmp/local.txt /tmp/s3.txt > /tmp/missing.txt
+              echo "local=$(wc -l < /tmp/local.txt) s3=$(wc -l < /tmp/s3.txt) missing=$(wc -l < /tmp/missing.txt)"
+              head -20 /tmp/missing.txt
+              [ ! -s /tmp/missing.txt ]
           env:
             - { name: HOME, value: /tmp }
           envFrom:

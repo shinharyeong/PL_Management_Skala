@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  INSIGHT_STAGE, amountState, filteredInsightSignals, insightCardAmount, insightCategory, insightEvidenceList, insightListOf, insightArchiveQuery, insightMonthPeriod, insightNextAction, insightMonthState, insightPeriodLine,
-  insightReason, insightStage, isInsightExcluded, parseSignalSummary, selectedInsightSignal, unconfirmedFollowups,
+  INSIGHT_STAGE, amountState, filteredInsightSignals, insightCardAmount, insightCategory, insightEvidenceList, insightListOf, insightArchiveQuery, insightMonthPeriod, insightMonthState, insightPeriodLine,
+  insightReason, insightStage, isInsightExcluded, parseSignalSummary, selectedInsightSignal,
 } from '../insight/source/insight-presentation.js'
 
 /** 저장 상태별 목록을 메모리에서만 준비한다. Args: 없음. Returns: 신호 목록. Raises: 없음. Side Effects: 없음. */
@@ -63,15 +63,6 @@ test('evidence list renders each explanation id once in time order and keeps sam
   assert.deepEqual(list.map(item => item.explanationId), ['1', '2', '3'])
   assert.equal(list[0].text, list[1].text)
   assert.equal(JSON.stringify(items), before)
-})
-
-/** 같은 건으로 검증된 후속 소명은 근거 목록에 있고, 후보 영역에는 연결을 확인하지 못한 것만 남는다.
- * Args: 없음. Returns: 없음. Raises: 검증 실패. Side Effects: 메모리 검증만.
- */
-test('only unconfirmed follow-up candidates stay in the collapsed candidate list', function candidatesOnly() {
-  const track = { followups: [{ explanationId: 1, result: 'same', verified: true }, { explanationId: 2, result: 'same', verified: false }, { explanationId: 3, result: 'different', verified: true }, { explanationId: 4, result: 'unsure' }] }
-  assert.deepEqual(unconfirmedFollowups(track).map(item => item.explanationId), [2, 3, 4])
-  assert.deepEqual(unconfirmedFollowups(null), [])
 })
 
 /** 상태 태그 표는 목록과 상세가 같은 것을 쓰고, 담당자 제외가 자료 판정보다 먼저다.
@@ -191,9 +182,6 @@ test('계속 추적한 건만 진행 중이고, 완료·제외가 항상 우선�
   assert.equal(insightCategory(items[0]), 'PROGRESS')
   assert.equal(insightListOf(items[0]).mode, 'progress')
   assert.equal(insightListOf({ ...items[5], decision: { action: 'RESUME' } }).mode, 'review')       // 재개 후 미해결이면 확인 필요
-  assert.match(insightNextAction(items[0]), /실적 확정 후 자동 재확인/)
-  assert.match(insightNextAction({ id: 'w', status: 'WAITING' }), /예정월 실적 확정 대기/)
-  assert.equal(insightNextAction(items[4]), '')
 })
 
 test('예정월 이후 늦게 완료된 건은 예정월 결과와 확인 월을 구분해 설명한다', () => {

@@ -52,7 +52,7 @@ class BridgeLimits:
         max_output_bytes: UTF-8 응답의 최대 바이트 수.
     """
 
-    max_input_bytes: int = 16 * 1024 * 1024
+    max_input_bytes: int = 20 * 1024 * 1024
     max_uncompressed_bytes: int = 64 * 1024 * 1024
     max_entry_bytes: int = 16 * 1024 * 1024
     max_entries: int = 1024

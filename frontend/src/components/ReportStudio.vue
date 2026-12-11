@@ -164,13 +164,14 @@ function send(text) {
       <div class="rs-bar-acts">
         <button type="button" class="back-link" :disabled="busy" @click="emit('back')">소명 분류</button>
         <button v-if="canUndo" type="button" class="rs-btn ghost" :disabled="busy" @click="emit('undo')">실행 취소</button>
-        <button type="button" class="rs-btn" :disabled="busy || !dirty" @click="emit('save')">{{ saved ? '새 버전 저장' : '틀 저장' }}</button>
+        <button v-if="!busy && !results" type="button" class="rs-btn" @click="emit('fill')">보고서 다시 조회</button>
+        <button type="button" class="rs-btn" :disabled="busy || !results || !dirty" @click="emit('save')">{{ saved ? '새 버전 저장' : '틀 저장' }}</button>
         <details ref="exportMenu" class="rs-export" @keydown.esc="exportMenu.removeAttribute('open')">
           <summary>내보내기 <span aria-hidden="true">⌄</span></summary>
           <div class="rs-export-options">
             <button type="button" :disabled="busy || !results" @click="exportReport('png')">전체 PNG</button>
             <button type="button" :disabled="busy || !results" @click="exportReport('print')">인쇄 / PDF 저장</button>
-            <button type="button" :disabled="busy || !saved || dirty" @click="exportReport('xlsx')">XLSX</button>
+            <button type="button" :disabled="busy || !results || !saved || dirty" @click="exportReport('xlsx')">XLSX</button>
           </div>
         </details>
       </div>

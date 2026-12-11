@@ -1,4 +1,4 @@
-"""전사 소명 인사이트의 AI 계산(상태 없음). 저장·권한·숫자 계산은 backend 가 한다. 설계: docs/development/insight-pipeline.md
+"""전사 소명 인사이트의 AI 계산(상태 없음). 저장·권한·숫자 계산은 backend 가 한다.
 
 모든 결과는 코드가 다시 검증한다(원문 인용, 공통 원인, 추측 표현). 검증을 통과하지 못하면 확신하지 않은 값(unsure/null)이나 코드가 만든 기본 문장으로 대신한다.
 """
@@ -33,7 +33,7 @@ def embed(texts: list[str]) -> dict:
     if not settings.openai_api_key:
         raise Unavailable("OpenAI 키가 없어 임베딩을 만들 수 없습니다.")
     clean = [str(t or "").strip()[:1000] or " " for t in texts[:MAX_EMBED_TEXTS]]
-    resp = openai_client.make_client(settings).embeddings.create(model=embedding_model(), input=clean)
+    resp = openai_client.embed(settings, model=embedding_model(), texts=clean)
     return {"model": embedding_model(), "vectors": [list(item.embedding) for item in resp.data]}
 
 
@@ -54,7 +54,7 @@ def extract(items: list[dict]) -> dict:
     items = items[:MAX_ITEMS]
     by_id = {str(i["id"]): i for i in items}
     payload = [{"id": str(i["id"]), "text": str(i.get("text") or ""), "baseMonth": i.get("month")} for i in items]
-    reply = llm.ask_json(settings, _EXTRACT_SYSTEM, __import__("json").dumps(payload, ensure_ascii=False), max_tokens=1500)
+    reply = llm.ask_json(settings, _EXTRACT_SYSTEM, __import__("json").dumps(payload, ensure_ascii=False), max_tokens=1500, task="insight_extract")
     out = []
     for fact in (reply.data or {}).get("facts", []):
         source = by_id.get(str(fact.get("id")))
@@ -119,6 +119,8 @@ def compare(pairs: list[dict]) -> dict:
 
     Args: pairs 두 원문·소명 ID와 선택 continuityEvidence(서버가 원문으로 재확인한 이전 동일 건 회신)의 목록.
     Returns: 동일 건 여부·양쪽 인용·공통 사유·판단 이유·부족 정보·검증 오류.
+        modelResult는 모델의 최초 판정(허용된 열거값만), validationChanged는 중간 근거까지 검증한 뒤의 판정 변경 여부다.
+        verified는 결과의 형식·근거 검사 통과 여부이며, result=unsure이면 동일 건 확인을 뜻하지 않는다.
     Raises: Unavailable: 키 없음, 모델 호출 오류를 전달한다.
     Side Effects: 모델 호출만 수행한다. 검증 실패는 unsure로 낮추며 DB는 변경하지 않는다.
     """
@@ -133,10 +135,11 @@ def compare(pairs: list[dict]) -> dict:
                       and isinstance(item.get("text"), str) and item["text"].strip()]
         user = __import__("json").dumps({"A": str(a.get("text") or ""), "B": str(b.get("text") or ""),
                                       "continuityEvidence": continuity}, ensure_ascii=False)
-        reply = llm.ask_json(settings, _COMPARE_SYSTEM, user, max_tokens=1000 if continuity else 500)
+        reply = llm.ask_json(settings, _COMPARE_SYSTEM, user, max_tokens=1000 if continuity else 500, task="insight_compare")
         checked = judge.validate_compare(reply.data if isinstance(reply.data, dict) else {}, str(a.get("text") or ""), str(b.get("text") or ""))
         checked = validate_continuity(checked, continuity)
         results.append({"aId": a.get("id"), "bId": b.get("id"), "result": checked["result"], "commonCause": checked.get("commonCause") or "",
+                        "modelResult": checked["modelResult"], "validationChanged": checked["modelResult"] != checked["result"],
                         "quoteA": checked.get("quoteA") or "", "quoteB": checked.get("quoteB") or "", "missingInfo": checked.get("missingInfo") or "",
                         "reason": checked.get("reason") or "",
                         "continuityCitations": checked["continuityCitations"],
@@ -167,7 +170,7 @@ def explain(facts: dict, evidences: list[dict]) -> dict:
         raise Unavailable("OpenAI 키가 없어 설명을 쓸 수 없습니다.")
     known = {str(e.get("id")) for e in evidences}
     user = __import__("json").dumps({"facts": facts, "evidences": evidences[:12]}, ensure_ascii=False)
-    reply = llm.ask_json(settings, _EXPLAIN_SYSTEM, user, max_tokens=700)
+    reply = llm.ask_json(settings, _EXPLAIN_SYSTEM, user, max_tokens=700, task="insight_explain")
     data = reply.data if isinstance(reply.data, dict) else {}
     text, draft = str(data.get("explanation") or "").strip(), str(data.get("questionDraft") or "").strip()
     cited = [c for c in (data.get("citedIds") or []) if str(c) in known]

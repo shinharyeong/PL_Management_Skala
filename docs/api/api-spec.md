@@ -14,14 +14,14 @@
 | --- | --- |
 | Base URL | `/api/v1` (Ingress `/api/*` → backend) |
 | 인증 | 이메일(아이디)·비밀번호 로그인 후 받은 세션 토큰을 `Authorization: Bearer <token>`으로 보냄. 비밀번호는 `app_user.password_hash`(BCrypt)에만 저장, 로그인 실패 횟수는 메모리 보관 |
-| 역할 | `PLANNER` 경영기획팀 · `ORG_MANAGER` 조직 담당자 · `EXECUTIVE` 경영진. 조직 담당자는 자기 조직 데이터만 조회·수정(FR-MENU-002). 경영진은 조직 없이 P&L Agent가 쓰는 조회 API만 허용(home status·pnl·divisions·op-drivers·waterfall, masters, organizations, report explanations·templates·periods·data·export, insight summary·signals·runs, review-items/{id}). 승인·발송·수정은 모두 403([설계](../development/executive-pl-agent.md)). 표의 권한 열 P=PLANNER, O=ORG_MANAGER |
+| 역할 | `PLANNER` 경영기획팀 · `ORG_MANAGER` 조직 담당자 · `EXECUTIVE` 경영진. 조직 담당자는 자기 조직 데이터만 조회·수정(FR-MENU-002). 경영진은 조직 없이 P&L Agent가 쓰는 조회 API만 허용(home status·pnl·divisions·op-drivers·waterfall, masters, organizations, report explanations·templates·periods·data·export, insight summary·signals·runs, review-items/{id}). 승인·발송·수정은 모두 403(설계). 표의 권한 열 P=PLANNER, O=ORG_MANAGER |
 | 금액 | 원 단위 정밀 십진수를 **문자열**로 주고받음(예: `"1240000000"`). 화면 단위(천원·백만원·억원) 변환은 `unit` 쿼리로 요청하거나 프론트에서 처리. 빈 값·계산 불가는 `null` (0으로 바꾸지 않음) |
 | 비율 | 기준값이 0이면 `rate: null`, `rateLabel: "산정 불가"` |
 | 시각 | ISO-8601, UTC 저장·KST 표시 (`2026-11-12T09:00:00Z`) |
 | 목록 | `?cursor=&limit=` (기본 50, 최대 100). 응답 `{ items: [...], nextCursor }` — 0-2 참고 |
 | 상태 변경 명령 | `Idempotency-Key` 헤더와 `expectedStateToken` 본문 필드 — 0-1, 0-2 참고 |
 | 오류 형식 | RFC 9457 Problem Details(`application/problem+json`) + `code`·`requestId`·`errors` — 0-3 참고 |
-| 파일 | 업로드는 `multipart/form-data`로 backend에 보내고, 형식·크기·조직 검사 후 현재는 로컬 디스크/PVC에 저장(`stored_object`에는 위치·크기·해시). 제출 트랜잭션에서 초안 원본·첨부를 보존 위치로 복사하고, 다운로드는 backend가 권한 확인 후 전달. S3 전환·초안 7일 자동 삭제는 2차 목표이며 현재 자동 정리는 구현하지 않음 |
+| 파일 | 업로드는 `multipart/form-data`로 backend에 보내고, 형식·크기·조직 검사 후 로컬 개발은 디스크, 운영은 S3 팀 버킷에 저장(`stored_object`에는 위치·크기·해시). 제출 트랜잭션에서 초안 원본·첨부를 보존 위치로 복사하고, 다운로드는 backend가 권한 확인 후 전달. 초안 7일 자동 삭제는 2차 목표이며 현재 자동 정리는 구현하지 않음 |
 | 버전 표기 | 조직 제출본 `YYYY-MM-NN`(제출 회차 `seq`) · 승인 버전 `ver{월}.{NN}`(`approved_seq`) · 연간 `YYYY-PLAN-NN` · 월간 master `master_ver{월}.{NN}` · 연간 master `master_plan{연도}.{NN}` — 모두 서버가 계산해 `label`로 내려줌 |
 
 ### 0-1. 공통 요청 헤더
@@ -167,7 +167,7 @@ AUTH-03은 인증 확인 후 현재 토큰만 메모리에서 폐기한다. 멱�
 | HOME-04 | GET | `/home/op-drivers` | 항목·조직별 영업이익 변동 원인 Top 5 (계획 대비, 비용 증가는 음수) | 공통 쿼리, `limit`=5 | `dataStatus`, `items[{organization, reportItemId, reportItemName, opDiff, opDiffRate}]`(차이 절댓값 큰 순), `decreases`, `increases`(각각 limit개, 감소·증가 별도 선정), `total` | P | HOME-007 | master_source, financial_value, annual_master_source |
 | HOME-05 | GET | `/home/divisions` | 사업부별 손익 표(사업부 = 제출 조직 17개) | 공통 쿼리 | `dataStatus`, `columns[{organization, revenue, op, opContributionRate, opMarginRate, vsPlanAmount}]`(조직 코드 순), `total{revenue, op, opMarginRate, vsPlanAmount}` | P | HOME-008 | master_source, financial_value |
 | HOME-06 | GET | `/home/waterfall` | 손익 흐름(워터폴) 단계 금액 | 공통 쿼리 | `dataStatus`, `steps[{key: REVENUE·COST·OP, reportItemId, name, amount, kind: TOTAL·DEDUCTION, breakdown[{reportItemId, name, amount}]}]` | P | HOME-009 | report_item, financial_value |
-| HOME-07 | GET | `/home/division-pnl` | 사업부 한 곳의 월간 매출·영업비용·영업이익 실적·계획(보고서 손익 참고자료, 읽기 전용) | `year`, `month`, `organizationId`, `masterId?` | `dataStatus`, `included`(그 달 출처에 조직이 있는지), `values[{key: REVENUE·COST·OP, actual, plan}]`(값 없으면 null) | P | - | master_source, financial_value |
+| HOME-07 | GET | `/home/division-pnl` | 사업부 한 곳의 월간 매출·영업비용·영업이익 실적·계획·이전 추정(읽기 전용) | `year`, `month`, `organizationId`, `masterId?` | `dataStatus`, `included`(그 달 출처에 조직이 있는지), `values[{key: REVENUE·COST·OP, actual, plan, previousEstimate}]`(값 없으면 null). 이전 추정은 전월 최신 승인 출처가 예측한 기준월 값 | P, E | - | master_source, financial_value |
 
 `dataStatus`: 그 달 master가 있으면 CONFIRMED, 아직 모든 조직이 승인되지 않아 master가 없으면 승인된 제출본만으로 계산한 PROVISIONAL, 승인본이 하나도 없으면 NONE. 잠정 값은 저장하지 않는다.
 
@@ -220,7 +220,7 @@ HOME-03~06 계산 기준:
 | ARCH-03 | GET | `/submissions/{submissionId}/change-history` | 버전의 변경 이력(변경 일자별 항목·소명 사유, 소명/재소명). 아카이브 화면은 승인된 제출본만 보이고, 이 값과 PROOF-02의 answerCell·reflected로 제출 원본 엑셀에서 승인됨 항목의 답안지 칸에만 사유를 표시한다 | — | `dates[{changedAt, state: EXPLAINED·RE_EXPLAINED, items[{no, code, name, month, scenario, explanation, explanationId, round}]}]` (`explanationId`는 review_explanation.id로 ARCH-06 검색 결과와 같은 값, `round` 1 = 최초 소명·2 이상 = 재소명) | P | ARCH-003 | review_item, review_explanation |
 | ARCH-04 | GET | `/masters` | 월별 master 목록과 상태 | `year` | `items[{id, month, label, state: WAITING·CONFIRMED, createdAt}]` | P | ARCH-004 | master_version |
 | ARCH-05 | GET | `/masters/{masterId}/file` | master 엑셀 다운로드 | — | xlsx 스트림 | P | ARCH-004 | master_source |
-| ARCH-06 | GET | `/archive/explanations` | 승인된 월간 제출본의 소명 검색(셀장고 헬퍼). 승인(APPROVED) 제출본의 답변 있는 소명만, 읽기 전용 | `organizationId`, `year`, `month`(제출 월 또는 소명 대상 월), `q`(공백 구분 검색어 최대 5개, 모두 항목명·소명 글에 포함), `limit`(1~50, 기본 20) | `items[{explanationId, submissionId, organizationId, organizationName, year, submissionMonth, versionLabel, approvedLabel, itemCode, itemName, targetMonth, scenario, round, answeredAt, explanation}]`, `years[]`(걸린 제출 연도), `truncated` | P | — | review_explanation, review_item, submission |
+| ARCH-06 | GET | `/archive/explanations` | 승인된 월간 제출본의 소명 검색(셀장고 헬퍼). 승인(APPROVED) 제출본의 답변 있는 소명만, 읽기 전용 | `organizationId`, `year`, `month`(제출 월 또는 소명 대상 월), `q`(공백 구분 검색어 최대 5개, 모두 항목명·소명 글에 포함), `limit`(1~50, 기본 20) | `items[{explanationId, submissionId, organizationId, organizationName, year, submissionMonth, versionLabel, approvedLabel, itemCode, itemName, targetMonth, scenario, round, answeredAt, explanation}]`, `years[]`(걸린 제출 연도), `truncated`, `itemNames[]`(키워드를 뺀 같은 사업부·연도·월 범위에서 소명이 있는 항목 이름, 최대 80개 — 0건일 때 대체 검색어 후보) | P | — | review_explanation, review_item, submission |
 
 ## 7. 요청함 (FR-NOTI-U) — 조직 담당자
 
@@ -233,7 +233,7 @@ HOME-03~06 계산 기준:
 | ID | 메서드 | 경로 | 설명 | 주요 요청 | 주요 응답 | 권한 | FR | 관련 테이블 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | UP-01 | GET | `/submission-template/file` | 제출 양식 다운로드(연간·월간 공통 파일 하나) | — | 파일 스트림 · 파일이 없으면 404 `TEMPLATE_NOT_FOUND` | P·O | UPLOAD-002 | — |
-| UP-03 | POST | `/submission-requests/{requestId}/submissions` | 엑셀 업로드 → 파일 규칙 확인 → 로컬/PVC 초안 저장 → 제출 초안 생성 → 프로세스 내 파싱 작업 등록 | multipart `file`(.xlsx·.xlsb, 요청당 1개) | `202` `submission{id, status: DRAFT, kind: ANNUAL_PLAN·MONTHLY_ACTUAL, title}`, `parsingJob{status: QUEUED}` · 오류 `INVALID_FILENAME`(422), `ORGANIZATION_MISMATCH`, `UNSUPPORTED_FILE_TYPE`(415), `FILE_TOO_LARGE`(413) | O | UPLOAD-001, 003, 004, 005 | submission, stored_object, parsing_job |
+| UP-03 | POST | `/submission-requests/{requestId}/submissions` | 엑셀 업로드 → 파일 규칙 확인 → 초안 저장(로컬 디스크·S3) → 제출 초안 생성 → 프로세스 내 파싱 작업 등록 | multipart `file`(.xlsx·.xlsb, 요청당 1개) | `202` `submission{id, status: DRAFT, kind: ANNUAL_PLAN·MONTHLY_ACTUAL, title}`, `parsingJob{status: QUEUED}` · 오류 `INVALID_FILENAME`(422), `ORGANIZATION_MISMATCH`, `UNSUPPORTED_FILE_TYPE`(415), `FILE_TOO_LARGE`(413) | O | UPLOAD-001, 003, 004, 005 | submission, stored_object, parsing_job |
 | UP-04 | GET | `/submissions/{submissionId}` | 제출본 상태 조회. 파싱 진행 중에는 폴링 | — | `submission{status, label, ...}`, `parsingJob{status: QUEUED·RUNNING·SUCCEEDED·FAILED}`, `validation{canSubmit}` | P·O | UPLOAD-005 | submission, parsing_job |
 | UP-05 | GET | `/submissions/{submissionId}/diagnostics` | 검증 결과 · 수정 필요 표 | — | `errorCount`, `items[{sourceCell, item, rule, guide}]` (예: 손익제출!N40 · 설비 임차료 · 금액 누락) | O | UPLOAD-006 | parsing_job, submission_validation |
 | UP-06 | POST | `/submissions/{submissionId}/parsing-retries` | 같은 파일로 파싱 재시도 | `expectedStateToken` | `parsingJob{status: QUEUED, attemptNo}` | O | UPLOAD-005 | parsing_job |
@@ -248,7 +248,7 @@ HOME-03~06 계산 기준:
 | PROOF-02 | GET | `/review-items` | 소명 대상 목록(매출/비용 → 대상 월 실적/추정 → 항목). Gap 기준은 내려주지 않음 | `submissionId`, `view=ORG` | `tree[{group, month, scenario, items[{reviewItemId, name, sourceCell, answerCell?(소명이 붙는 답안지 칸, 예 답안지!AF14), reflected(제출본 승인 때 승인됨이던 항목), baseline, current, previous?, rate, rateLabel, answerState: EMPTY·WRITTEN}]}]` | O | PROOF-002, RESUB-005 | review_item, financial_value |
 | PROOF-03 | GET | `/review-items/{reviewItemId}` | 변경 내역 상세 + 지난 소명 사유(승인 배지) (GAP-08과 같은 경로, 조직 보기) | — | `rows[{sourceCell, baseline, previous?, current, diff, rate}]`, `previousExplanation{answer, verdict: ACCEPTED, label}?`, `requestNote?`(재제출 요청 메시지) | O | PROOF-003, 004, RESUB-005 | review_item, review_explanation |
 | PROOF-04 | PUT | `/review-items/{reviewItemId}/answer` | 이번 소명 작성·수정(제출 전까지) | `answer`, `expectedStateToken` | `answerState: WRITTEN`, `progress` | O | PROOF-005 | review_explanation |
-| PROOF-05 | POST | `/review-items/{reviewItemId}/attachments` | 소명 파일 첨부(검사 후 로컬/PVC 초안 저장, 제출 시 보존) | multipart `file`(1~16MiB), `expectedStateToken` | `attachment{id, name, size}` | O | PROOF-005 | review_attachment, stored_object |
+| PROOF-05 | POST | `/review-items/{reviewItemId}/attachments` | 소명 파일 첨부(초안 작성 중에는 제출 시 영구 보존, 제출 후 소명·보완 회신 첨부는 업로드 즉시 영구 보존) | multipart `file`(1~16MiB), `expectedStateToken` | `attachment{id, name, size}` | O | PROOF-005 | review_attachment, stored_object |
 | PROOF-06 | GET | `/review-items/{reviewItemId}/attachments` · `/attachments/{attachmentId}/file` | 첨부 목록·다운로드 | — | 목록 · 파일 스트림 | P·O | PROOF-005, MONTH-011 | review_attachment |
 | PROOF-07 | GET | `/submissions/{submissionId}/submit-preview` | 제출 내용 확인 화면 | — | `file{name, savedAs}`, `expectedLabel`, `baseline{label}`, `items[{name, month, scenario, amount}]` | O | PROOF-008, 009, RESUB-007 | submission, review_item |
 | PROOF-08 | POST | `/submissions/{submissionId}/submit` | 제출하기 → 새 제출본 '검토 대기' | `replyMessage`, `expectedStateToken` | `submission{status: PENDING, seq, label}` · 오류 `ANSWER_REQUIRED`(미작성 항목 목록), `VALIDATION_FAILED` | O | PROOF-006, 010, RESUB-007, YEAR-003 | submission.reply_message, notification |
@@ -293,7 +293,7 @@ HOME-03~06 계산 기준:
 | 메서드 | 경로 | 동작 |
 | --- | --- | --- |
 | GET | `/archive/explanations` | ARCH-06 승인본 소명 검색(위 표). 결과의 `explanationId`는 ARCH-03 변경 이력과 같은 값이며 화면이 소명 행을 정확히 강조하는 데 쓴다 |
-| POST | `/helper/interpret` | 자유 입력 해석(PLANNER). 본문 `{question, lastSearch?, failedKeywords?}`. 응답 `{intent, organization, year, month, keywords, page, changes, suggestions}`. AI 실패 시 503 `HELPER_AI_UNAVAILABLE` |
+| POST | `/helper/interpret` | 자유 입력 해석(PLANNER). 본문 `{question, lastSearch?, failedKeywords?}`. 응답 `{intent, organization, year, month, keywords, page, changes, suggestions}`. `failedKeywords`가 있으면 서버가 `lastSearch` 범위(ARCH-06 `itemNames`와 같은 범위)의 항목 이름을 AI에 함께 보내고, `suggestions`는 그 이름에 들어 있는 말만 남긴다. AI 실패 시 503 `HELPER_AI_UNAVAILABLE` |
 
 - `intent`: `find_explanation`·`follow_up`(직전 검색에서 바뀐 값만 `changes`)·`procedure`·`status_question`·`navigate`·`unknown`.
 - 모델에는 질문 한 줄, 기준 연도, 직전 검색 조건, 결과 없던 검색어와 항목 이름만 보낸다. 소명 원문은 보내지 않으며 응답은 서버가 다시 검증한다.
@@ -303,7 +303,6 @@ HOME-03~06 계산 기준:
 ## 11-2. 전사 소명 인사이트의 과거 분석·실행 이력
 
 기획팀(`PLANNER`) 전용이며 상세 계약은 [insight-analysis.yaml](insight-analysis.yaml),
-추적 판정·시간 범위는 [인사이트 개발 문서](../development/insight-pipeline.md)를 따른다.
 
 | 메서드 | 경로 | 동작 |
 | --- | --- | --- |
@@ -344,7 +343,7 @@ report-ai app은 상태를 저장하지 않는다. 저장·권한·감사는 bac
 
 **전송과 내용을 나눈다.** 아래 요청·응답 본문이 계약이고, 1차·2차는 전송 방식만 다르다. 2차로 바뀌어도 본문은 그대로다.
 
-| 구분 | 1차 배포(현재: 파드 3개, PVC 저장) | 2차(목표: RabbitMQ·S3·db-mcp) |
+| 구분 | 1차 배포(현재: 파드 3개, 파일은 S3) | 2차(목표: RabbitMQ·db-mcp) |
 | --- | --- | --- |
 | PDF 분석 요청 | backend → report-ai `POST /v1/pdf-jobs` (multipart: `jobId`, `maskNumbers`, `file`) → `202` | RabbitMQ `pdf.jobs` 메시지 `{pdfJobId, objectKey, maskNumbers}`, report-ai가 S3 `uploads/pdf/`에서 읽음 |
 | 보고서용 뷰 조회 | report-ai 앱이 읽기 전용 계정으로 직접(`AI_DATABASE_URL`, `AI_DB_SCHEMA=report`) | db-mcp 사이드카(같은 읽기 전용 역할) |

@@ -19,8 +19,8 @@ spec:
           env:
             - { name: TZ, value: Asia/Seoul }
             # 로컬에서 검증한 모델과 사용자가 해제한 일일 호출 한도를 운영에도 명시한다.
-            - { name: OPENAI_MODEL, value: "gpt-6.2-astra" }
-            - { name: AI_VLM_MODEL, value: "gpt-6.2-astra" }
+            - { name: OPENAI_MODEL, value: "gpt-6.2-sol" }
+            - { name: AI_VLM_MODEL, value: "gpt-6.2-sol" }
             - { name: OPENAI_REASONING_EFFORT, value: "low" }
             - { name: AI_REASONING_EFFORT, value: "none" }
             - { name: AI_DAILY_CALL_LIMIT, value: "2147483647" }

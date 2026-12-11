@@ -149,6 +149,45 @@ def test_by_org_question_is_not_asked_back_for_one_org_and_keeps_actual(ai):
     assert ask("우리 사업부 영업이익 알려줘")["clarify"]["slot"] == "org"                         # '~별'이 없는 지칭은 여전히 되묻는다
 
 
+def test_review_followups_for_nl_query(ai):
+    """#219 리뷰: Gap 목록은 월 조건 검사에서 빼고, 조인의 month 비교는 월 조건이 아니며, '우리 사업부 팀별'은 범위를 되묻는다.
+
+    Args: ai: 모의 OpenAI fixture. Returns: 없음. Raises: AssertionError: 리뷰에서 지적한 동작이 되살아남.
+    Side Effects: 모의 호출과 테스트 스키마만 사용한다.
+    """
+    from app.chat.graph import month_filter_issue
+    from app.chat.service import _repeats
+    gap_sql = "SELECT gap_id, org_name, item, month, diff_won FROM gap WHERE version = :version ORDER BY ABS(diff_won) DESC LIMIT 200"
+    assert month_filter_issue("Gap 목록", gap_sql) is None                                       # 예시대로 만든 Gap 목록은 거절하지 않는다
+    join_sql = ("SELECT a.org_name, a.op_won - b.op_won AS diff_won FROM v_op a JOIN v_op b ON a.org_code = b.org_code AND a.month = b.month "
+                "WHERE a.version = :version AND b.version = :version_prev")
+    assert month_filter_issue("조직별 영업이익 변화", join_sql)                                   # 조인 조건은 기간을 정하지 않는다
+    assert month_filter_issue("조직별 영업이익", join_sql + " AND a.month IN (10, 11)") is None
+    assert not _repeats("어느 달 매출을 볼까요?", "매출") and _repeats("매출 알려줘?", "매출 알려줘")
+    seed()
+    c = ai(TEXT)
+    r = ask("우리 사업부 팀별 매출")
+    assert r["clarify"]["slot"] == "org" and c.calls == 0                                      # 전 조직 결과로 넘어가지 않는다
+
+
+def test_regenerate_after_clarify_keeps_previous_error_and_blocks_writes(ai):
+    """#219 리뷰: 되물음 뒤 다시 만들 때 직전 SQL·오류를 함께 보내고, '조회만 가능' 판단은 차단으로 끝낸다.
+
+    Args: ai: 모의 OpenAI fixture. Returns: 없음. Raises: AssertionError: 직전 오류가 빠지거나 쓰기 요청이 '알 수 없음'으로 끝남.
+    Side Effects: 모의 호출과 테스트 스키마만 사용한다.
+    """
+    seed()
+    no_month = "SELECT org_name, SUM(op_won) AS op_won FROM v_op WHERE version = :version AND scenario = :scn GROUP BY org_name"
+    ask_back = {"sql": None, "clarify": {"question": "어느 사업부를 볼까요?", "options": ["사업부1"]}, "unknown": None}
+    c = ai({"sql": no_month}, ask_back, {"sql": BY_ORG_SQL}, TEXT)
+    r = ask("11월 사업부별 계획 차이")
+    assert r["status"] == "ok" and r["sql"] == BY_ORG_SQL
+    assert no_month in c.users[2] and "한 달만 본다" in c.users[2] and "조직 하나를 되묻지 말고" in c.users[2]
+    c = ai(ask_back, {"sql": None, "clarify": None, "unknown": "조회만 가능합니다."})
+    r = ask("11월 각 사업부 계획 차이")                                                         # 캐시를 피하려고 다른 문장
+    assert r["status"] == "blocked" and "조회만 가능" in r["answer_text"]
+
+
 def test_single_month_question_without_month_filter_is_sent_back_to_fix(ai):
     """TC-10 재시험: 기간 말이 없는 질문을 월 조건 없이 여러 달 합산하면 검사에서 막고 기준 월로 고치게 한다.
 

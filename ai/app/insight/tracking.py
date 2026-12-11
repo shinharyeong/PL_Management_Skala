@@ -5,7 +5,6 @@
 2) 이전 추적 건과 새 주장마다 같은 조직·항목의 소명을 임베딩 코사인으로 Top-K 후보로 좁히고, 원문을 읽는 compare 로 같은 건인지 확인한다.
 3) 수치는 코드가 버전 고정 조회(master_source → financial_value)로 읽어 월별 차이·누계·상태를 계산한다. LLM 이 SQL 을 만들지 않는다.
 4) 설명은 검증된 인용·수치로만 쓰고, 검증에 실패하면 코드 문장으로 대신한다.
-설계: docs/development/insight-pipeline.md 9절
 """
 from __future__ import annotations
 
@@ -357,6 +356,11 @@ def verification_view(claim: dict, rows: list[dict], status: str, balance: dict,
     reached = [r for r in rows if r["state"] == "CONFIRMED" and (not check_month or r["month"] <= check_month)]
     month = reached[-1]["month"] if reached else None
     target_row = by.get(target) if target else None
+    check_row = by.get(check_month)
+    if check_month and (not check_row or check_row["state"] != "CONFIRMED"):
+        waiting = check_row["state"] == "UNCONFIRMED" if check_row else status == "WAITING"
+        state = "WAITING" if waiting else "NEED_BASIS"
+        return {**out, "state": state, "month": check_month, "valueWon": None}
     if balance.get("remainingGapWon") is not None:
         return {**out, "state": "VALUE", "month": month, "valueWon": balance["remainingGapWon"]}
     if target_row and target_row["state"] == "UNCONFIRMED":
@@ -529,6 +533,7 @@ def run(master_id: int, cache: dict, open_tracks: list[dict], store: TrackStore,
         out = []
         for s, r in zip(scored, res):
             out.append({"explanationId": s["e"]["id"], "similarity": s["sim"], "result": r.get("result"), "verified": r.get("verified"),
+                        "modelResult": r.get("modelResult"), "validationChanged": r.get("validationChanged"),
                         "quote": r.get("quoteB") or None, "quoteA": r.get("quoteA") or None,
                         "commonCause": r.get("commonCause") or "", "reason": r.get("reason") or "",
                         "missingInfo": r.get("missingInfo") or "", "issues": r.get("issues") or [],

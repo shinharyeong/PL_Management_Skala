@@ -10,3 +10,4 @@ python-multipart  # 파일 업로드(multipart)
 pdfplumber  # PDF 구조 추출 데모(글자·위치)
 PyMuPDF  # 합성 메모리 PDF 회귀 테스트
 psycopg[binary]>=3.2  # 챗봇·값 채우기 조회 DB(PostgreSQL)
+sqlglot==26.33.0  # SELECT 분기·테이블별 버전 조건 구조 검사

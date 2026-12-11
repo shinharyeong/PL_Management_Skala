@@ -28,8 +28,10 @@ SPAN_WORDS = re.compile(r"(추이|월별|달별|매월|매달|누계|누적|연�
                         r"|\d{4}\s*년(?!\s*\d{1,2}\s*월)|(?<!\d)\d{1,2}\s*년(?!\s*\d{1,2}\s*월)|(연|년)도\s*별|\d+\s*개월|(두|세|네|석|넉)\s*달|최근\s*\d+|ytd"
                         r"|반기|\d{1,2}\s*월\s*까지"
                         r"|\d{1,2}\s*월.*\d{1,2}\s*월)", re.I)
-MONTH_TABLES = re.compile(r"\b(fact|v_op|gap)\b", re.I)
-MONTH_FILTER = re.compile(r"\bmonth\s*(=|<|>|in\b|between\b)|:base_month\b", re.I)
+# gap 은 제출본 하나의 차이 목록이라 월 조건 없이 읽는다(예시 "Gap 목록"·"Gap 종류별 건수")
+MONTH_TABLES = re.compile(r"\b(fact|v_op)\b", re.I)
+# 월을 값으로 정한 조건만 인정한다. a.month = b.month 같은 조인 조건은 기간을 정하지 않는다
+MONTH_FILTER = re.compile(r"\bmonth\s*(=|<=|>=|<|>)\s*(:|\d|')|\bmonth\s+(not\s+)?(in|between)\b|:base_month\b", re.I)
 
 
 def month_filter_issue(question: str, sql: str) -> str | None:
@@ -40,7 +42,7 @@ def month_filter_issue(question: str, sql: str) -> str | None:
     """
     if SPAN_WORDS.search(question) or not MONTH_TABLES.search(sql) or MONTH_FILTER.search(sql) or "'master-' ||" in sql:
         return None
-    return ("질문에 기간(추이·월별·누계·연간 등)이 없으므로 한 달만 본다. fact/v_op/gap 을 읽는 모든 부분에 "
+    return ("질문에 기간(추이·월별·누계·연간 등)이 없으므로 한 달만 본다. fact/v_op 를 읽는 모든 부분에 "
             "year = :base_year AND month = :base_month 조건을 넣는다(질문에 월이 있으면 그 월). 여러 달을 합치지 않는다.")
 
 
@@ -260,16 +262,21 @@ def ai_generate(state: ChatState) -> dict:
         steps.add("되묻기", "skip", "조직별 전체·계획 대비가 정해진 질문이라 되묻지 않고 SQL 을 다시 만듭니다", t0)
         fix = " ".join(x for x in ("조직 하나를 되묻지 말고 조직 필터 없이 org_name 으로 나눈다." if it.by_org and not it.orgs else "",
                                    "어떤 계획인지 되묻지 말고 같은 월의 ACTUAL 과 PLAN 을 각각 집계해 차이를 구한다." if it.vs_plan else "") if x)
+        again = "되묻지 않아도 되는 질문이다. " + fix + " SQL 을 만든다."
+        prev = state.get("prev")                                       # 고쳐 쓰는 중이면 직전 SQL 과 오류를 함께 보낸다
         try:
             resp = nl2sql.generate_sql(s, state["question"], it.values(), list(nl2sql.schema.PARAMS), budget,
-                                       previous=("(SQL 없음: 되물음)", "되묻지 않아도 되는 질문이다. " + fix + " SQL 을 만든다."),
+                                       previous=(prev[0], f"{prev[1]} 또한 {again}") if prev else ("(SQL 없음: 되물음)", again),
                                        context=state.get("ctx"))
         except nl2sql.AiUnavailable as e:
             budget.add_reason(nl2sql.reason_ko(e.reason))
             steps.add("SQL 생성", "fail", f"AI 호출 실패: {nl2sql.reason_ko(e.reason)}", t0)
             return {"ai_kind": "fallback"}
         if resp.get("unknown"):
-            return {"ai_kind": "unknown", **_end(state, "unknown", answer_text=str(resp["unknown"]), version=it.version)}
+            msg = str(resp["unknown"])
+            if "조회만 가능" in msg:
+                return {"ai_kind": "blocked", **_end(state, "blocked", answer_text=BLOCK_TEXT["write"])}
+            return {"ai_kind": "unknown", **_end(state, "unknown", answer_text=msg, version=it.version)}
         cl = resp.get("clarify")
     if isinstance(cl, dict) and cl.get("question"):
         cleaned = _clean_ai_clarify(state["con"], cl, state["question"])

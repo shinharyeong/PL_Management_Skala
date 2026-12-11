@@ -11,6 +11,10 @@
 !ai/requirements.txt
 !ai/app/
 !ai/app/**
+!shared/
+!shared/pyproject.toml
+!shared/llm_runtime/
+!shared/llm_runtime/**
 !goal-agent/
 !goal-agent/requirements.txt
 !goal-agent/server/

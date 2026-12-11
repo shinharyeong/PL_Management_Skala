@@ -14,9 +14,6 @@ export function organizationWorkflowStatus(target) {
  if(target.explanationStatus==='소명 진행중')return workflowStates.ANSWER_WAITING
  return workflowStates.REVIEW_NEEDED
 }
-export function submissionReviewStatus(submission) {
- return organizationWorkflowStatus({selected:true,latestSubmission:submission})
-}
 export const annualTargetStatus=organizationWorkflowStatus
 export function notificationWorkflowStatus(item) {
  return workflowStates[item.workflowStatus] || (item.type==='OVERDUE'?workflowStates.WAITING:workflowStates.REVIEW_NEEDED)

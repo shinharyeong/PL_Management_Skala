@@ -74,17 +74,17 @@ def _call(s: Settings, task: str, system: str, user: str, max_tokens: int, budge
     log = CallLog(s.log_dir or s.output_dir)
     meta = {"task": task, "status": "-", "model": s.openai_model, "prompt_version": version, "facts_hash": hashlib.sha256(user.encode("utf-8")).hexdigest()[:12]}
     try:
-        reply = llm.ask_json(s, system, user, max_tokens=max_tokens)
+        reply = llm.ask_json(s, system, user, max_tokens=max_tokens, task=task)
         out, tin, tout = reply.data, reply.input_tokens, reply.output_tokens
         if not isinstance(out, dict):
             raise ValueError("JSON object expected")
     except Exception as e:  # noqa: BLE001 — 오류 종류만 기록(키·응답 원문 없음)
         kind = type(e).__name__ + (f" HTTP {e.status_code}" if getattr(e, "status_code", None) else "")
-        log.append({**meta, "outcome": "error", "input_tokens": 0, "output_tokens": 0, "error": kind})
+        log.append_event({**meta, "outcome": "error", "input_tokens": 0, "output_tokens": 0, "error": kind})
         budget.calls += 1
         budget.failed += 1
         raise AiUnavailable(f"AI_CALL_FAILED:{kind}") from e
-    log.append({**meta, "outcome": "success", "input_tokens": tin, "output_tokens": tout})
+    log.append_event({**meta, "outcome": "success", "input_tokens": tin, "output_tokens": tout})
     budget.calls += 1
     budget.input_tokens += tin
     budget.output_tokens += tout
@@ -203,7 +203,7 @@ def allowed_numbers(columns: list[str], rows: list[tuple], question: str, interp
             for x in {v, abs(v)}:
                 ok.add(str(int(x)) if x == int(x) else str(x))
                 if money:
-                    ok |= {str(_eok(x)), str(_eok2(x)), str(_eok_cut(x)), eok_text(x), str(_eok(x).quantize(Decimal(1), rounding=ROUND_HALF_UP))}
+                    ok |= {str(_eok(x)), str(_eok2(x)), str(_eok_cut(x)), str(_eok(x).quantize(Decimal(1), rounding=ROUND_HALF_UP))}
                 else:
                     ok |= {str(round(Decimal(str(x)), 1)), str(round(Decimal(str(x)), 2))}
         for r in rows:

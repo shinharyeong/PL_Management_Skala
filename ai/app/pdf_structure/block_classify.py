@@ -142,7 +142,7 @@ def classify_blocks(settings: Settings, blocks: list[dict]) -> dict:
         return _finish()
     payload = [{"id": b["id"], **_BUILDERS[b["kind"]](b)} for b in targets]
     try:
-        reply = llm.ask_json(settings, SYSTEM, json.dumps(payload, ensure_ascii=False), max_tokens=4000)
+        reply = llm.ask_json(settings, SYSTEM, json.dumps(payload, ensure_ascii=False), max_tokens=4000, task="block_classify")
     except Exception as e:  # noqa: BLE001 — 분류 실패는 기본값(기준 월 하나·조직 없음)으로 안전하게 넘어간다
         log.warning("블록 자료 조건 제안 실패: %s", type(e).__name__)
         return _finish()

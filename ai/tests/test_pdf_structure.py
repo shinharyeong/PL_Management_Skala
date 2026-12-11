@@ -70,6 +70,18 @@ def test_misaligned_table_column_is_flagged():
     assert any(f["code"] == "table_alignment" for f in table["needs_review"])
 
 
+def test_large_page_heading_is_preserved_after_first_page():
+    doc = fitz.open()
+    for title in ("Monthly report", "Next month forecast"):
+        page = doc.new_page()
+        page.insert_text((60, 70), title, fontsize=18)
+        page.insert_text((60, 100), "Body text with normal font size.", fontsize=10)
+    result = extract_structure(doc.tobytes())
+    doc.close()
+    titles = [block for block in result["blocks"] if block["kind"] == "title"]
+    assert [(b["page"], b["text"], b["level"]) for b in titles] == [(1, "Monthly report", 1), (2, "Next month forecast", 2)]
+
+
 def test_endpoint_flag_and_response(monkeypatch):
     pdf = make_pdf()
     assert client.post("/v1/dev/pdf-structure", files={"file": ("a.pdf", pdf)}).status_code == 404       # 플래그 꺼짐
@@ -1218,7 +1230,7 @@ def test_subtotal_and_total_are_sums_of_org_rows_and_no_data_when_any_part_is_mi
     D.SCOPE_ORGS.set(["F10"])
     try:
         rows, _ = _fill(monkeypatch, sp)
-        assert all(c["text"] == "데이터 없음" for c in rows[-1][1:])                          # 범위 필터가 걸리면 합계는 만들지 않는다
+        assert [c["text"] for c in rows[-1][1:]] == ["8.6", "9.0", "+0.4", "2.0", "2.4", "+0.4", "데이터 없음"]
     finally:
         D.SCOPE_ORGS.set([])
 

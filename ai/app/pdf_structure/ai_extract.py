@@ -89,15 +89,15 @@ def _call(s, image_png: bytes, lines) -> tuple[dict, int, int]:
     data_url = "data:image/png;base64," + base64.b64encode(image_png).decode()
     try:
         reply = llm.ask_json(s, SYSTEM, [{"type": "text", "text": "줄 목록:\n" + rows}, {"type": "image_url", "image_url": {"url": data_url, "detail": "high"}}],
-                             max_tokens=1500, temperature=0)
+                             max_tokens=1500, temperature=0, task="pdf_structure")
         out, tin, tout = reply.data, reply.input_tokens, reply.output_tokens
         if not isinstance(out, dict):
             raise ValueError("JSON object expected")
     except Exception as e:  # noqa: BLE001 — 오류 종류만 기록(키·응답 원문 없음)
         kind = type(e).__name__ + (f" HTTP {e.status_code}" if getattr(e, "status_code", None) else "")
-        log.append({**meta, "outcome": "error", "input_tokens": 0, "output_tokens": 0, "error": kind})
+        log.append_event({**meta, "outcome": "error", "input_tokens": 0, "output_tokens": 0, "error": kind})
         raise AiUnavailable(f"AI 호출 실패({kind})") from e
-    log.append({**meta, "outcome": "success", "input_tokens": tin, "output_tokens": tout})
+    log.append_event({**meta, "outcome": "success", "input_tokens": tin, "output_tokens": tout})
     return out, tin, tout
 
 
@@ -186,15 +186,15 @@ def _vision_call(s, png: bytes, system: str | None = None, task: str = "pdf_stru
         call_s = dataclasses.replace(s, ai_timeout_seconds=max(s.ai_timeout_seconds, getattr(s, "ai_vlm_timeout_seconds", s.ai_timeout_seconds)))
     try:
         reply = llm.ask_json(call_s, system or VISION_SYSTEM, [{"type": "text", "text": ask}, {"type": "image_url", "image_url": {"url": data_url, "detail": "high"}}],
-                             max_tokens=max_tokens, temperature=0, model=model)
+                             max_tokens=max_tokens, temperature=0, model=model, task=task)
         out, tin, tout = reply.data, reply.input_tokens, reply.output_tokens
         if not isinstance(out, dict):
             raise ValueError("JSON object expected")
     except Exception as e:  # noqa: BLE001
         kind = type(e).__name__ + (f" HTTP {e.status_code}" if getattr(e, "status_code", None) else "")
-        log.append({**meta, "outcome": "error", "input_tokens": 0, "output_tokens": 0, "error": kind})
+        log.append_event({**meta, "outcome": "error", "input_tokens": 0, "output_tokens": 0, "error": kind})
         raise AiUnavailable(f"AI 호출 실패({kind})") from e
-    log.append({**meta, "outcome": "success", "input_tokens": tin, "output_tokens": tout})
+    log.append_event({**meta, "outcome": "success", "input_tokens": tin, "output_tokens": tout})
     return out, tin, tout
 
 

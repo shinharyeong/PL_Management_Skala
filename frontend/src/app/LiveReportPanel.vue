@@ -7,7 +7,7 @@ import { useHelperScreenContext } from './helper-context.js'
 import { saveFile } from './live-api.js'
 import { seoulPeriod } from './domain.js'
 import { applyReportProposals, reportDefinition, reportRequest } from './report-api.js'
-import { reportPngOf } from './report-export.js'
+import { reportPngOf, snapshotReportCanvases } from './report-export.js'
 import StructureReview from '../components/StructureReview.vue'
 import ReportStart from '../components/ReportStart.vue'
 import PnlReference from './PnlReference.vue'
@@ -25,13 +25,44 @@ const step = ref(0), busy = ref(false), error = ref(''), notice = ref('')
 const definition = ref(null), draftName = ref('새 경영 보고서'), templates = ref([]), cursor = ref(null), metrics = ref([]), orgs = ref([])
 const saved = ref(null), savedContent = ref(''), job = ref(null), pageImages = ref([])
 const periods = ref(null), base = ref(seoulPeriod())
-const validBase=computed(()=>periods.value?.months?.some(p=>p.month===base.value.month&&['CONFIRMED','PROVISIONAL'].includes(p.state)))
+const validBase = computed(() => periods.value?.year === base.value.year
+  && periods.value.months?.some(p => p.month === base.value.month && ['CONFIRMED', 'PROVISIONAL'].includes(p.state)))
 const categories = ref([]), explanations = ref(null), editPreview = ref([])
-const excludedExplanations = ref(new Set())   // 이 초안에서만 제외(생성에서 뺀다); 전사 공통 소명 상태는 바꾸지 않는다
+const excludedExplanations = computed(() => reportExclusions(definition.value, base.value, explanations.value?.items || []))
+
+/** 보고서와 현재 기간에 속하는 소명 제외 선택을 읽는다.
+ * Args: value 보고서 정의 또는 null, period 현재 연월, items 같은 기간에 확인한 수락 소명.
+ * Returns: 제외된 소명 ID 집합. Raises: 없음.
+ * Side Effects: 없음. 기간 표기가 없는 구버전은 현재 소명 목록에 존재하는 ID만 복원한다.
+ */
+function reportExclusions(value, period, items) {
+  const selection = value?.explanationSelection
+  if (selection) {
+    const samePeriod = selection.year === period.year && selection.month === period.month
+    return new Set(samePeriod && Array.isArray(selection.excludedIds) ? selection.excludedIds : [])
+  }
+  const available = new Set(items.map(item => item.explanationId))
+  const excluded = new Set()
+  for (const block of value?.blocks || []) {
+    const own = blockYearMonth(block, period)
+    if (own.year !== period.year || own.month !== period.month || !Array.isArray(block.explanations)) continue
+    for (const choice of block.explanations) {
+      if (choice?.included === false && available.has(choice.id)) excluded.add(choice.id)
+    }
+  }
+  return excluded
+}
+
+/** 현재 수락 소명의 제외 상태를 초안에 반영한다.
+ * Args: id 현재 목록의 소명 ID. Returns: 없음. Raises: 없음.
+ * Side Effects: 이 초안의 기간별 선택을 저장하고 보고서 미리보기를 무효화한다.
+ */
 function toggleExplanationInclude(id) {
+  if (!definition.value || !explanations.value?.items.some(item => item.explanationId === id)) return
   const next = new Set(excludedExplanations.value)
-  if (next.has(id)) next.delete(id); else next.add(id)
-  excludedExplanations.value = next
+  if (!next.delete(id)) next.add(id)
+  definition.value.explanationSelection = { ...base.value, excludedIds: [...next] }
+  invalidate()
 }
 /** 3단계에서 고른 금액 단위 중 가장 많이 쓴 단위(없으면 억원). 4단계 소명 금액을 이 단위로 보여 준다. */
 const reportUnit = computed(() => {
@@ -43,18 +74,19 @@ const COMPARISONS = ['ACTUAL_VS_PLAN', 'ESTIMATE_VS_PLAN']   // 실적 비교(�
 const results = ref(null)
 const instruction = ref(''), editResult = ref(null), editSource = ref(''), undo = ref(null)
 const addedKind = ref('metric_table'), addedMetric = ref('영업이익')
-const pdfInput = ref(null), uploading = ref(false), controller = new AbortController()
+const uploading = ref(false), controller = new AbortController()
+let pdfAnalysis = null
 const pageSizeMap = computed(() => pageSizes(definition.value))
 const dirty = computed(() => definition.value && JSON.stringify(definition.value) !== savedContent.value)
 const assignable = computed(() => categories.value.filter(item => item.assignable))
 
 
 /** 연결이 끝난 화면의 응답을 차단하는 인증 요청을 보낸다.
- * Args: path 공개 API 경로, options 전송 옵션.
+ * Args: path 공개 API 경로, options 전송 옵션(작업의 취소 신호가 없으면 화면의 신호 사용).
  * Returns: API 응답 Promise. Raises: HTTP·중단 오류.
  * Side Effects: 인증된 HTTP 요청.
  */
-async function api(path, options = {}) { return store.api(path, { ...options, signal: controller.signal }) }
+async function api(path, { signal = controller.signal, ...options } = {}) { return store.api(path, { ...options, signal }) }
 
 /** 화면 작업을 직렬 실행하고 오류를 표시한다.
  * Args: work 실행할 비동기 작업.
@@ -134,7 +166,18 @@ onMounted(() => run(initialize))
  * Side Effects: object URL 해제와 이미지 목록 초기화.
  */
 function clearImages() { for (const page of pageImages.value) URL.revokeObjectURL(page.url); pageImages.value = [] }
-onBeforeUnmount(() => { controller.abort(); clearImages(); document.body.classList.remove('report-printing') })
+
+/** 현재 PDF 선택을 취소하고 그 작업의 상태와 미리보기를 비운다.
+ * Args: 없음. Returns: 없음. Raises: 없음.
+ * Side Effects: 이전 PDF 클라이언트 요청·타이머 중단, 미리보기 URL 해제. 서버의 분석 기록은 변경하지 않는다.
+ */
+function resetPdfAnalysis() {
+  pdfAnalysis?.controller.abort()
+  pdfAnalysis = null
+  job.value = null
+  clearImages()
+}
+onBeforeUnmount(() => { controller.abort(); resetPdfAnalysis(); document.body.classList.remove('report-printing') })
 
 /** 새 자료 틀 작업을 시작하며 이전 분석 결과를 분리한다.
  * Args: value 사용할 정의, record 저장된 틀이면 서버 메타데이터.
@@ -144,7 +187,8 @@ onBeforeUnmount(() => { controller.abort(); clearImages(); document.body.classLi
 function openDefinition(value, record = null) {
   definition.value = numberBlocks(reportDefinition(value)); saved.value = record
   savedContent.value = record ? JSON.stringify(definition.value) : ''
-  results.value = null; editResult.value = null; undo.value = null
+  explanations.value = null; undo.value = null
+  invalidate()
   step.value = record ? 2 : 1
 }
 
@@ -154,24 +198,64 @@ function openDefinition(value, record = null) {
  */
 async function loadTemplate(id) {
   const record = await reportRequest(api, 'template', { id })
-  clearImages(); job.value = null; openDefinition(record.definition, record)
+  resetPdfAnalysis()
+  openDefinition(record.definition, record)
 }
 
-/** PDF 작업의 최신 상태와 성공한 분석 결과를 읽는다.
- * Args: 없음. Returns: Promise<void>. Raises: HTTP·분석 오류.
- * Side Effects: 서버 조회, 분석 정의와 마스킹 이미지 메모리 표시.
+/** 선택된 PDF 분석에 한정해서 하나의 보고서 요청을 보낸다.
+ * Args: analysis PDF 작업 문맥, action 보고서 API 작업, input 작업 인자.
+ * Returns: Promise<서버 응답>. Raises: HTTP 오류, 취소된 경우 AbortError.
+ * Side Effects: HTTP 요청 호출. 취소된 요청의 응답은 호출자에게 반환하지 않는다.
  */
-async function refreshJob() {
-  if (!job.value?.id) return
-  job.value = await reportRequest(api, 'job', { id: job.value.id })
-  if (job.value.status === 'FAILED') throw new Error(job.value.errorMessage || 'PDF 분석 실패(PDF 재업로드 필요)')
-  if (job.value.status !== 'SUCCEEDED') return
-  openDefinition(job.value.definition)
+async function requestPdfAnalysis(analysis, action, input) {
+  const { signal } = analysis.controller
+  signal.throwIfAborted()
+  try { return await reportRequest((path, options) => api(path, { ...options, signal }), action, input) }
+  finally { signal.throwIfAborted() }
+}
+
+/** 현재 PDF 작업의 결과를 화면과 마스킹 이미지에 반영한다.
+ * Args: analysis 상태를 확인할 PDF 작업 문맥.
+ * Returns: Promise<void>. Raises: HTTP·분석·작업 식별자 오류 또는 AbortError.
+ * Side Effects: 최신 분석 정의·상태와 해당 작업의 미리보기 갱신.
+ */
+async function updatePdfJob(analysis) {
+  const current = await requestPdfAnalysis(analysis, 'job', { id: analysis.id })
+  analysis.controller.signal.throwIfAborted()
+  if (String(current.id) !== String(analysis.id)) throw new Error('선택한 PDF와 분석 결과가 일치하지 않습니다.')
+  job.value = current
+  if (current.status === 'FAILED') throw new Error(current.errorMessage || 'PDF 분석 실패(PDF 재업로드 필요)')
+  if (current.status !== 'SUCCEEDED') return
+  openDefinition(current.definition)
   clearImages()
-  for (const page of job.value.pages || []) {
-    const blob = await reportRequest(api, 'page', { id: job.value.id, no: page.no })
-    if (!controller.signal.aborted) pageImages.value.push({ no: page.no, url: URL.createObjectURL(blob) })
+  for (const page of current.pages || []) {
+    const blob = await requestPdfAnalysis(analysis, 'page', { id: analysis.id, no: page.no })
+    analysis.controller.signal.throwIfAborted()
+    pageImages.value.push({ no: page.no, url: URL.createObjectURL(blob) })
   }
+}
+
+/** 수동 새로고침과 자동 폴링이 같은 PDF 상태 요청을 공유한다.
+ * Args: analysis PDF 작업 문맥(기본값은 현재 작업).
+ * Returns: 진행 중 작업의 Promise<void> 또는 undefined. Raises: 요청 Promise의 오류를 그대로 전달한다.
+ * Side Effects: 같은 작업에 진행 중인 조회가 없으면 서버를 조회한다.
+ */
+function refreshJob(analysis = pdfAnalysis) {
+  if (!analysis?.id || analysis.controller.signal.aborted) return
+  analysis.refresh ??= updatePdfJob(analysis).finally(() => { analysis.refresh = null })
+  return analysis.refresh
+}
+
+/** 현재 PDF 상태를 수동 확인하고 그 선택에서 발생한 오류만 표시한다.
+ * Args: 없음. Returns: Promise<void>. Raises: 없음.
+ * Side Effects: 같은 작업의 상태 조회와 화면 안내 갱신. PDF 교체는 허용한다.
+ */
+async function refreshPdfFromScreen() {
+  const analysis = pdfAnalysis
+  if (!analysis?.id || busy.value) return
+  error.value = ''; notice.value = ''
+  try { await refreshJob(analysis) }
+  catch (cause) { if (!analysis.controller.signal.aborted && cause.name !== 'AbortError') error.value = cause.message }
 }
 
 /** 선택한 PDF를 업로드하고 비동기 분석 상태를 조회한다.
@@ -180,26 +264,61 @@ async function refreshJob() {
  */
 async function uploadPdf(event) {
   const file = event.files?.[0]
-  if (!file) return
-  pdfInput.value?.clear()
+  if (!file || busy.value) return
+  resetPdfAnalysis()
+  const analysis = { controller: new AbortController(), id: null, refresh: null }
+  pdfAnalysis = analysis
   uploading.value = true
-  try { await run(async () => { clearImages(); job.value = await reportRequest(api, 'pdf', { file }); await refreshJob() }) }
-  finally { uploading.value = false }
-  pollJob()
+  try {
+    await run(async () => {
+      const uploaded = await requestPdfAnalysis(analysis, 'pdf', { file })
+      analysis.controller.signal.throwIfAborted()
+      analysis.id = uploaded.id
+      job.value = uploaded
+      await refreshJob(analysis)
+    })
+  } finally { uploading.value = false }
+  void pollJob(analysis)
+}
+
+/** 폴링 간격을 기다리며 PDF 선택이 바뀌면 즉시 타이머를 정리한다.
+ * Args: signal PDF 작업의 취소 신호. Returns: Promise<void>. Raises: 없음.
+ * Side Effects: 단일 타이머와 대기 중 취소 리스너 등록·해제.
+ */
+function waitPdfPoll(signal) {
+  if (signal.aborted) return Promise.resolve()
+  return new Promise(resolve => {
+    const timer = setTimeout(finish, 3000)
+    /** 응답 또는 취소 뒤 타이머와 리스너를 정리한다.
+     * Args: 없음. Returns: 없음. Raises: 없음. Side Effects: 대기 Promise 완료.
+     */
+    function finish() {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', finish)
+      resolve()
+    }
+    signal.addEventListener('abort', finish, { once: true })
+  })
 }
 
 /** 분석이 끝날 때까지 3초마다 상태를 확인한다(최대 5분: 추론 모델은 쪽마다 수십 초 걸릴 수 있다). 화면을 떠나거나 단계가 바뀌면 멈춘다.
- * Args: 없음. Returns: Promise<void>. Raises: 없음(오류는 화면에 표시).
+ * Args: analysis 업로드 시 선택된 PDF 작업 문맥. Returns: Promise<void>. Raises: 없음(확인된 분석 실패는 화면에 표시).
  * Side Effects: 서버 조회, 완료 시 분석 정의 표시.
  */
-async function pollJob() {
-  for (let i = 0; i < 100 && job.value?.status === 'RUNNING' && step.value === 0 && !controller.signal.aborted; i++) {
-    await new Promise(resolve => setTimeout(resolve, 3000))
-    if (job.value?.status !== 'RUNNING' || step.value !== 0 || controller.signal.aborted) break
-    try { job.value = await reportRequest(api, 'job', { id: job.value.id }) } catch { continue }   // 진행 중에는 조용히 조회(화면을 잠그지 않는다)
-    if (job.value?.status !== 'RUNNING') await run(refreshJob)
+async function pollJob(analysis) {
+  const { signal } = analysis.controller
+  for (let i = 0; i < 100; i++) {
+    if (signal.aborted || step.value !== 0 || job.value?.status !== 'RUNNING') return
+    await waitPdfPoll(signal)
+    if (signal.aborted || step.value !== 0 || job.value?.status !== 'RUNNING') return
+    if (busy.value) continue
+    try { await refreshJob(analysis) }
+    catch (cause) {
+      if (signal.aborted) return
+      if (job.value?.status !== 'RUNNING') { error.value = cause.message; return }
+    }
   }
-  if (job.value?.status === 'RUNNING' && step.value === 0 && !controller.signal.aborted) notice.value = 'PDF 분석 지연. 상태 새로고침으로 처리 상태 확인 가능'
+  if (!signal.aborted && step.value === 0 && job.value?.status === 'RUNNING') notice.value = 'PDF 분석 지연. 상태 새로고침으로 처리 상태 확인 가능'
 }
 
 /** 편집한 정의의 이전 데이터·AI 제안을 무효화한다.
@@ -218,7 +337,12 @@ function acknowledgeBlock(block) { block.needs_review = []; invalidate() }
  * Args: month 선택한 월 숫자. Returns: 없음. Raises: 없음.
  * Side Effects: 기준 월과 데이터·소명·질문 결과를 변경한다.
  */
-function changeMonth(month) { base.value.month = month; invalidate(); explanations.value = null; excludedExplanations.value = new Set() }
+function changeMonth(month) {
+  if (month === base.value.month) return
+  base.value.month = month
+  explanations.value = null
+  invalidate()
+}
 
 /** 선택한 기간 관계를 서버의 기준 월 규칙으로 변환한다.
  * Args: block 편집할 블록, rule base 또는 base_offset. Returns: 없음. Raises: 없음.
@@ -243,12 +367,11 @@ function changeOffset(block, offset) {
   invalidate()
 }
 
-/** 블록의 조직 범위를 바꾼다. 비우면(전체 선택 해제) 적재된 조직 전체를 그대로 쓴다.
- * 서버 계약의 필드 이름이 종류마다 다르다(표: scope_orgs 배열, 차트: scope 배열, 숫자 카드: scope_org 단일 코드) — 화면은 몰라도 되게 여기서 맞춘다.
+/** 블록의 조직 범위를 바꾼다. 숫자 카드도 선택한 조직 목록 전체를 서버에 전달한다.
  * Args: block 블록, codes 포함할 조직 코드 목록. Returns: 없음. Raises: 없음. Side Effects: 블록 정의 변경. */
 function changeScope(block, codes) {
-  if (block.kind === 'numbercard') block.scope_org = codes[0] || undefined
-  else if (block.kind === 'chart') block.scope = codes.length ? codes : undefined
+  if (block.kind === 'numbercard') delete block.scope_org
+  if (block.kind === 'chart') block.scope = codes.length ? codes : undefined
   else block.scope_orgs = codes.length ? codes : undefined
   invalidate()
 }
@@ -298,10 +421,21 @@ function changeBlock(id, direction) {
 }
 
 /** 기준 연도의 조회 가능 월과 소명 상태를 갱신한다.
- * Args: 없음. Returns: Promise<void>. Raises: HTTP 오류.
- * Side Effects: 서버 조회와 오래된 결과 초기화.
+ * Args: year 새 기준 연도. Returns: Promise<void>. Raises: HTTP 또는 중단 오류.
+ * Side Effects: 조회 성공 후 기준 연월과 조회 가능 월을 맞추고 이전 소명·결과를 초기화한다.
  */
-async function changeYear() { periods.value = await reportRequest(api, 'periods', base.value);const available=periods.value.months?.filter(p=>['CONFIRMED','PROVISIONAL'].includes(p.state))||[];if(!available.some(p=>p.month===base.value.month))base.value.month=available.at(-1)?.month||null; invalidate(); explanations.value = null; excludedExplanations.value = new Set() }
+async function changeYear(year) {
+  if (year === base.value.year) return
+  const nextPeriods = await reportRequest(api, 'periods', { year })
+  controller.signal.throwIfAborted()
+  const available = nextPeriods.months?.filter(p => ['CONFIRMED', 'PROVISIONAL'].includes(p.state)) || []
+  const currentMonth = base.value.month
+  const month = available.some(p => p.month === currentMonth) ? currentMonth : available.at(-1)?.month ?? null
+  periods.value = nextPeriods
+  base.value = { year, month }
+  explanations.value = null
+  invalidate()
+}
 
 /** InputNumber가 확정한 연도로 조회 가능 월을 갱신한다.
  * Args: year 확정한 연도 숫자. Returns: Promise<boolean>. Raises: 없음(화면 오류로 표시).
@@ -309,18 +443,18 @@ async function changeYear() { periods.value = await reportRequest(api, 'periods'
  */
 function changeYearValue(year) {
   if (!Number.isInteger(year) || year < 2000 || year > 9999) { error.value = '연도 입력 오류(2000~9999 범위의 정수만 가능)'; return Promise.resolve(false) }
-  base.value.year = year
-  return run(changeYear)
+  return run(() => changeYear(year))
 }
 
 
 /** 선택한 기준 월의 승인 소명을 실적·추정 비교 모두 읽어 한 목록으로 합친다.
- * 소명마다 어느 비교에서 왔는지(comparison)를 달아 두어 분류를 저장할 때 그 비교로 보낸다. 합계는 두 비교의 합이다.
- * Args: 없음. Returns: Promise<void>. Raises: 두 비교 모두 실패하면 HTTP 오류.
- * Side Effects: 서버 조회와 소명 목록 갱신.
+ * Args: 없음. Returns: Promise<void>. Raises: 두 비교 중 하나가 실패하거나 요청이 중단된 경우 오류.
+ * Side Effects: 서버 조회와 소명 목록 갱신. 이전 미리보기를 무효화한다.
  */
 async function loadExplanations() {
+  invalidate()
   const settled = await Promise.allSettled(COMPARISONS.map(comparison => reportRequest(api, 'explanations', { ...base.value, comparison })))
+  controller.signal.throwIfAborted()
   const got = settled.map((result, i) => ({ comparison: COMPARISONS[i], result })).filter(entry => entry.result.status === 'fulfilled')
   explanations.value=null
   if(got.length!==COMPARISONS.length)throw new Error('실적 또는 추정 소명 조회 실패. 새로고침으로 두 소명 목록 재조회 필요')
@@ -331,24 +465,36 @@ async function loadExplanations() {
     .filter(item => !seen.has(item.explanationId) && seen.add(item.explanationId))
     .map(item => Object.hasOwn(overrides, item.explanationId) ? { ...item, categoryId: overrides[item.explanationId] || null } : item)
   const reviewing = got.flatMap(entry => entry.result.value.reviewing || [])
-  const classifiedTotal = items.reduce((sum, item) => sum + (item.categoryId ? Number(item.gapAmount) || 0 : 0), 0)
-  explanations.value = { ...got[0].result.value, items, reviewing, gapTotal: total('gapTotal'), classifiedTotal,
-    matchesGapTotal: classifiedTotal === total('gapTotal') && !reviewing.length }
+  explanations.value = withClassificationTotals({ ...got[0].result.value, items, reviewing, gapTotal: total('gapTotal') })
+}
+
+/** 분류가 적용된 현재 소명 목록의 합계를 계산한다.
+ * Args: value 두 비교를 합친 소명 목록과 Gap 합계. Returns: 분류 합계와 일치 여부를 갖춘 목록.
+ * Raises: 없음. Side Effects: 없음.
+ */
+function withClassificationTotals(value) {
+  const classifiedTotal = value.items.reduce((sum, item) => sum + (item.categoryId ? Number(item.gapAmount) || 0 : 0), 0)
+  return { ...value, classifiedTotal, matchesGapTotal: classifiedTotal === value.gapTotal && !value.reviewing.length }
 }
 
 /** 소명 분류를 이 초안에서만 바꾼다(전사 공통 소명 분류는 건드리지 않는다).
  * Args: item 소명 카드, categoryId 분류 ID 또는 빈 문자열.
  * Returns: void. Raises: 없음.
- * Side Effects: definition.explanationClassification(초안 안에 저장되어 틀과 함께 저장·재사용됨)과 화면 목록 갱신.
+ * Side Effects: 초안의 분류 상태와 화면 목록을 갱신하고 미리보기를 무효화한다. 서버에는 쓰지 않는다.
  */
 function classifyLocally(item, categoryId) {
-  definition.value.explanationClassification = { ...(definition.value.explanationClassification || {}), [item.explanationId]: categoryId || null }
-  loadExplanations()
+  const current = explanations.value
+  if (!definition.value || !current?.items.some(row => row.explanationId === item.explanationId)) return
+  const next = categoryId || null
+  definition.value.explanationClassification = { ...definition.value.explanationClassification, [item.explanationId]: next }
+  const items = current.items.map(row => row.explanationId === item.explanationId ? { ...row, categoryId: next } : row)
+  explanations.value = withClassificationTotals({ ...current, items })
+  invalidate()
 }
 
 /** 현재 블록을 기준 월의 실제 데이터로 채운다.
  * Args: 없음. Returns: Promise<void>. Raises: HTTP·정의 오류.
- * Side Effects: 서버 조회와 미리보기 교체.
+ * Side Effects: 서버 조회, 미리보기와 다음 저장에 사용할 소명 선택 갱신.
  */
 async function fill() {
   if(!validBase.value)throw new Error('선택 월에 조회 가능한 손익 자료 없음(확정 또는 잠정 자료가 있는 월 필요)')
@@ -356,16 +502,21 @@ async function fill() {
   const catOf = new Map(categories.value.map((c, i) => [String(c.id), { name: c.name, rank: i }]))     // 4단계에서 정한 분류 이름·순서(목록이 분류별로 묶이게). 값·조직·원문은 서버가 DB 에서 다시 읽는다
   const confirmed = (explanations.value?.items || []).map(item => { const c = catOf.get(String(item.categoryId ?? '')); return { id: item.explanationId, included: !excludedExplanations.value.has(item.explanationId), ...(c ? { category: c.name, rank: c.rank } : {}) } })
   const value = reportDefinition(definition.value)
+  value.explanationSelection = { ...base.value, excludedIds: confirmed.filter(item => !item.included).map(item => item.id) }
   for (const block of value.blocks) if (['table', 'spec_table', 'explist', 'list', 'title', 'paragraph', 'footnote'].includes(block.kind)) {
     const own = blockYearMonth(block, base.value)
     if (own.year === Number(base.value.year) && own.month === Number(base.value.month)) block.explanations = confirmed       // 다른 달을 읽는 블록에는 기준 월 소명 ID 를 보내지 않는다(서버가 그 달 조건으로 검사해 모두 탈락시키므로). 보내지 않으면 서버가 그 달의 수락 소명을 자동으로 쓴다
     else delete block.explanations
   }   // 표의 원인 칸뿐 아니라 소명 목록·문장도 같은 포함/제외를 쓰게(서버가 다시 검증)
-  results.value = await reportRequest(api, 'data', { base: { ...base.value }, blocks: value.blocks })
-  for (const block of definition.value.blocks) {
-    const result = results.value.blocks?.find(item => item.id === block.id)
+  const filled = await reportRequest(api, 'data', { base: { ...base.value }, blocks: value.blocks })
+  controller.signal.throwIfAborted()
+  for (const block of value.blocks) {
+    const result = filled.blocks?.find(item => item.id === block.id)
     if (block.kind === 'table' && !block.spec && result?.spec) block.spec = JSON.parse(JSON.stringify(result.spec))
   }
+  // 저장 후 같은 버전을 내보낼 때도 미리보기에서 확인한 소명 선택을 사용한다.
+  definition.value = value
+  results.value = filled
   step.value = 4
 }
 
@@ -381,8 +532,14 @@ async function saveBlockText({ id, field, text, rendered }) {
   if (!results.value || field !== 'text') return
   const seq = ++textSaveSeq
   results.value = { ...results.value, blocks: results.value.blocks.map(item => item.id === id ? { ...item, text: rendered } : item) }       // 바로 보이게
-  const confirmed = (explanations.value?.items || []).map(item => ({ id: item.explanationId, included: !excludedExplanations.value.has(item.explanationId) }))
-  const data = await reportRequest(api, 'data', { base: { ...base.value }, blocks: [{ ...JSON.parse(JSON.stringify(block)), explanations: confirmed }] })
+  let data
+  try {
+    data = await reportRequest(api, 'data', { base: { ...base.value }, blocks: [JSON.parse(JSON.stringify(block))] })
+    controller.signal.throwIfAborted()
+  } catch (cause) {
+    if (seq === textSaveSeq) invalidate()
+    throw cause
+  }
   if (seq !== textSaveSeq || !results.value) return
   const fresh = data.blocks?.find(item => item.id === id)
   if (fresh) results.value = { ...results.value, blocks: results.value.blocks.map(item => item.id === id ? fresh : item) }
@@ -452,6 +609,7 @@ async function undoEdit() {
  * Side Effects: 서버에 불변 틀 버전 저장.
  */
 async function saveTemplate() {
+  if (!validBase.value || !results.value) throw new Error('자료 틀을 저장하려면 기준 월의 보고서를 먼저 생성해 주세요.')
   await confirmBusinessAction({title:'자료 틀 저장',confirmLabel:'새 버전 저장',message:'현재 구성을 새 버전으로 저장(이전 버전 유지)',details:[{label:'자료 틀',value:definition.value?.name||draftName.value}]})
   if(controller.signal.aborted)return
   const record = await reportRequest(api, 'save', { definition: definition.value, id: saved.value?.id, expectedVersion: saved.value?.latestVersion, sourcePdfJobId: job.value?.status === 'SUCCEEDED' ? job.value.id : null })
@@ -464,6 +622,7 @@ async function saveTemplate() {
  * Side Effects: 서버 조회와 사용자 브라우저 다운로드.
  */
 async function exportExcel() {
+  if (!validBase.value || !results.value) throw new Error('XLSX로 내보내려면 기준 월의 보고서를 먼저 생성해 주세요.')
   if (!saved.value || dirty.value) throw new Error('XLSX 내보내기 전 현재 구성 저장 필요')
   const file = await reportRequest(api, 'export', { id: saved.value.id, version: saved.value.version, base: { ...base.value } })
   saveFile(file, `보고서_${base.value.year}-${String(base.value.month).padStart(2, '0')}.xlsx`)
@@ -481,13 +640,14 @@ async function exportPng() {
  * Args: 없음. Returns: 없음. Raises: 브라우저 인쇄 오류.
  * Side Effects: 인쇄 대화상자 표시와 인쇄 전용 스타일 활성화.
  */
-function printReport() {
+async function printReport() {
   const source=document.querySelector('.report-preview')
   if(!source)throw new Error('생성된 보고서가 없어 인쇄 불가(보고서 생성 필요)')
   const output=source.cloneNode(true);output.classList.add('report-print-root')
   output.removeAttribute('id')
-  const canvases=source.querySelectorAll('canvas')
-  output.querySelectorAll('canvas').forEach((canvas,index)=>{const image=new Image();image.src=canvases[index].toDataURL();image.style.width='100%';canvas.replaceWith(image)})
+  await snapshotReportCanvases(source, output)
+  if (document.fonts?.ready) await document.fonts.ready
+  if (controller.signal.aborted) return
   document.body.append(output);document.body.classList.add('report-printing')
   const cleanup=()=>{output.remove();document.body.classList.remove('report-printing')}
   window.addEventListener('afterprint',cleanup,{once:true})
@@ -502,8 +662,10 @@ function printReport() {
 async function restart() {
   if (busy.value) return
   if (dirty.value) try { await confirmBusinessAction({ title: '시작 화면으로 이동', confirmLabel: '처음으로', message: '저장하지 않은 변경은 삭제됩니다. 저장한 틀과 서버 데이터는 유지됩니다.', impact: 'PDF 또는 저장한 틀 재선택', details: [{ label: '보고서', value: definition.value?.name || '' }] }) } catch { return }       // 확인 창에서 취소하면 그대로 둔다
-  definition.value = null; saved.value = null; savedContent.value = ''; results.value = null; editResult.value = null; undo.value = null
-  explanations.value = null; editPreview.value = []; error.value = ''; notice.value = ''; step.value = 0
+  resetPdfAnalysis()
+  definition.value = null; saved.value = null; savedContent.value = ''; undo.value = null
+  explanations.value = null; error.value = ''; notice.value = ''; step.value = 0
+  invalidate()
 }
 
 /** 단계를 옮긴다. 소명 분류 단계에 처음 들어오면 승인 소명을 자동으로 불러온다.
@@ -513,6 +675,7 @@ async function restart() {
 function goto(next) {
   if (busy.value || (next > 0 && !definition.value)) return
   if(next>=3&&!validBase.value){error.value='선택 월에 조회 가능한 손익 자료 없음(확정 또는 잠정 자료가 있는 월 필요)';return}
+  if (next > 0 && step.value === 0 && job.value?.status === 'RUNNING') resetPdfAnalysis()
   step.value = next
   if (next === 3 && !explanations.value) run(loadExplanations)   // 소명 분류 단계에 처음 들어오면 쌓인 승인 소명을 불러온다
   if (next === 4 && !results.value && validBase.value) run(fill)  // 위 단계 탭으로 바로 5단계에 와도(4단계 '보고서 생성'을 거치지 않아도) 빈 화면 대신 바로 채운다
@@ -546,7 +709,7 @@ useHelperScreenContext('reports', helperContext)
 
     <fieldset :disabled="busy" :aria-busy="busy">
       <ReportStart v-if="step === 0" :templates="templates" :hasMore="!!cursor" :job="job" :busy="busy" :uploading="uploading"
-        @pick="file => uploadPdf({ files: [file] })" @refresh="run(refreshJob)" @load="id => run(() => loadTemplate(id))" @more="run(() => loadTemplates())"
+        @pick="file => uploadPdf({ files: [file] })" @refresh="refreshPdfFromScreen" @load="id => run(() => loadTemplate(id))" @more="run(() => loadTemplates())"
         :view="templateView" @view="view => run(() => showTemplates(view))" @archive="id => run(() => moveTemplate(id, 'archive'))" @restore="id => run(() => moveTemplate(id, 'restore'))" @remove="id => run(() => deleteTemplate(id))"><PnlReference /></ReportStart>
 
       <template v-else-if="definition">
@@ -589,7 +752,8 @@ useHelperScreenContext('reports', helperContext)
  :global(body.report-printing){height:auto!important;overflow:visible!important}
  :global(.report-print-root){display:block!important;position:static!important;max-height:none!important;height:auto!important;width:100%!important;overflow:visible!important;margin:0!important;padding:0!important;border:0!important}
  :global(.report-print-root *){max-height:none!important;overflow:visible!important;visibility:visible!important}
- :global(.report-print-root .rs-block){break-inside:avoid}
+ :global(.report-print-root .rs-rb){break-inside:avoid}
+ :global(.report-print-root tr){break-inside:avoid}
  :global(.report-print-root button),:global(.report-print-root .rs-resize){display:none!important}
 }
 </style>

@@ -69,15 +69,15 @@ def summarize(texts: list[str]) -> dict:
             res["status"] = {"ok": False, "message": f"오늘 AI 호출 한도({s.ai_daily_call_limit}회)에 도달해 원문을 그대로 둡니다."}
         else:
             try:
-                reply = llm.ask_json(s, SYSTEM, json.dumps({"texts": uniq}, ensure_ascii=False), max_tokens=1500, temperature=0)
+                reply = llm.ask_json(s, SYSTEM, json.dumps({"texts": uniq}, ensure_ascii=False), max_tokens=1500, temperature=0, task="cause_summary")
                 out, tin, tout = reply.data, reply.input_tokens, reply.output_tokens
                 raw = out.get("summaries") if isinstance(out, dict) else None
                 res["usage"].update({"calls": 1, "input_tokens": tin, "output_tokens": tout})
-                log.append({**meta, "outcome": "success", "input_tokens": tin, "output_tokens": tout})
+                log.append_event({**meta, "outcome": "success", "input_tokens": tin, "output_tokens": tout})
                 if isinstance(raw, list) and len(raw) == len(uniq):
                     response_cache.put(cache_key, raw)
             except Exception as e:  # noqa: BLE001 — 어떤 오류든 원문을 그대로 둔다
-                log.append({**meta, "outcome": "error", "input_tokens": 0, "output_tokens": 0})
+                log.append_event({**meta, "outcome": "error", "input_tokens": 0, "output_tokens": 0})
                 res["status"] = {"ok": False, "message": f"AI 호출 실패({type(e).__name__}) — 원문을 그대로 둡니다."}
                 raw = None
     if not isinstance(raw, list) or len(raw) != len(uniq):

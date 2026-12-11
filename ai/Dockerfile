@@ -5,7 +5,9 @@ FROM python:3.11-slim
 RUN useradd --system --uid 10001 --home-dir /srv --shell /usr/sbin/nologin app
 WORKDIR /srv/ai
 COPY ai/requirements.txt ./requirements.txt
+COPY shared /tmp/shared
 RUN --mount=type=cache,target=/root/.cache/pip pip install -r requirements.txt
+RUN pip install --no-cache-dir /tmp/shared && rm -rf /tmp/shared
 COPY ai/app ./app
 # app/pipeline 이 저장소 루트 기준 parser/src(엑셀 파서)를 불러온다.
 COPY parser/src /srv/parser/src

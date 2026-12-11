@@ -597,8 +597,8 @@ def _page_blocks(ls: list[_Line], pi: int, body: float, page_h: float, first_pag
             continue
         # 제목
         flags = []
-        if first_page and not title_done and l.size >= body * 1.3:
-            kind, level = "title", 1
+        if not title_done and l.size >= body * 1.3:
+            kind, level = "title", 1 if first_page else 2
             title_done = True
         elif re.match(r"^\[.*\]$", l.raw):
             kind, level = "title", 2

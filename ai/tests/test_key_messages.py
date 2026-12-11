@@ -112,7 +112,8 @@ def test_c2_cache_key_includes_model_and_prompt_version(monkeypatch):
     k1 = svc.cache_key("gpt-4o-mini", h)
     assert k1 == svc.cache_key("gpt-4o-mini", h)                             # 같은 입력은 같은 키
     assert k1 != svc.cache_key("other-model", h)                             # 모델이 다르면 다른 키
-    monkeypatch.setattr(svc, "PROMPT_VERSION", "key-messages-v2")
+    assert k1 != svc.cache_key("gpt-4o-mini", h, status="provisional")
+    monkeypatch.setattr(svc, "PROMPT_VERSION", f"{svc.PROMPT_VERSION}-regression")
     assert k1 != svc.cache_key("gpt-4o-mini", h)                             # 프롬프트 버전이 다르면 다른 키
 
 

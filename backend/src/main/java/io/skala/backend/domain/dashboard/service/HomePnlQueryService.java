@@ -165,15 +165,16 @@ public class HomePnlQueryService {
      * Side Effects: DB 읽기만. */
     @Transactional(readOnly = true)
     public HomeDivisionPnlResponse divisionPnl(AuthenticatedUser actor, int year, int month, Long masterId, long organizationId) {
-        actor.requireRole(UserRole.PLANNER);
+        actor.requireAnyRole(UserRole.PLANNER, UserRole.EXECUTIVE);
         Snapshot s = loader.load(Period.MONTH.name(), year, month, masterId);
         boolean included = s.orgs().stream().anyMatch(org -> org.id() == organizationId);
         Tree actual = new Tree(s.items(), included ? s.actual().of(organizationId) : Map.of());
         Tree plan = new Tree(s.items(), included ? s.plan().of(organizationId) : Map.of());
+        Tree previous = new Tree(s.items(), included ? s.prevEstimate().of(organizationId) : Map.of());
         List<HomeDivisionPnlResponse.Value> values = List.of(
-                new HomeDivisionPnlResponse.Value(REVENUE, Amounts.money(actual.kindTotal(REVENUE)), Amounts.money(plan.kindTotal(REVENUE))),
-                new HomeDivisionPnlResponse.Value(COST, Amounts.money(actual.kindTotal(COST)), Amounts.money(plan.kindTotal(COST))),
-                new HomeDivisionPnlResponse.Value("OP", Amounts.money(actual.op()), Amounts.money(plan.op())));
+                new HomeDivisionPnlResponse.Value(REVENUE, Amounts.money(actual.kindTotal(REVENUE)), Amounts.money(plan.kindTotal(REVENUE)), Amounts.money(previous.kindTotal(REVENUE))),
+                new HomeDivisionPnlResponse.Value(COST, Amounts.money(actual.kindTotal(COST)), Amounts.money(plan.kindTotal(COST)), Amounts.money(previous.kindTotal(COST))),
+                new HomeDivisionPnlResponse.Value("OP", Amounts.money(actual.op()), Amounts.money(plan.op()), Amounts.money(previous.op())));
         return new HomeDivisionPnlResponse(s.dataStatus(), included, values);
     }
 

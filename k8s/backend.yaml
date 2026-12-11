@@ -1,7 +1,7 @@
 # Spring Boot API. 엑셀 파서를 자식 프로세스로 실행한다(이미지에 parser/src 포함).
 # 업로드 원본·보고서 PDF 등 파일은 S3 팀 버킷에 둔다(ServiceAccount s3-access, IRSA).
-# 제출 양식은 아직 PVC backend-data(/data/templates)에 둔다 — 볼륨이 한 파드에만 붙으므로 Recreate로 교체한다.
-# PVC는 k8s/once/에 있다 — GitHub Actions 배포 Role은 PVC를 다룰 수 없어 개인 kubectl로 한 번만 만든다.
+# 제출 양식도 같은 버킷의 templates/ 아래에 둔다. 파드에 붙는 볼륨이 없어 RollingUpdate로 중단 없이 교체한다.
+# 예전 PVC backend-data(k8s/once/)는 되돌릴 때를 위해 남겨 두었다 — STORAGE_PROVIDER=local로 되돌리면 아래 volumes도 다시 붙여야 한다.
 apiVersion: v1
 kind: ConfigMap
 metadata: { name: backend-config }
@@ -15,9 +15,9 @@ data:
   # 둘 중 하나라도 없으면 /dev로는 아무도 못 들어온다(일반 로그인은 그대로). 5번 연속 틀리면 5분 동안 막는다.
   APP_DEV_TOOLS_ENABLED: "true"
   APP_DEV_TOOLS_REQUIRE_ACCESS_KEY: "true"
-  # 실제 배포 양식은 .xlsb다. 파일은 PVC /data/templates/에 둔다.
+  # 실제 배포 양식은 .xlsb다. storage:는 파일 저장소(S3 버킷)의 키. 양식을 바꿀 때는 버킷에 같은 키로 올리면 된다.
   APP_SUBMISSION_TEMPLATE_FILENAME: 제출양식.xlsb
-  SUBMISSION_TEMPLATE_LOCATION: file:/data/templates/submission-template.xlsb
+  SUBMISSION_TEMPLATE_LOCATION: storage:templates/submission-template.xlsb
   # 보고서 AI(명세 12절). 토큰 REPORT_AI_TOKEN은 app-secrets에 두고 ai와 같은 값을 쓴다.
   REPORT_AI_URL: http://ai:8000
   # 파일 저장소. 버킷 이름·리전은 플랫폼 ConfigMap s3-config(S3_BUCKET·AWS_REGION)에서 받는다.
@@ -29,7 +29,7 @@ metadata: { name: backend, labels: { app: backend } }
 spec:
   replicas: 1
   revisionHistoryLimit: 3
-  strategy: { type: Recreate }
+  strategy: { type: RollingUpdate, rollingUpdate: { maxSurge: 1, maxUnavailable: 0 } }
   selector: { matchLabels: { app: backend } }
   template:
     metadata: { labels: { app: backend } }
@@ -57,7 +57,6 @@ spec:
           resources:
             requests: { cpu: 500m, memory: 1536Mi }
             limits: { cpu: 1500m, memory: 2Gi }
-          volumeMounts: [{ name: data, mountPath: /data }]
           startupProbe:
             httpGet: { path: /actuator/health, port: management }
             periodSeconds: 10
@@ -68,9 +67,6 @@ spec:
           livenessProbe:
             httpGet: { path: /actuator/health/liveness, port: management }
             periodSeconds: 20
-      volumes:
-        - name: data
-          persistentVolumeClaim: { claimName: backend-data }
 ---
 apiVersion: v1
 kind: Service

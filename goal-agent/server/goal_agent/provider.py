@@ -2,6 +2,7 @@
 import json
 from openai import AsyncOpenAI
 from .config import Config
+from llm_runtime import CallPolicy, ainvoke, DailyLimitExceeded
 
 
 class ModelUnavailable(RuntimeError):
@@ -32,11 +33,15 @@ class Provider:
         if not self.config.api_key:
             raise ModelUnavailable("모델 API 키가 설정되지 않았습니다.")
         try:
-            async with AsyncOpenAI(api_key=self.config.api_key, timeout=65, max_retries=0) as client:
-                reply = await client.responses.create(model=self.config.model, input=messages, tools=tools,
+            policy = CallPolicy(timeout_seconds=self.config.model_timeout_seconds, daily_limit=self.config.daily_call_limit)
+            reply = await ainvoke(
+                lambda: AsyncOpenAI(api_key=self.config.api_key, **policy.sdk_options()),
+                lambda client: client.responses.create(model=self.config.model, input=messages, tools=tools,
                     tool_choice="required", parallel_tool_calls=False, max_output_tokens=6000,
                     reasoning={"effort": self.config.reasoning}, store=False,
-                    include=["reasoning.encrypted_content"])
+                    include=["reasoning.encrypted_content"]),
+                policy=policy, namespace="goal-agent", task="executive_tools", model=self.config.model,
+                usage=lambda result: {"input_tokens": result.usage.input_tokens, "output_tokens": result.usage.output_tokens})
             if reply.status != "completed":
                 raise ModelUnavailable("모델 응답이 끝나지 않았습니다. 질문을 나눠 다시 요청해 주세요.")
             items, calls = [], []
@@ -53,6 +58,8 @@ class Provider:
             if not calls:
                 raise ModelUnavailable("모델이 실행 가능한 도구나 답변을 반환하지 않았습니다.")
             return {"items": items, "calls": calls, "usage": {"inputTokens": reply.usage.input_tokens, "outputTokens": reply.usage.output_tokens}}
+        except DailyLimitExceeded:
+            raise ModelUnavailable("오늘 AI 호출 한도에 도달했습니다.") from None
         except ModelUnavailable:
             raise
         except Exception as error:

@@ -10,7 +10,7 @@ from dotenv import dotenv_values
 class Config:
     """외부 업무 API와 모델 설정. 비밀은 repr에서 제외한다."""
     business_url: str = "https://p1-2.skala-ai.com"
-    model: str = "gpt-6.2-astra"
+    model: str = "gpt-6.2-sol"
     api_key: str = field(default="", repr=False)
     reasoning: str = "low"
     origin: str = "http://127.0.0.1:18700"
@@ -18,6 +18,8 @@ class Config:
     dev_login: bool = True
     max_model_calls: int = 12
     max_seconds: float = 210
+    model_timeout_seconds: float = 65
+    daily_call_limit: int = 30
     session_seconds: int = 7200
 
 
@@ -47,4 +49,6 @@ def load_config() -> Config:
     model = (values.get("OPENAI_MODEL") or "").strip() or Config.model
     return Config(business_url=base, origin=origin, cookie_path=cookie_path, model=model,
                   api_key=values.get("OPENAI_API_KEY", ""), reasoning=values.get("OPENAI_REASONING_EFFORT", "low"),
-                  dev_login=values.get("GOAL_DEV_LOGIN", "true").lower() == "true")
+                  dev_login=values.get("GOAL_DEV_LOGIN", "true").lower() == "true",
+                  model_timeout_seconds=float(values.get("GOAL_MODEL_TIMEOUT_SECONDS", "65")),
+                  daily_call_limit=int(values.get("GOAL_DAILY_CALL_LIMIT", "30")))

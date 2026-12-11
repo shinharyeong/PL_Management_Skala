@@ -3,8 +3,8 @@
 services:
   ai:
     environment:
-      OPENAI_MODEL: gpt-6.2-astra
-      AI_VLM_MODEL: gpt-6.2-astra
+      OPENAI_MODEL: gpt-6.2-sol
+      AI_VLM_MODEL: gpt-6.2-sol
       OPENAI_REASONING_EFFORT: low
   frontend:
     volumes:
@@ -17,5 +17,5 @@ services:
   goal-agent:
     environment:
       GOAL_BUSINESS_URL: https://p1-2.skala-ai.com
-      OPENAI_MODEL: gpt-6.2-astra
+      OPENAI_MODEL: gpt-6.2-sol
       OPENAI_REASONING_EFFORT: low

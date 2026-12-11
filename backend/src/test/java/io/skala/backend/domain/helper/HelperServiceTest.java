@@ -16,7 +16,8 @@ import org.junit.jupiter.api.Test;
 class HelperServiceTest {
     private final HelperAiClient ai = mock(HelperAiClient.class);
     private final org.springframework.jdbc.core.JdbcTemplate jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
-    private final HelperService service = new HelperService(ai, Clock.fixed(Instant.parse("2026-12-02T00:00:00Z"), ZoneId.of("UTC")), jdbc);
+    private final io.skala.backend.domain.dashboard.service.ArchiveQueryService archive = mock(io.skala.backend.domain.dashboard.service.ArchiveQueryService.class);
+    private final HelperService service = new HelperService(ai, Clock.fixed(Instant.parse("2026-12-02T00:00:00Z"), ZoneId.of("UTC")), jdbc, archive);
     private final ObjectMapper mapper = new ObjectMapper();
     private final AuthenticatedUser planner = new AuthenticatedUser(1L, UserRole.PLANNER, null);
 
@@ -51,14 +52,26 @@ class HelperServiceTest {
     @Test void followUpAndFailedKeywordsAreSentAsConditionsOnlyAndAnswersAreCleaned() throws Exception {
         when(ai.interpret(any())).thenReturn(mapper.readTree("""
                 {"intent":"follow_up","changes":{"organization":null,"year":null,"month":5,"keywords":null},"suggestions":["검수","인도","납기"]}"""));
-        when(jdbc.queryForList(anyString(), eq(String.class))).thenReturn(java.util.List.of("솔루션/수주", "제휴상품"));
+        when(jdbc.queryForList(anyString(), eq(Long.class), eq("B2B사업부"))).thenReturn(java.util.List.of(7L));
+        when(archive.explanationItemNames(7L, 2024, 4)).thenReturn(java.util.List.of("공공 SI 검수", "제휴상품"));
         var last = new HelperService.SearchContext(" B2B사업부 ", 2024, 4, java.util.List.of("검수", " "));
         var out = service.interpret(planner, "그럼 5월은?", last, java.util.List.of("납품", "납품", ""));
         assertThat(out.intent()).isEqualTo("follow_up");
         assertThat(out.changes()).isEqualTo(new HelperService.Changes(null, null, 5, null));
-        assertThat(out.suggestions()).containsExactly("검수", "인도");               // 대체 검색어는 최대 2개
+        // 대체 검색어는 직전 검색과 같은 범위의 항목 이름에 들어 있는 말만 남는다(HELP-07: 막연한 일반어 차단)
+        assertThat(out.suggestions()).containsExactly("검수");
         var body = org.mockito.ArgumentCaptor.forClass(Object.class);
         verify(ai).interpret(body.capture());
-        assertThat(body.getValue().toString()).contains("lastSearch", "B2B사업부", "failedKeywords=[납품]", "itemNames=[솔루션/수주, 제휴상품]").doesNotContain("소명 원문");
+        assertThat(body.getValue().toString()).contains("lastSearch", "B2B사업부", "failedKeywords=[납품]", "itemNames=[공공 SI 검수, 제휴상품]").doesNotContain("소명 원문");
+    }
+
+    @Test void itemNamesComeFromTheSearchScopeEvenWhenTheOrganizationIsUnknown() throws Exception {
+        when(ai.interpret(any())).thenReturn(mapper.readTree("""
+                {"intent":"find_explanation","suggestions":["외주용역비","하청"]}"""));
+        when(archive.explanationItemNames(null, 2026, 10)).thenReturn(java.util.List.of("기타외주용역비"));
+        var last = new HelperService.SearchContext(null, 2026, 10, java.util.List.of("하청"));
+        var out = service.interpret(planner, "10월 하청 소명", last, java.util.List.of("하청"));
+        assertThat(out.suggestions()).containsExactly("외주용역비");
+        verify(archive).explanationItemNames(null, 2026, 10);
     }
 }

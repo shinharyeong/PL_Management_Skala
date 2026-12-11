@@ -36,7 +36,7 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
         "io.skala.backend.domain.dashboard.controller"})
 public class DisplayUnitAdvice implements ResponseBodyAdvice<Object> {
 
-    static final Set<String> MONEY_FIELDS = Set.of("amount", "baseline", "previous", "current", "plan", "actual",
+    static final Set<String> MONEY_FIELDS = Set.of("amount", "baseline", "previous", "previousEstimate", "current", "plan", "actual",
             "diff", "change", "values",
             // 홈 손익(HOME-03~06)
             "vsPlanAmount", "vsPrevEstimateAmount", "revenue", "op", "opDiff", "total");

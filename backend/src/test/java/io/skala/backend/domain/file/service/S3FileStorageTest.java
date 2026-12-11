@@ -41,6 +41,24 @@ class S3FileStorageTest {
         }
     }
 
+    /** 제출 양식처럼 stored_object 없이 고정 키로 읽는다. 없는 키는 빈 값, 상위 경로는 S3까지 가지 않고 거절한다. */
+    @Test void opensFixedKeysAndRejectsParentPaths() throws Exception {
+        var client=mock(S3Client.class);var repo=mock(StoredObjectRepository.class);
+        when(client.getObject(GetObjectRequest.builder().bucket("private-test").key("templates/form.xlsb").build())).thenReturn(
+                new software.amazon.awssdk.core.ResponseInputStream<>(GetObjectResponse.builder().contentLength(3L).build(),
+                        software.amazon.awssdk.http.AbortableInputStream.create(new ByteArrayInputStream(new byte[]{7,8,9}))));
+        when(client.getObject(GetObjectRequest.builder().bucket("private-test").key("templates/none.xlsb").build()))
+                .thenThrow(NoSuchKeyException.builder().message("missing").build());
+        try(var storage=new S3FileStorage(client,"private-test",repo)){
+            var file=storage.openKey("templates/form.xlsb").orElseThrow();
+            assertThat(file.size()).isEqualTo(3);
+            try(var in=file.content()){assertThat(in.readAllBytes()).containsExactly(7,8,9);}
+            assertThat(storage.openKey("templates/none.xlsb")).isEmpty();
+            assertThatThrownBy(()->storage.openKey("templates/../uploads/x.xlsx")).isInstanceOf(BusinessException.class);
+            assertThatThrownBy(()->storage.openKey("/etc/passwd")).isInstanceOf(BusinessException.class);
+        }
+    }
+
     /** 운영 파드는 IRSA로 자격 증명을 받는다. 기본 자격 증명 체인이 웹 ID 토큰을 쓰려면 sts 모듈이 클래스패스에 있어야 한다. */
     @Test void webIdentityCredentialsAreAvailableForIrsa() {
         assertThatCode(() -> Class.forName("software.amazon.awssdk.services.sts.StsClient")).doesNotThrowAnyException();

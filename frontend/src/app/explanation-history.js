@@ -1,20 +1,3 @@
-export function explanationEvents(submission, explanations = []) {
-  const events = []
-  if (submission?.submittedAt) events.push({ key:'submitted', at:submission.submittedAt, label:submission.previousSubmission ? '재제출' : '최초 제출', actor:submission.submittedBy?.name })
-  for (const item of [...explanations].sort((a,b)=>a.round-b.round)) {
-    if (item.requestedAt) events.push({ key:item.id+'-request', at:item.requestedAt, label:item.round>2?'재소명 요청':'소명 요청', actor:item.requestedBy?.name })
-    if (item.answer) events.push({ key:item.id+'-answer', at:item.answeredAt, label:item.requestedAt?'소명 회신':'업로드 시 소명', actor:item.answeredBy?.name })
-    if (item.verdict==='ACCEPTED' || item.verdict==='REJECTED') events.push({ key:item.id+'-decision', at:null, label:(item.verdict==='ACCEPTED'?'소명 승인':'소명 보완 요청')+(item.approvedLabel?' · '+item.approvedLabel:''), actor:null })
-  }
-  for (const event of submission?.history || []) {
-    // HIST-02 contains the organization's entire submission chain. Only show
-    // decisions owned by this version, not an earlier version's rejection.
-    const ownLabel = event.event==='APPROVED' ? submission.approvedLabel : submission.label
-    if (!ownLabel || event.label!==ownLabel) continue
-    if (event.event==='APPROVED' || event.event==='RESUBMIT_REQUESTED') events.push({ key:event.event+'-'+event.at, at:event.at, label:event.event==='APPROVED'?'제출본 승인':'파일 재제출 요청', actor:event.actor?.name })
-  }
-  return events
-}
 
 // Resolve historical items by actual server IDs, and check the full path before
 // attaching a round to a version. Identical account names alone are insufficient.

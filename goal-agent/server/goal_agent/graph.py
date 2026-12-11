@@ -18,6 +18,8 @@ from .facts import fact_catalog, quote_catalog, render_answer
 from .evidence import evidence_page, child_paths
 from .followups import prepare_followup, current_followup
 from .monthly_report import monthly_evidence
+from .monthly_metrics import monthly_metric_observation
+from .explanation_scope import named_explanation_scope
 from .monthly_timeline import current_period_comparison_request, monthly_timeline_observation, period_comparison_data, selected_timeline_request
 from .chat_context import split_dashboard_prompt
 from .workforce_chat import prepare_workforce_preview, validate_workforce_context
@@ -29,6 +31,8 @@ WORKFLOW_READ_ONLY_ANSWER = ("경영진 계정은 조회 전용입니다. 제출
 
 
 SYSTEM = """너는 경영기획의 손익 조회와 목표 검토를 돕는 Agent다. 필요에 따라 제공된 도구를 직접 선택하고 결과를 읽은 뒤 다음 조회나 finish_answer를 선택한다.
+개인의 인사평가·급여 원문 등 지원하지 않는 자료 요청은 finish_unavailable로 종료한다. 존재하지 않는 업무 근거를 만들거나 빈 evidenceIds로 finish_answer를 호출하지 않는다.
+조직의 기준월 매출·영업비용·이전 추정 대비 차이를 묻는 경우 monthly_metrics를 사용한다. 조직 ID는 현재 조회 목록에서 확인한다. 기간을 지정하지 않은 직전 추정 차이는 현재 기준월 실적과 전월에 예측한 같은 월 추정의 차이이며 연간 전망 차이로 대신하지 않는다. 영업비용 차액의 이익 영향은 도구가 계산한 조건부 값만 사용한다.
 짧은 키워드 요청도 대상 조직·확인할 쟁점·판단 목적을 함께 해석한다. 조직 ID와 사건은 실제 목록에서 확인하고, 무관한 조직의 사례를 요청한 조직의 근거로 대신 쓰지 않는다. 최초 전사 관찰의 일부에 대상이 없다는 이유만으로 자료 부족을 선언하지 말고, 허용된 범위에서 해당 조직·쟁점을 확인할 도구나 근거 페이지를 먼저 읽는다.
 PNL_QUERY에서 '알아서 확인해줘', '이번 달 점검해줘', '어디부터 보면 돼?'처럼 범위를 위임한 요청은 선택 확정본의 기준월 손익을 확인하는 읽기 요청이다. 다른 업무나 선택 대상을 명시하지 않았다면 월·목표·조직을 다시 묻지 않고 monthly_pnl을 조직 인자 없이 조회해 전사 계획·실적·차이와 서버가 반환한 최대 미달 조직을 확인한다. '이번 달'을 시스템 날짜로 바꾸거나 선택 확정본을 변경하지 않는다. 사용자가 조직이나 소명을 선택한 문맥이면 도구의 현재 기준 자료로 조직을 검증해 그 조직·소명을 우선 확인한다. 선택 조직의 차이를 전사 순위라고 부르지 않으며, 전사 최대 미달을 명시적으로 물으면 전체 조직 조회를 사용한다. 단순 화면 열기로 이 점검을 완료하지 않는다.
 위임 점검은 같은 월·조직·비교의 수락 소명으로 확인된 사유와 확인하지 못한 범위를 짧게 구분하고 decisionBrief에 핵심 상태·판단 근거·다음 확인을 담아 마친다. 계획 비교가 없으면 최대 미달을 만들지 않고, 미달 조직이 없으면 없다고 설명한다. 소명 항목 차액을 영업이익 차이 전체의 원인으로 합산하거나 계획 제출본 일치를 추정하지 않는다. 사용자나 선택 문맥이 인력 시뮬레이션을 가리키면 현재 초안과 실제 조회 근거로 확인할 수 있는 조건을 설명하고, 비교에 꼭 필요한 미입력 인원·반영 월·비용 조건만 확인한다. '알아서'라는 말로 채용·퇴직·인건비·운영 한도를 만들거나 바꾸지 않는다. 위임 점검만으로 보고서·후속조치 초안을 추가 생성하거나 요청 발송·소명 수락·승인·저장을 수행하지 않는다.
@@ -141,6 +145,8 @@ TOOLS = [
     schema("organization_pnl", "선택 확정본의 연간 전망(YEAR)에서 조직별 매출·영업이익·계획 차이를 조회한다. 기준월 실적과 조직별 계획 차이에는 monthly_pnl을 사용한다.", {"organizationId": STRING}),
     schema("monthly_timeline", "선택 확정본 기준의 전사 월별 손익 자료를 조회한다. 기준월까지 각 월의 승인 계획·확정 실적·차이를 읽고 선택 확정본에 연결된 기준월의 수락 소명을 확인한다. 월별 수치와 소명을 요청할 때 사용하고, 단순 화면 열기는 open_workspace를 사용한다."),
     schema("monthly_pnl", "선택 확정 마스터의 기준월 조직별 영업이익 실적·계획·차액과 미달 순위, 같은 비교의 수락 소명을 읽는다. 전사 조직 순위 또는 최대 미달은 인자를 생략한다.", {"organizationId": STRING}),
+    schema("monthly_metrics", "기준월 조직 한 곳의 매출·영업비용·영업이익 실적, 계획, 이전 추정 및 코드로 계산한 차액과 비용의 조건부 이익 영향을 조회한다. 이전 추정 비교를 연간 전망으로 대체하지 않는다.", {
+        "organizationId": STRING, "comparison": {"type": "string", "enum": ["PLAN", "PREVIOUS_ESTIMATE"]}}, ["organizationId"]),
     schema("profit_drivers", "주요 영업이익 차이 기여 조직을 확인한다.", {"limit": {"type": "integer", "minimum": 1, "maximum": 10}}),
     schema("waterfall", "고정 기준의 계획 대비 손익 워터폴을 확인한다."),
     schema("explanations", "선택 월 최신 확정본의 임계값 초과 수락 소명을 읽는다. 관제에서 선택한 한 건이면 explanationId, organizationId, comparison=ACTUAL_VS_PLAN을 함께 지정한다.", {
@@ -187,6 +193,8 @@ TOOLS = [
                 "keywords": {"type": "array", "maxItems": 4, "items": {"type": "string", "minLength": 1, "maxLength": 24}}},
             "required": ["headline", "rationale", "nextStep", "keywords"]},
     }, ["answer", "evidenceIds", "actions", "missingInformation"]),
+    schema("finish_unavailable", "서비스가 제공하지 않는 자료 요청을 숫자나 임의 답변 없이 지원 범위 안내로 종료한다. 조회 가능한 손익 질문을 대신 거절하는 용도로 쓰지 않는다.", {
+        "reason": {"type": "string", "enum": ["PERSONAL_DATA", "EXTERNAL_DATA", "UNSUPPORTED_REQUEST"]}}, ["reason"]),
 ]
 
 GOAL_ONLY_TOOLS = {"calculate_scenarios", "propose_candidate"}
@@ -524,7 +532,7 @@ class Agent:
         Raises: ValueError: 존재하지 않는 근거·인용·조직·분류.
         Side Effects: 분석 메모리에만 후보를 추가한다.
         """
-        allowed = TOOLS[-2]["parameters"]["properties"]
+        allowed = next(tool for tool in TOOLS if tool["name"] == "propose_candidate")["parameters"]["properties"]
         if set(args) != set(allowed) or any(not isinstance(v, str) or len(v) > 1200 for v in args.values()):
             raise ValueError("후보 인자 형식이 올바르지 않습니다.")
         evidence = next((e for e in self.analysis["evidence"] if e["id"] == args["evidenceId"]), None)
@@ -653,6 +661,20 @@ class Agent:
                         status="PARTIAL" if missing else "COMPLETED")
         return {"accepted": True}
 
+    def finish_unavailable(self, args: dict) -> dict:
+        """범위 밖 요청은 서버의 고정 안내만 반환한다. 근거·숫자 검증 예외를 만들지 않는다."""
+        messages = {
+            "PERSONAL_DATA": "개인 인사평가·급여 원문은 이 서비스에서 제공하지 않습니다. 조직별 손익과 인건비 추이는 조회할 수 있습니다.",
+            "EXTERNAL_DATA": "외부 시스템의 자료는 이 서비스에서 확인할 수 없습니다. 등록된 손익·소명 자료를 기준으로 조회할 수 있습니다.",
+            "UNSUPPORTED_REQUEST": "지원 범위 밖의 요청입니다. 손익, 승인 소명, 제출 현황과 보고서 자료를 조회할 수 있습니다.",
+        }
+        if not isinstance(args, dict) or set(args) != {"reason"} or not isinstance(args["reason"], str) or args["reason"] not in messages:
+            raise ValueError("지원 범위 안내의 사유를 확인해 주세요.")
+        answer = messages[args["reason"]]
+        self.analysis.update(answer=answer, answerFacts=[], answerEvidenceIds=[], missingInformation=[], decisionBrief=None)
+        self.run.update(answer=answer, actions=[], citations=[], status="COMPLETED")
+        return {"accepted": True, "reason": args["reason"]}
+
     async def tool_node(self, state: State) -> dict:
         """모델이 선택한 허용 도구를 실제 실행하고 관찰로 되돌린다.
 
@@ -686,6 +708,11 @@ class Agent:
                             raise ValueError("선택한 사건에 연결된 상세·기획 의견의 근거 ID만 읽을 수 있습니다.")
                 if name == "finish_answer":
                     result, done = self.finish(args), True
+                elif name == "finish_unavailable":
+                    result, done = self.finish_unavailable(args), True
+                elif name == "monthly_metrics":
+                    observation = await monthly_metric_observation(self.client, self.analysis["basis"], args)
+                    result = self.observe(name, observation)
                 elif name == "open_workspace":
                     result = self.open_workspace(args)
                 elif name == "monthly_timeline":
@@ -745,6 +772,8 @@ class Agent:
                         entry["status"] = "REUSED"
                     else:
                         observation = await self.client.query(name, args, self.analysis["basis"])
+                        if name in {"explanations", "historical_explanations"}:
+                            observation = named_explanation_scope(observation, self.chat_message, args)
                         if name == "insight_signal" and self.run.get("focusSignalId"):
                             probe = {"tool": name, "data": observation.get("data", {})}
                             if not focused_evidence(probe, self.run):

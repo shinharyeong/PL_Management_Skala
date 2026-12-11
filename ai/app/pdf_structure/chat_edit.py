@@ -104,28 +104,28 @@ def _call_ai(s, request: str, context: dict) -> tuple[dict, dict]:
     meta = {"task": "report_edit", "status": "-", "model": s.openai_model, "prompt_version": PROMPT_VERSION, "facts_hash": key[:12]}
     cached = response_cache.get(cache_key)
     if cached is not None:
-        log.append({**meta, "outcome": "cache_hit", "input_tokens": 0, "output_tokens": 0})
+        log.append_event({**meta, "outcome": "cache_hit", "input_tokens": 0, "output_tokens": 0})
         return cached, {"calls": 0, "input_tokens": 0, "output_tokens": 0, "seconds": 0.0, "cached": True}
     if not s.key_present:
-        log.append({**meta, "outcome": "skipped_no_key", "input_tokens": 0, "output_tokens": 0})
+        log.append_event({**meta, "outcome": "skipped_no_key", "input_tokens": 0, "output_tokens": 0})
         raise AiUnavailable("NO_API_KEY", "키 없음 — ai/.env 에 OPENAI_API_KEY 를 넣고 서버를 재시작하세요.")
     if log.calls_today() >= s.ai_daily_call_limit:
-        log.append({**meta, "outcome": "skipped_daily_limit", "input_tokens": 0, "output_tokens": 0})
+        log.append_event({**meta, "outcome": "skipped_daily_limit", "input_tokens": 0, "output_tokens": 0})
         raise AiUnavailable("DAILY_LIMIT", f"오늘 AI 호출 한도({s.ai_daily_call_limit}회)에 도달했습니다.")
     t0 = time.perf_counter()
     try:
         try:
-            reply = llm.ask_json(s, SYSTEM, user, max_tokens=1200, temperature=0)
+            reply = llm.ask_json(s, SYSTEM, user, max_tokens=1200, temperature=0, task="report_edit")
         except Exception as first:  # noqa: BLE001 — 출력 한도에 걸렸으면 한 번만 더 넉넉히 시도한다(그 밖의 오류는 아래에서 처리)
             if type(first).__name__ != "ModelOutputLimitError":
                 raise
-            reply = llm.ask_json(s, SYSTEM, user, max_tokens=3000, temperature=0)
+            reply = llm.ask_json(s, SYSTEM, user, max_tokens=3000, temperature=0, task="report_edit")
         out, tin, tout = reply.data, reply.input_tokens, reply.output_tokens
         if not isinstance(out, dict):
             raise ValueError("JSON object expected")
     except Exception as e:  # noqa: BLE001 — 오류 종류만 기록(키·응답 원문 없음)
         kind = type(e).__name__ + (f" HTTP {e.status_code}" if getattr(e, "status_code", None) else "")
-        log.append({**meta, "outcome": "error", "input_tokens": 0, "output_tokens": 0, "error": kind})
+        log.append_event({**meta, "outcome": "error", "input_tokens": 0, "output_tokens": 0, "error": kind})
         if "Connection" in kind or "Timeout" in kind:
             raise AiUnavailable("NETWORK", f"네트워크 연결 실패({kind}).") from e
         if "OutputLimit" in kind:
@@ -134,7 +134,7 @@ def _call_ai(s, request: str, context: dict) -> tuple[dict, dict]:
             raise AiUnavailable("AUTH", f"키가 거절되었습니다({kind}).") from e
         raise AiUnavailable("CALL_FAILED", f"AI 호출 실패({kind}).") from e
     dt = time.perf_counter() - t0
-    log.append({**meta, "outcome": "success", "input_tokens": tin, "output_tokens": tout})
+    log.append_event({**meta, "outcome": "success", "input_tokens": tin, "output_tokens": tout})
     response_cache.put(cache_key, out)
     return out, {"calls": 1, "input_tokens": tin, "output_tokens": tout, "seconds": round(dt, 2), "cached": False}
 

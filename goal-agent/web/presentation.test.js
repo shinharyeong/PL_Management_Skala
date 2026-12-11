@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { escapeHtml, formatEok, validateAnalysis, evidenceCards, evidenceFacts, evidenceQuotes, constraintLabels, filterEvidence } from './presentation.js';
+import { escapeHtml, formatEok, validateAnalysis, evidenceCards, evidenceFacts, evidenceQuotes, filterEvidence } from './presentation.js';
 
 /**
  * 화면에서만 소수를 숨기면서 큰 금액의 정수부를 정확히 유지하는지 확인한다.
@@ -45,9 +45,8 @@ function incompleteAnalysisIsRejected() {
    * Args: 없음. Returns: 없음. Raises: 계약 오류. Side Effects: 없음.
    */
   function assertInvalid() { validateAnalysis(invalid); }
-  assert.deepEqual(constraintLabels({ protectPeople: true, protectRD: false }), ['인력 감축 제외']);
 }
-test('서버 계산 금액 누락을 오류로 처리하고 보호 조건을 정확히 표시한다', incompleteAnalysisIsRejected);
+test('서버 계산 금액 누락을 오류로 처리한다', incompleteAnalysisIsRejected);
 
 /**
  * 수치 단위를 재계산하지 않고 조직·소명·출처를 함께 읽을 수 있는지 확인한다.
