@@ -26,6 +26,35 @@
 | REPORT-V3-032 | 실제 시트 좌표 / 정답은 표 내부 좌표 기준 |
 | PNL-V3-020 | 실제 상태 AFTER_BASIS / 정답은 ESTIMATE |
 
-[점수](score.json) / [관측](observations.jsonl) / [집계 정보](run.json) / [실행 코드](../scripts/tools/agent-evaluation/README.md)
+[점수](results/score.json) / [관측](results/observations.jsonl) / [집계 정보](results/run.json)
 
 정답은 팀 검토 전 제안이며 공식 업무 정확도·전체 환각률을 뜻하지 않습니다. 통합 검증은 컴포넌트·서비스·DB 기준으로, 실제 브라우저 배치 검사는 포함하지 않습니다.
+
+## 실행 코드
+
+```text
+evaluation/
+├── README.md    평가 결과와 실행 안내
+├── run.py       실행·재채점 진입점
+├── results/     관측·점수·집계 정보
+├── data/        합성 입력과 160개 사례
+├── src/         평가 코드
+└── tests/       평가 도구 검사
+```
+
+Python 3.12, Node 20.19+, Java 21, PostgreSQL 17과 서비스별 의존성이 필요합니다. frontend 의존성과 ai/.env의 API 키를 사용합니다. DB는 평가 전용 `127.0.0.1:15439/skala_agent160`을 준비합니다.
+
+```bash
+# 저장소 루트. 실제 API 비용 발생. 기존 결과는 덮어쓰지 않음
+PYTHONPATH=shared:ai python3 -B evaluation/run.py run --live \
+  --output-dir evaluation/results/new-run
+
+# API 호출 없는 입력·도구 검사
+python3 -B evaluation/run.py validate
+python3 -B -m unittest discover -s evaluation/tests -p 'test_*.py' -q
+
+# 저장 결과 재채점
+python3 -B evaluation/run.py score --results evaluation/results/observations.jsonl
+```
+
+미충족 사례가 있으면 채점기의 종료 코드는 1입니다. 중간 파일은 제거하며 Java 평가 코드는 `-PagentEvaluation`에서만 포함합니다. 업무 DB는 사용하지 않습니다.

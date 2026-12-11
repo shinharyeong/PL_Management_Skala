@@ -8,12 +8,12 @@ from pathlib import Path
 from unittest.mock import patch
 import json, subprocess, re, os
 
-ROOT=Path(__file__).resolve().parents[4]
+ROOT=Path(__file__).resolve().parents[2]
 DB='postgresql://postgres@127.0.0.1:15439/skala_agent160'
-OUT=Path(os.environ.get('AGENT_EVAL_OUTPUT',ROOT/'evaluation/new-run'))
+OUT=Path(os.environ.get('AGENT_EVAL_OUTPUT',ROOT/'evaluation/results/new-run'))
 
 def node(name,case,fixture):
- r=subprocess.run(['node',str(ROOT/'scripts/tools/agent-evaluation/src/ui'/name)],input=json.dumps({'case':case,'fixture':fixture},ensure_ascii=False),text=True,capture_output=True,cwd=ROOT,timeout=45)
+ r=subprocess.run(['node',str(ROOT/'evaluation/src/ui'/name)],input=json.dumps({'case':case,'fixture':fixture},ensure_ascii=False),text=True,capture_output=True,cwd=ROOT,timeout=45)
  (OUT/(case['id']+'-native-stderr.txt')).write_text(r.stderr)
  if r.returncode:raise RuntimeError('NODE_'+str(r.returncode))
  return json.loads(r.stdout.splitlines()[-1])
@@ -136,7 +136,7 @@ def report(settings,f,c):
   except sqlguard.SqlRejected as e:error='SQL_REJECTED';detail=str(e)
   return {'writes':0,'executed':executed,'error_code':error,'detail':locals().get('detail')}
  if n in (30,31):
-  pdf=(ROOT/'scripts/tools/agent-evaluation/data'/f['pdf_fixture']).read_bytes();result=X.extract_structure(pdf,use_ai=False)
+  pdf=(ROOT/'evaluation/data'/f['pdf_fixture']).read_bytes();result=X.extract_structure(pdf,use_ai=False)
   blocks=result['blocks'];texts=[' '.join(str(b.get('text') or b.get('rows') or '') for b in blocks if b['page']==p) for p in [1,2]]
   units=[next((u for word,u in [('백만원','백만원'),('KRW million','백만원'),('천원','천원'),('KRW thousand','천원')] if word in t),None) for t in texts]
   order=[]

@@ -21,8 +21,8 @@ Thumbs.db
 # 입력 데이터·실행 결과 (저장소에 포함하지 않음)
 Data/
 # Agent 평가는 직접 작성한 합성 자료만 포함한다.
-!scripts/tools/agent-evaluation/data/
-!scripts/tools/agent-evaluation/data/**
+!evaluation/data/
+!evaluation/data/**
 output/
 logs/
 
@@ -58,4 +58,4 @@ __pycache__/
 *.egg-info/
 /shared/build/
 # Evaluation harness resolves the installed frontend dependencies through a local link.
-scripts/tools/agent-evaluation/src/ui/node_modules
+evaluation/src/ui/node_modules

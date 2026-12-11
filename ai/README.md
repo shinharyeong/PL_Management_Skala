@@ -52,7 +52,7 @@ Astra 호출의 기본 추론 수준은 `low`입니다. 소명 문장 유사도 
 
 ## 검증
 
-AI Agent 평가 결과와 실행 코드는 [평가 폴더](../scripts/tools/agent-evaluation/README.md)에 있습니다. 서비스 단위 테스트의 입력 자료는 `tests/golden/`입니다.
+AI Agent 평가 결과와 실행 코드는 [평가 폴더](../evaluation/README.md)에 있습니다. 서비스 단위 테스트의 입력 자료는 `tests/golden/`입니다.
 
 외부 패키지·실제 DB·모델 호출 없이 회귀 검증하려면 저장소 루트에서 `python3 -B ai/tests/test_stateless_runtime.py`를 실행합니다. 전체 pytest는 외부 패키지와 PostgreSQL이 필요하며 기존 fixture가 임시 서버·파일을 만들 수 있으므로 생성이 승인된 환경에서만 실행합니다.
 

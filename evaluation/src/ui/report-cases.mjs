@@ -3,9 +3,9 @@ import {compileScript,parse} from '@vue/compiler-sfc'
 import {createPinia} from 'pinia'
 import {nextTick} from 'vue'
 import {renderer,node,settle} from './helper-harness.mjs'
-import {useAppStore} from '../../../../../frontend/src/app/live-store.js'
+import {useAppStore} from '../../../frontend/src/app/live-store.js'
 const {case:c,fixture}=JSON.parse(readFileSync(0,'utf8')),n=Number(c.id.split('-').at(-1))
-const url=new URL('../../../../../frontend/src/app/LiveReportPanel.vue',import.meta.url)
+const url=new URL('../../../frontend/src/app/LiveReportPanel.vue',import.meta.url)
 let source=compileScript(parse(readFileSync(url,'utf8')).descriptor,{id:'golden-report',inlineTemplate:false}).content
 source=source.replace(/import vTableViewport from ['"][^'"]+['"]/g,'const vTableViewport = {}')
 source=source.replace('Object.defineProperty(__returned__', ' __returned__.setPdfAnalysis = value => { pdfAnalysis = value }; Object.defineProperty(__returned__')

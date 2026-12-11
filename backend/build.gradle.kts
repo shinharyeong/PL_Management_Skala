@@ -57,6 +57,6 @@ tasks.withType<Test> {
 // 별도 평가 실행에서만 합성 관측 수집 코드를 포함한다.
 if (project.hasProperty("agentEvaluation")) {
 	sourceSets.named("test") {
-		java.srcDir("../scripts/tools/agent-evaluation/src/backend")
+		java.srcDir("../evaluation/src/backend")
 	}
 }
